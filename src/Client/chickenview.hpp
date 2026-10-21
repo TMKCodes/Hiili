@@ -121,6 +121,9 @@ namespace Tomulo {
                 // How fast it moves (m/s, smoothed), the turn of its stride, and its own clock (so they do not peck in step).
                 float speed = 0.0f;
                 float phase = 0.0f;
+                // How much it runs (0..1, eased: a gallop), and its parts' bones this frame (gait.hpp; kept to spare the allocation).
+                float run = 0.0f;
+                std::vector<glm::mat4> bones;
                 float time = 0.0f;
                 // 0 standing to 1 lying on its side.
                 float lying = 0.0f;

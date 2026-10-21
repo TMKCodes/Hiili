@@ -1,5 +1,7 @@
 # Changelog
 
+## Walking animations: animals and monsters swing their legs about the hips (knees bend on long legs as they lift), trot when walking and gallop when running, feet planted while standing (no sliding: the step follows the distance gone), body rides on the legs with a little roll (walk) or pitch (gallop), heads nod, tails sway (more on crawlers like the Duneworm), and they breathe standing still; two-legged ones step by turns, six or more legs in alternating sets; birds' legs swing from the hip; the boss's legs push back evenly while planted.
+
 ## Feet only where a leg has none of its own (no extra hooves or claws on authored hoof caps: camel, goat, elk, rhino, elephant, ...).
 
 ## Legs fixed: no knee blocks; a leg is never thinner than its old box (95 % at the foot, 106 % at the top), so upper and lower parts meet flush; feet are flush hooves (grazers) or claws (level 40+); cow and sheep legs thicker; saddle parts stay flat.

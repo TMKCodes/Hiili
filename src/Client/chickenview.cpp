@@ -1,4 +1,5 @@
 #include "chickenview.hpp"
+#include "gait.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -20,6 +21,8 @@ namespace Tomulo {
             int leg;
             // Part of the saddle: shown only on a ridden horse.
             bool saddle = false;
+            // A leg's thigh (1) or shin (2), split by BeastShapes::withDetails to bend at the knee (0 the rest).
+            unsigned char segment = 0;
         };
         struct SpeciesLook {
             const Part* parts;
@@ -505,6 +508,20 @@ namespace Tomulo {
             }
             return found->second.second;
         }
+        // How it walks (Gait: which parts are legs, where they turn), worked out once a species from its look.
+        const Tomulo::Gait::Rig& rigOf(uint8_t species) {
+            static std::map<uint8_t, Tomulo::Gait::Rig> rigs;
+            auto found = rigs.find(species);
+            if (found == rigs.end()) {
+                const SpeciesLook& look = lookOf(species);
+                Tomulo::Gait::Rig rig;
+                if (look.parts != nullptr && !Tomulo::Chickens::bird(species) && !Tomulo::Chickens::seaAnimal(species) && species != Net::Species::Frog) {
+                    rig = Tomulo::Gait::rig(look.parts, look.count);
+                }
+                found = rigs.emplace(species, std::move(rig)).first;
+            }
+            return found->second;
+        }
         // The picture of a part of this animal: its own coat, a black fleece.
         std::string partTexture(const Part& part, int coat, bool black) {
             if (part.texture == HorseCoat) {
@@ -541,6 +558,23 @@ namespace Tomulo {
             }
         }
         constexpr float Pi = 3.14159265f;
+        // On in its step by the way it went: a walker by its gait's step (so its feet keep still on the ground), running
+        // (told so, or going half again its walking pace) eased in and out; the rest by the length of a step of its look.
+        template <class V>
+        void advance(V& view, float dt, bool told) {
+            const SpeciesLook& look = lookOf(view.species);
+            const Tomulo::Gait::Rig* rig = view.species == Net::Species::Krikkenkakkelkookel ? nullptr : &rigOf(view.species);
+            const float running = told || view.speed > 1.5f * look.walkSpeed ? 1.0f : 0.0f;
+            view.run += (running - view.run) * std::min(1.0f, dt * 3.0f);
+            if (rig != nullptr && rig->walks) {
+                Tomulo::Gait::Motion motion;
+                motion.moving = std::clamp(view.speed / look.walkSpeed, 0.0f, 1.0f);
+                motion.run = view.run;
+                view.phase += dt * view.speed * 2.0f * Pi / Tomulo::Gait::stepLength(*rig, motion);
+            } else {
+                view.phase += dt * view.speed * (2.0f * Pi / look.stepLength) * 0.5f;
+            }
+        }
         glm::mat4 rotX(float degrees) { return glm::rotate(glm::mat4(1.0f), glm::radians(degrees), glm::vec3(1.0f, 0.0f, 0.0f)); }
         glm::mat4 rotY(float degrees) { return glm::rotate(glm::mat4(1.0f), glm::radians(degrees), glm::vec3(0.0f, 1.0f, 0.0f)); }
         glm::mat4 rotZ(float degrees) { return glm::rotate(glm::mat4(1.0f), glm::radians(degrees), glm::vec3(0.0f, 0.0f, 1.0f)); }
@@ -580,7 +614,7 @@ namespace Tomulo {
             const Part& part = look.parts[i];
             const std::string texture = partTexture(part, view.coat, view.black);
             // (The saddle's straps and flaps stay flat boxes.)
-            Tomulo::Model* model = beastShapeModel(assets, part.saddle ? BeastShapes::Box : BeastShapes::shapeFor(part.size, part.leg != 0, part.texture != nullptr ? part.texture : ""));
+            Tomulo::Model* model = beastShapeModel(assets, part.saddle ? BeastShapes::Box : BeastShapes::shapeFor(part.size, part.leg != 0, part.texture != nullptr ? part.texture : "", part.segment));
             Tomulo::GameObject& object = scene->addObject("animal", model, assets->loadMaterial(texture));
             // Things the player aims at are found through ChickenView, not the scene's raycast.
             object.solid = false;
@@ -656,8 +690,12 @@ namespace Tomulo {
         }
         for (int side = 0; side < 2; side++) {
             const Part& leg = parts[10 + side];
-            const float stride = look.swing * moving * static_cast<float>(leg.leg) * std::sin(view.phase);
-            put(body, mix(leg.offset + glm::vec3(stride, 0.0f, 0.0f), glm::vec3(-0.08f * k, 0.12f * k, leg.offset.z)), mix(leg.size, glm::vec3(0.025f, 0.05f, 0.025f) * k));
+            // (Walking, each leg swings about its hip by turns, the foot lifted forward and set down behind.)
+            float swing, lift;
+            Tomulo::Gait::step(view.phase / (2.0f * Pi) + (leg.leg > 0 ? 0.0f : 0.5f), 0.55f, swing, lift);
+            const glm::vec3 hip = leg.offset + glm::vec3(0.0f, 0.5f * leg.size.y, 0.0f);
+            const glm::mat4 stepping = about(hip, rotZ(28.0f * moving * swing)) * shift(glm::vec3(0.0f, 0.15f * leg.size.y * lift * moving, 0.0f));
+            put(body * stepping, mix(leg.offset, glm::vec3(-0.08f * k, 0.12f * k, leg.offset.z)), mix(leg.size, glm::vec3(0.025f, 0.05f, 0.025f) * k));
         }
     }
 
@@ -687,6 +725,43 @@ namespace Tomulo {
         const bool swimmer = Tomulo::Chickens::seaAnimal(view.species) && view.species != Net::Species::Octopus;
         const float rise = (swimmer ? 0.04f * std::sin(view.time * 1.5f) * alive : 0.0f)
                            + (view.species == Net::Species::Dolphin && running && alive > 0.5f ? 0.8f * std::max(0.0f, std::sin(view.time * 3.2f)) : 0.0f);
+        const Tomulo::Gait::Rig& rig = rigOf(view.species);
+        if (rig.walks) {
+            // A walker (gait.hpp): its legs swing about the hips and bend at the knees, trotting or galloping, its body
+            // rides on them, nods and sways, and standing it breathes; grazing, pecking and a charge's low head as before.
+            // Lying on its side: a turn of 90 degrees about the way it faces.
+            Tomulo::Gait::Motion motion;
+            motion.phase = view.phase;
+            motion.moving = moving;
+            motion.run = view.run;
+            motion.time = view.time;
+            motion.alive = alive;
+            glm::vec3 breathe;
+            Tomulo::Gait::pose(rig, motion, view.bones, breathe);
+            const glm::vec3 middle(0.0f, look.pivot, 0.0f);
+            const glm::mat4 world = rotY(view.yaw) * shift(glm::vec3(0.0f, (look.half - look.pivot) * view.lying, 0.0f)) * about(middle, rotX(-90.0f * view.lying));
+            for (size_t i = 0; i < look.count && i < view.parts.size(); i++) {
+                Tomulo::GameObject* object = scene->findById(view.parts[i]);
+                if (object == nullptr) {
+                    continue;
+                }
+                const Part& part = look.parts[i];
+                glm::vec3 offset = part.offset;
+                if (part.head) {
+                    offset.x += look.peckForward * std::max(peck, lowered * 0.6f);
+                    offset.y -= look.peckDrop * std::max(peck, lowered * 0.6f);
+                    if (croc) {
+                        offset.y += 0.08f * std::max(peck, running && view.lying < 0.5f ? std::fabs(std::sin(view.time * 9.0f)) : 0.0f);
+                    }
+                }
+                const glm::mat4 m = world * view.bones[i] * shift(offset);
+                const glm::vec3 size = static_cast<int>(i) == rig.torso ? part.size * breathe : part.size;
+                object->transform = Tomulo::Transform(view.position + glm::dvec3(glm::vec3(m[3])), eulerYXZ(glm::mat3(m)), size);
+                object->previous = object->transform;
+                object->visible = !part.saddle || view.saddled;
+            }
+            return;
+        }
         const float stride = std::sin(view.phase);
         for (size_t i = 0; i < look.count && i < view.parts.size(); i++) {
             Tomulo::GameObject* object = scene->findById(view.parts[i]);
@@ -796,7 +871,6 @@ namespace Tomulo {
         }
         for (auto& entry : chickens) {
             View& view = entry.second;
-            const SpeciesLook& look = lookOf(view.species);
             const glm::dvec3 before = view.position;
             if (glm::distance(view.position, view.target) > 8.0) {
                 view.position = view.target;
@@ -843,8 +917,8 @@ namespace Tomulo {
                     calls.push_back({Call::Kind::Idle, view.species, view.position, 0.88f + 0.26f * static_cast<float>((entry.first * 31u) % 10u) / 9.0f});
                 }
             }
-            // Small steps, quicker the faster it goes.
-            view.phase += dt * view.speed * (2.0f * Pi / look.stepLength) * 0.5f;
+            // Small steps, quicker the faster it goes (a walker's feet keep still on the ground: gait.hpp).
+            advance(view, dt, view.state == Net::ChickenState::Running);
             if (view.phase > 2000.0f * Pi) {
                 view.phase = std::fmod(view.phase, 2.0f * Pi);
             }
@@ -1020,8 +1094,7 @@ namespace Tomulo {
             const float travelled = static_cast<float>(glm::length(glm::dvec2(view.position.x - before.x, view.position.z - before.z))) / dt;
             view.speed += (std::min(travelled, 20.0f) - view.speed) * std::min(1.0f, dt * 8.0f);
             view.time += dt;
-            const SpeciesLook& look = lookOf(view.species);
-            view.phase += dt * view.speed * (2.0f * Pi / look.stepLength) * 0.5f;
+            advance(view, dt, false);
             if (view.phase > 2000.0f * Pi) {
                 view.phase = std::fmod(view.phase, 2.0f * Pi);
             }

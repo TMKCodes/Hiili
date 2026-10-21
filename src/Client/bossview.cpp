@@ -1,4 +1,5 @@
 #include "chickenview.hpp"
+#include "gait.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -215,7 +216,6 @@ namespace Tomulo {
         const bool dead = state == Net::BossState::Dead;
         const float alive = 1.0f - std::clamp(view.lying * 2.0f, 0.0f, 1.0f);
         const float moving = std::clamp(view.speed / 2.0f, 0.0f, 1.0f) * alive;
-        const float stride = std::sin(view.phase);
 
         // What this move wants of the pose.
         float want[PoseCount];
@@ -231,10 +231,16 @@ namespace Tomulo {
         want[WingSweep] = 78.0f;
         want[WingFold] = 160.0f;
         // Walking: FL with BR, FR with BL.
-        want[SwingFL] = 22.0f * moving * stride;
-        want[SwingBR] = 22.0f * moving * stride;
-        want[SwingFR] = -22.0f * moving * stride;
-        want[SwingBL] = -22.0f * moving * stride;
+        // (Each foot set down ahead and pushed back evenly while it stands, then lifted and swung forward: Gait::step.)
+        auto stepping = [&](float at) {
+            float swing, lift;
+            Tomulo::Gait::step(view.phase / (2.0f * 3.14159265f) + at, 0.6f, swing, lift);
+            return 30.0f * moving * swing;
+        };
+        want[SwingFL] = stepping(0.0f);
+        want[SwingBR] = stepping(0.0f);
+        want[SwingFR] = stepping(0.5f);
+        want[SwingBL] = stepping(0.5f);
         float rate = 8.0f;
         float wingRate = 8.0f;
         switch (state) {

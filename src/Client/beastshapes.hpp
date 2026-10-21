@@ -35,15 +35,22 @@ namespace Tomulo {
             SpindleZ,
             // An eye: a little ball with a glint up and forward.
             Eye,
+            // A leg in two (one that bends at the knee as it walks, gait.hpp): the thigh, tapering to the knee, and the shin
+            // from the knee to the foot, its top tucked up inside the thigh so the knee shows no gap as it bends.
+            LimbUpper,
+            LimbLower,
             ShapeCount
         };
         inline const char* modelName(int shape) {
             static const char* names[ShapeCount] = {"beastshape:box", "beastshape:rounded", "beastshape:limb", "beastshape:spindle_x", "beastshape:spindle_y",
-                                                    "beastshape:spindle_z", "beastshape:eye"};
+                                                    "beastshape:spindle_z", "beastshape:eye",
+                                                    "beastshape:limb_upper", "beastshape:limb_lower"};
             return names[std::clamp(shape, 0, ShapeCount - 1)];
         }
         // What shape a part of this size (meters), leg or not, with this texture is drawn with.
-        inline int shapeFor(const glm::vec3& size, bool leg, const std::string& texture) {
+        inline int shapeFor(const glm::vec3& size, bool leg, const std::string& texture, int segment = 0) {
+            if (segment == 1) return LimbUpper;
+            if (segment == 2) return LimbLower;
             if (texture.find("_eye") != std::string::npos || texture.find("eye.png") != std::string::npos) return Eye;
             const float big = std::max({size.x, size.y, size.z});
             const float small = std::min({size.x, size.y, size.z});
@@ -167,6 +174,10 @@ namespace Tomulo {
                 // (Eight sides, flat to flat never narrower than the box it replaces (0.5 / cos 22.5 degrees the corner radius):
                 // 95 % at the foot, 106 % at the top.)
                 case Limb: lathe(mesh, 1, 8, {-0.5f, 0.5f}, {0.95f / 0.9238795f, 1.06f / 0.9238795f}); break;
+                // (The two halves of a leg meet flush at 100.5 %; the shin's top, above the knee (the top 12 % of it), narrows
+                // to 86 % inside the thigh.)
+                case LimbUpper: lathe(mesh, 1, 8, {-0.5f, 0.5f}, {1.005f / 0.9238795f, 1.06f / 0.9238795f}); break;
+                case LimbLower: lathe(mesh, 1, 8, {-0.5f, 0.38f, 0.5f}, {0.95f / 0.9238795f, 1.005f / 0.9238795f, 0.86f / 0.9238795f}); break;
                 case SpindleX: lathe(mesh, 0, 5, {-0.5f, -0.1f, 0.5f}, {0.6f, 1.0f, 0.3f}); break;
                 case SpindleY: lathe(mesh, 1, 5, {-0.5f, -0.1f, 0.5f}, {0.6f, 1.0f, 0.3f}); break;
                 case SpindleZ: lathe(mesh, 2, 5, {-0.5f, -0.1f, 0.5f}, {0.6f, 1.0f, 0.3f}); break;
@@ -293,7 +304,7 @@ namespace Tomulo {
             for (size_t i = 0; i < count; i++) {
                 const P& p = parts[i];
                 if (p.saddle) continue;
-                const int shape = shapeFor(p.size, p.leg != 0, p.texture != nullptr ? p.texture : "");
+                const int shape = shapeFor(p.size, p.leg != 0, p.texture != nullptr ? p.texture : "", p.segment);
                 if (p.head && shape == SpindleY && (has(p, "horn") || has(p, "antler"))) {
                     // A horn's tip, bent out and back.
                     const float out = p.offset.z >= 0.0f ? 1.0f : -1.0f;
@@ -303,6 +314,30 @@ namespace Tomulo {
                     const glm::vec3 tuft(0.22f * p.size.x, 1.5f * p.size.y, 1.5f * p.size.z);
                     part(p, p.offset - glm::vec3(0.5f * p.size.x + 0.35f * tuft.x, 0.0f, 0.0f), tuft, nullptr);
                 }
+            }
+            // A long leg standing on the ground, all one part, in two: a thigh and a shin that bends at the knee as it walks
+            // (gait.hpp). The knee a little under halfway up; the shin's top tucked up inside the thigh.
+            for (size_t i = 0; i < count; i++) {
+                const P leg = all[i];
+                const float bottom = leg.offset.y - 0.5f * leg.size.y, length = leg.size.y;
+                if (leg.leg == 0 || leg.saddle || bottom > 0.05f || length < 0.3f || shapeFor(leg.size, true, "") != Limb) continue;
+                bool alone = true;
+                for (size_t j = 0; j < count; j++) {
+                    const P& other = parts[j];
+                    alone = alone && (j == i || other.leg == 0 || std::fabs(other.offset.x - leg.offset.x) >= 0.02f || std::fabs(other.offset.z - leg.offset.z) >= 0.02f
+                                      || other.offset.y < leg.offset.y);
+                }
+                if (!alone) continue;
+                const float knee = bottom + 0.48f * length;
+                const float shin = (knee - bottom) / 0.88f;
+                all[i].offset.y = 0.5f * (knee + bottom + length);
+                all[i].size.y = bottom + length - knee;
+                all[i].segment = 1;
+                P lower = leg;
+                lower.offset.y = bottom + 0.5f * shin;
+                lower.size.y = shin;
+                lower.segment = 2;
+                all.push_back(lower);
             }
             return all;
         }
