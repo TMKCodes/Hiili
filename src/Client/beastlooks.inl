@@ -2139,6 +2139,31 @@
             {{-0.476f, 0.023f, 0.045f}, {0.02f, 0.046f, 0.02f}, "textures/beast_leopard.png", false, -1},
             {{-0.476f, 0.023f, -0.045f}, {0.02f, 0.046f, 0.02f}, "textures/beast_leopard.png", false, 1},
         };
+        // The addax: pale desert antelope, long spiral horns, brown forelock.
+        const Part BeastParts_addax[] = {
+            {{0.0f, 0.85f, 0.0f}, {1.2f, 0.5f, 0.38f}, "textures/beast_cream.png", false, 0},
+            {{0.0f, 0.66f, 0.0f}, {0.96f, 0.125f, 0.388f}, "textures/beast_white.png", false, 0},
+            {{0.655f, 1.05f, 0.0f}, {0.27f, 0.475f, 0.171f}, "textures/beast_cream.png", false, 0},
+            {{0.855f, 1.33f, 0.0f}, {0.3f, 0.2f, 0.18f}, "textures/beast_cream.png", true, 0},
+            {{1.035f, 1.294f, 0.0f}, {0.08f, 0.1f, 0.12f}, "textures/beast_white.png", true, 0},
+            {{0.993f, 1.366f, 0.054f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.993f, 1.366f, -0.054f}, {0.03f, 0.025f, 0.025f}, "textures/wolf_eye.png", true, 0},
+            {{0.81f, 1.46f, 0.058f}, {0.05f, 0.08f, 0.03f}, "textures/beast_cream.png", true, 0},
+            {{0.81f, 1.46f, -0.058f}, {0.05f, 0.08f, 0.03f}, "textures/beast_cream.png", true, 0},
+            {{0.735f, 1.63f, 0.05f}, {0.04f, 0.6f, 0.04f}, "textures/beast_darkbrown.png", true, 0},
+            {{0.735f, 1.63f, -0.05f}, {0.04f, 0.6f, 0.04f}, "textures/beast_darkbrown.png", true, 0},
+            {{0.855f, 1.41f, 0.0f}, {0.12f, 0.08f, 0.19f}, "textures/beast_brown.png", true, 0},
+            {{0.855f, 1.41f, 0.0f}, {0.12f, 0.08f, 0.19f}, "textures/beast_brown.png", true, 0},
+            {{-0.62f, 0.8f, 0.0f}, {0.08f, 0.25f, 0.06f}, "textures/beast_tan.png", false, 0},
+            {{0.408f, 0.375f, 0.122f}, {0.09f, 0.75f, 0.09f}, "textures/beast_cream.png", false, 1},
+            {{0.408f, 0.375f, -0.122f}, {0.09f, 0.75f, 0.09f}, "textures/beast_cream.png", false, -1},
+            {{-0.408f, 0.375f, 0.122f}, {0.09f, 0.75f, 0.09f}, "textures/beast_cream.png", false, -1},
+            {{-0.408f, 0.375f, -0.122f}, {0.09f, 0.75f, 0.09f}, "textures/beast_cream.png", false, 1},
+            {{0.408f, 0.03f, 0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_hoof.png", false, 1},
+            {{0.408f, 0.03f, -0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_hoof.png", false, -1},
+            {{-0.408f, 0.03f, 0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_hoof.png", false, -1},
+            {{-0.408f, 0.03f, -0.122f}, {0.097f, 0.06f, 0.097f}, "textures/beast_hoof.png", false, 1},
+        };
         const SpeciesLook BeastLooks[] = {
             {BeastParts_rabbit, sizeof(BeastParts_rabbit) / sizeof(BeastParts_rabbit[0]), 0.15f, 0.08f, 0.036f, 0.083f, 0.04f, 0.2f, 0.3f, 0.2f, 0.25f},
             {BeastParts_turkey, sizeof(BeastParts_turkey) / sizeof(BeastParts_turkey[0]), 0.455f, 0.15f, 0.24f, 0.073f, 0.098f, 0.392f, 0.36f, 0.505f, 0.298f},
@@ -2250,6 +2275,7 @@
             {BeastParts_sandlizard, sizeof(BeastParts_sandlizard) / sizeof(BeastParts_sandlizard[0]), 0.13f, 0.1f, 0.042f, 0.085f, 0.04f, 0.2f, 0.3f, 0.18f, 0.38f},
             {BeastParts_dunescarab, sizeof(BeastParts_dunescarab) / sizeof(BeastParts_dunescarab[0]), 0.27f, 0.275f, 0.072f, 0.095f, 0.042f, 0.2f, 0.24f, 0.32f, 0.435f},
             {BeastParts_rattlesnake, sizeof(BeastParts_rattlesnake) / sizeof(BeastParts_rattlesnake[0]), 0.07f, 0.07f, 0.006f, 0.09f, 0.04f, 0.2f, 0.24f, 0.12f, 0.82f},
+            {BeastParts_addax, sizeof(BeastParts_addax) / sizeof(BeastParts_addax[0]), 0.85f, 0.19f, 0.46f, 0.125f, 0.21f, 0.84f, 0.48f, 0.9f, 0.71f},
             {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}
         };
         static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, "a look for every beast");

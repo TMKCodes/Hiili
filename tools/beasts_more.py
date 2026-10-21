@@ -226,3 +226,7 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
           quad(L=1.4, H=.12, W=.14, leg=.01, legT=.02, coat=T("leopard"), belly=T("cream"), head=(.16, .08, .12), headUp=.0, snout=(.05, .04, .08, T("tan")),
                tail=(.4, .07, .07, T("leopard"), -.02), eyes=X("chicken_eye"), extra=[("body", (-.95, .08, 0), (.08, .12, .08), T("ivory"), False)]),
           "long blotched snake, ivory rattle")
+    beast("addax", "addax", False, 92, S, "Desert", (3, 6), 0.8, 6.6, "Bleat", basic(92),
+          quad(L=1.2, H=.5, W=.38, leg=.6, legT=.09, coat=T("cream"), belly=T("white"), head=(.3, .2, .18), neck=.15, neckUp=.25, snout=(.08, .1, .12, T("white")), ears=(.05, .08, .03, T("cream")), hoof=T("hoof"),
+               tail=(.08, .25, .06, T("tan"), -.15), extra=[("head", (-.12, .3, .05), (.04, .6, .04), T("darkbrown"), True), ("head", (.0, .08, 0), (.12, .08, .19), T("brown"), True)]),
+          "pale desert antelope, long spiral horns, brown forelock")
