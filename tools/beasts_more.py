@@ -214,3 +214,7 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
           quad(L=.4, H=.2, W=.16, leg=.16, legT=.05, coat=T("sand"), belly=T("cream"), head=(.15, .13, .13), snout=(.08, .05, .05, T("cream")), ears=(.05, .17, .03, T("sand")),
                tail=(.3, .09, .09, T("tan"), .05), eyes=X("chicken_eye"), extra=[("body", (-.52, .1, 0), (.07, .08, .08), T("black"), False)]),
           "small sand fox, huge ears, black-tipped tail")
+    beast("sandlizard", "sand lizard", False, 19, S, "Desert", (1, 3), 0.5, 5.5, "Small", basic(19),
+          quad(L=.6, H=.12, W=.2, leg=.07, legT=.05, coat=T("sand"), belly=T("cream"), head=(.14, .08, .12), headUp=-.04, snout=(.06, .04, .08, T("tan")),
+               tail=(.6, .06, .06, T("sand"), -.03), eyes=X("chicken_eye"), extra=[("body", (0, .07, 0), (.5, .02, .12), T("orange"), False)]),
+          "low sandy lizard, orange back stripe, long tail")

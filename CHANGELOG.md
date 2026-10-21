@@ -2,9 +2,10 @@
 
 ## Unreleased
 
-Network protocol 137: clients and servers of 0.34.0 do not talk to this one.
+Network protocol 138: clients and servers of 0.34.0 do not talk to this one.
 
 ### Game
+- A desert beast: Sand lizard (level 19, skittish): a low sandy lizard with an orange back stripe. It lives only in the desert of the far south; /tp sand lizard finds it.
 - A desert beast: Fennec fox (level 7, skittish, in twos and threes): a small sand fox with huge ears. It lives only in the desert of the far south; /tp fennec fox finds it.
 - A world map: M opens it over the whole screen (Shift+M now turns the sound on and off). The server draws it from the world's seed (relief shading, the land by its kind, water by its depth, snow and ice) in tiles from 1 km to 1 m a pixel, each when first asked for, and keeps them; edits show at the closest zooms. The wheel zooms around the pointer, dragging moves the map. It shows you and which way you look, villages, dungeon entrances (zoomed in) and your own parcels.
 - A new spell, Map teleport (Sorcery 52): with the world map open, Shift+click a point up to 5 km away and you go there, onto the ground. A ring on the map shows how far it reaches. It costs 40% mana only (a staff that channels it (diamond or better) in your bag); it can be cast again after 5 s, not within 10 s of being struck, and the mana is only taken when you get there. The server refuses water, someone else's parcel, past 5 km and (with --map-fog 1) squares you have not explored; it never lands you under the ground (dungeons, lairs). Chosen in the spell book (G), or cast with the left button while it is chosen, it opens the map in teleport mode, where a plain click teleports (M or Esc cancels); when it cannot be cast now the reason is said instead. Refusals, the client's and the server's, show on the map.
