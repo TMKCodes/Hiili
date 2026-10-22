@@ -392,7 +392,11 @@ namespace Tomulo {
         // ten sets its helmet (coif, hood), chestplate (body, robe top), leggings (chaps, robe bottom) and boots.
         constexpr int FirstGearLoot = FirstBossArmourLoot + BossMetalKinds * 4;
         constexpr int GearKinds = 10;
-        constexpr int LootKinds = FirstGearLoot + GearKinds * 4;
+        // Then the cooked fish (Game/cooking.hpp's FishLadder; 412 to 420): carp, pike, perch, bream, trout, eel, catfish,
+        // golden carp and sturgeon, in the order of Game/fishing.hpp's catches. The roach cooks into CookedFishLoot.
+        constexpr int FirstCookedFishLoot = FirstGearLoot + GearKinds * 4;
+        constexpr int CookedFishKinds = 9;
+        constexpr int LootKinds = FirstCookedFishLoot + CookedFishKinds;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;

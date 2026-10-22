@@ -1,5 +1,7 @@
 # Changelog
 
+## Fish rebalance: each fish cooks into its own food (cooked roach, carp, pike, perch, bream, trout, eel, catfish, golden carp, sturgeon) with an OSRS-like ladder: Cooking 1/5/12/20/25/35/45/60/75/85, heals 30/40/50/60/70/90/110/140/180/220, xp 280 to 760. Old cooked fish is now cooked roach. Protocol 156.
+
 ## 0.35.0 (21.10.2026)
 
 Network protocol 155: clients and servers of 0.34.0 do not talk to this one. Unedited ground that 0.34.0 cut flat at 180 m now rises (peaks about 480 m, about 1.5 km in the high ranges). Dug and built voxels stay where they were.

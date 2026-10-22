@@ -28,7 +28,19 @@ namespace Tomulo {
             }
             // The fish of Game/fishing.hpp; the last two catches are an old boot and a pearl.
             if (loot >= Tomulo::Terrain::FirstFishLoot && loot < Tomulo::Terrain::FirstFishLoot + Tomulo::Terrain::FishKinds - 2) {
-                return Tomulo::Terrain::CookedFishLoot;
+                const int kind = loot - Tomulo::Terrain::FirstFishLoot;
+                return kind == 0 ? Tomulo::Terrain::CookedFishLoot : Tomulo::Terrain::FirstCookedFishLoot + kind - 1;
+            }
+            return -1;
+        }
+
+        int fishKindOf(int loot) {
+            if (loot >= Tomulo::Terrain::FirstFishLoot && loot < Tomulo::Terrain::FirstFishLoot + Tomulo::Terrain::FishKinds - 2) {
+                return loot - Tomulo::Terrain::FirstFishLoot;
+            }
+            if (loot == Tomulo::Terrain::CookedFishLoot) return 0;
+            if (loot >= Tomulo::Terrain::FirstCookedFishLoot && loot < Tomulo::Terrain::FirstCookedFishLoot + Tomulo::Terrain::CookedFishKinds) {
+                return loot - Tomulo::Terrain::FirstCookedFishLoot + 1;
             }
             return -1;
         }
@@ -39,9 +51,11 @@ namespace Tomulo {
                 case Tomulo::Terrain::CookedBeefLoot: return 8.0f;
                 case Tomulo::Terrain::CookedDuckLoot: return 7.0f;
                 case Tomulo::Terrain::CookedFrogLegsLoot: return 4.0f;
-                case Tomulo::Terrain::CookedFishLoot: return 5.0f;
                 case Tomulo::Terrain::CookedMeatLoot: return 7.0f;
                 default: break;
+            }
+            if (fishKindOf(loot) >= 0 && cookedOf(loot) >= 0) {
+                return 5.0f;
             }
             if (Tomulo::Terrain::isMeatLoot(cookedOf(loot))) {
                 return 7.0f + 0.5f * static_cast<float>((loot - Tomulo::Terrain::FirstMeatLoot) / 2);
@@ -53,12 +67,11 @@ namespace Tomulo {
             switch (loot) {
                 // In health (a unit is 100 hit points as shown: Skills::hitpoints; a level 99 has 990). The first foods are the
                 // low rungs of the meat ladder (MeatLadder: 40 to 240): frog legs 15, chicken 20, duck 25, beef 30, the plain
-                // meat 35, a cooked fish 50.
+                // meat 35. The fish: FishLadder (30 to 220).
                 case Tomulo::Terrain::CookedChickenLoot: return 0.20f;
                 case Tomulo::Terrain::CookedBeefLoot: return 0.30f;
                 case Tomulo::Terrain::CookedDuckLoot: return 0.25f;
                 case Tomulo::Terrain::CookedFrogLegsLoot: return 0.15f;
-                case Tomulo::Terrain::CookedFishLoot: return 0.50f;
                 case Tomulo::Terrain::CookedMeatLoot: return 0.35f;
                 // A salve of herbs and wool: a good share back, without a fire.
                 case Tomulo::Herblore::PoulticeLoot: return 0.3f;
@@ -66,6 +79,9 @@ namespace Tomulo {
             }
             if (Tomulo::Terrain::isMeatLoot(loot) && (loot - Tomulo::Terrain::FirstMeatLoot) % 2 == 1) {
                 return static_cast<float>(MeatLadder[(loot - Tomulo::Terrain::FirstMeatLoot) / 2].heals) / 100.0f;
+            }
+            if (const int fish = fishKindOf(loot); fish >= 0 && cookedOf(loot) < 0) {
+                return static_cast<float>(FishLadder[fish].heals) / 100.0f;
             }
             return 0.0f;
         }
@@ -94,6 +110,9 @@ namespace Tomulo {
             if (Tomulo::Terrain::isMeatLoot(loot)) {
                 return MeatLadder[(loot - Tomulo::Terrain::FirstMeatLoot) / 2].cookLevel;
             }
+            if (const int fish = fishKindOf(loot); fish >= 0) {
+                return FishLadder[fish].cookLevel;
+            }
             return 1;
         }
 
@@ -101,15 +120,17 @@ namespace Tomulo {
             if (Tomulo::Terrain::isMeatLoot(loot)) {
                 return MeatLadder[(loot - Tomulo::Terrain::FirstMeatLoot) / 2].xp;
             }
+            if (const int fish = fishKindOf(loot); fish >= 0 && cookedOf(loot) >= 0) {
+                return FishLadder[fish].xp;
+            }
             // The first foods keep the xp they always gave (Skills::cookingXpFor of what they healed before: chicken and
-            // duck 120, beef and meat 160, frog legs 80, a fish 280).
+            // duck 120, beef and meat 160, frog legs 80; the fish by FishLadder).
             switch (cookedOf(loot)) {
                 case Tomulo::Terrain::CookedChickenLoot: return 120.0f;
                 case Tomulo::Terrain::CookedDuckLoot: return 120.0f;
                 case Tomulo::Terrain::CookedBeefLoot: return 160.0f;
                 case Tomulo::Terrain::CookedMeatLoot: return 160.0f;
                 case Tomulo::Terrain::CookedFrogLegsLoot: return 80.0f;
-                case Tomulo::Terrain::CookedFishLoot: return 280.0f;
                 default: return 0.0f;
             }
         }

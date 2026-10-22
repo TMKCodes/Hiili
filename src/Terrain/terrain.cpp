@@ -1945,7 +1945,7 @@ namespace Tomulo {
                                                     "copper helmet", "copper chestplate", "copper leggings", "copper boots",
                                                     "iron helmet", "iron chestplate", "iron leggings", "iron boots",
                                                     "gold helmet", "gold chestplate", "gold leggings", "gold boots", "bow", "arrow", "wooden shield", "iron shield",
-                                                    "campfire", "cooked chicken", "cooked beef", "cooked duck", "cooked frog legs", "cooked fish",
+                                                    "campfire", "cooked chicken", "cooked beef", "cooked duck", "cooked frog legs", "cooked roach",
                                                     "wool", "bone", "raw meat", "cooked meat", "unicorn horn",
                                                     "opal", "jade", "red topaz", "sapphire", "emerald", "ruby", "diamond", "amethyst", "obsidian", "sunstone",
                                                     "bronze bar", "steel bar", "silver bar", "mithril bar", "tungstenite bar", "astralite bar",
@@ -1991,7 +1991,8 @@ namespace Tomulo {
                                                     "wyrmhide coif", "wyrmhide body", "wyrmhide chaps", "wyrmhide boots", "stormstalker coif", "stormstalker body", "stormstalker chaps", "stormstalker boots",
                                                     "wool hood", "wool robe top", "wool robe bottom", "wool boots", "silverweave hood", "silverweave robe top", "silverweave robe bottom", "silverweave boots",
                                                     "sapphire-woven hood", "sapphire-woven robe top", "sapphire-woven robe bottom", "sapphire-woven boots",
-                                                    "voidweave hood", "voidweave robe top", "voidweave robe bottom", "voidweave boots", "starfall hood", "starfall robe top", "starfall robe bottom", "starfall boots"};
+                                                    "voidweave hood", "voidweave robe top", "voidweave robe bottom", "voidweave boots", "starfall hood", "starfall robe top", "starfall robe bottom", "starfall boots",
+                                                    "cooked carp", "cooked pike", "cooked perch", "cooked bream", "cooked trout", "cooked eel", "cooked catfish", "cooked golden carp", "cooked sturgeon"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

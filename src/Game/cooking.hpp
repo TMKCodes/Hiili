@@ -28,7 +28,8 @@ namespace Tomulo {
         // A fire to cook on: a campfire or a stove.
         bool isCampfire(const std::string& assetId);
         // The cooked loot (Terrain loot kind) a raw loot turns into on the fire, -1 for what does not cook. Every fish cooks
-        // into cooked fish; the old boot and the pearl do not.
+        // into its own cooked fish (the roach into CookedFishLoot, the rest from FirstCookedFishLoot); the old boot and the
+        // pearl do not.
         int cookedOf(int loot);
         // How long a raw loot takes on the fire (seconds), 0 for what does not cook.
         float cookSeconds(int loot);
@@ -90,7 +91,29 @@ namespace Tomulo {
         int meatTierFor(const char* beastName, int beastLevel);
         // Krikkenkakkelkookel's own.
         constexpr int KrikkenMeatTier = 24;
-        // The Cooking level a raw loot needs on the fire (1 for the first foods and fish).
+        // The fish (Game/fishing.hpp's catches, by kind) as OSRS's fish ladder from shrimp to sharks and manta rays: the
+        // Cooking level each needs, what one cooked heals (hit points as shown: Skills::hitpoints, OSRS's times ten, as the
+        // MeatLadder) and the Cooking xp. Commoner fish are low, the rare and legendary ones high.
+        struct FishTier {
+            int cookLevel = 1;
+            int heals = 30;
+            float xp = 280.0f;
+        };
+        inline constexpr FishTier FishLadder[10] = {
+            {1, 30, 280.0f}, // roach (shrimp)
+            {20, 60, 330.0f}, // carp (trout)
+            {35, 90, 400.0f}, // pike (pike-salmon)
+            {5, 40, 290.0f}, // perch (sardine)
+            {12, 50, 310.0f}, // bream (herring)
+            {25, 70, 350.0f}, // trout
+            {45, 110, 460.0f}, // eel (tuna-lobster)
+            {60, 140, 540.0f}, // catfish (swordfish-monkfish)
+            {75, 180, 640.0f}, // golden carp (shark)
+            {85, 220, 760.0f}, // sturgeon (manta ray)
+        };
+        // The fish kind (Fishing's Roach ...) of a raw or cooked fish loot, -1 for other loot.
+        int fishKindOf(int loot);
+        // The Cooking level a raw loot needs on the fire (1 for the first foods; the fish by FishLadder).
         int cookLevel(int loot);
         // The Cooking xp of cooking one raw loot.
         float cookXp(int loot);

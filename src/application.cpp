@@ -363,6 +363,15 @@ namespace Tomulo {
             case Tomulo::Terrain::CookedDuckLoot:
             case Tomulo::Terrain::CookedFrogLegsLoot: return CookedDrumstickModel;
             case Tomulo::Terrain::CookedBeefLoot: return CookedSteakModel;
+            case Tomulo::Terrain::FirstCookedFishLoot + 0:
+            case Tomulo::Terrain::FirstCookedFishLoot + 1:
+            case Tomulo::Terrain::FirstCookedFishLoot + 2:
+            case Tomulo::Terrain::FirstCookedFishLoot + 3:
+            case Tomulo::Terrain::FirstCookedFishLoot + 4:
+            case Tomulo::Terrain::FirstCookedFishLoot + 5:
+            case Tomulo::Terrain::FirstCookedFishLoot + 6:
+            case Tomulo::Terrain::FirstCookedFishLoot + 7:
+            case Tomulo::Terrain::FirstCookedFishLoot + 8:
             case Tomulo::Terrain::CookedFishLoot: return CookedFishModel;
             case Tomulo::Terrain::WoolLoot: return WoolModel;
             case Tomulo::Terrain::BoneLoot: return BoneModel;
