@@ -212,8 +212,7 @@ namespace {
                 if (Farming::isTreeSeed(grown.seed)) {
                     terrain.plantTree(entry.first, static_cast<uint8_t>(Farming::grows(grown.seed)), grown.groundMm, static_cast<double>(std::max<int64_t>(0, now - grown.grownAt)));
                 } else {
-                    terrain.plantHerb(Herblore::Plants::keyOf(Herblore::Plants::cellOf(grown.xMm), Herblore::Plants::cellOf(grown.zMm)), Farming::grows(grown.seed), grown.xMm,
-                                      grown.zMm, grown.groundMm);
+                    terrain.plantHerb(Herblore::Plants::plantedKeyOf(grown.xMm, grown.zMm), Farming::grows(grown.seed), grown.xMm, grown.zMm, grown.groundMm);
                 }
             }
             if (!world.farmSeeds().empty() || !world.farmGrown().empty()) {
@@ -5535,7 +5534,30 @@ namespace {
             message.potion = static_cast<uint8_t>(potion);
             send(player.peer, Net::encode(message), Net::ReliableChannel, true);
         }
-    }    // Picking a wild herb plant (Game/herbplants.hpp): the cell must have a plant now (the server's own field decides, as
+    }    namespace {
+        Net::FarmMessage::Entry seedEntry(const Farming::Seed& seed, int64_t now) {
+            Net::FarmMessage::Entry entry;
+            entry.what = Net::FarmMessage::Seed;
+            entry.seed = static_cast<uint8_t>(seed.seed);
+            entry.xMm = seed.xMm;
+            entry.zMm = seed.zMm;
+            entry.groundMm = seed.groundMm;
+            entry.waterLiters = static_cast<uint16_t>(std::clamp(std::lround(seed.water * 1000.0f), 0L, 65535L));
+            entry.seconds = seed.readyAt > 0 ? static_cast<uint32_t>(std::max<int64_t>(1, seed.readyAt - now)) : 0u;
+            return entry;
+        }
+        Net::FarmMessage::Entry grownEntry(const Farming::Grown& grown, int64_t now) {
+            Net::FarmMessage::Entry entry;
+            entry.what = Farming::isTreeSeed(grown.seed) ? Net::FarmMessage::Tree : Net::FarmMessage::Herb;
+            entry.seed = static_cast<uint8_t>(grown.seed);
+            entry.xMm = grown.xMm;
+            entry.zMm = grown.zMm;
+            entry.groundMm = grown.groundMm;
+            entry.seconds = static_cast<uint32_t>(std::clamp<int64_t>(now - grown.grownAt, 0, 0x7FFFFFFF));
+            return entry;
+        }
+    }
+    // Picking a wild herb plant (Game/herbplants.hpp): the cell must have a plant now (the server's own field decides, as
     // the client's did), not picked already, within reach, not in someone else's parcel, and the herb must fit in the bag.
     void Server::handleHerbPick(Player& player, const Net::HerbPickMessage& request) {
         Herblore::Plants::Plant plant;
@@ -5569,13 +5591,39 @@ namespace {
         player.lastHerbPick = now;
         player.inventory.loot[static_cast<size_t>(Herblore::herbLoot(plant.herb))] += 1;
         world.setInventory(player.name, player.inventory);
-        world.pickHerb(key, static_cast<int64_t>(std::time(nullptr)) + Herblore::Plants::RegrowSeconds);
+        // A herb grown from a seed is picked Farming::HerbHarvests times in all; the last pick takes it (its spot is plain
+        // soil again), the others leave it to grow back as a wild one does.
+        bool gone = false;
+        if (const Terrain::Field::PlantedHerb* planted = Herblore::Plants::isPlantedCell(request.cellX) ? terrain.plantedHerb(key) : nullptr) {
+            const uint64_t grownKey = Terrain::Trees::keyOf(planted->xMm, planted->zMm);
+            auto found = world.farmGrown().find(grownKey);
+            if (found != world.farmGrown().end()) {
+                Farming::Grown grown = found->second;
+                grown.harvestsLeft -= 1;
+                if (grown.harvestsLeft <= 0) {
+                    gone = true;
+                    Net::FarmMessage::Entry entry = grownEntry(grown, static_cast<int64_t>(std::time(nullptr)));
+                    entry.what = Net::FarmMessage::Gone;
+                    world.removeGrown(grownKey);
+                    world.regrowHerb(key);
+                    terrain.unplantHerb(key);
+                    broadcastFarm(entry);
+                } else {
+                    world.putGrown(grownKey, grown);
+                }
+            }
+        }
+        if (!gone) {
+            world.pickHerb(key, static_cast<int64_t>(std::time(nullptr)) + Herblore::Plants::RegrowSeconds);
+        }
         sendInventory(player);
         grantXp(player, Skills::Herblore, Herblore::Plants::pickXp(plant.herb));
         // Now and then the plant's seed comes with it (Game/farming.hpp).
         dropSeed(player, Farming::herbSeed(plant.herb));
-        broadcastHerbPlant(request.cellX, request.cellZ, static_cast<uint32_t>(Herblore::Plants::RegrowSeconds));
-        std::cout << "[server] " << player.name << " picked " << Terrain::lootName(Herblore::herbLoot(plant.herb)) << " (" << Herblore::Plants::landName(plant.land)
+        if (!gone) {
+            broadcastHerbPlant(request.cellX, request.cellZ, static_cast<uint32_t>(Herblore::Plants::RegrowSeconds));
+        }
+        std::cout << "[server] " << player.name << " picked " << (gone ? "the last of " : "") << Terrain::lootName(Herblore::herbLoot(plant.herb)) << " (" << Herblore::Plants::landName(plant.land)
                   << ") at (" << spot.x << ", " << spot.z << ")" << std::endl;
     }
     // Farming (Game/farming.hpp). A seed goes into the bag with Farming::DropChance when a tree is felled with the axe or a
@@ -5603,33 +5651,9 @@ namespace {
         chat.text = text;
         send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
     }
-    namespace {
-        Net::FarmMessage::Entry seedEntry(const Farming::Seed& seed, int64_t now) {
-            Net::FarmMessage::Entry entry;
-            entry.what = Net::FarmMessage::Seed;
-            entry.seed = static_cast<uint8_t>(seed.seed);
-            entry.xMm = seed.xMm;
-            entry.zMm = seed.zMm;
-            entry.groundMm = seed.groundMm;
-            entry.waterLiters = static_cast<uint16_t>(std::clamp(std::lround(seed.water * 1000.0f), 0L, 65535L));
-            entry.seconds = seed.readyAt > 0 ? static_cast<uint32_t>(std::max<int64_t>(1, seed.readyAt - now)) : 0u;
-            return entry;
-        }
-        Net::FarmMessage::Entry grownEntry(const Farming::Grown& grown, int64_t now) {
-            Net::FarmMessage::Entry entry;
-            entry.what = Farming::isTreeSeed(grown.seed) ? Net::FarmMessage::Tree : Net::FarmMessage::Herb;
-            entry.seed = static_cast<uint8_t>(grown.seed);
-            entry.xMm = grown.xMm;
-            entry.zMm = grown.zMm;
-            entry.groundMm = grown.groundMm;
-            entry.seconds = static_cast<uint32_t>(std::clamp<int64_t>(now - grown.grownAt, 0, 0x7FFFFFFF));
-            return entry;
-        }
-    }
     // Planting a seed (Net::FarmPlantMessage): one in the bag, the Farming level it takes, soil at the top of the ground there
-    // (the server's own field), within reach, not in someone else's parcel, nothing placed on it, no other seed within
-    // Farming::SeedSpacing; a tree seed no tree within Farming::TreeSpacing, a herb seed a Herblore::Plants cell with no plant
-    // and no other herb seed in it (a cell has one plant at most).
+    // (the server's own field), within reach, not in someone else's parcel, nothing placed on it, and nothing else planted
+    // or growing on its spot (Farming::SpotSize); how many stand around it does not matter.
     void Server::handleFarmPlant(Player& player, const Net::FarmPlantMessage& request) {
         const int seed = Farming::seedOfItem(request.kind);
         if (seed < 0) {
@@ -5679,26 +5703,23 @@ namespace {
             reject(player, 0, Building::Result::Occupied);
             return;
         }
-        const int32_t cellX = Herblore::Plants::cellOf(request.xMm), cellZ = Herblore::Plants::cellOf(request.zMm);
+        // One plant to a spot (Farming::SpotSize, a voxel column), and no other limit: no other seed on it, no herb grown
+        // from a seed, no tree trunk.
+        const int32_t spotX = Farming::spotOf(request.xMm), spotZ = Farming::spotOf(request.zMm);
         for (const auto& entry : world.farmSeeds()) {
-            const Farming::Seed& other = entry.second;
-            const float apart = static_cast<float>(glm::distance(glm::dvec2(spot.x, spot.z), glm::dvec2(other.xMm * 0.001, other.zMm * 0.001)));
-            const bool sameCell = Farming::isHerbSeed(seed) && Farming::isHerbSeed(other.seed) && Herblore::Plants::cellOf(other.xMm) == cellX
-                                  && Herblore::Plants::cellOf(other.zMm) == cellZ;
-            if (apart < Farming::SeedSpacing || (Farming::isTreeSeed(seed) && Farming::isTreeSeed(other.seed) && apart < Farming::TreeSpacing) || sameCell) {
-                farmChat(player, sameCell ? "A herb seed is already planted near here" : "Another seed is planted too close");
+            if (Farming::spotOf(entry.second.xMm) == spotX && Farming::spotOf(entry.second.zMm) == spotZ) {
+                farmChat(player, "A seed is already planted on this spot");
                 reject(player, 0, Building::Result::Occupied);
                 return;
             }
         }
-        if (Farming::isTreeSeed(seed) && !Terrain::Trees::around(terrain, spot.x, spot.z, Farming::TreeSpacing).empty()) {
-            farmChat(player, "Too close to a tree to plant a tree here");
+        if (terrain.plantedHerb(Herblore::Plants::plantedKeyOf(request.xMm, request.zMm)) != nullptr) {
+            farmChat(player, "A herb already grows on this spot");
             reject(player, 0, Building::Result::Occupied);
             return;
         }
-        Herblore::Plants::Plant plant;
-        if (Farming::isHerbSeed(seed) && (Herblore::Plants::plantInCell(terrain, cellX, cellZ, plant) || terrain.plantedHerb(Herblore::Plants::keyOf(cellX, cellZ)) != nullptr)) {
-            farmChat(player, "A herb already grows near here");
+        if (!Terrain::Trees::around(terrain, spot.x, spot.z, Farming::SpotSize).empty()) {
+            farmChat(player, "A tree stands on this spot");
             reject(player, 0, Building::Result::Occupied);
             return;
         }
@@ -5807,19 +5828,17 @@ namespace {
             grown.groundMm = soil ? static_cast<int32_t>(std::lround(ground * 1000.0f)) : seed.groundMm;
             grown.grownAt = now;
             bool grew = soil;
-            const uint64_t cell = Herblore::Plants::keyOf(Herblore::Plants::cellOf(seed.xMm), Herblore::Plants::cellOf(seed.zMm));
-            Herblore::Plants::Plant plant;
-            if (grew && Farming::isHerbSeed(seed.seed)
-                && (Herblore::Plants::plantInCell(terrain, Herblore::Plants::keyX(cell), Herblore::Plants::keyZ(cell), plant) || terrain.plantedHerb(cell) != nullptr)) {
+            const uint64_t cell = Herblore::Plants::plantedKeyOf(seed.xMm, seed.zMm);
+            if (grew && Farming::isHerbSeed(seed.seed) && terrain.plantedHerb(cell) != nullptr) {
                 grew = false;
             }
-            if (grew && Farming::isTreeSeed(seed.seed) && !Terrain::Trees::around(terrain, seed.xMm * 0.001, seed.zMm * 0.001, 1.0f).empty()) {
+            if (grew && Farming::isTreeSeed(seed.seed) && !Terrain::Trees::around(terrain, seed.xMm * 0.001, seed.zMm * 0.001, Farming::SpotSize).empty()) {
                 grew = false;
             }
             Player* owner = ownerOf(seed.owner);
             if (!grew) {
                 std::cout << "[server] farm: a " << Farming::seedName(seed.seed) << " of " << seed.owner << " at (" << seed.xMm * 0.001 << ", " << seed.zMm * 0.001
-                          << ") could not grow: " << (!soil ? "no soil on top there any more" : Farming::isHerbSeed(seed.seed) ? "a herb grows in its cell" : "a tree stands within 1 m") << std::endl;
+                          << ") could not grow: " << (!soil ? "no soil on top there any more" : Farming::isHerbSeed(seed.seed) ? "a herb grows on its spot" : "a tree stands on its spot") << std::endl;
                 // Its ground was dug away, or something grows there now.
                 Net::FarmMessage::Entry gone = seedEntry(seed, now);
                 gone.what = Net::FarmMessage::Gone;

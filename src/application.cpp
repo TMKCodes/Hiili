@@ -5050,42 +5050,52 @@ namespace Tomulo {
         const int32_t x1 = Tomulo::Herblore::Plants::cellOf(static_cast<int32_t>((eye.x + HerbViewRadius) * 1000.0));
         const int32_t z0 = Tomulo::Herblore::Plants::cellOf(static_cast<int32_t>((eye.z - HerbViewRadius) * 1000.0));
         const int32_t z1 = Tomulo::Herblore::Plants::cellOf(static_cast<int32_t>((eye.z + HerbViewRadius) * 1000.0));
-        std::map<uint64_t, HerbPlantView> seen;
+        // The wild cells around, and the herbs grown from seeds (each in a cell of its own: Herblore::Plants::plantedKeyOf).
+        std::vector<std::pair<int32_t, int32_t>> cells;
         for (int32_t cz = z0; cz <= z1; cz++) {
             for (int32_t cx = x0; cx <= x1; cx++) {
-                Tomulo::Herblore::Plants::Plant plant;
-                if (!Tomulo::Herblore::Plants::plantInCell(terrain, cx, cz, plant)) {
-                    continue;
-                }
-                const uint64_t key = Tomulo::Herblore::Plants::keyOf(cx, cz);
-                const bool picked = herbPickedUntil.count(key) > 0;
-                const std::string model = HerbPlantModelPrefix + std::to_string(picked ? 99 : plant.herb);
-                auto old = herbPlants.find(key);
-                HerbPlantView view;
-                view.position = glm::dvec3(plant.xMm * 0.001, plant.ground, plant.zMm * 0.001);
-                view.herb = plant.herb;
-                view.picked = picked;
-                Tomulo::GameObject* object = old != herbPlants.end() ? scene->findById(old->second.id) : nullptr;
-                if (object == nullptr) {
-                    object = &scene->addObject("herb plant", nullptr, renderer->getAssets()->loadMaterial(PlayerMaterial));
-                    object->materialName = PlayerMaterial;
-                    object->solid = false;
-                    const float yaw = static_cast<float>(plant.hash % 360u);
-                    const float size = 1.1f + 0.35f * static_cast<float>((plant.hash >> 9) % 100u) / 100.0f;
-                    object->transform = Tomulo::Transform(view.position, glm::vec3(0.0f, yaw, 0.0f), glm::vec3(size));
-                    object->snap();
-                } else if (glm::distance(object->transform.position, view.position) > 0.01f) {
-                    // The ground under it was dug or filled: it stands on the ground as it is now.
-                    object->transform.position = view.position;
-                    object->snap();
-                }
-                if (object->modelName != model) {
-                    object->modelName = model;
-                    object->model = resolveModel(model);
-                }
-                view.id = object->id;
-                seen[key] = view;
+                cells.push_back({cx, cz});
             }
+        }
+        for (const auto& entry : terrain.getPlantedHerbs()) {
+            if (glm::distance(glm::dvec2(eye.x, eye.z), glm::dvec2(entry.second.xMm * 0.001, entry.second.zMm * 0.001)) <= HerbViewRadius) {
+                cells.push_back({Tomulo::Herblore::Plants::keyX(entry.first), Tomulo::Herblore::Plants::keyZ(entry.first)});
+            }
+        }
+        std::map<uint64_t, HerbPlantView> seen;
+        for (const auto& [cx, cz] : cells) {
+            Tomulo::Herblore::Plants::Plant plant;
+            if (!Tomulo::Herblore::Plants::plantInCell(terrain, cx, cz, plant)) {
+                continue;
+            }
+            const uint64_t key = Tomulo::Herblore::Plants::keyOf(cx, cz);
+            const bool picked = herbPickedUntil.count(key) > 0;
+            const std::string model = HerbPlantModelPrefix + std::to_string(picked ? 99 : plant.herb);
+            auto old = herbPlants.find(key);
+            HerbPlantView view;
+            view.position = glm::dvec3(plant.xMm * 0.001, plant.ground, plant.zMm * 0.001);
+            view.herb = plant.herb;
+            view.picked = picked;
+            Tomulo::GameObject* object = old != herbPlants.end() ? scene->findById(old->second.id) : nullptr;
+            if (object == nullptr) {
+                object = &scene->addObject("herb plant", nullptr, renderer->getAssets()->loadMaterial(PlayerMaterial));
+                object->materialName = PlayerMaterial;
+                object->solid = false;
+                const float yaw = static_cast<float>(plant.hash % 360u);
+                const float size = 1.1f + 0.35f * static_cast<float>((plant.hash >> 9) % 100u) / 100.0f;
+                object->transform = Tomulo::Transform(view.position, glm::vec3(0.0f, yaw, 0.0f), glm::vec3(size));
+                object->snap();
+            } else if (glm::distance(object->transform.position, view.position) > 0.01f) {
+                // The ground under it was dug or filled: it stands on the ground as it is now.
+                object->transform.position = view.position;
+                object->snap();
+            }
+            if (object->modelName != model) {
+                object->modelName = model;
+                object->model = resolveModel(model);
+            }
+            view.id = object->id;
+            seen[key] = view;
         }
         for (const auto& entry : herbPlants) {
             if (seen.count(entry.first) == 0) {
@@ -5296,12 +5306,20 @@ namespace Tomulo {
                     break;
                 case Tomulo::Net::FarmMessage::Herb:
                     removeFarmSeed(key);
-                    terrain.plantHerb(Tomulo::Herblore::Plants::keyOf(Tomulo::Herblore::Plants::cellOf(entry.xMm), Tomulo::Herblore::Plants::cellOf(entry.zMm)),
-                                      Tomulo::Farming::grows(entry.seed), entry.xMm, entry.zMm, entry.groundMm);
+                    terrain.plantHerb(Tomulo::Herblore::Plants::plantedKeyOf(entry.xMm, entry.zMm), Tomulo::Farming::grows(entry.seed), entry.xMm, entry.zMm, entry.groundMm);
                     herbPlantsDirty = true;
                     break;
                 default:
+                    // Gone: a seed that could not grow, or a herb grown from one picked for the last time (Farming::HerbHarvests).
                     removeFarmSeed(key);
+                    if (Tomulo::Farming::isHerbSeed(entry.seed)) {
+                        const uint64_t cell = Tomulo::Herblore::Plants::plantedKeyOf(entry.xMm, entry.zMm);
+                        if (terrain.plantedHerb(cell) != nullptr) {
+                            terrain.unplantHerb(cell);
+                            herbPickedUntil.erase(cell);
+                            herbPlantsDirty = true;
+                        }
+                    }
                     break;
             }
         }

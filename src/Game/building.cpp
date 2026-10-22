@@ -1792,10 +1792,16 @@ namespace Tomulo {
                     farmSeedMap[Tomulo::Terrain::Trees::keyOf(seed.xMm, seed.zMm)] = seed;
                 }
             } else if (keyword == "farm-grown") {
-                // farm-grown <seed> <x mm> <z mm> <ground mm> <unix seconds it grew>: what a seed grew into.
+                // farm-grown <seed> <x mm> <z mm> <ground mm> <unix seconds it grew> [<herb picks left>]: what a seed grew
+                // into (a line without the picks left, from before there was a limit, gets Farming::HerbHarvests).
                 Tomulo::Farming::Grown grown;
                 in >> grown.seed >> grown.xMm >> grown.zMm >> grown.groundMm >> grown.grownAt;
-                if (!in.fail() && grown.seed >= 0 && grown.seed < Tomulo::Farming::SeedKinds) {
+                const bool read = !in.fail();
+                if (!(in >> grown.harvestsLeft)) {
+                    grown.harvestsLeft = Tomulo::Farming::HerbHarvests;
+                }
+                grown.harvestsLeft = std::clamp(grown.harvestsLeft, 1, Tomulo::Farming::HerbHarvests);
+                if (read && grown.seed >= 0 && grown.seed < Tomulo::Farming::SeedKinds) {
                     farmGrownMap[Tomulo::Terrain::Trees::keyOf(grown.xMm, grown.zMm)] = grown;
                 }
             } else if (keyword == "loot") {
@@ -2363,7 +2369,7 @@ namespace Tomulo {
                 }
                 for (const auto& entry : farmGrownMap) {
                     const Tomulo::Farming::Grown& grown = entry.second;
-                    file << "farm-grown " << grown.seed << " " << grown.xMm << " " << grown.zMm << " " << grown.groundMm << " " << grown.grownAt << "\n";
+                    file << "farm-grown " << grown.seed << " " << grown.xMm << " " << grown.zMm << " " << grown.groundMm << " " << grown.grownAt << " " << grown.harvestsLeft << "\n";
                 }
             }
             return file.str();

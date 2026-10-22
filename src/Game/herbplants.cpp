@@ -152,7 +152,7 @@ namespace Tomulo {
                 if (roll >= density[static_cast<int>(land)]) {
                     return false;
                 }
-                // Which herb (guam, marrentill, tarromin, ranarr, snapdragon, sunpetal, heartroot, skyreed, emberleaf), in percent:
+                // Which herb (yarrow, chamomile, mugwort, comfrey, snapdragon, sunpetal, heartroot, skyreed, emberleaf), in percent:
                 // sunpetal in open grassland, heartroot by lakes and in forests, skyreed on the mountains, emberleaf on hot ground.
                 // Then hushbloom and windthistle in grassland, mirewort and barkmoss by lakes and in forests, springfern and granitecap
                 // on the mountains.
@@ -184,10 +184,10 @@ namespace Tomulo {
             }
 
             bool plantInCell(const Terrain::Field& field, int32_t cellX, int32_t cellZ, Plant& plant) {
-                if (wildInCell(field, cellX, cellZ, plant)) {
-                    return true;
+                if (!isPlantedCell(cellX)) {
+                    return wildInCell(field, cellX, cellZ, plant);
                 }
-                // Else a plant grown from a seed (Game/farming.hpp), standing on the ground as a wild one would.
+                // A plant grown from a seed (Game/farming.hpp), standing on the ground as a wild one would.
                 const Terrain::Field::PlantedHerb* planted = field.plantedHerb(keyOf(cellX, cellZ));
                 if (planted == nullptr || planted->herb < 0 || planted->herb >= HerbKinds) {
                     return false;

@@ -691,7 +691,7 @@ namespace Tomulo {
             addBox(vertices, indices, {0.0f, -0.02f, 0.0f}, {0.03f, 0.09f, 0.20f}, white, nullptr, spread, glm::vec3(0.55f, 0.42f, 0.28f));
             return;
         }
-        // Leaf colour and the colour of its flowers or berries: guam, marrentill, tarromin, ranarr, snapdragon, then (6 to 9)
+        // Leaf colour and the colour of its flowers or berries: yarrow, chamomile, mugwort, comfrey, snapdragon, then (6 to 9)
         // sunpetal, heartroot, skyreed, emberleaf.
         const glm::vec3 leaves[19] = {glm::vec3(0.36f, 0.62f, 0.22f), glm::vec3(0.26f, 0.52f, 0.30f), glm::vec3(0.46f, 0.56f, 0.20f),
                                      glm::vec3(0.20f, 0.46f, 0.18f), glm::vec3(0.30f, 0.58f, 0.26f), glm::vec3(0.50f, 0.66f, 0.24f),

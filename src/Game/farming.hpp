@@ -17,7 +17,10 @@ namespace Tomulo {
     // real time and then turns into what it is the seed of, using the systems that were already there: a tree seed becomes a
     // tree of its kind (Terrain::Field::plantTree; it comes up as a sapling and grows like a tree that came up after a fall,
     // Terrain::Trees::scaleForAge, and is chopped like any other), a herb seed a herb plant of its herb in that cell
-    // (Terrain::Field::plantHerb; Herblore::Plants::plantInCell finds it, it is picked and grows back like a wild one).
+    // (Terrain::Field::plantHerb, in its own spot: Herblore::Plants::plantedKeyOf; Herblore::Plants::plantInCell finds it). It is
+    // picked and grows back like a wild one, but only HerbHarvests times in all: the last pick takes the plant, and the spot
+    // is plain soil again (one seed, HerbHarvests herbs). Seeds go as close together as the player likes: one to a spot
+    // (SpotSize, a voxel column), no other limit.
     // Planting gives Farming xp (plantXp), and so does the seed growing up (growXp, to whoever planted it, online or not).
     // Each seed takes a Farming level to plant (levelNeeded): the trees the Woodcutting level that chops them, the herbs
     // the levels of OSRS's herb seeds. No rendering or networking code.
@@ -44,7 +47,7 @@ namespace Tomulo {
         }
         // The seed an item kind is, -1 for anything else.
         int seedOfItem(Terrain::ItemKind kind);
-        // "oak seed", "guam seed" ...
+        // "oak seed", "yarrow seed" ...
         const char* seedName(int seed);
 
         // The share of trees felled with the axe and herbs picked that drop their seed.
@@ -54,9 +57,13 @@ namespace Tomulo {
         // Water a seed wants before it grows (cubic meters), and how far (meters, along the ground) from it a pour counts.
         constexpr float WaterNeeded = 0.2f;
         constexpr float WaterReach = 1.5f;
-        // How near (meters) another seed may be planted, and a tree seed to a tree trunk.
-        constexpr float SeedSpacing = 1.0f;
-        constexpr float TreeSpacing = 2.5f;
+        // One plant to a spot: a square of SpotSize meters (a voxel column). A seed may be planted on any spot with no other
+        // seed, no herb grown from one and no tree trunk on it, however many stand around it.
+        constexpr float SpotSize = Terrain::VoxelSize;
+        constexpr int32_t SpotMm = 500;
+        constexpr int32_t spotOf(int32_t mm) { return mm >= 0 ? mm / SpotMm : -((-mm + SpotMm - 1) / SpotMm); }
+        // How many times a herb grown from a seed is picked before it is gone.
+        constexpr int HerbHarvests = 3;
         // Real seconds a watered seed takes to grow: a herb 2 minutes, a common tree 4, a rare one (mahogany and up) 6.
         int64_t growSeconds(int seed);
         int levelNeeded(int seed);
@@ -87,6 +94,9 @@ namespace Tomulo {
             int32_t groundMm = 0;
             // Unix time it grew.
             int64_t grownAt = 0;
+            // A herb: the picks it has left (HerbHarvests when it grows; saved last on its "farm-grown" line, a line from
+            // before without it gets HerbHarvests). A tree: unused.
+            int harvestsLeft = HerbHarvests;
         };
         // The top of the ground at a spot (millimeters): true when it is soil (dug down a little is fine), the height of the
         // ground drawn there in ground (meters).

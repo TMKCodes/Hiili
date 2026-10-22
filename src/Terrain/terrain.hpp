@@ -319,7 +319,7 @@ namespace Tomulo {
         // iron (45). Then a campfire (46) and what is cooked on one (Game/cooking.hpp): chicken, beef, duck, frog legs and
         // fish (47 to 51). Then what the animals of the hotspots drop (Game/chickens.hpp): wool (52, a sheep's), a bone (53,
         // a wolf's), raw meat (54: sheep, wolves, horses, unicorns and pigs), that meat cooked (55) and a unicorn's horn (56).
-        // Then Herblore's (Game/herblore.hpp): five herbs (121 to 125: guam, marrentill, tarromin, ranarr, snapdragon), the
+        // Then Herblore's (Game/herblore.hpp): five herbs (121 to 125: yarrow, chamomile, mugwort, comfrey, snapdragon), the
         // vial (126), five potions (127 to 131: attack, swimming, strength, defence, fire resistance) and the herbal
         // poultice (132). Then Farming's seeds (Game/farming.hpp): a tree seed for each kind of tree (133 to 142, by
         // Trees::Kind) and a herb seed for each herb (143 to 147). Their item kinds are the ones from SeedItemBase (after

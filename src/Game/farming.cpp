@@ -46,14 +46,15 @@ namespace Tomulo {
                 // The level that chops the tree (pine and birch 1, oak 15, ... giant cedar 90).
                 return Terrain::Trees::levelNeeded(static_cast<uint8_t>(seed));
             }
-            // OSRS's herb seeds: guam 9, marrentill 14, tarromin 19, ranarr 32, snapdragon 62; here the first is free.
+            // OSRS's herb seeds (guam 9, marrentill 14, tarromin 19, ranarr 32, snapdragon 62) for yarrow, chamomile, mugwort,
+            // comfrey and snapdragon; here the first is free.
             constexpr int levels[HerbSeeds] = {1, 5, 12, 30, 45, 15, 30, 40, 22, 8, 20, 14, 36, 28, 12, 60, 70, 50, 85};
             return isHerbSeed(seed) ? levels[seed - TreeSeeds] : 1;
         }
 
         // The xp: OSRS gives a little for planting and most for checking the grown tree (oak 467 xp to magic 13,768), here a
         // fifteenth of that or so, the trees and herbs here growing in minutes instead of hours. By Trees::Kind: oak, pine,
-        // birch, maple, cherry, willow, mahogany, yew, aetherwood, giant cedar; then guam, marrentill, tarromin, ranarr, snapdragon.
+        // birch, maple, cherry, willow, mahogany, yew, aetherwood, giant cedar; then yarrow, chamomile, mugwort, comfrey, snapdragon.
         float plantXp(int seed) {
             constexpr float xp[SeedKinds] = {14.0f, 8.0f, 8.0f, 25.0f, 20.0f, 18.0f, 30.0f, 40.0f, 60.0f, 80.0f, 8.0f, 10.0f, 12.0f, 18.0f, 25.0f, 14.0f, 18.0f, 22.0f, 16.0f, 10.0f, 15.0f, 12.0f, 20.0f, 17.0f, 11.0f, 40.0f, 50.0f, 34.0f, 65.0f};
             return seed >= 0 && seed < SeedKinds ? xp[seed] : 0.0f;

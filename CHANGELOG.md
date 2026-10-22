@@ -1,5 +1,7 @@
 # Changelog
 
+## Farming: a herb grown from a seed is picked 3 times, then it is gone and its spot is plain soil (one seed, 3 herbs; herbs already grown keep 3 picks). Seeds may be planted as close as you like, one to a 0.5 m spot (no more 1 m between seeds, 2.5 m between tree seeds or a tree, or one herb per 7 m wild-herb cell). The herbs named after RuneScape's made-up plants are real herbs now: guam -> yarrow, marrentill -> chamomile, tarromin -> mugwort, ranarr -> comfrey (seeds too; same items, saves unchanged). Protocol 157.
+
 ## First person, refined: the arms run on off the edge of the screen (no cut-off end at any FOV or pose), a bigger closed fist the held handle passes through (held items now follow the arm exactly at every FOV), and the raised shield is brought toward the view with its grip in the fist instead of shrinking.
 
 ## First person: held items sit in the closed right fist (grip through the fist, handles square to the forearm, blades and heads forward and up; per-weapon grip points), the left arm is shown too (bare at ease, or carrying the shield strapped on the forearm, raised with Q in front of the view, easing between), and the hands look the same from FOV 70 to 120.

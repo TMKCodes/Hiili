@@ -16,7 +16,7 @@ namespace Tomulo {
         // The first five, then this game's own four (their loot numbers after the seeds: Terrain::FirstLaterHerbLoot), then six
         // more (Terrain::FirstThirdHerbLoot).
         enum Herb : int {
-            Guam = 0, Marrentill, Tarromin, Ranarr, Snapdragon, Sunpetal, Heartroot, Skyreed, Emberleaf,
+            Yarrow = 0, Chamomile, Mugwort, Comfrey, Snapdragon, Sunpetal, Heartroot, Skyreed, Emberleaf,
             Hushbloom, Springfern, Windthistle, Granitecap, Mirewort, Barkmoss,
             // Rare, for the high levels (Terrain::FirstFourthHerbLoot).
             Frostlotus, Cinderheart, Duskvine, Glimmercap
@@ -123,14 +123,14 @@ namespace Tomulo {
         // The herb each potion is made of (and the second herb of a combination, -1 for none), the Herbalism level it takes
         // and the xp it gives.
         constexpr int herbOf(int potion) {
-            constexpr int herbs[PotionKinds] = {Guam, Marrentill, Tarromin, Ranarr, Snapdragon, Sunpetal, Heartroot, Emberleaf, Skyreed,
-                                                Hushbloom, Springfern, Windthistle, Granitecap, Mirewort, Barkmoss, Sunpetal, Guam, Emberleaf, Marrentill,
+            constexpr int herbs[PotionKinds] = {Yarrow, Chamomile, Mugwort, Comfrey, Snapdragon, Sunpetal, Heartroot, Emberleaf, Skyreed,
+                                                Hushbloom, Springfern, Windthistle, Granitecap, Mirewort, Barkmoss, Sunpetal, Yarrow, Emberleaf, Chamomile,
                                                 Frostlotus, Duskvine, Glimmercap, Duskvine, Glimmercap, Frostlotus, Cinderheart, Frostlotus, Cinderheart, Frostlotus};
             return herbs[potion];
         }
         constexpr int secondHerbOf(int potion) {
-            constexpr int second[Terrain::FourthPotionKinds] = {Sunpetal, Heartroot, Granitecap, Hushbloom, Springfern, Windthistle, Ranarr, Duskvine, Glimmercap, Mirewort};
-            return potion == GreaterHealingPotion ? Heartroot : potion == BattleBrew ? Ranarr : potion == HuntersDraught ? Windthistle : potion == DeepwaterDraught ? Mirewort
+            constexpr int second[Terrain::FourthPotionKinds] = {Sunpetal, Heartroot, Granitecap, Hushbloom, Springfern, Windthistle, Comfrey, Duskvine, Glimmercap, Mirewort};
+            return potion == GreaterHealingPotion ? Heartroot : potion == BattleBrew ? Comfrey : potion == HuntersDraught ? Windthistle : potion == DeepwaterDraught ? Mirewort
                    : potion >= ThirdPotionEnd && potion < PotionKinds ? second[potion - ThirdPotionEnd] : -1;
         }
         constexpr int level(int potion) {
