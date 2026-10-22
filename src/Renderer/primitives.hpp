@@ -34,8 +34,8 @@ namespace Tomulo {
             enum PlayerPart { PlayerHead = 0, PlayerTorso = 1, PlayerArm = 2, PlayerLeg = 3 };
             // One body part of a player with this look (textures/player_base.png tinted with its colours).
             static void playerPart(PlayerPart part, const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
-            // The arm seen in first person: the player's arm (origin at the shoulder, hanging down 0.64), mostly sleeve with
-            // the hand at the end, so the sleeve shows in the corner of the view too.
+            // The arm seen in first person: the player's arm (origin at the shoulder, hanging down 0.655 to the end of the
+            // fist, its middle at 0.58), mostly sleeve, which runs on far past the shoulder so its end never shows.
             static void firstPersonArm(const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Unit sphere seen from the inside (the sky): UVs are equirectangular for textures/sky.png
             // (u = azimuth from +X towards +Z, v from the zenith down), no normals so it is unlit.

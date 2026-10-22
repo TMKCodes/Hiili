@@ -1,5 +1,7 @@
 # Changelog
 
+## First person, refined: the arms run on off the edge of the screen (no cut-off end at any FOV or pose), a bigger closed fist the held handle passes through (held items now follow the arm exactly at every FOV), and the raised shield is brought toward the view with its grip in the fist instead of shrinking.
+
 ## First person: held items sit in the closed right fist (grip through the fist, handles square to the forearm, blades and heads forward and up; per-weapon grip points), the left arm is shown too (bare at ease, or carrying the shield strapped on the forearm, raised with Q in front of the view, easing between), and the hands look the same from FOV 70 to 120.
 
 ## Fish rebalance: each fish cooks into its own food (cooked roach, carp, pike, perch, bream, trout, eel, catfish, golden carp, sturgeon) with an OSRS-like ladder: Cooking 1/5/12/20/25/35/45/60/75/85, heals 30/40/50/60/70/90/110/140/180/220, xp 280 to 760. Old cooked fish is now cooked roach. Protocol 156.

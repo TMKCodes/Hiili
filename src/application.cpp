@@ -10381,9 +10381,12 @@ namespace Tomulo {
         arm->transform = Tomulo::Transform(view * spread(shoulder + lift), eulerYXZ(view * armAxes), glm::vec3(armScale * wide));
         arm->snap();
         arm->visible = true;
-        // The middle of the closed fist: the arm's hand is a block at its end (Primitives::firstPersonArm: 0.575 of the
+        // What the hand holds is moved and grown with the arm about its shoulder (spread moves only the shoulder, the arm
+        // model is grown by wide from there), so the grip stays in the fist at every field of view.
+        auto onArm = [&](const glm::vec3& at) { return spread(shoulder + lift) + (at - shoulder - lift) * wide; };
+        // The middle of the closed fist: the arm's hand is a block at its end (Primitives::firstPersonArm: its middle 0.58 of the
         // 0.64 down the arm), and what is held goes through it, not in front of its knuckles.
-        const glm::vec3 fist = hand - along * (0.065f * armScale);
+        const glm::vec3 fist = hand - along * (0.06f * armScale);
         // A handle gripped in the fist runs across it, square to the forearm, rising from the thumb side; the wrist tips
         // it forward by `lean` degrees (toward the forearm's own line). At rest (the swing turns it with the arm).
         const glm::vec3 restUp = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) - reach * reach.y);
@@ -10400,7 +10403,7 @@ namespace Tomulo {
             const float r = shielded ? handShieldRaise : 0.0f;
             const glm::vec3 leftBob(bob.x, 0.004f * std::sin(phase + 1.3f) * (1.0f - handWalk) - 0.012f * handWalk * std::fabs(std::cos(phase)), -0.009f * handWalk * std::cos(phase));
             const glm::vec3 restLeft = shielded ? glm::vec3(0.33f, -0.235f, -0.215f) : glm::vec3(0.35f, -0.19f, -0.205f);
-            const glm::vec3 leftHand = glm::mix(restLeft, glm::vec3(0.37f, -0.13f, -0.12f), r) + leftBob;
+            const glm::vec3 leftHand = glm::mix(restLeft, glm::vec3(0.29f, -0.045f, -0.1f), r) + leftBob;
             const glm::vec3 leftReach = glm::normalize(glm::mix(shielded ? glm::vec3(0.66f, 0.2f, 0.62f) : glm::vec3(0.6f, 0.3f, 0.5f), glm::vec3(0.42f, 0.55f, 0.5f), r));
             const glm::vec3 leftShoulder = leftHand - leftReach * (0.64f * armScale);
             const glm::vec3 leftY = -leftReach;
@@ -10429,18 +10432,19 @@ namespace Tomulo {
                 // The shield's face is its model's +x, its top +y. Strapped: the face out to the left and forward, the top
                 // along the forearm toward the fist, on the outside of the forearm. Raised: face forward, upright, turned a
                 // little toward the middle of the view, the fist behind its middle.
-                const glm::vec3 leftFist = leftHand - leftReach * (0.065f * armScale);
+                const glm::vec3 leftFist = leftHand - leftReach * (0.06f * armScale);
                 const glm::vec3 strapFace = glm::normalize(glm::vec3(0.55f, 0.15f, -1.0f));
                 const glm::vec3 raiseFace = glm::normalize(glm::vec3(1.0f, 0.0f, 0.26f));
                 const glm::vec3 face = glm::normalize(glm::mix(strapFace, raiseFace, r));
                 const glm::vec3 topWant = glm::mix(leftReach, glm::vec3(0.0f, 1.0f, 0.0f), r);
                 const glm::vec3 top = glm::normalize(topWant - face * glm::dot(topWant, face));
                 const glm::mat3 shieldAxes(face, top, glm::cross(face, top));
-                const float shieldScale = glm::mix(0.4f, 0.5f, r);
+                const float shieldScale = glm::mix(0.5f, 0.56f, r);
                 const glm::vec3 strapAt = leftShoulder + leftReach * (0.4f * armScale) + face * 0.022f;
-                const glm::vec3 raiseAt = leftFist + face * 0.03f;
+                // Raised: its grip (the model's origin, behind the face) in the fist.
+                const glm::vec3 raiseAt = leftFist;
                 const glm::vec3 at = glm::mix(strapAt, raiseAt, r);
-                raised->transform = Tomulo::Transform(view * spread(at), eulerYXZ(view * shieldAxes), glm::vec3(shieldScale * wide));
+                raised->transform = Tomulo::Transform(view * (spread(leftShoulder) + (at - leftShoulder) * wide), eulerYXZ(view * shieldAxes), glm::vec3(shieldScale * wide));
                 raised->snap();
                 raised->visible = true;
             }
@@ -10502,7 +10506,7 @@ namespace Tomulo {
             itemCenter = gripPoint + itemTurn * (-grip * scale);
             if (bucket) {
                 // The hand is drawn over the scene from the eye: the stream starts where the rim shows.
-                bucketLip = bucketRimLow(camera->getPosition() + glm::dvec3(view * spread(itemCenter)), glm::mat4(view * itemTurn) * glm::scale(glm::mat4(1.0f), glm::vec3(scale * wide)));
+                bucketLip = bucketRimLow(camera->getPosition() + glm::dvec3(view * onArm(itemCenter)), glm::mat4(view * itemTurn) * glm::scale(glm::mat4(1.0f), glm::vec3(scale * wide)));
                 bucketLipValid = true;
             }
         } else if (bow) {
@@ -10546,7 +10550,7 @@ namespace Tomulo {
             itemTurn = rotation(lift, glm::vec3(0.0f, 0.0f, 1.0f)) * turn * glm::mat3(glm::cross(y, z), y, z);
             itemCenter = fist + itemTurn * (-glm::vec3(0.0f, -0.07f, 0.0f) * scale);
             // The hand is drawn over the scene from the eye: the line starts where the tip shows.
-            rodTip = camera->getPosition() + glm::dvec3(view * (spread(itemCenter) + itemTurn * (glm::vec3(0.0f, 0.42f, 0.0f) * scale * wide)));
+            rodTip = camera->getPosition() + glm::dvec3(view * (onArm(itemCenter) + itemTurn * (glm::vec3(0.0f, 0.42f, 0.0f) * scale * wide)));
             rodTipValid = true;
         } else if (kind == Tomulo::Items::Kind::Staff) {
             // Upright in the fist, leaning forward and a little toward the middle of the view, the gem at its head in sight
@@ -10578,7 +10582,7 @@ namespace Tomulo {
                 item->materialName = material;
                 item->material = renderer->getAssets()->loadMaterial(material);
             }
-            item->transform = Tomulo::Transform(view * spread(itemCenter), eulerYXZ(view * itemTurn), size * wide);
+            item->transform = Tomulo::Transform(view * onArm(itemCenter), eulerYXZ(view * itemTurn), size * wide);
             item->snap();
             item->visible = true;
         }
