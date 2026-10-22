@@ -430,8 +430,12 @@ namespace Tomulo {
             // (updateHud) says what the hand holds when it is not a tool.
             uint32_t handArmId = 0;
             uint32_t handItemId = 0;
-            // The shield raised in first person.
+            // The shield in first person: strapped on the left forearm, or raised in front of the view.
             uint32_t handShieldId = 0;
+            // The left arm in first person (the same model as the right one, mirrored in place): bare and at ease, or
+            // carrying the shield; handShieldRaise eases between the two (0 strapped, 1 raised).
+            uint32_t handLeftArmId = 0;
+            float handShieldRaise = 0.0f;
             std::string handIconModel;
             std::string handIconMaterial;
             glm::vec3 handIconScale = glm::vec3(1.0f);

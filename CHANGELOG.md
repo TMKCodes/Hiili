@@ -1,5 +1,7 @@
 # Changelog
 
+## First person: held items sit in the closed right fist (grip through the fist, handles square to the forearm, blades and heads forward and up; per-weapon grip points), the left arm is shown too (bare at ease, or carrying the shield strapped on the forearm, raised with Q in front of the view, easing between), and the hands look the same from FOV 70 to 120.
+
 ## Fish rebalance: each fish cooks into its own food (cooked roach, carp, pike, perch, bream, trout, eel, catfish, golden carp, sturgeon) with an OSRS-like ladder: Cooking 1/5/12/20/25/35/45/60/75/85, heals 30/40/50/60/70/90/110/140/180/220, xp 280 to 760. Old cooked fish is now cooked roach. Protocol 156.
 
 ## 0.35.0 (21.10.2026)

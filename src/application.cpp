@@ -10261,9 +10261,13 @@ namespace Tomulo {
 
     void Application::updateHands(double frameSeconds) {
         const float deltaTime = static_cast<float>(std::min(frameSeconds, 0.1));
-        for (uint32_t* id : {&handArmId, &handItemId, &handShieldId}) {
+        for (uint32_t* id : {&handArmId, &handItemId, &handShieldId, &handLeftArmId}) {
             if (*id == 0 || scene->findById(*id) == nullptr) {
-                Tomulo::GameObject& added = scene->addObject(id == &handArmId ? "hud:hand arm" : id == &handShieldId ? "hud:hand shield" : "hud:hand item", nullptr, nullptr);
+                Tomulo::GameObject& added = scene->addObject(id == &handArmId          ? "hud:hand arm"
+                                                             : id == &handShieldId     ? "hud:hand shield"
+                                                             : id == &handLeftArmId    ? "hud:hand left arm"
+                                                                                       : "hud:hand item",
+                                                             nullptr, nullptr);
                 added.solid = false;
                 *id = added.id;
             }
@@ -10271,9 +10275,11 @@ namespace Tomulo {
         Tomulo::GameObject* arm = scene->findById(handArmId);
         Tomulo::GameObject* item = scene->findById(handItemId);
         Tomulo::GameObject* raised = scene->findById(handShieldId);
+        Tomulo::GameObject* leftArm = scene->findById(handLeftArmId);
         arm->visible = false;
         item->visible = false;
         raised->visible = false;
+        leftArm->visible = false;
         const Tomulo::GameObject* self = ownPlayerObject();
         if (self == nullptr || net == nullptr || cameraMode != CameraMode::FirstPerson || inventoryOpen || tradeOpen || menuOpen || craftOpen || storageOpen) {
             if (self != nullptr) {
@@ -10351,9 +10357,10 @@ namespace Tomulo {
         const glm::vec3 right = camera->getRight();
         const glm::vec3 up = glm::normalize(glm::cross(right, front));
         const glm::mat3 view(front, up, right);
-        // A field of view wider than 100 degrees would shrink the hands and push them into the middle of the screen: there
-        // they are moved out (up, down and sideways, not forward) and grown by as much, so they look as at 100.
-        const float wide = std::max(1.0f, std::tan(glm::radians(camera->getFov()) * 0.5f) / std::tan(glm::radians(50.0f)));
+        // The hands look as at a field of view of 100 degrees at any other: wider would shrink them and push them into the
+        // middle of the screen, narrower (down to about 75) blow them up past its edges (the left one out of sight), so they
+        // are moved out or in (up, down and sideways, not forward) and grown or shrunk by as much.
+        const float wide = std::max(0.6f, std::tan(glm::radians(camera->getFov()) * 0.5f) / std::tan(glm::radians(50.0f)));
         auto spread = [wide](const glm::vec3& at) { return glm::vec3(at.x, at.y * wide, at.z * wide); };
 
         std::string lookCode = Tomulo::Appearance::code(Tomulo::Appearance::defaultLook(0));
@@ -10372,24 +10379,72 @@ namespace Tomulo {
             arm->material = renderer->getAssets()->loadMaterial(PlayerMaterial);
         }
         arm->transform = Tomulo::Transform(view * spread(shoulder + lift), eulerYXZ(view * armAxes), glm::vec3(armScale * wide));
-        // The shield up: in front of the left half of the view, its face forward, its edge in sight.
-        if (shieldUp && Tomulo::Combat::shieldKind(carried().shield) >= 0) {
-            const std::string model = "primitive:shield_" + std::to_string(Tomulo::Combat::shieldKind(carried().shield));
-            if (raised->modelName != model) {
-                raised->modelName = model;
-                raised->model = resolveModel(model);
-            }
-            if (raised->materialName != ItemsMaterial) {
-                raised->materialName = ItemsMaterial;
-                raised->material = renderer->getAssets()->loadMaterial(ItemsMaterial);
-            }
-            const glm::mat3 facing = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(14.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
-            raised->transform = Tomulo::Transform(view * spread(glm::vec3(0.4f, -0.1f, -0.2f) + bob), eulerYXZ(view * facing), glm::vec3(0.55f * wide));
-            raised->snap();
-            raised->visible = true;
-        }
         arm->snap();
         arm->visible = true;
+        // The middle of the closed fist: the arm's hand is a block at its end (Primitives::firstPersonArm: 0.575 of the
+        // 0.64 down the arm), and what is held goes through it, not in front of its knuckles.
+        const glm::vec3 fist = hand - along * (0.065f * armScale);
+        // A handle gripped in the fist runs across it, square to the forearm, rising from the thumb side; the wrist tips
+        // it forward by `lean` degrees (toward the forearm's own line). At rest (the swing turns it with the arm).
+        const glm::vec3 restUp = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) - reach * reach.y);
+        auto gripAxis = [&](float lean) { return glm::normalize(restUp * std::cos(glm::radians(lean)) + reach * std::sin(glm::radians(lean))); };
+
+        // The left arm: the right one mirrored across the view (z), low on the left. Bare, it hangs at ease at the edge of
+        // the view; with a shield it carries it strapped on the forearm, and raised (Q or the middle button) brings it up in
+        // front of the left half of the view, its face forward, the fist behind its middle.
+        {
+            const int shieldKind = Tomulo::Combat::shieldKind(carried().shield);
+            const bool shielded = shieldKind >= 0;
+            const float raiseTo = shielded && shieldUp ? 1.0f : 0.0f;
+            handShieldRaise += (raiseTo - handShieldRaise) * std::min(1.0f, deltaTime * 14.0f);
+            const float r = shielded ? handShieldRaise : 0.0f;
+            const glm::vec3 leftBob(bob.x, 0.004f * std::sin(phase + 1.3f) * (1.0f - handWalk) - 0.012f * handWalk * std::fabs(std::cos(phase)), -0.009f * handWalk * std::cos(phase));
+            const glm::vec3 restLeft = shielded ? glm::vec3(0.33f, -0.235f, -0.215f) : glm::vec3(0.35f, -0.19f, -0.205f);
+            const glm::vec3 leftHand = glm::mix(restLeft, glm::vec3(0.37f, -0.13f, -0.12f), r) + leftBob;
+            const glm::vec3 leftReach = glm::normalize(glm::mix(shielded ? glm::vec3(0.66f, 0.2f, 0.62f) : glm::vec3(0.6f, 0.3f, 0.5f), glm::vec3(0.42f, 0.55f, 0.5f), r));
+            const glm::vec3 leftShoulder = leftHand - leftReach * (0.64f * armScale);
+            const glm::vec3 leftY = -leftReach;
+            const glm::vec3 leftZ = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), leftY));
+            if (leftArm->modelName != armModel) {
+                leftArm->modelName = armModel;
+                leftArm->model = resolveModel(armModel);
+            }
+            if (leftArm->materialName != PlayerMaterial) {
+                leftArm->materialName = PlayerMaterial;
+                leftArm->material = renderer->getAssets()->loadMaterial(PlayerMaterial);
+            }
+            leftArm->transform = Tomulo::Transform(view * spread(leftShoulder), eulerYXZ(view * glm::mat3(glm::cross(leftY, leftZ), leftY, leftZ)), glm::vec3(armScale * wide));
+            leftArm->snap();
+            leftArm->visible = true;
+            if (shielded) {
+                const std::string model = "primitive:shield_" + std::to_string(shieldKind);
+                if (raised->modelName != model) {
+                    raised->modelName = model;
+                    raised->model = resolveModel(model);
+                }
+                if (raised->materialName != ItemsMaterial) {
+                    raised->materialName = ItemsMaterial;
+                    raised->material = renderer->getAssets()->loadMaterial(ItemsMaterial);
+                }
+                // The shield's face is its model's +x, its top +y. Strapped: the face out to the left and forward, the top
+                // along the forearm toward the fist, on the outside of the forearm. Raised: face forward, upright, turned a
+                // little toward the middle of the view, the fist behind its middle.
+                const glm::vec3 leftFist = leftHand - leftReach * (0.065f * armScale);
+                const glm::vec3 strapFace = glm::normalize(glm::vec3(0.55f, 0.15f, -1.0f));
+                const glm::vec3 raiseFace = glm::normalize(glm::vec3(1.0f, 0.0f, 0.26f));
+                const glm::vec3 face = glm::normalize(glm::mix(strapFace, raiseFace, r));
+                const glm::vec3 topWant = glm::mix(leftReach, glm::vec3(0.0f, 1.0f, 0.0f), r);
+                const glm::vec3 top = glm::normalize(topWant - face * glm::dot(topWant, face));
+                const glm::mat3 shieldAxes(face, top, glm::cross(face, top));
+                const float shieldScale = glm::mix(0.4f, 0.5f, r);
+                const glm::vec3 strapAt = leftShoulder + leftReach * (0.4f * armScale) + face * 0.022f;
+                const glm::vec3 raiseAt = leftFist + face * 0.03f;
+                const glm::vec3 at = glm::mix(strapAt, raiseAt, r);
+                raised->transform = Tomulo::Transform(view * spread(at), eulerYXZ(view * shieldAxes), glm::vec3(shieldScale * wide));
+                raised->snap();
+                raised->visible = true;
+            }
+        }
 
         std::string model, material;
         glm::vec3 size(1.0f);
@@ -10410,7 +10465,7 @@ namespace Tomulo {
             // Built from where its parts should point (view frame: x forward, y up, z right). The handle rises from the
             // hand forward, up and a little toward the middle of the view; the working end (pick, axe head, shovel blade)
             // points away into the scene, toward the crosshair.
-            const glm::vec3 handle = glm::normalize(glm::vec3(0.55f, 0.75f, -0.35f));
+            const glm::vec3 handle = gripAxis(42.0f);
             glm::mat3 pose(1.0f);
             if (bucket) {
                 // Hangs from the hand by its bail: the handle's grip (along the model's x) across the closed fist, square
@@ -10422,7 +10477,7 @@ namespace Tomulo {
             } else if (kind == Tomulo::Items::Kind::Shovel) {
                 // The model's blade is at its -y end, its flat face across z: blade up and forward from the hand, face
                 // turned back toward the eye.
-                const glm::vec3 y = -glm::normalize(glm::vec3(0.75f, 0.55f, -0.38f));
+                const glm::vec3 y = -gripAxis(55.0f);
                 const glm::vec3 back = glm::vec3(-1.0f, 0.35f, 0.3f);
                 const glm::vec3 z = glm::normalize(back - y * glm::dot(back, y));
                 pose = glm::mat3(glm::cross(y, z), y, z);
@@ -10434,9 +10489,16 @@ namespace Tomulo {
             }
             // The swing tips it a little more than the arm: back when raised, forward and down on the strike.
             itemTurn = turn * rotation((angle - rest) * 0.25f, glm::vec3(0.0f, 0.0f, 1.0f)) * pose;
-            const glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : 0.12f, 0.0f);
-            // The bucket's grip goes in the middle of the fist (the arm's hand ends at hand), the tools' at its end.
-            const glm::vec3 gripPoint = bucket ? hand - along * (0.065f * armScale) : hand;
+            // Where each model is held (its y): the wrapped grip of a blade, the lower handle of a pick or an axe, the top
+            // of a shovel's or a leveller's shaft (their working end is at -y), the bucket's bail.
+            float gripY = pickaxe ? -0.15f : 0.11f;
+            if (kind == Tomulo::Items::Kind::Sword) {
+                int type = 0, metal = 0;
+                Net::meleeOf(heldWeapon(), type, metal);
+                gripY = type == Tomulo::Combat::Dagger ? -0.06f : type == Tomulo::Combat::Spear ? -0.06f : type == Tomulo::Combat::Warhammer ? -0.11f : -0.08f;
+            }
+            const glm::vec3 grip(0.0f, bucket ? 0.15f : gripY, 0.0f);
+            const glm::vec3 gripPoint = fist;
             itemCenter = gripPoint + itemTurn * (-grip * scale);
             if (bucket) {
                 // The hand is drawn over the scene from the eye: the stream starts where the rim shows.
@@ -10454,7 +10516,8 @@ namespace Tomulo {
             const glm::vec3 lean = glm::vec3(0.0f, 1.0f, glm::mix(-0.35f, -0.2f, aimed));
             const glm::vec3 y = glm::normalize(lean - x * glm::dot(lean, x));
             itemTurn = glm::mat3(x, y, glm::cross(x, y));
-            itemCenter = hand;
+            // Its grip (the model's middle) in the fist.
+            itemCenter = fist;
         } else if (kind == Tomulo::Items::Kind::Chisel) {
             // Gripped by the handle in the fist, the blade (the model's -y end) up and forward, toward the middle of the
             // view; its flat face turned back toward the eye.
@@ -10467,7 +10530,7 @@ namespace Tomulo {
             const glm::vec3 z = glm::normalize(back - y * glm::dot(back, y));
             itemTurn = turn * glm::mat3(glm::cross(y, z), y, z);
             // The middle of the wooden handle (model y 0.08) in the fist.
-            itemCenter = hand + itemTurn * (-glm::vec3(0.0f, 0.08f, 0.0f) * scale);
+            itemCenter = fist + itemTurn * (-glm::vec3(0.0f, 0.08f, 0.0f) * scale);
         } else if (kind == Tomulo::Items::Kind::FishingRod) {
             // The cork handle in the fist, the rod reaching forward and up past the middle of the view; flicked forward
             // when cast.
@@ -10481,7 +10544,7 @@ namespace Tomulo {
             // Fighting a fish: raised as the line tightens, rocking gently while the reel turns.
             const float lift = fishState == 4 ? 18.0f * std::min(fightTension, 1.0f) + (fightReeling ? 2.5f * std::sin(reelPhase) : 0.0f) : 0.0f;
             itemTurn = rotation(lift, glm::vec3(0.0f, 0.0f, 1.0f)) * turn * glm::mat3(glm::cross(y, z), y, z);
-            itemCenter = hand + itemTurn * (-glm::vec3(0.0f, -0.07f, 0.0f) * scale);
+            itemCenter = fist + itemTurn * (-glm::vec3(0.0f, -0.07f, 0.0f) * scale);
             // The hand is drawn over the scene from the eye: the line starts where the tip shows.
             rodTip = camera->getPosition() + glm::dvec3(view * (spread(itemCenter) + itemTurn * (glm::vec3(0.0f, 0.42f, 0.0f) * scale * wide)));
             rodTipValid = true;
@@ -10492,17 +10555,19 @@ namespace Tomulo {
             material = ItemsMaterial;
             const float scale = 2.4f * armScale * 0.8f;
             size = glm::vec3(scale);
-            const glm::vec3 y = glm::normalize(glm::vec3(0.35f, 0.9f, -0.22f));
+            const glm::vec3 y = gripAxis(25.0f);
             const glm::vec3 back = glm::vec3(-1.0f, 0.0f, 0.2f);
             const glm::vec3 z = glm::normalize(back - y * glm::dot(back, y));
             itemTurn = turn * glm::mat3(glm::cross(y, z), y, z);
-            itemCenter = hand;
+            // Held by the wrapped middle of the shaft (model y 0), a little below it so more of the head shows.
+            itemCenter = fist + itemTurn * (glm::vec3(0.0f, 0.05f, 0.0f) * scale);
         } else if (!handIconModel.empty() && handIconModel != HandModel) {
             model = handIconModel;
             material = handIconMaterial;
             size = handIconScale * 0.11f;
             itemTurn = turn * rotation(-25.0f, glm::vec3(0.0f, 1.0f, 0.0f)) * rotation(10.0f, glm::vec3(1.0f, 0.0f, 0.0f));
-            itemCenter = hand + turn * glm::vec3(0.02f, 0.045f, -0.02f);
+            // Resting in the closed fist: its lower part in the hand, the rest above it (a block, food, a potion, a torch).
+            itemCenter = fist + turn * (restUp * (0.3f * size.y) + reach * 0.004f);
         }
         if (!model.empty()) {
             if (item->modelName != model) {
