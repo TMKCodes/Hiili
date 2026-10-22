@@ -678,6 +678,12 @@ namespace Tomulo {
         addBox(vertices, indices, {0.0f, 0.41f, 0.0f}, {0.055f, 0.025f, 0.055f}, MetalUV, nullptr, 0.06f, stone * 1.1f);
         addBox(vertices, indices, {0.0f, 0.43f, 0.0f}, {0.034f, 0.018f, 0.034f}, MetalUV, nullptr, 0.06f, stone * 1.2f);
         addBox(vertices, indices, {-0.016f, 0.41f, 0.03f}, {0.01f, 0.025f, 0.01f}, MetalUV, nullptr, 0.06f, glm::vec3(1.0f));
+        // Longer than a sword or a bow: the shaft drawn out above the wrap (the head with it) and a little below, the wrap
+        // where the hand holds it staying at model y 0.
+        for (Vertex& vertex : vertices) {
+            if (vertex.pos.y > 0.25f) vertex.pos.y += 0.3f;
+            else if (vertex.pos.y < -0.25f) vertex.pos.y -= 0.08f;
+        }
     }
     void Primitives::herb(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind) {
         vertices.clear();
@@ -1089,6 +1095,11 @@ namespace Tomulo {
                 addBox(vertices, indices, {0.0f, -0.005f, 0.0f}, {0.04f, 0.03f, 0.16f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
                 addBox(vertices, indices, {0.0f, 0.15f, 0.0f}, {0.06f, 0.28f, 0.022f}, MetalUV, nullptr, 0.1f, tint);
                 addBox(vertices, indices, {0.0f, 0.31f, 0.0f}, {0.035f, 0.04f, 0.018f}, MetalUV, nullptr, 0.1f, tint);
+                // A longer blade: its upper part and the point drawn out, the grip and guard where they were (the hand
+                // holds it by the grip, model y -0.08).
+                for (Vertex& vertex : vertices) {
+                    if (vertex.pos.y > 0.2f) vertex.pos.y += 0.09f;
+                }
                 break;
         }
     }
@@ -1178,6 +1189,10 @@ namespace Tomulo {
         if (draw > 0.0f) {
             // The arrow on the string, resting on the grip's side.
             addArrow(vertices, indices, nock + glm::vec3(0.37f, 0.0f, 0.018f), nock + glm::vec3(0.0f, 0.0f, 0.018f), 0.009f);
+        }
+        // Drawn bigger than built above (half again, about its grip at the origin): a longbow, not a stick, in the hand.
+        for (Vertex& vertex : vertices) {
+            vertex.pos *= 1.5f;
         }
     }
     void Primitives::arrow(bool icon, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int tier) {
