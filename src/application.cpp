@@ -2014,7 +2014,7 @@ namespace Tomulo {
             name += "  Lv " + std::to_string(Net::combatLevel(animal.species));
             // A tagged one (Game/breeding.hpp) by its name: "Bessie (cow)  Lv 2", "Calf of Bessie (young cow)".
             if (const Net::PetTagMessage* pet = animal.pet && net != nullptr ? net->petName(animal.id) : nullptr) {
-                name = pet->name + " (" + (animal.size < 1.0f ? "young " : "") + Tomulo::Chickens::speciesName(animal.species) + ")  Lv "
+                name = pet->name + " (" + (animal.size < 1.0f ? "young " : "") + Tomulo::Breeding::kindName(animal.species, animal.head) + ")  Lv "
                        + std::to_string(Net::combatLevel(animal.species));
             }
             const float full = Net::maxHealth(animal.species);
@@ -2477,19 +2477,24 @@ namespace Tomulo {
             // On an animal's back: the body faces the way the animal does (it turns on its own, World::ride), and the animal is drawn
             // under it.
             uint8_t mount = 0;
+            uint8_t mountHead = Tomulo::Breeding::NoHead;
             {
                 if (own) {
                     mount = net->ownMount();
+                    mountHead = net->ownMountHead();
                 } else {
                     auto ent = net->getEntities().find(entry.first);
-                    if (ent != net->getEntities().end()) mount = ent->second.mount;
+                    if (ent != net->getEntities().end()) {
+                        mount = ent->second.mount;
+                        mountHead = ent->second.mountHead;
+                    }
                 }
                 const Tomulo::World::Mount kind = Tomulo::World::mountOf(mount);
                 if (kind != Tomulo::World::Mount::None) {
                     const float from = root->previous.rotation.y;
                     const float diff = std::fmod(root->transform.rotation.y - from + 540.0f, 360.0f) - 180.0f;
                     yaw = from + diff * simulation->interpolationAlpha();
-                    riddenThisFrame.push_back({entry.first, Tomulo::Chickens::mountSpecies(kind), Tomulo::World::coatOf(mount), position, yaw});
+                    riddenThisFrame.push_back({entry.first, Tomulo::Chickens::mountSpecies(kind), Tomulo::World::coatOf(mount), position, yaw, mountHead});
                 }
                 if ((mount != 0) != (rig.ride > 0.5f)) {
                     // Getting on or off moves the body at once: no run to get there.

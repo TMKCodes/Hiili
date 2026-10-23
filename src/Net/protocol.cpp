@@ -414,7 +414,8 @@ namespace Tomulo {
             const uint8_t extras = (state.armour != 0 ? EntityState::HasArmour : 0) | (state.shield != 0 ? EntityState::HasShield : 0)
                                    | (state.mount != 0 ? EntityState::HasMount : 0) | (state.held != 0 ? EntityState::HasHeld : 0)
                                    | (tilted ? EntityState::HasTilt : 0) | (scaled ? EntityState::HasScale : 0)
-                                   | (state.jewellery != 0 ? EntityState::HasJewellery : 0);
+                                   | (state.jewellery != 0 ? EntityState::HasJewellery : 0)
+                                   | (state.mount != 0 && state.mountHead != 255 ? EntityState::HasMountHead : 0);
             w.u8(state.flags);
             w.u8(extras);
             if ((extras & EntityState::HasArmour) != 0) w.u32(state.armour);
@@ -422,6 +423,7 @@ namespace Tomulo {
             if ((extras & EntityState::HasMount) != 0) w.u8(state.mount);
             if ((extras & EntityState::HasHeld) != 0) w.var(state.held);
             if ((extras & EntityState::HasJewellery) != 0) w.u16(state.jewellery);
+            if ((extras & EntityState::HasMountHead) != 0) w.u8(state.mountHead);
             if ((state.flags & EntityState::Boat) != 0) w.u8(state.boatWood);
             auto angle = [&](float degrees) {
                 if (exact) {
@@ -447,6 +449,7 @@ namespace Tomulo {
             state.mount = (extras & EntityState::HasMount) != 0 ? r.u8() : 0;
             state.held = (extras & EntityState::HasHeld) != 0 ? static_cast<uint16_t>(r.var()) : 0;
             state.jewellery = (extras & EntityState::HasJewellery) != 0 ? r.u16() : 0;
+            state.mountHead = (extras & EntityState::HasMountHead) != 0 ? r.u8() : 255;
             state.boatWood = (state.flags & EntityState::Boat) != 0 ? r.u8() : 0;
             auto angle = [&]() {
                 return exact ? r.f32() : unpackAngle(r.u16());
@@ -503,6 +506,7 @@ namespace Tomulo {
                 w.u8(chicken.health);
                 if (chicken.pet) {
                     w.u8(chicken.growth);
+                    w.u8(chicken.head);
                 }
             }
             return w.data();
@@ -558,9 +562,10 @@ namespace Tomulo {
                 chicken.state = static_cast<uint8_t>(chicken.state & ~ChickenState::Tagged);
                 if (chicken.pet) {
                     chicken.growth = r.u8();
+                    chicken.head = r.u8();
                 }
                 const bool boss = chicken.species == Species::Krikkenkakkelkookel;
-                if (number >= ChickenIdBase || chicken.species >= Species::Count || chicken.state > (boss ? BossState::Last : (chicken.species == Species::Crow || chicken.species == Species::Eagle) ? ChickenState::Flying : ChickenState::Dead)) return false;
+                if (number >= ChickenIdBase || chicken.species >= Species::Count || (chicken.head != 255 && chicken.head >= Species::Count) || chicken.state > (boss ? BossState::Last : (chicken.species == Species::Crow || chicken.species == Species::Eagle) ? ChickenState::Flying : ChickenState::Dead)) return false;
                 message.chickens.push_back(chicken);
             }
             return finish(r);

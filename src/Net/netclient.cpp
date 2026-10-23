@@ -262,6 +262,7 @@ namespace Tomulo {
                         ownBoatState = boatOf(state);
                         ownPassengerState = (state.flags & Net::EntityState::Passenger) != 0;
                         ownMountState = state.mount;
+                        ownMountHeadState = state.mountHead;
                     }
                     auto it = entities.find(state.id);
                     if (it == entities.end()) {
@@ -291,6 +292,7 @@ namespace Tomulo {
                     it->second.boat = boatOf(state);
                     it->second.passenger = (state.flags & Net::EntityState::Passenger) != 0;
                     it->second.mount = state.mount;
+                    it->second.mountHead = state.mountHead;
                     it->second.armour = state.armour;
                     it->second.shield = state.shield;
                     it->second.jewellery = state.jewellery;

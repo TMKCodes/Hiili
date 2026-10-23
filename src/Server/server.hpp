@@ -745,6 +745,9 @@ namespace Tomulo {
             // kept in the world (syncPets), their deaths told and their breeding when a night ends (updatePets, every tick), a
             // chat line from Breeding, and xp for a player who may not be online (in the world file then).
             void handlePetTag(Player& player, const Net::PetTagMessage& request);
+            // "/follow [name]": the player's tagged animals near it (or the one called name) walk after it; "/stay": they stop
+            // there, which is their home from then on (Flock::lead, stay).
+            void handlePetCommand(Player& player, const std::string& command, const std::string& name);
             void updatePets(float deltaTime);
             void syncPets();
             void petChat(const Player& player, const std::string& text);

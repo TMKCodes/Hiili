@@ -41,10 +41,12 @@ namespace Tomulo {
     //                                                time: count u8, count x (id - ChickenIdBase var, species u8 (Species::Chicken ...), offset 3 x i16 (cm),
     //                                                yaw angle, state u8 (ChickenState::Walking ..., BossState for the boss; ChickenState::Tagged
     //                                                added for a tagged animal), health u8 (0 to 255 of its full health), and for a tagged one
-    //                                                growth u8 (0 newborn to 255 grown, Breeding::growth)).
+    //                                                growth u8 (0 newborn to 255 grown, Breeding::growth) and head u8 (a hybrid's father's
+    //                                                species, Breeding::NoHead for none)).
     //                                                body = flags u8 (EntityState::Crouched ...), extras u8 (EntityState::HasArmour ...: which of these follow),
     //                                                [armour u32 (Combat::packWorn)], [shield u8 (Combat::packShield)], [mount u8 (World::packMount: the animal
-    //                                                ridden and its coat)], [held var (as in Held)], boatWood u8 if flags has Boat, yaw, [pitch, roll], [scale vec3]
+    //                                                ridden and its coat)], [held var (as in Held)], [jewellery u16], [mount head u8 (a hybrid
+    //                                                mount's head, Breeding::Tag::head)], boatWood u8 if flags has Boat, yaw, [pitch, roll], [scale vec3]
     //                                                (the angles f32 for the own player, angle for the others). What is left out is 0 (scale 1).
     //                                                var = unsigned, 7 bits a byte, low bits first, the top bit set on all but the last;
     //                                                angle = u16, 65536 to the full turn
@@ -209,7 +211,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 159;
+        constexpr uint16_t ProtocolVersion = 160;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -425,6 +427,8 @@ namespace Tomulo {
             static constexpr uint8_t HasTilt = 1 << 4;
             static constexpr uint8_t HasScale = 1 << 5;
             static constexpr uint8_t HasJewellery = 1 << 6;
+            // The animal ridden is a hybrid (Game/breeding.hpp): mountHead follows.
+            static constexpr uint8_t HasMountHead = 1 << 7;
             uint32_t id = 0;
             // Players: sequence of the last input the server applied for this player (0 = none).
             uint32_t inputAck = 0;
@@ -440,8 +444,9 @@ namespace Tomulo {
             uint32_t armour = 0;
             // Players: the shield worn (Combat::packShield: its kind + 1, and ShieldRaised while it blocks).
             uint8_t shield = 0;
-            // Players: the animal ridden and its coat (World::packMount), 0 on foot.
+            // Players: the animal ridden and its coat (World::packMount), 0 on foot, and a hybrid's head (Breeding::Tag::head).
             uint8_t mount = 0;
+            uint8_t mountHead = 255;
             // Players rowing (Boat): the boat's kind of wood (Terrain::woodName).
             uint8_t boatWood = 0;
             // Players: what the hand shows (as in HeldMessage).
@@ -964,6 +969,8 @@ namespace Tomulo {
             // 255 grown).
             bool pet = false;
             uint8_t growth = 255;
+            // A tagged hybrid's father's kind, whose head and tail it has (Breeding::NoHead: none).
+            uint8_t head = 255;
         };
         // entities[0] is the receiver's own player, exact. The others' positions are within a centimeter, their angles
         // within 0.006 degrees, and inputAck, verticalSpeed and push are 0 (only the own player's are sent).

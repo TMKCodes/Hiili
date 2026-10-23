@@ -167,7 +167,7 @@ namespace Tomulo {
                 case Skills::Construction: return "Placing built wood pieces trains it. Nothing is gated.";
                 case Skills::Sculpting: return "Carving at a sculpting table trains it. Nothing is gated.";
                 case Skills::Sailing: return "Rowing a boat trains it. Nothing is gated.";
-                case Skills::Breeding: return "E with a wooden tag names an animal; pairs breed at dawn.";
+                case Skills::Breeding: return "E tags animals. Pairs breed at dawn; mixed ones: hybrids";
                 default: return "";
             }
         }

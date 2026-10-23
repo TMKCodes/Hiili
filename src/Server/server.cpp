@@ -8443,6 +8443,7 @@ namespace {
         state.jewellery = Jewellery::pack(player.inventory);
         if (player.riding) {
             state.mount = Tomulo::World::packMount(mountKind(player), Tomulo::Chickens::coatOf(player.mount.id));
+            state.mountHead = player.mount.tag.head;
         }
         if (player.boatWood >= 0) {
             state.flags |= Net::EntityState::Seated | Net::EntityState::Boat;
@@ -8744,8 +8745,17 @@ namespace {
         for (size_t i = 1; i < args.size(); i++) {
             rest += (rest.empty() ? "" : " ") + args[i];
         }
+        // Everyone's: leading tagged animals (serverpets.cpp).
+        if (command == "follow" || command == "stay") {
+            std::string name;
+            for (const std::string& word : args) {
+                name += (name.empty() ? "" : " ") + word;
+            }
+            handlePetCommand(player, command, name);
+            return;
+        }
         if (!player.admin) {
-            tellPlayer(player, "Unknown command /" + command + " (commands are for admins)");
+            tellPlayer(player, "Unknown command /" + command + " (commands are for admins; /follow [name] and /stay lead your tagged animals)");
             return;
         }
         if (command == "help") {

@@ -131,6 +131,8 @@ namespace Tomulo {
             // her now (her id, found again by her number when she is not about).
             Tomulo::Breeding::Tag tag;
             uint32_t follow = 0;
+            // The player leading it (Flock::lead; 0: nobody): it walks after them until they say stay, leave, or get away.
+            uint32_t leader = 0;
         };
         inline bool tagged(const Chicken& chicken) { return chicken.tag.pet != 0; }
 
@@ -463,6 +465,14 @@ namespace Tomulo {
                     Tomulo::Breeding::Pet father;
                 };
                 std::vector<Birth> breed(const std::function<int(const std::string&)>& levelOf, const std::function<bool(const std::string&)>& room);
+                // A player leads its tagged animals (owner: its name) to another place: the ones within LeadRadius of it (at), or
+                // only the one called name (any case, within WakeRadius), walk after it from now on. stay lets go of every one
+                // the player leads: each keeps near where it stands then (its new home). Both say how many. One whose leader
+                // is gone (left the game) or got farther than LeadLost away stays where it is too.
+                static constexpr float LeadRadius = 30.0f;
+                static constexpr float LeadLost = 60.0f;
+                int lead(uint32_t player, const std::string& owner, const glm::dvec3& at, const std::string& name);
+                int stay(uint32_t player);
                 // The solid boxes of the placed objects (the ones players bump into, World::collectColliders): the animals
                 // walk round them and fly over them. Looked up by grid square; rebuilt only when revision changes.
                 void setObstacles(const std::vector<Tomulo::World::Box>& boxes, uint64_t revision);
@@ -524,6 +534,11 @@ namespace Tomulo {
                 void restPets(const std::vector<Target>& players);
                 // A young tagged one near its mother: walks after her (true when that took its step).
                 bool followMother(Chicken& young, float deltaTime);
+                // A led one walks after its leader (true when that took its step).
+                bool followLeader(Chicken& chicken, float deltaTime, const std::vector<Target>& players);
+                // Walks a tagged one toward a spot it keeps up with: standing when within near of it, trotting, and running
+                // when it is far behind. False if it got nowhere.
+                bool keepUp(Chicken& chicken, const glm::dvec2& spot, float near, float deltaTime);
                 static Tomulo::Breeding::Pet petOf(const Chicken& chicken);
                 uint32_t idBase = 0;
                 uint32_t idMask = 0x3fffffffu;

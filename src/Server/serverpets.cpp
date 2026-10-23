@@ -92,7 +92,7 @@ namespace Tomulo {
             petChat(player, "A tag needs a name: letters, digits and spaces (/tag <name>)");
             return;
         }
-        const std::string species = Tomulo::Chickens::speciesName(animal->species);
+        const std::string species = Breeding::kindName(animal->species, animal->tag.head);
         const int needed = Breeding::levelFor(animal->species);
         if (needed <= 0 || animal->raid != 0) {
             petChat(player, "A " + species + " will not take a tag");
@@ -143,8 +143,30 @@ namespace Tomulo {
         for (auto& entry : players) {
             entry.second.petNamesSent.erase(animal->id);
         }
-        petChat(player, renaming ? "Your " + species + " is called " + name + " now" : "You tag the " + species + ": " + name + " is yours, and stays");
+        petChat(player, renaming ? "Your " + species + " is called " + name + " now" : "You tag the " + species + ": " + name + " is yours, and stays (/follow leads it, /stay leaves it)");
         std::cout << "[server] " << player.name << (renaming ? " renamed a " : " tagged a ") << species << " " << name << std::endl;
+    }
+
+    void Server::handlePetCommand(Player& player, const std::string& command, const std::string& name) {
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        if (self == nullptr) {
+            return;
+        }
+        if (command == "stay") {
+            const int stopped = flock.stay(player.id);
+            petChat(player, stopped == 0 ? "None of your animals is following you" : stopped == 1 ? "It stays here now" : std::to_string(stopped) + " of your animals stay here now");
+            if (stopped > 0) {
+                syncPets();
+            }
+            return;
+        }
+        const int led = flock.lead(player.id, player.name, self->transform.position, Breeding::cleanName(name));
+        if (led == 0) {
+            petChat(player, name.empty() ? "None of your tagged animals is within " + std::to_string(static_cast<int>(Tomulo::Chickens::Flock::LeadRadius)) + " m of you"
+                                          : "You have no tagged animal called " + name + " near you");
+            return;
+        }
+        petChat(player, (led == 1 ? std::string("It follows you") : std::to_string(led) + " of your animals follow you") + ": /stay where you want them to keep");
     }
 
     void Server::updatePets(float deltaTime) {
@@ -154,7 +176,7 @@ namespace Tomulo {
         for (const Breeding::Pet& lost : flock.takeLostPets()) {
             changed = true;
             if (const Player* owner = findPlayerByName(lost.tag.owner)) {
-                petChat(*owner, lost.tag.name + " the " + Tomulo::Chickens::speciesName(lost.species) + " has died");
+                petChat(*owner, lost.tag.name + " the " + Breeding::kindName(lost.species, lost.tag.head) + " has died");
             }
             std::cout << "[server] breeding: " << lost.tag.owner << "'s " << Tomulo::Chickens::speciesName(lost.species) << " " << lost.tag.name << " died" << std::endl;
         }
@@ -176,8 +198,12 @@ namespace Tomulo {
             };
             for (const Tomulo::Chickens::Flock::Birth& birth : flock.breed(levelOf, room)) {
                 changed = true;
-                const std::string species = Tomulo::Chickens::speciesName(birth.young.species);
-                const float xp = Breeding::breedXp(birth.young.species);
+                const bool hybrid = Breeding::hybrid(birth.young.tag);
+                // (A hybrid: "rabhant (rabbit with elephant head)".)
+                const std::string species = hybrid ? Breeding::kindName(birth.young.species, birth.young.tag.head) + " (" + Tomulo::Chickens::speciesName(birth.young.species)
+                                                         + " with " + Tomulo::Chickens::speciesName(birth.young.tag.head) + " head)"
+                                                   : std::string(Tomulo::Chickens::speciesName(birth.young.species));
+                const float xp = hybrid ? Breeding::hybridXp(birth.young.species, birth.young.tag.head) : Breeding::breedXp(birth.young.species);
                 grantXpByName(birth.mother.tag.owner, Skills::Breeding, xp);
                 if (birth.father.tag.owner != birth.mother.tag.owner) {
                     grantXpByName(birth.father.tag.owner, Skills::Breeding, xp);

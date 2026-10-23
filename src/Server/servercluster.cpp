@@ -246,6 +246,7 @@ namespace Tomulo {
         if (Tomulo::Chickens::tagged(chicken)) {
             shown.pet = true;
             shown.growth = static_cast<uint8_t>(std::lround(Tomulo::Breeding::growth(chicken.tag, flock.time()) * 255.0f));
+            shown.head = chicken.tag.head;
         }
         shown.id = chicken.id;
         shown.species = chicken.species;

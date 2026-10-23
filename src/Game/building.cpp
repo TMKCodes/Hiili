@@ -1474,7 +1474,7 @@ namespace Tomulo {
             for (auto a = now.begin(), b = pets.begin(); !changed && a != now.end(); ++a, ++b) {
                 const Tomulo::Breeding::Tag& x = a->second.tag;
                 const Tomulo::Breeding::Tag& y = b->second.tag;
-                changed = a->first != b->first || x.name != y.name || x.owner != y.owner || x.born != y.born || x.mother != y.mother || x.bredAt != y.bredAt;
+                changed = a->first != b->first || x.name != y.name || x.owner != y.owner || x.born != y.born || x.mother != y.mother || x.bredAt != y.bredAt || x.head != y.head;
             }
             pets.swap(now);
             dirty = dirty || changed;
@@ -1820,6 +1820,16 @@ namespace Tomulo {
                 if (read && pet.tag.pet != 0 && species >= 0 && species < 256 && !pet.tag.owner.empty()) {
                     pet.species = static_cast<uint8_t>(species);
                     pets[pet.tag.pet] = pet;
+                }
+            } else if (keyword == "pet-hybrid") {
+                // pet-hybrid <number> <head species>: the tagged animal of that number (its pet line came first) is a hybrid
+                // with that kind's head and tail.
+                uint64_t number = 0;
+                int head = -1;
+                in >> number >> head;
+                auto found = pets.find(number);
+                if (!in.fail() && found != pets.end() && head >= 0 && head < Tomulo::Breeding::NoHead) {
+                    found->second.tag.head = static_cast<uint8_t>(head);
                 }
             } else if (keyword == "farm-grown") {
                 // farm-grown <seed> <x mm> <z mm> <ground mm> <unix seconds it grew> [<herb picks left>]: what a seed grew
@@ -2406,6 +2416,9 @@ namespace Tomulo {
                     file << "pet " << pet.tag.pet << " " << static_cast<int>(pet.species) << " " << pet.position.x << " " << pet.position.y << " " << pet.position.z << " "
                          << pet.yaw << " " << pet.tag.home.x << " " << pet.tag.home.y << " " << pet.tag.born << " " << pet.tag.mother << " " << pet.tag.bredAt << " "
                          << pet.tag.owner << " " << pet.tag.name << "\n";
+                    if (Tomulo::Breeding::hybrid(pet.tag)) {
+                        file << "pet-hybrid " << pet.tag.pet << " " << static_cast<int>(pet.tag.head) << "\n";
+                    }
                 }
             }
             return file.str();

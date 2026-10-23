@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "Game/beasts.hpp"
+#include "Game/chickens.hpp"
 #include "Game/fishing.hpp"
 #include "Game/skills.hpp"
 #include "Net/protocol.hpp"
@@ -42,6 +43,35 @@ namespace Tomulo {
         float breedXp(uint8_t species) {
             const int level = levelFor(species);
             return level > 0 ? 60.0f + 25.0f * static_cast<float>(level) : 0.0f;
+        }
+
+        int hybridLevel(uint8_t a, uint8_t b) {
+            const int higher = std::max(levelFor(a), levelFor(b));
+            return higher > 0 ? std::min(higher + 10, Skills::MaxLevel) : 0;
+        }
+        float hybridXp(uint8_t a, uint8_t b) {
+            return breedXp(a) + breedXp(b);
+        }
+
+        std::string kindName(uint8_t species, uint8_t head) {
+            const std::string body = Tomulo::Chickens::speciesName(species);
+            if (head == NoHead || head == species) {
+                return body;
+            }
+            // (The last word of each: a "brown bear" is a bear, a "mountain goat" a goat.)
+            auto lastWord = [](const std::string& name) {
+                const size_t space = name.find_last_of(' ');
+                std::string word = space == std::string::npos ? name : name.substr(space + 1);
+                std::transform(word.begin(), word.end(), word.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                return word;
+            };
+            const std::string front = lastWord(body), back = lastWord(Tomulo::Chickens::speciesName(head));
+            std::string name = front.substr(0, (front.size() + 1) / 2);
+            std::string end = back.substr(back.size() / 2);
+            if (!name.empty() && !end.empty() && name.back() == end.front()) {
+                end.erase(0, 1);
+            }
+            return name + end;
         }
 
         float growth(const Tag& tag, int64_t now) {

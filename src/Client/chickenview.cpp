@@ -1,5 +1,6 @@
 #include "chickenview.hpp"
 #include "gait.hpp"
+#include "hybrid.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -566,6 +567,45 @@ namespace Tomulo {
             }
             return found->second;
         }
+        // A hybrid's look (Game/breeding.hpp, hybrid.hpp): its body kind's parts with its head kind's head and tail. Made once a
+        // pair.
+        const SpeciesLook& hybridLookOf(uint8_t body, uint8_t head) {
+            static std::map<uint16_t, std::pair<std::vector<Part>, SpeciesLook>> made;
+            const uint16_t key = static_cast<uint16_t>((body << 8) | head);
+            auto found = made.find(key);
+            if (found == made.end()) {
+                const SpeciesLook& b = lookOf(body);
+                const SpeciesLook& h = lookOf(head);
+                std::vector<Part> parts = Tomulo::Hybrid::parts(b.parts, b.count, rigOf(body), h.parts, h.count, rigOf(head));
+                found = made.emplace(key, std::make_pair(std::move(parts), b)).first;
+                if (!found->second.first.empty()) {
+                    found->second.second.parts = found->second.first.data();
+                    found->second.second.count = found->second.first.size();
+                }
+            }
+            return found->second.second;
+        }
+        // An animal's look and rig: its kind's, or a hybrid's (head: the other kind, Breeding::NoHead for none).
+        const SpeciesLook& lookFor(uint8_t species, uint8_t head) {
+            return head == Tomulo::Breeding::NoHead || head == species ? lookOf(species) : hybridLookOf(species, head);
+        }
+        const Tomulo::Gait::Rig& rigFor(uint8_t species, uint8_t head) {
+            if (head == Tomulo::Breeding::NoHead || head == species) {
+                return rigOf(species);
+            }
+            static std::map<uint16_t, Tomulo::Gait::Rig> rigs;
+            const uint16_t key = static_cast<uint16_t>((species << 8) | head);
+            auto found = rigs.find(key);
+            if (found == rigs.end()) {
+                const SpeciesLook& look = hybridLookOf(species, head);
+                Tomulo::Gait::Rig rig;
+                if (look.parts != nullptr && !Tomulo::Chickens::bird(species) && !Tomulo::Chickens::seaAnimal(species) && species != Net::Species::Frog) {
+                    rig = Tomulo::Gait::rig(look.parts, look.count);
+                }
+                found = rigs.emplace(key, std::move(rig)).first;
+            }
+            return found->second;
+        }
         // The picture of a part of this animal: its own coat, a black fleece.
         std::string partTexture(const Part& part, int coat, bool black) {
             if (part.texture == HorseCoat) {
@@ -606,8 +646,8 @@ namespace Tomulo {
         // (told so, or going half again its walking pace) eased in and out; the rest by the length of a step of its look.
         template <class V>
         void advance(V& view, float dt, bool told) {
-            const SpeciesLook& look = lookOf(view.species);
-            const Tomulo::Gait::Rig* rig = view.species == Net::Species::Krikkenkakkelkookel ? nullptr : &rigOf(view.species);
+            const SpeciesLook& look = lookFor(view.species, view.head);
+            const Tomulo::Gait::Rig* rig = view.species == Net::Species::Krikkenkakkelkookel ? nullptr : &rigFor(view.species, view.head);
             const float running = told || view.speed > 1.5f * look.walkSpeed ? 1.0f : 0.0f;
             view.run += (running - view.run) * std::min(1.0f, dt * 3.0f);
             if (rig != nullptr && rig->walks) {
@@ -651,7 +691,7 @@ namespace Tomulo {
             createBossParts(view);
             return;
         }
-        const SpeciesLook& look = lookOf(view.species);
+        const SpeciesLook& look = lookFor(view.species, view.head);
         for (size_t i = 0; i < look.count; i++) {
             // Each part drawn in the shape that suits it (BeastShapes::shapeFor): rounded bodies and heads, tapered legs,
             // horns and tails swelling to a point, eyes with a glint.
@@ -674,7 +714,7 @@ namespace Tomulo {
     }
 
     void ChickenView::placeBird(View& view) {
-        const SpeciesLook& look = lookOf(view.species);
+        const SpeciesLook& look = lookFor(view.species, view.head);
         // On the ground it hops and pecks; in the air (view.air) its wings spread and beat, its legs tuck up and its tail
         // fans, it banks into its turns and tips its beak up as it climbs. It beats its wings hard going up and glides
         // now and then on the level or coming down (an eagle glides nearly all the time, and beats them slowly). A dead
@@ -748,7 +788,7 @@ namespace Tomulo {
             placeBird(view);
             return;
         }
-        const SpeciesLook& look = lookOf(view.species);
+        const SpeciesLook& look = lookFor(view.species, view.head);
         const float yawRadians = glm::radians(view.yaw);
         const float c = std::cos(yawRadians), s = std::sin(yawRadians);
         const bool running = view.state == Net::ChickenState::Running;
@@ -769,7 +809,7 @@ namespace Tomulo {
         const bool swimmer = Tomulo::Chickens::seaAnimal(view.species) && view.species != Net::Species::Octopus;
         const float rise = (swimmer ? 0.04f * std::sin(view.time * 1.5f) * alive : 0.0f)
                            + (view.species == Net::Species::Dolphin && running && alive > 0.5f ? 0.8f * std::max(0.0f, std::sin(view.time * 3.2f)) : 0.0f);
-        const Tomulo::Gait::Rig& rig = rigOf(view.species);
+        const Tomulo::Gait::Rig& rig = rigFor(view.species, view.head);
         if (rig.walks) {
             // A walker (gait.hpp): its legs swing about the hips and bend at the knees, trotting or galloping, its body
             // rides on them, nods and sways, and standing it breathes; grazing, pecking and a charge's low head as before.
@@ -871,10 +911,17 @@ namespace Tomulo {
                 view.coat = Tomulo::Chickens::coatOf(entry.id);
                 view.black = entry.species == Net::Species::Sheep && Tomulo::Chickens::blackSheep(entry.id);
                 view.air = entry.state == Net::ChickenState::Flying ? 1.0f : 0.0f;
+                view.head = entry.head;
                 createParts(view);
                 found = chickens.emplace(entry.id, view).first;
             }
             View& view = found->second;
+            // (A hybrid's head told late, or changed: its parts made again.)
+            if (view.head != entry.head) {
+                remove(view);
+                view.head = entry.head;
+                createParts(view);
+            }
             // (A bird shot in the air thuds when it lands, not up there.)
             if (view.state != Net::ChickenState::Dead && entry.state == Net::ChickenState::Dead) {
                 if (view.state == Net::ChickenState::Flying) {
@@ -991,7 +1038,7 @@ namespace Tomulo {
         flat = glm::length(flat) > 1.0e-4f ? glm::normalize(flat) : glm::vec2(0.0f);
         for (const auto& entry : chickens) {
             const View& view = entry.second;
-            const SpeciesLook& look = lookOf(view.species);
+            const SpeciesLook& look = lookFor(view.species, view.head);
             // (A cow is big: its middle is further from the player when they touch. The boss is bigger still.)
             const float reach = meleeReach + bulkOf(view.species) + (forgiving ? Net::MeleeSlack : 0.0f);
             const float away = static_cast<float>(glm::distance(view.position, from));
@@ -1035,7 +1082,7 @@ namespace Tomulo {
         if (found == chickens.end() || found->second.state == Net::ChickenState::Dead) {
             return false;
         }
-        point = found->second.position + glm::dvec3(0.0, lookOf(found->second.species).aimHeight * found->second.size, 0.0);
+        point = found->second.position + glm::dvec3(0.0, lookFor(found->second.species, found->second.head).aimHeight * found->second.size, 0.0);
         return true;
     }
 
@@ -1044,7 +1091,7 @@ namespace Tomulo {
         found.reserve(chickens.size());
         for (const auto& entry : chickens) {
             if (entry.second.state != Net::ChickenState::Dead) {
-                found.push_back({entry.first, entry.second.species, entry.second.position, entry.second.health, entry.second.pet, entry.second.size});
+                found.push_back({entry.first, entry.second.species, entry.second.position, entry.second.health, entry.second.pet, entry.second.size, entry.second.head});
             }
         }
         return found;
@@ -1111,7 +1158,7 @@ namespace Tomulo {
         const float dt = std::clamp(deltaTime, 0.0001f, 0.1f);
         for (auto it = ridden.begin(); it != ridden.end();) {
             const bool still = std::any_of(told.begin(), told.end(), [&](const Ridden& entry) {
-                return entry.rider == it->first && entry.species == it->second.species && entry.coat == it->second.coat;
+                return entry.rider == it->first && entry.species == it->second.species && entry.coat == it->second.coat && entry.head == it->second.head;
             });
             if (!still) {
                 remove(it->second);
@@ -1126,6 +1173,7 @@ namespace Tomulo {
                 View view;
                 view.species = entry.species;
                 view.coat = entry.coat;
+                view.head = entry.head;
                 view.saddled = true;
                 view.position = view.target = entry.position;
                 view.yaw = view.targetYaw = entry.yaw;

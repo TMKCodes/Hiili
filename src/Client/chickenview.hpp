@@ -60,6 +60,7 @@ namespace Tomulo {
                 // Tagged (Game/breeding.hpp), and how big it is drawn (a young one smaller: Breeding::sizeFor).
                 bool pet = false;
                 float size = 1.0f;
+                uint8_t head = Tomulo::Breeding::NoHead;
             };
             std::vector<Living> living() const;
             // The nearest dead chicken within Net::LootReach of the position, 0 if none.
@@ -80,6 +81,8 @@ namespace Tomulo {
                 int coat = 0;
                 glm::dvec3 position = glm::dvec3(0.0);
                 float yaw = 0.0f;
+                // A hybrid's head kind (Breeding::NoHead: none).
+                uint8_t head = Tomulo::Breeding::NoHead;
             };
             void updateRidden(const std::vector<Ridden>& ridden, float deltaTime);
             // A noise an animal makes: now and then on its own, when it is hurt (a chicken squawks, a cow bellows). The boss
@@ -141,9 +144,11 @@ namespace Tomulo {
                 // The boss's pose, eased toward what its move wants (bossview.cpp), and how far its tentacles have whirled.
                 std::vector<float> pose;
                 float spin = 0.0f;
-                // Tagged, and how big it is drawn (a young one is smaller, Breeding::sizeFor its growth).
+                // Tagged, how big it is drawn (a young one is smaller, Breeding::sizeFor its growth), and a hybrid's head kind
+                // (Breeding::NoHead: none; its look is made of the two kinds', hybridLookOf).
                 bool pet = false;
                 float size = 1.0f;
+                uint8_t head = Tomulo::Breeding::NoHead;
                 // Its coat (Chickens::coatOf), a black sheep, and a saddle on its back (ridden).
                 int coat = 0;
                 bool black = false;

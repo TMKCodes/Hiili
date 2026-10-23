@@ -13,8 +13,15 @@ namespace Tomulo {
     // or other animals unprovoked, and nobody but its owner can hurt it. Two grown tagged animals of a kind that spend the
     // night near each other (PairDistance) may breed when the day comes (breedChance, by the owner's Breeding level): a young
     // one is born by the mother, follows her about, and grows to full size over GrowSeconds (three weeks of the game's days).
-    // Each kind takes a Breeding level to tag and to breed (levelFor), and both give Breeding xp. No rendering or networking code.
+    // Each kind takes a Breeding level to tag and to breed (levelFor), and both give Breeding xp.
+    // Two of different kinds may breed too, more seldom and at a higher level (hybridLevel, HybridShare): their young is a
+    // hybrid, a chimera of the two. It is its mother's kind (her body and legs: how it moves, what it can carry, how much it
+    // takes to kill) with its father's head and tail (Tag::head: the client puts his kind's on her body, ChickenView), a name
+    // of its own made of the two (kindName: a rabbit with an elephant's head is a "rabhant"), and some of his kind's loot. A
+    // hybrid is sterile, as a mule is. No rendering or networking code.
     namespace Breeding {
+        // No head of another kind: not a hybrid.
+        constexpr uint8_t NoHead = 255;
         // A tagged animal's own things, carried with it in the flock (Chickens::Chicken::tag), when ridden, and in the world file.
         struct Tag {
             // Its number, the same over restarts (0: a wild animal, untagged).
@@ -29,7 +36,10 @@ namespace Tomulo {
             int64_t bredAt = 0;
             // Where it keeps near (x, z): where it was tagged, let go after a ride, or born.
             glm::dvec2 home = glm::dvec2(0.0);
+            // A hybrid's father's kind (Net::Species), whose head and tail it has; NoHead for any other.
+            uint8_t head = NoHead;
         };
+        inline bool hybrid(const Tag& tag) { return tag.head != NoHead; }
         // A tagged animal as the world file keeps it.
         struct Pet {
             Tag tag;
@@ -47,6 +57,14 @@ namespace Tomulo {
         // Breeding xp for tagging one (the first tag only, not a new name) and for a birth (to the owner of each parent).
         float tagXp(uint8_t species);
         float breedXp(uint8_t species);
+        // Two kinds bred together: the Breeding level it takes (ten over the higher of the two's, at most 99), the share of
+        // a same-kind pair's chance it has, and the xp (the two kinds' together).
+        int hybridLevel(uint8_t a, uint8_t b);
+        constexpr float HybridShare = 0.5f;
+        float hybridXp(uint8_t a, uint8_t b);
+        // What a kind is called (Chickens::speciesName), or a hybrid of a body and a head: the front of the one's name and the
+        // end of the other's ("rabbit" and "elephant": "rabhant").
+        std::string kindName(uint8_t species, uint8_t head = NoHead);
 
         // A young one grows to full size over this many seconds: three weeks of the game's days (Fishing::DayLengthSeconds).
         constexpr double GrowSeconds = 21.0 * 1200.0;
