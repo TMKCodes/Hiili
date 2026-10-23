@@ -40,9 +40,9 @@ namespace Tomulo {
     //                                                id var; then the animals near it (Net::ChickenRange), all of them each
     //                                                time: count u8, count x (id - ChickenIdBase var, species u8 (Species::Chicken ...), offset 3 x i16 (cm),
     //                                                yaw angle, state u8 (ChickenState::Walking ..., BossState for the boss; ChickenState::Tagged
-    //                                                added for a tagged animal), health u8 (0 to 255 of its full health), and for a tagged one
-    //                                                growth u8 (0 newborn to 255 grown, Breeding::growth) and head u8 (a hybrid's father's
-    //                                                species, Breeding::NoHead for none)).
+    //                                                added for a tagged animal, ChickenState::Shaped for one young or a hybrid, tagged or let
+    //                                                go), health u8 (0 to 255 of its full health), and if Shaped growth u8 (0 newborn to 255
+    //                                                grown, Breeding::growth) and head u8 (a hybrid's father's species, Breeding::NoHead for none)).
     //                                                body = flags u8 (EntityState::Crouched ...), extras u8 (EntityState::HasArmour ...: which of these follow),
     //                                                [armour u32 (Combat::packWorn)], [shield u8 (Combat::packShield)], [mount u8 (World::packMount: the animal
     //                                                ridden and its coat)], [held var (as in Held)], [jewellery u16], [mount head u8 (a hybrid
@@ -211,7 +211,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 160;
+        constexpr uint16_t ProtocolVersion = 161;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -923,8 +923,10 @@ namespace Tomulo {
             constexpr uint8_t Dead = 2;
             // A bird in the air (Chickens::flying): no blade reaches it there.
             constexpr uint8_t Flying = 3;
-            // Added to the state of a tagged animal on the wire (ChickenEntry::pet), its growth byte following.
+            // Added to the state on the wire: a tagged animal (ChickenEntry::pet), and one whose growth and head bytes follow
+            // (young or a hybrid, tagged or let go again: Breeding::Tag::born, head).
             constexpr uint8_t Tagged = 0x80;
+            constexpr uint8_t Shaped = 0x40;
         }
         // What the boss is doing (its ChickenEntry::state; Walking and Dead as for the animals). Each attack has a wind-up
         // the players can see coming, then the strike.
@@ -966,7 +968,7 @@ namespace Tomulo {
             // How much of its full health is left: 0 to 255.
             uint8_t health = 255;
             // Tagged with a wooden tag (Game/breeding.hpp; its name comes in a PetName), and how far it has grown (0 newborn to
-            // 255 grown).
+            // 255 grown; a young one let go keeps growing).
             bool pet = false;
             uint8_t growth = 255;
             // A tagged hybrid's father's kind, whose head and tail it has (Breeding::NoHead: none).

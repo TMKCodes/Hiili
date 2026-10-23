@@ -152,6 +152,19 @@ namespace Tomulo {
         if (self == nullptr) {
             return;
         }
+        if (command == "release") {
+            Breeding::Pet released;
+            if (name.empty()) {
+                petChat(player, "/release <name>: which of your tagged animals to let go");
+            } else if (!flock.release(player.name, self->transform.position, Breeding::cleanName(name), released)) {
+                petChat(player, "You have no tagged animal called " + name + " near you");
+            } else {
+                syncPets();
+                petChat(player, released.tag.name + " the " + Breeding::kindName(released.species, released.tag.head) + " is wild again");
+                std::cout << "[server] breeding: " << player.name << " let " << released.tag.name << " go" << std::endl;
+            }
+            return;
+        }
         if (command == "stay") {
             const int stopped = flock.stay(player.id);
             petChat(player, stopped == 0 ? "None of your animals is following you" : stopped == 1 ? "It stays here now" : std::to_string(stopped) + " of your animals stay here now");

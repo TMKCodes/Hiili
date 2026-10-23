@@ -502,9 +502,10 @@ namespace Tomulo {
                 w.u8(chicken.species);
                 writeOffset(w, glm::vec3(chicken.position - base));
                 w.u16(packAngle(chicken.yaw));
-                w.u8(static_cast<uint8_t>(chicken.state | (chicken.pet ? ChickenState::Tagged : 0)));
+                const bool shaped = chicken.growth != 255 || chicken.head != 255;
+                w.u8(static_cast<uint8_t>(chicken.state | (chicken.pet ? ChickenState::Tagged : 0) | (shaped ? ChickenState::Shaped : 0)));
                 w.u8(chicken.health);
-                if (chicken.pet) {
+                if (shaped) {
                     w.u8(chicken.growth);
                     w.u8(chicken.head);
                 }
@@ -559,8 +560,9 @@ namespace Tomulo {
                 chicken.state = r.u8();
                 chicken.health = r.u8();
                 chicken.pet = (chicken.state & ChickenState::Tagged) != 0;
-                chicken.state = static_cast<uint8_t>(chicken.state & ~ChickenState::Tagged);
-                if (chicken.pet) {
+                const bool shaped = (chicken.state & ChickenState::Shaped) != 0;
+                chicken.state = static_cast<uint8_t>(chicken.state & ~(ChickenState::Tagged | ChickenState::Shaped));
+                if (shaped) {
                     chicken.growth = r.u8();
                     chicken.head = r.u8();
                 }

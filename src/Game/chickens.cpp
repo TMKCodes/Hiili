@@ -152,7 +152,12 @@ namespace Tomulo {
                 chicken->tag.name = tag.name;
                 return true;
             }
+            // (One let go before keeps when it was born and whose head it has: Flock::release.)
+            const int64_t born = chicken->tag.born;
+            const uint8_t head = chicken->tag.head;
             chicken->tag = tag;
+            chicken->tag.born = born;
+            chicken->tag.head = head;
             chicken->tag.home = glm::dvec2(chicken->position.x, chicken->position.z);
             // Calm from now on: whatever it was fighting or fleeing is over.
             chicken->rage = 0.0f;
@@ -372,6 +377,39 @@ namespace Tomulo {
                 count++;
             }
             return count;
+        }
+
+        bool Flock::release(const std::string& owner, const glm::dvec3& at, const std::string& name, Tomulo::Breeding::Pet& released) {
+            auto lower = [](std::string text) {
+                std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+                return text;
+            };
+            const std::string wanted = lower(name);
+            for (Chicken& chicken : chickens) {
+                if (!tagged(chicken) || chicken.dead || chicken.tag.owner != owner || lower(chicken.tag.name) != wanted
+                    || glm::length(glm::dvec2(chicken.position.x - at.x, chicken.position.z - at.z)) > WakeRadius) {
+                    continue;
+                }
+                released = petOf(chicken);
+                // Only when it was born and whose head it has stay with it.
+                Tomulo::Breeding::Tag wild;
+                wild.born = chicken.tag.born;
+                wild.head = chicken.tag.head;
+                chicken.tag = wild;
+                chicken.leader = 0;
+                chicken.follow = 0;
+                chicken.walking = false;
+                chicken.rest = uniform(1.0f, 4.0f);
+                // (Its young no longer find their mother by her number: they wander where they are.)
+                for (Chicken& other : chickens) {
+                    if (tagged(other) && other.tag.mother == released.tag.pet) {
+                        other.tag.mother = 0;
+                        other.follow = 0;
+                    }
+                }
+                return true;
+            }
+            return false;
         }
 
         int Flock::stay(uint32_t player) {

@@ -959,7 +959,7 @@ namespace Tomulo {
             view.health = entry.health;
             view.state = entry.state;
             view.pet = entry.pet;
-            view.size = entry.pet ? Tomulo::Breeding::sizeFor(static_cast<float>(entry.growth) / 255.0f) : 1.0f;
+            view.size = Tomulo::Breeding::sizeFor(static_cast<float>(entry.growth) / 255.0f);
             view.target = entry.position;
             view.targetYaw = entry.yaw;
         }

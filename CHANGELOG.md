@@ -1,5 +1,7 @@
 # Changelog
 
+## /release <name> lets one of your tagged animals go: it is wild again (no name, no owner, it may wander off, be left behind and hunted) and its place among your 30 is free. A young one keeps growing and a hybrid keeps its looks after it is let go (and if it is tagged again). Protocol 161.
+
 ## Swinging at a placed object (a fence, a wall) or a tree trunk no longer hits an animal standing next to it: with the crosshair on an object, only an animal right on the crosshair in front of it is struck. Away from objects the forgiving melee aim is as before.
 
 ## Tagged animals can no longer be hurt by anyone, their owner included (before, the owner could kill them). They still die in lava.

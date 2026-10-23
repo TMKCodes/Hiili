@@ -8745,7 +8745,7 @@ namespace {
             rest += (rest.empty() ? "" : " ") + args[i];
         }
         // Everyone's: leading tagged animals (serverpets.cpp).
-        if (command == "follow" || command == "stay") {
+        if (command == "follow" || command == "stay" || command == "release") {
             std::string name;
             for (const std::string& word : args) {
                 name += (name.empty() ? "" : " ") + word;
@@ -8754,7 +8754,7 @@ namespace {
             return;
         }
         if (!player.admin) {
-            tellPlayer(player, "Unknown command /" + command + " (commands are for admins; /follow [name] and /stay lead your tagged animals)");
+            tellPlayer(player, "Unknown command /" + command + " (commands are for admins; /follow [name] and /stay lead your tagged animals, /release <name> lets one go)");
             return;
         }
         if (command == "help") {

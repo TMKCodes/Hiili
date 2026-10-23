@@ -2007,7 +2007,8 @@ namespace Tomulo {
             }
             MobLabel& label = mobLabels[animal.id];
             // "Wolf  Lv 12", and the hit points left of all it has ("64/80").
-            std::string name = Tomulo::Chickens::speciesName(animal.species);
+            // (A hybrid let go: its own kind's name, Breeding::kindName.)
+            std::string name = Tomulo::Breeding::kindName(animal.species, animal.head);
             if (!name.empty()) {
                 name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
             }
