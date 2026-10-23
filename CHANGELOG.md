@@ -1,5 +1,7 @@
 # Changelog
 
+## Swinging at a placed object (a fence, a wall) or a tree trunk no longer hits an animal standing next to it: with the crosshair on an object, only an animal right on the crosshair in front of it is struck. Away from objects the forgiving melee aim is as before.
+
 ## Tagged animals can no longer be hurt by anyone, their owner included (before, the owner could kill them). They still die in lava.
 
 ## Hybrids and herding: two tagged animals of different kinds that spend the night together may breed too, more seldom (half the chance) and at a Breeding level 10 over the higher of the two kinds'. Their young is a hybrid, a chimera of the two: its mother's body and legs (her pace, health, what she can carry) with its father's head and tail, put on at the neck and rump and scaled to fit (an elephant's head on a rabbit keeps its trunk and ears at about a rabbit's head size, a peacock's fan stands on a boar's rump). It gets a name made of the two kinds ("rabhant", "sheow", "cocken"), drops its body's loot and half of its head kind's, keeps its looks while ridden, and is sterile. Births give the xp of both kinds. New commands for everyone: /follow makes your tagged animals within 30 m walk after you (/follow Bessie just the one), /stay stops them where they are and makes that their home; they also stop if you leave or get 60 m ahead. Protocol 160.

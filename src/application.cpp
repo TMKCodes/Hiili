@@ -3982,9 +3982,18 @@ namespace Tomulo {
         uint32_t strikeTarget = (weapon != 255 && aiming && net != nullptr && !overHotbar)
             ? playerUnderRay(origin, direction, hasHit ? hit.distance : 1.0e9f, strikeReach) : 0;
         if (strikeTarget == 0 && weapon != 255 && aiming && net != nullptr && !overHotbar && chickenView != nullptr) {
-            // No player there: a chicken, maybe.
+            // No player there: a chicken, maybe. Aimed right at a placed object or a tree trunk (a fence to chop, a wall, a
+            // tree), only an animal on the crosshair in front of it is struck: the forgiving aim (one beside the line, or at
+            // the feet) would take the animal by the fence instead, and the fence would never be hit.
+            float objectAt = hasHit && !hit.terrain && hit.sceneId != 0 ? hit.distance : -1.0f;
+            Tomulo::Terrain::Trees::Tree trunk;
+            float trunkAt = 0.0f;
+            if (Tomulo::Terrain::Trees::raycast(terrain, origin, direction, Tomulo::Building::MaxReach, trunk, trunkAt) && (!hasHit || trunkAt < hit.distance)) {
+                objectAt = trunkAt;
+            }
             if (const Tomulo::GameObject* self = ownPlayerObject()) {
-                strikeTarget = chickenView->aliveUnderRay(origin, direction, self->transform.position, hasHit ? hit.distance : 1.0e9f, strikeReach, false, true);
+                strikeTarget = objectAt >= 0.0f ? chickenView->aliveUnderRay(origin, direction, self->transform.position, objectAt - 0.5f, strikeReach, false, false)
+                                                : chickenView->aliveUnderRay(origin, direction, self->transform.position, hasHit ? hit.distance : 1.0e9f, strikeReach, false, true);
             }
         }
 
