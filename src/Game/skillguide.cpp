@@ -1,6 +1,7 @@
 #include "skillguide.hpp"
 
 #include "Game/beasts.hpp"
+#include "Game/breeding.hpp"
 #include "Game/chickens.hpp"
 #include "Game/combat.hpp"
 #include "Game/cooking.hpp"
@@ -117,6 +118,15 @@ namespace Tomulo {
                         add(Farming::levelNeeded(seed), std::string("Plant ") + Farming::seedName(seed));
                     }
                     break;
+                case Skills::Breeding:
+                    // Every kind a wooden tag goes on, at the level it takes to tag and to breed.
+                    for (int species = 0; species < Beasts::FirstSpecies + Beasts::Count; species++) {
+                        const int level = Breeding::levelFor(static_cast<uint8_t>(species));
+                        if (level > 0) {
+                            add(level, std::string("Tag and breed ") + Chickens::speciesName(static_cast<uint8_t>(species)));
+                        }
+                    }
+                    break;
                 case Skills::Hitpoints:
                     for (int level = 10; level <= Skills::MaxLevel; level += 10) {
                         add(level, std::to_string(Skills::maxHitpoints(level)) + " hit points");
@@ -157,6 +167,7 @@ namespace Tomulo {
                 case Skills::Construction: return "Placing built wood pieces trains it. Nothing is gated.";
                 case Skills::Sculpting: return "Carving at a sculpting table trains it. Nothing is gated.";
                 case Skills::Sailing: return "Rowing a boat trains it. Nothing is gated.";
+                case Skills::Breeding: return "E with a wooden tag names an animal; pairs breed at dawn.";
                 default: return "";
             }
         }

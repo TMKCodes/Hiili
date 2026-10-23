@@ -559,6 +559,13 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::PetName: {
+                Net::PetTagMessage name;
+                if (Net::decode(data, size, name, Net::MessageType::PetName)) {
+                    petNames[name.animal] = std::move(name);
+                }
+                break;
+            }
             case Net::MessageType::MapTile: {
                 Net::MapTileMessage tile;
                 if (Net::decode(data, size, tile)) {
@@ -806,6 +813,16 @@ namespace Tomulo {
         message.place = place;
         message.name = name;
         send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendPetTag(uint32_t animal, const std::string& name) {
+        Net::PetTagMessage message;
+        message.animal = animal;
+        message.name = name;
+        send(Net::encode(message, Net::MessageType::PetTag), Net::ReliableChannel, true);
+    }
+    const Net::PetTagMessage* NetClient::petName(uint32_t animal) const {
+        auto found = petNames.find(animal);
+        return found != petNames.end() ? &found->second : nullptr;
     }
     void NetClient::sendSculptUse(uint32_t table) {
         Net::SculptUseMessage message;

@@ -769,6 +769,23 @@ namespace Tomulo {
         // A glint.
         addBox(vertices, indices, {-0.045f, -0.04f, 0.081f}, {0.02f, 0.06f, 0.005f}, white, nullptr, spread, glm::vec3(1.0f));
     }
+    void Primitives::woodenTag(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        const glm::vec3 wood(0.74f, 0.56f, 0.34f), grain(0.62f, 0.45f, 0.26f), wool(0.92f, 0.90f, 0.84f);
+        // The board, its top corners cut (a narrower piece over it), two darker streaks of grain and the hole (dark).
+        addBox(vertices, indices, {0.0f, -0.03f, 0.0f}, {0.16f, 0.16f, 0.025f}, white, nullptr, spread, wood);
+        addBox(vertices, indices, {0.0f, 0.065f, 0.0f}, {0.10f, 0.04f, 0.025f}, white, nullptr, spread, wood);
+        addBox(vertices, indices, {-0.03f, -0.05f, 0.0f}, {0.012f, 0.10f, 0.028f}, white, nullptr, spread, grain);
+        addBox(vertices, indices, {0.035f, -0.04f, 0.0f}, {0.010f, 0.08f, 0.028f}, white, nullptr, spread, grain);
+        addBox(vertices, indices, {0.0f, 0.06f, 0.0f}, {0.025f, 0.025f, 0.03f}, white, nullptr, spread, glm::vec3(0.22f, 0.16f, 0.10f));
+        // The cord through the hole, in a loop over the top.
+        addBox(vertices, indices, {-0.03f, 0.11f, 0.0f}, {0.012f, 0.07f, 0.012f}, white, nullptr, spread, wool);
+        addBox(vertices, indices, {0.03f, 0.11f, 0.0f}, {0.012f, 0.07f, 0.012f}, white, nullptr, spread, wool);
+        addBox(vertices, indices, {0.0f, 0.145f, 0.0f}, {0.072f, 0.012f, 0.012f}, white, nullptr, spread, wool);
+    }
     void Primitives::uncutGem(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind) {
         vertices.clear();
         indices.clear();

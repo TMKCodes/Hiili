@@ -220,6 +220,17 @@ namespace {
             }
         }
         setupCluster();
+        // The tagged animals of the world file, resting where they were (after setupCluster: they take this server's ids).
+        {
+            std::vector<Breeding::Pet> pets;
+            for (const auto& entry : world.getPets()) {
+                pets.push_back(entry.second);
+            }
+            flock.adoptPets(pets);
+            if (!pets.empty()) {
+                std::cout << "[server] breeding: " << pets.size() << " tagged animals" << std::endl;
+            }
+        }
         setupParcels();
         Net::initialize();
         simulation.setStepCallback([this](float deltaTime) { step(deltaTime); });
@@ -1214,6 +1225,19 @@ namespace {
                 handleCutGem(it->second, message);
                 break;
             }
+            case Net::MessageType::PetTag: {
+                Net::PetTagMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message, Net::MessageType::PetTag)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handlePetTag(it->second, message);
+                break;
+            }
             case Net::MessageType::StatueName: {
                 Net::StatueNameMessage message;
                 auto it = players.find(id);
@@ -2065,6 +2089,7 @@ namespace {
             // The animals of the hotspots come by the time of day (as the clients' sky shows it). Those of the other servers
             // of a cluster count too: a place where their players and these meet gets no more.
             flock.setNight(Fishing::nightAt(unixSeconds()));
+            flock.setTime(static_cast<int64_t>(unixSeconds()));
             std::vector<Tomulo::Chickens::Chicken> others;
             for (const ClusterLink& link : links) {
                 others.insert(others.end(), link.animalBodies.begin(), link.animalBodies.end());
@@ -2078,6 +2103,7 @@ namespace {
             }
             flock.update(deltaTime, targets, rams, others.empty() ? nullptr : &others);
             updateRaids();
+            updatePets(deltaTime);
             animalTimer.reset();
             if (worldClock()) {
                 {
@@ -3890,6 +3916,20 @@ namespace {
         return Net::weaponDamage(weapon) * Skills::damageFactor(player.effectiveLevel(Skills::Strength));
     }
     float Server::strikeAnimal(Tomulo::Chickens::Chicken& animal, float damage, int attack, const Tomulo::Chickens::Target& by, bool arrow, bool* killed, uint8_t spell) {
+        // A tagged animal (Game/breeding.hpp) is hurt only by its owner.
+        if (Tomulo::Chickens::tagged(animal)) {
+            auto striker = players.find(by.id);
+            if (striker == players.end() || striker->second.name != animal.tag.owner) {
+                if (killed != nullptr) {
+                    *killed = false;
+                }
+                if (striker != players.end() && steadySeconds() - striker->second.lastPetWarning > 5.0) {
+                    striker->second.lastPetWarning = steadySeconds();
+                    tellPlayer(striker->second, animal.tag.name + " is " + animal.tag.owner + "'s: only they can hurt it");
+                }
+                return 0.0f;
+            }
+        }
         const float before = std::max(animal.health, 0.0f);
         const bool died = flock.hit(animal, damage * Combat::damageRoll(damageRandom) * Skills::hitShare(attack, Skills::effectiveLevel(Net::combatLevel(animal.species), 1)), by, arrow);
         if (killed != nullptr) {
@@ -6553,6 +6593,15 @@ namespace {
             reject(player, 0, Building::Result::NoSeat);
             return;
         }
+        // A tagged one carries only its owner, and only once grown (Game/breeding.hpp).
+        if (Tomulo::Chickens::tagged(*found) && found->tag.owner != player.name) {
+            petChat(player, found->tag.name + " is " + found->tag.owner + "'s: only they can ride it");
+            return;
+        }
+        if (!Breeding::grown(found->tag, flock.time())) {
+            petChat(player, found->tag.name + " is too young to carry anyone");
+            return;
+        }
         Tomulo::Chickens::Chicken taken;
         if (!flock.takeMount(animal, taken)) {
             reject(player, 0, Building::Result::NoSeat);
@@ -8069,6 +8118,8 @@ namespace {
         for (const auto& entry : players) {
             rememberPosition(entry.second, false);
         }
+        // And the tagged animals where they stand.
+        syncPets();
         if (config.worldPath == "none") {
             world.clearDirty();
             terrainDirty = false;
@@ -8099,6 +8150,7 @@ namespace {
         if (saveThread.joinable()) saveThread.join();
 
         for (const auto& entry : players) rememberPosition(entry.second, false);
+        syncPets();
         if (maps) {
             std::string mapError;
             if (!maps->save(mapError)) std::cout << "[server] saving the map's explored squares failed: " << mapError << std::endl;
@@ -8231,8 +8283,10 @@ namespace {
             }
         }
         std::vector<std::vector<uint8_t>> packets(receivers.size());
-        // The players in each client's view it was not told of yet (introduced before its snapshot goes).
+        // The players in each client's view it was not told of yet (introduced before its snapshot goes), and the tagged animals
+        // whose names it was not sent yet.
         std::vector<std::vector<uint32_t>> strangers(receivers.size());
+        std::vector<std::vector<uint32_t>> petNames(receivers.size());
         const uint32_t tick = static_cast<uint32_t>(simulation.getTick());
         auto build = [&](size_t k) {
             const Shown& self = bodies[receivers[k]];
@@ -8316,7 +8370,12 @@ namespace {
                 closest.resize(Net::MaxChickensPerMessage);
             }
             for (const auto& entry : closest) {
-                snapshot.chickens.push_back(animals[entry.second]);
+                const Net::ChickenEntry& animal = animals[entry.second];
+                snapshot.chickens.push_back(animal);
+                // A tagged one it was not told the name of yet: told right after (PetName).
+                if (animal.pet && player.petNamesSent.insert(animal.id).second) {
+                    petNames[k].push_back(animal.id);
+                }
             }
             packets[k] = Net::encode(snapshot);
         };
@@ -8330,6 +8389,18 @@ namespace {
         for (size_t k = 0; k < receivers.size(); k++) {
             for (uint32_t index : strangers[k]) {
                 introduce(*bodies[receivers[k]].player, *bodies[index].player);
+            }
+            for (uint32_t id : petNames[k]) {
+                const Tomulo::Chickens::Chicken* animal = flock.find(id);
+                if (animal == nullptr || !Tomulo::Chickens::tagged(*animal)) {
+                    // (Another server's: its name is not known here.)
+                    continue;
+                }
+                Net::PetTagMessage name;
+                name.animal = id;
+                name.name = animal->tag.name;
+                name.owner = animal->tag.owner;
+                send(bodies[receivers[k]].player->peer, Net::encode(name, Net::MessageType::PetName), Net::ReliableChannel, true);
             }
         }
         for (size_t k = 0; k < receivers.size(); k++) {

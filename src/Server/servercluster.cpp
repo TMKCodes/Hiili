@@ -241,8 +241,12 @@ namespace Tomulo {
         }
     }
 
-    Net::ChickenEntry Server::animalEntry(const Tomulo::Chickens::Chicken& chicken) {
+    Net::ChickenEntry Server::animalEntry(const Tomulo::Chickens::Chicken& chicken) const {
         Net::ChickenEntry shown;
+        if (Tomulo::Chickens::tagged(chicken)) {
+            shown.pet = true;
+            shown.growth = static_cast<uint8_t>(std::lround(Tomulo::Breeding::growth(chicken.tag, flock.time()) * 255.0f));
+        }
         shown.id = chicken.id;
         shown.species = chicken.species;
         shown.position = chicken.position;
@@ -1077,7 +1081,8 @@ namespace Tomulo {
             case Cluster::Type::AnimalHit: {
                 Cluster::AnimalHitMessage hit;
                 Tomulo::Chickens::Chicken* animal = Cluster::decode(data, size, hit) ? flock.find(hit.animal) : nullptr;
-                if (animal != nullptr && !animal->dead) {
+                // (A tagged animal is hurt only by its owner, who plays on the server that has it.)
+                if (animal != nullptr && !animal->dead && !Tomulo::Chickens::tagged(*animal)) {
                     if (flock.hit(*animal, std::clamp(hit.damage, 0.0f, 8.0f), {localPlayer(link.node, hit.attacker), hit.from}, hit.arrow != 0)) {
                         std::cout << "[cluster] a player of server " << link.node << " killed a " << Tomulo::Chickens::speciesName(animal->species) << std::endl;
                     }

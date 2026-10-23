@@ -11,6 +11,7 @@
 #include <glm/glm.hpp>
 
 #include "Game/beasts.hpp"
+#include "Game/breeding.hpp"
 #include "Game/world.hpp"
 #include "Terrain/terrain.hpp"
 
@@ -126,7 +127,12 @@ namespace Tomulo {
             glm::dvec3 wayGoal = glm::dvec3(0.0);
             float wayClock = 0.0f;
             float unreached = 0.0f;
+            // Tagged with a wooden tag (Game/breeding.hpp; tag.pet 0: a wild one), and a young one's mother as the flock knows
+            // her now (her id, found again by her number when she is not about).
+            Tomulo::Breeding::Tag tag;
+            uint32_t follow = 0;
         };
+        inline bool tagged(const Chicken& chicken) { return chicken.tag.pet != 0; }
 
         // How a bird is flying (Chicken::flight): down on the ground, going up (after taking off, steeply), wheeling
         // round its flock's circle, or gliding down to where it lands.
@@ -424,9 +430,39 @@ namespace Tomulo {
                 // Day or night (Fishing::nightAt): which animals of the hotspots come, and whether the wolves hunt.
                 void setNight(bool isNight);
                 // Takes a living horse or unicorn out of the flock for a rider (false if there is none by that id, or it is
-                // dead), and puts one back at a place, facing yaw, when the rider gets off.
+                // dead), and puts one back at a place, facing yaw, when the rider gets off (a tagged one is at home there).
                 bool takeMount(uint32_t id, Chicken& taken);
                 void releaseMount(Chicken animal, const glm::dvec3& at, float yaw);
+                // ---- Tagged animals (Game/breeding.hpp). They are never dropped: one farther than DespawnRadius from every
+                // player rests (out of the list, not moved, in squares of RestCell meters) until someone comes within
+                // WakeRadius of it again. ----
+                static constexpr float WakeRadius = 150.0f;
+                static constexpr float RestCell = 128.0f;
+                // The Unix time now (growth, cooldowns), given each update by the server.
+                void setTime(int64_t unixSeconds);
+                int64_t time() const { return unixNow; }
+                // Puts a tag on a living animal by that id (its number, name and owner; home where it stands now), or a new
+                // name on one that has a tag already (the rest of it kept). False if there is none, it is dead or a raid's.
+                bool tagAnimal(uint32_t id, const Tomulo::Breeding::Tag& tag);
+                // A new number for a tagged animal, and the numbers from where the world file's left off.
+                uint64_t newPetNumber();
+                void setNextPet(uint64_t next);
+                // Every tagged animal the flock has, awake or resting (not the ridden ones: their riders have them).
+                void pets(std::vector<Tomulo::Breeding::Pet>& out) const;
+                // The world file's tagged animals, resting where they were (the flock's are replaced).
+                void adoptPets(const std::vector<Tomulo::Breeding::Pet>& list);
+                // The tagged animals that died since the last call.
+                std::vector<Tomulo::Breeding::Pet> takeLostPets();
+                // The night is over: every pair of grown tagged animals of a kind within Breeding::PairDistance of each other
+                // (neither bred lately) may breed, by Breeding::breedChance of the mother's owner's level (levelOf; the
+                // father's owner too must have the level). room says whether an owner may have one more (it is asked once
+                // per birth, so it can count them). A newborn lies by its mother, rests if she does, and follows her about.
+                struct Birth {
+                    Tomulo::Breeding::Pet young;
+                    Tomulo::Breeding::Pet mother;
+                    Tomulo::Breeding::Pet father;
+                };
+                std::vector<Birth> breed(const std::function<int(const std::string&)>& levelOf, const std::function<bool(const std::string&)>& room);
                 // The solid boxes of the placed objects (the ones players bump into, World::collectColliders): the animals
                 // walk round them and fly over them. Looked up by grid square; rebuilt only when revision changes.
                 void setObstacles(const std::vector<Tomulo::World::Box>& boxes, uint64_t revision);
@@ -477,6 +513,18 @@ namespace Tomulo {
                 std::vector<RaidCleared> takeRaidClears();
             private:
                 bool night = false;
+                int64_t unixNow = 0;
+                uint64_t nextPet = 1;
+                // The tagged animals resting, by RestCell square, and the ones lost since takeLostPets.
+                std::unordered_map<int64_t, std::vector<Chicken>> resting;
+                std::vector<Tomulo::Breeding::Pet> lostPets;
+                float restClock = 0.0f;
+                static int64_t restKey(const glm::dvec3& at);
+                // Moves the tagged ones nobody is near into resting, and wakes the resting ones somebody came near.
+                void restPets(const std::vector<Target>& players);
+                // A young tagged one near its mother: walks after her (true when that took its step).
+                bool followMother(Chicken& young, float deltaTime);
+                static Tomulo::Breeding::Pet petOf(const Chicken& chicken);
                 uint32_t idBase = 0;
                 uint32_t idMask = 0x3fffffffu;
                 bool lairs = true;

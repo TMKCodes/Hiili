@@ -327,6 +327,8 @@ namespace Tomulo {
             std::deque<ChatLine> chatLines;
             bool chatOpen = false;
             std::string chatInput;
+            // The animal E with a wooden tag was pressed at: the chat line's /tag names it (Game/breeding.hpp).
+            uint32_t tagTarget = 0;
             std::vector<std::vector<uint32_t>> chatLineGlyphIds;
             std::vector<uint32_t> chatInputGlyphIds;
             // Position readout in the top right corner.

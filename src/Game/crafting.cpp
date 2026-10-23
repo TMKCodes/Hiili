@@ -426,6 +426,8 @@ namespace Tomulo {
                 // A hull: two sides on a bottom (a shelf upside down). One kind of wood.
                 {"boat", "Boat", {"W W", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBoat},
                 {"fishing_rod", "Fishing rod", {"  W", " WF", "W  "}, {{'W', AnyWood}, {'F', Feather}}, {FishingRod, 1}},
+                // A wooden tag on a cord of wool, to name an animal with (Game/breeding.hpp): a piece of wood and a wool make three.
+                {"wooden_tag", "Wooden tag", {"W", "L"}, {{'W', AnyWood}, {'L', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}}, {Tomulo::Terrain::lootItem(Tomulo::Terrain::WoodenTagLoot), 3}},
                 {"lantern", "Lantern", {" I ", "GTG", " W "}, {{'I', IronIngot}, {'G', Glass}, {'T', Torch}, {'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceLantern},
                 // A campfire: logs stacked on a ring of stones, any wood. Raw meat and fish cook on it (Game/cooking.hpp).
                 {"campfire", "Campfire", {" W ", "WWW", "SSS"}, {{'W', AnyWood}, {'S', Tomulo::Terrain::Rock}}, {Campfire, 1}},
@@ -536,8 +538,8 @@ namespace Tomulo {
                 // Fletching, as in OSRS where it has them: four arrows the shafts, the headless arrows and the tips of four
                 // bronze arrows (level 1), a bow a shortbow of its logs cut and strung (plain 5, oak 20, willow 35, maple 50,
                 // yew 65, aetherwood 80; cherry, mahogany and giant cedar, which OSRS makes no bow of, between them and above), the
-                // wooden shield an oak shield (27). The fishing rod and the wooden tools, which OSRS does not fletch, from
-                // level 1 at 2 xp a piece of wood.
+                // wooden shield an oak shield (27). The fishing rod, the wooden tools and the wooden tag (Game/breeding.hpp),
+                // which OSRS does not fletch, from level 1 at 2 xp a piece of wood.
                 struct Fletch {
                     const char* id;
                     int level;
@@ -550,7 +552,7 @@ namespace Tomulo {
                                                   {"mahogany_bow", 55, 110.0f}, {"yew_bow", 65, 135.0f}, {"aetherwood_bow", 80, 166.5f},
                                                   {"giant_cedar_bow", 90, 200.0f}, {"wooden_shield", 27, 50.0f},
                                                   {"fishing_rod", 1, 6.0f}, {"pickaxe", 1, 10.0f}, {"axe", 1, 8.0f},
-                                                  {"chisel", 1, 4.0f}};
+                                                  {"chisel", 1, 4.0f}, {"wooden_tag", 1, 5.0f}};
                 // The archer's and the mage's armour: Crafting, the set's level (leather and wool 1, studded and silverweave 20,
                 // mithril-studded and sapphire-woven 40) plus the piece's (helmet 0, boots 2, leggings 4, chestplate 6), and the
                 // set's xp for every cell of it.

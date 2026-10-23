@@ -800,7 +800,8 @@ namespace Tomulo {
                 }
                 const glm::mat4 m = world * view.bones[i] * shift(offset);
                 const glm::vec3 size = static_cast<int>(i) == rig.torso ? part.size * breathe : part.size;
-                object->transform = Tomulo::Transform(view.position + glm::dvec3(glm::vec3(m[3])), eulerYXZ(glm::mat3(m)), size);
+                // (A young one is the same, smaller.)
+                object->transform = Tomulo::Transform(view.position + glm::dvec3(glm::vec3(m[3]) * view.size), eulerYXZ(glm::mat3(m)), size * view.size);
                 object->previous = object->transform;
                 object->visible = part.saddle ? view.saddled : !(part.bare && view.saddled);
             }
@@ -837,7 +838,7 @@ namespace Tomulo {
             size = glm::mix(size, lyingSize, view.lying);
             // Turned by the yaw (forward (1, 0, 0) becomes (cos, 0, -sin)).
             const glm::vec3 world(offset.x * c + offset.z * s, offset.y, -offset.x * s + offset.z * c);
-            object->transform = Tomulo::Transform(view.position + glm::dvec3(world), glm::vec3(0.0f, view.yaw, 0.0f), size);
+            object->transform = Tomulo::Transform(view.position + glm::dvec3(world * view.size), glm::vec3(0.0f, view.yaw, 0.0f), size * view.size);
             object->previous = object->transform;
             object->visible = part.saddle ? view.saddled : !(part.bare && view.saddled);
         }
@@ -910,6 +911,8 @@ namespace Tomulo {
             }
             view.health = entry.health;
             view.state = entry.state;
+            view.pet = entry.pet;
+            view.size = entry.pet ? Tomulo::Breeding::sizeFor(static_cast<float>(entry.growth) / 255.0f) : 1.0f;
             view.target = entry.position;
             view.targetYaw = entry.yaw;
         }
@@ -996,13 +999,13 @@ namespace Tomulo {
                 continue;
             }
             // (From the ray's origin.)
-            const glm::vec3 center(view.position + glm::dvec3(0.0, look.aimHeight, 0.0) - origin);
+            const glm::vec3 center(view.position + glm::dvec3(0.0, look.aimHeight * view.size, 0.0) - origin);
             const float along = glm::dot(center, direction);
             if (!forgiving) {
                 if (along < 0.0f || along >= blockedAt + 0.5f || along >= bestScore) {
                     continue;
                 }
-                if (glm::length(direction * along - center) <= look.aimRadius) {
+                if (glm::length(direction * along - center) <= look.aimRadius * view.size) {
                     bestScore = along;
                     best = entry.first;
                 }
@@ -1014,7 +1017,7 @@ namespace Tomulo {
                 continue;
             }
             const float length = glm::length(center);
-            const bool onLine = along > 0.0f && glm::length(direction * along - center) <= std::max(look.aimRadius, Net::MeleeMinRadius);
+            const bool onLine = along > 0.0f && glm::length(direction * along - center) <= std::max(look.aimRadius * view.size, Net::MeleeMinRadius);
             const bool inCone = length > 1.0e-4f && glm::dot(center / length, direction) >= coneCos;
             glm::vec2 toward(static_cast<float>(view.position.x - from.x), static_cast<float>(view.position.z - from.z));
             const float flatAway = glm::length(toward);
@@ -1032,7 +1035,7 @@ namespace Tomulo {
         if (found == chickens.end() || found->second.state == Net::ChickenState::Dead) {
             return false;
         }
-        point = found->second.position + glm::dvec3(0.0, lookOf(found->second.species).aimHeight, 0.0);
+        point = found->second.position + glm::dvec3(0.0, lookOf(found->second.species).aimHeight * found->second.size, 0.0);
         return true;
     }
 
@@ -1041,7 +1044,7 @@ namespace Tomulo {
         found.reserve(chickens.size());
         for (const auto& entry : chickens) {
             if (entry.second.state != Net::ChickenState::Dead) {
-                found.push_back({entry.first, entry.second.species, entry.second.position, entry.second.health});
+                found.push_back({entry.first, entry.second.species, entry.second.position, entry.second.health, entry.second.pet, entry.second.size});
             }
         }
         return found;
@@ -1150,7 +1153,8 @@ namespace Tomulo {
         std::vector<Tomulo::World::Body> bodies;
         for (const auto& entry : chickens) {
             if (entry.second.state != Net::ChickenState::Dead && entry.second.state != Net::ChickenState::Flying) {
-                bodies.push_back({entry.second.target, Tomulo::Chickens::bodyRadius(entry.second.species), Tomulo::Chickens::bodyHeight(entry.second.species)});
+                bodies.push_back({entry.second.target, Tomulo::Chickens::bodyRadius(entry.second.species) * entry.second.size,
+                                  Tomulo::Chickens::bodyHeight(entry.second.species) * entry.second.size});
             }
         }
         return bodies;

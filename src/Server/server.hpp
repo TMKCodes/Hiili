@@ -275,6 +275,10 @@ namespace Tomulo {
                 // its snapshots (introduce). A join tells nobody else, and the newcomer of nobody else: with thousands on
                 // the server, a join was thousands of messages each way.
                 std::unordered_set<uint32_t> knownPlayers;
+                // The tagged animals (Game/breeding.hpp) whose names this one's client was sent (PetName), by animal id, and
+                // when it was last told it may not hurt someone else's.
+                std::unordered_set<uint32_t> petNamesSent;
+                double lastPetWarning = -1.0e9;
                 double buildTokens = BuildBurst;
                 double digTokens = DigBurst;
                 Terrain::Inventory inventory;
@@ -737,6 +741,17 @@ namespace Tomulo {
             // Moves a sculpture between the bag and an open chest (it takes a free place where it goes).
             void moveChestStatue(Player& player, const Building::PlacedObject& chest, bool toChest, Terrain::ItemKind kind);
             void handleStatueName(Player& player, const Net::StatueNameMessage& request);
+            // Tagged animals (serverpets.cpp, Game/breeding.hpp): a wooden tag put on an animal and named, the flock's tagged ones
+            // kept in the world (syncPets), their deaths told and their breeding when a night ends (updatePets, every tick), a
+            // chat line from Breeding, and xp for a player who may not be online (in the world file then).
+            void handlePetTag(Player& player, const Net::PetTagMessage& request);
+            void updatePets(float deltaTime);
+            void syncPets();
+            void petChat(const Player& player, const std::string& text);
+            void grantXpByName(const std::string& name, Tomulo::Skills::Skill skill, double amount);
+            double petClock = 0.0;
+            bool petNight = false;
+            bool petNightKnown = false;
             // Destroys items the player carries, for good (not the crafting table).
             void handleDestroy(Player& player, const Net::DestroyMessage& request);
             // Cooking on a campfire and eating (Game/cooking.hpp).
@@ -870,7 +885,7 @@ namespace Tomulo {
             void broadcastSnapshot();
             // A player as a snapshot shows it (one of another server's: as its server told).
             Net::EntityState stateOf(const Player& player, const Tomulo::GameObject& object) const;
-            static Net::ChickenEntry animalEntry(const Tomulo::Chickens::Chicken& chicken);
+            Net::ChickenEntry animalEntry(const Tomulo::Chickens::Chicken& chicken) const;
             Net::SpawnMessage spawnMessage(const Player& player);
             // Tells a client of another player (its Spawn, and its kills and cooking if any), once.
             void introduce(Player& viewer, const Player& other);

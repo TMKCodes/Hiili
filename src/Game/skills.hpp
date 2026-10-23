@@ -56,9 +56,12 @@ namespace Tomulo {
             // How much health a player has, as in OSRS: it starts at level 10 (StartingHitpoints), a player has as many hit
             // points as its level (maxHealth), and every hit that trains a combat skill trains it too, a third as much
             // (HitpointsShare: OSRS's 1.33 xp a point of damage to 4).
-            Hitpoints = 17
+            Hitpoints = 17,
+            // Tagging animals with a wooden tag, and the young the tagged ones have (Game/breeding.hpp): each kind takes a
+            // level to tag and to breed, and a higher level breeds more often.
+            Breeding = 18
         };
-        constexpr size_t Count = 18;
+        constexpr size_t Count = 19;
         // The skills the world file's "xp" line holds (a world saved before Strength and Defence has just these; the two
         // newer ones are saved in an "xp2" line of their own, up to SecondCount, and every skill after them in an "xpn"
         // line that says how many it holds, so a new skill only makes it longer).

@@ -396,7 +396,9 @@ namespace Tomulo {
         // golden carp and sturgeon, in the order of Game/fishing.hpp's catches. The roach cooks into CookedFishLoot.
         constexpr int FirstCookedFishLoot = FirstGearLoot + GearKinds * 4;
         constexpr int CookedFishKinds = 9;
-        constexpr int LootKinds = FirstCookedFishLoot + CookedFishKinds;
+        // Then the wooden tag (421; Game/breeding.hpp): E puts it on an animal and names it.
+        constexpr int WoodenTagLoot = FirstCookedFishLoot + CookedFishKinds;
+        constexpr int LootKinds = WoodenTagLoot + 1;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;

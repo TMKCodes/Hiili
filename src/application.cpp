@@ -91,6 +91,8 @@ namespace Tomulo {
     static const char* BobberModel = "primitive:bobber";
     static const char* FishingLineModel = "primitive:fishing_line";
     static const char* FishModelPrefix = "primitive:fish_";
+    // The wooden tag (Game/breeding.hpp).
+    static const char* WoodenTagModel = "primitive:wooden_tag";
     // One strand of the stream a bucket pours (Primitives::waterStrand, drawn with the terrain's water).
     static const char* WaterStrandModel = "primitive:water_strand";
     // Archery: "primitive:bow_0" (at rest) to "primitive:bow_4" (fully drawn, an arrow on the string), an arrow in flight (in
@@ -357,6 +359,7 @@ namespace Tomulo {
             case 111: return "primitive:uncut_gem_8";
             case 112: return "primitive:uncut_gem_9";
             case Tomulo::Terrain::FishingRodLoot: return FishingRodModel;
+            case Tomulo::Terrain::WoodenTagLoot: return WoodenTagModel;
             case Tomulo::Terrain::CampfireLoot: return CampfireModel;
             case Tomulo::Terrain::StoveLoot: return StoveModel;
             case Tomulo::Terrain::CookedChickenLoot:
@@ -1182,6 +1185,10 @@ namespace Tomulo {
             Tomulo::Primitives::herb(vertices, indices, std::atoi(name.c_str() + std::strlen(HerbModelPrefix)));
             return assets->createModel(name, vertices, indices);
         }
+        if (name == WoodenTagModel) {
+            Tomulo::Primitives::woodenTag(vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
         if (name.rfind(VialModelPrefix, 0) == 0) {
             Tomulo::Primitives::vial(vertices, indices, std::atoi(name.c_str() + std::strlen(VialModelPrefix)));
             return assets->createModel(name, vertices, indices);
@@ -1988,7 +1995,7 @@ namespace Tomulo {
         std::unordered_set<uint32_t> seen;
         for (const Tomulo::ChickenView::Living& animal : chickenView->living()) {
             seen.insert(animal.id);
-            const glm::dvec3 anchor = animal.position + glm::dvec3(0.0f, Tomulo::Chickens::bodyHeight(animal.species) + 0.35f, 0.0f);
+            const glm::dvec3 anchor = animal.position + glm::dvec3(0.0f, Tomulo::Chickens::bodyHeight(animal.species) * animal.size + 0.35f, 0.0f);
             const bool near = glm::distance(eye, anchor) < Range;
             auto found = mobLabels.find(animal.id);
             if (!near) {
@@ -2005,6 +2012,11 @@ namespace Tomulo {
                 name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
             }
             name += "  Lv " + std::to_string(Net::combatLevel(animal.species));
+            // A tagged one (Game/breeding.hpp) by its name: "Bessie (cow)  Lv 2", "Calf of Bessie (young cow)".
+            if (const Net::PetTagMessage* pet = animal.pet && net != nullptr ? net->petName(animal.id) : nullptr) {
+                name = pet->name + " (" + (animal.size < 1.0f ? "young " : "") + Tomulo::Chickens::speciesName(animal.species) + ")  Lv "
+                       + std::to_string(Net::combatLevel(animal.species));
+            }
             const float full = Net::maxHealth(animal.species);
             const float share = static_cast<float>(animal.health) / 255.0f;
             const int total = std::max(1, static_cast<int>(std::lround(Tomulo::Skills::hitpoints(full))));
@@ -3353,6 +3365,17 @@ namespace Tomulo {
                 } else {
                     showMessage("/autoraid [solo|raid] [record], or /autoraid stop");
                 }
+            } else if (send && (chatInput == "/tag" || chatInput.rfind("/tag ", 0) == 0)) {
+                // "/tag <name>": the wooden tag on the animal E was pressed at (Game/breeding.hpp).
+                const std::string name = Tomulo::Breeding::cleanName(chatInput.size() > 4 ? chatInput.substr(4) : std::string());
+                if (tagTarget == 0 || chickenView == nullptr || !chickenView->alive(tagTarget)) {
+                    showMessage("Select a wooden tag on the hotbar, aim at an animal and press E");
+                } else if (name.empty()) {
+                    showMessage("/tag needs a name: letters, digits and spaces");
+                } else {
+                    net->sendPetTag(tagTarget, name);
+                }
+                tagTarget = 0;
             } else if (send && chatInput.rfind("/name", 0) == 0) {
                 // "/name <text>": names the sculpture selected on the hotbar.
                 const size_t at = hotbar.getSelectedIndex();
@@ -3495,6 +3518,17 @@ namespace Tomulo {
                     }
                 }
             }
+            // With a wooden tag selected, a living animal under the crosshair within reach: E opens the chat line for its name
+            // (/tag <name>, Game/breeding.hpp).
+            uint32_t tagging = 0;
+            if (aimed == Aimed::Nothing && net->ownMount() == 0 && chickenView != nullptr && selectedKind() == Tomulo::Terrain::lootItem(Tomulo::Terrain::WoodenTagLoot)) {
+                glm::dvec3 origin;
+                glm::vec3 direction;
+                const Tomulo::GameObject* self = ownPlayerObject();
+                if (self != nullptr && aimRay(origin, direction)) {
+                    tagging = chickenView->aliveUnderRay(origin, direction, self->transform.position, 1.0e9f, Net::MeleeReach, false, true);
+                }
+            }
             // An animal that can be ridden under the crosshair, within reach: E gets on it.
             uint32_t steed = 0;
             if (aimed == Aimed::Nothing && net->ownMount() == 0 && net->ownBoat() < 0 && !net->ownPassenger() && chickenView != nullptr) {
@@ -3552,6 +3586,25 @@ namespace Tomulo {
                 useCloner(aimedId);
             } else if (aimed == Aimed::Dismantler) {
                 useDismantler(aimedId);
+            } else if (tagging != 0) {
+                const uint8_t species = chickenView->speciesOf(tagging);
+                const int needed = Tomulo::Breeding::levelFor(species);
+                const Net::PetTagMessage* known = net->petName(tagging);
+                if (needed <= 0) {
+                    showMessage(std::string("A ") + Tomulo::Chickens::speciesName(species) + " will not take a tag", 2.5);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
+                } else if (skills.level(Tomulo::Skills::Breeding) < needed) {
+                    showMessage("You need Breeding level " + std::to_string(needed) + " to tag a " + Tomulo::Chickens::speciesName(species), 3.0);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
+                } else {
+                    // The chat line opens with the command in it: type the name, Enter puts the tag on.
+                    tagTarget = tagging;
+                    chatOpen = true;
+                    chatInput = "/tag ";
+                    cameraController->takeTypedText();
+                    showMessage(known != nullptr ? "Type " + known->name + "'s new name and press Enter" : std::string("Type a name for the ") + Tomulo::Chickens::speciesName(species) + " and press Enter", 4.0);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+                }
             } else if (steed != 0) {
                 net->sendMount(steed);
             } else if (const uint32_t rower = rowedBoatNear(); rower != 0) {
@@ -11536,11 +11589,11 @@ namespace Tomulo {
 
     void Application::updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth, float halfHeight) {
         constexpr size_t Columns = 56;
-        constexpr size_t Rows = 26;
+        constexpr size_t Rows = 27;
         // The guide's entry rows: under its title, level and note rows and a gap; the help row is the last.
         constexpr size_t GuideFirst = 4;
         constexpr size_t GuideRows = Rows - GuideFirst - 1;
-        // Its text is smaller than the rest of the HUD's (eighteen skills and the combat styles fit with room around them).
+        // Its text is smaller than the rest of the HUD's (nineteen skills and the combat styles fit with room around them).
         glyphWidth *= 0.72f;
         if (skillsPanelId == 0) {
             Tomulo::GameObject& panel = scene->addObject("hud:skills panel", nullptr, nullptr);
@@ -11574,8 +11627,8 @@ namespace Tomulo {
         const glm::mat3 facing(right, up, -front);
         const glm::vec3 topLeft = center - right * (glyphWidth * Columns * 0.5f) + up * (lineHeight * (Rows - 1) * 0.5f);
         static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Strength, Tomulo::Skills::Defence, Tomulo::Skills::Hitpoints, Tomulo::Skills::Ranged, Tomulo::Skills::Magic, Tomulo::Skills::Mining, Tomulo::Skills::Smithing,
-                                                       Tomulo::Skills::Woodcutting, Tomulo::Skills::Fletching, Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Herblore, Tomulo::Skills::Farming, Tomulo::Skills::Crafting,
-                                                       Tomulo::Skills::Construction, Tomulo::Skills::Sculpting, Tomulo::Skills::Sailing};
+                                                       Tomulo::Skills::Woodcutting, Tomulo::Skills::Fletching, Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Herblore, Tomulo::Skills::Farming, Tomulo::Skills::Breeding,
+                                                       Tomulo::Skills::Crafting, Tomulo::Skills::Construction, Tomulo::Skills::Sculpting, Tomulo::Skills::Sailing};
         constexpr size_t SkillFirst = 2;
         constexpr size_t SkillCount = sizeof(order) / sizeof(order[0]);
         auto upper = [](std::string text) {

@@ -57,6 +57,9 @@ namespace Tomulo {
                 uint8_t species = Net::Species::Chicken;
                 glm::dvec3 position = glm::dvec3(0.0);
                 uint8_t health = 255;
+                // Tagged (Game/breeding.hpp), and how big it is drawn (a young one smaller: Breeding::sizeFor).
+                bool pet = false;
+                float size = 1.0f;
             };
             std::vector<Living> living() const;
             // The nearest dead chicken within Net::LootReach of the position, 0 if none.
@@ -138,6 +141,9 @@ namespace Tomulo {
                 // The boss's pose, eased toward what its move wants (bossview.cpp), and how far its tentacles have whirled.
                 std::vector<float> pose;
                 float spin = 0.0f;
+                // Tagged, and how big it is drawn (a young one is smaller, Breeding::sizeFor its growth).
+                bool pet = false;
+                float size = 1.0f;
                 // Its coat (Chickens::coatOf), a black sheep, and a saddle on its back (ridden).
                 int coat = 0;
                 bool black = false;

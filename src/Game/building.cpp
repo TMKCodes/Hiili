@@ -1465,6 +1465,20 @@ namespace Tomulo {
             dirty = true;
             touchObject(uid);
         }
+        void PlacedObjects::setPets(const std::vector<Tomulo::Breeding::Pet>& list) {
+            std::map<uint64_t, Tomulo::Breeding::Pet> now;
+            for (const Tomulo::Breeding::Pet& pet : list) {
+                now[pet.tag.pet] = pet;
+            }
+            bool changed = now.size() != pets.size();
+            for (auto a = now.begin(), b = pets.begin(); !changed && a != now.end(); ++a, ++b) {
+                const Tomulo::Breeding::Tag& x = a->second.tag;
+                const Tomulo::Breeding::Tag& y = b->second.tag;
+                changed = a->first != b->first || x.name != y.name || x.owner != y.owner || x.born != y.born || x.mother != y.mother || x.bredAt != y.bredAt;
+            }
+            pets.swap(now);
+            dirty = dirty || changed;
+        }
         bool PlacedObjects::isDirty() const {
             return dirty;
         }
@@ -1790,6 +1804,22 @@ namespace Tomulo {
                 seed.owner = start == std::string::npos ? std::string() : owner.substr(start);
                 if (read && seed.seed >= 0 && seed.seed < Tomulo::Farming::SeedKinds) {
                     farmSeedMap[Tomulo::Terrain::Trees::keyOf(seed.xMm, seed.zMm)] = seed;
+                }
+            } else if (keyword == "pet") {
+                // pet <number> <species> <x> <y> <z> <yaw> <home x> <home z> <born> <mother> <bred at> <owner> <name>: a tagged
+                // animal (Game/breeding.hpp).
+                Tomulo::Breeding::Pet pet;
+                int species = -1;
+                in >> pet.tag.pet >> species >> pet.position.x >> pet.position.y >> pet.position.z >> pet.yaw >> pet.tag.home.x >> pet.tag.home.y >> pet.tag.born
+                    >> pet.tag.mother >> pet.tag.bredAt >> pet.tag.owner;
+                const bool read = !in.fail();
+                std::string name;
+                std::getline(in, name);
+                const size_t start = name.find_first_not_of(" \t");
+                pet.tag.name =start == std::string::npos ? std::string() : name.substr(start);
+                if (read && pet.tag.pet != 0 && species >= 0 && species < 256 && !pet.tag.owner.empty()) {
+                    pet.species = static_cast<uint8_t>(species);
+                    pets[pet.tag.pet] = pet;
                 }
             } else if (keyword == "farm-grown") {
                 // farm-grown <seed> <x mm> <z mm> <ground mm> <unix seconds it grew> [<herb picks left>]: what a seed grew
@@ -2370,6 +2400,12 @@ namespace Tomulo {
                 for (const auto& entry : farmGrownMap) {
                     const Tomulo::Farming::Grown& grown = entry.second;
                     file << "farm-grown " << grown.seed << " " << grown.xMm << " " << grown.zMm << " " << grown.groundMm << " " << grown.grownAt << " " << grown.harvestsLeft << "\n";
+                }
+                for (const auto& entry : pets) {
+                    const Tomulo::Breeding::Pet& pet = entry.second;
+                    file << "pet " << pet.tag.pet << " " << static_cast<int>(pet.species) << " " << pet.position.x << " " << pet.position.y << " " << pet.position.z << " "
+                         << pet.yaw << " " << pet.tag.home.x << " " << pet.tag.home.y << " " << pet.tag.born << " " << pet.tag.mother << " " << pet.tag.bredAt << " "
+                         << pet.tag.owner << " " << pet.tag.name << "\n";
                 }
             }
             return file.str();

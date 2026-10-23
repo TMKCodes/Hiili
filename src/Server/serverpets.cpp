@@ -1,0 +1,204 @@
+// Tagged animals (Game/breeding.hpp): a wooden tag put on an animal names it and makes it its tagger's; the flock never drops
+// it, the world file keeps it, and when a night ends the pairs of them that spent it together may breed. The Breeding skill
+// gates each kind and grows with every tag and every birth.
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#endif
+#include <enet/enet.h>
+
+#include "server.hpp"
+#include "Game/fishing.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <iostream>
+#include <map>
+
+namespace Tomulo {
+    namespace {
+        int64_t unixNow() {
+            return static_cast<int64_t>(std::chrono::duration_cast<std::chrono::seconds>(std::chrono::system_clock::now().time_since_epoch()).count());
+        }
+        // How often the flock's tagged animals are written into the world (where they stand, which ones there are).
+        constexpr double PetSyncSeconds = 5.0;
+    }
+
+    void Server::petChat(const Player& player, const std::string& text) {
+        if (player.peer == nullptr) {
+            return;
+        }
+        Net::ChatMessage chat;
+        chat.name = "Breeding";
+        chat.text = text;
+        send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+    }
+
+    void Server::grantXpByName(const std::string& name, Skills::Skill skill, double amount) {
+        if (Player* online = findPlayerByName(name)) {
+            grantXp(*online, skill, amount);
+            return;
+        }
+        // Not here: it is waiting in the world file when they come back.
+        Skills::Experience experience = world.getExperience(name);
+        int level = 0;
+        Skills::add(experience, skill, amount, level);
+        world.setExperience(name, experience);
+    }
+
+    void Server::syncPets() {
+        std::vector<Breeding::Pet> list;
+        flock.pets(list);
+        // The ridden ones are their riders' (Server::mountAnimal), where the rider is.
+        for (const auto& entry : players) {
+            const Player& player = entry.second;
+            if (!player.riding || !Tomulo::Chickens::tagged(player.mount) || player.remote()) {
+                continue;
+            }
+            Breeding::Pet pet;
+            pet.tag = player.mount.tag;
+            pet.species = player.mount.species;
+            if (const Tomulo::GameObject* body = scene.findById(player.id)) {
+                pet.position = body->transform.position;
+                pet.yaw = body->transform.rotation.y;
+            } else {
+                pet.position = player.mount.position;
+                pet.yaw = player.mount.yaw;
+            }
+            list.push_back(pet);
+        }
+        world.setPets(list);
+    }
+
+    void Server::handlePetTag(Player& player, const Net::PetTagMessage& request) {
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        Tomulo::Chickens::Chicken* animal = flock.find(request.animal);
+        const std::string name = Breeding::cleanName(request.name);
+        if (self == nullptr || animal == nullptr || animal->dead) {
+            petChat(player, "There is no living animal there to tag");
+            return;
+        }
+        // A little more reach than the client's (a big animal's middle is far from its side).
+        if (glm::distance(self->transform.position, animal->position) > Net::MeleeReach + Tomulo::Chickens::bodyRadius(animal->species) + 2.0f) {
+            petChat(player, "Too far away: go closer to put the tag on");
+            return;
+        }
+        if (name.empty()) {
+            petChat(player, "A tag needs a name: letters, digits and spaces (/tag <name>)");
+            return;
+        }
+        const std::string species = Tomulo::Chickens::speciesName(animal->species);
+        const int needed = Breeding::levelFor(animal->species);
+        if (needed <= 0 || animal->raid != 0) {
+            petChat(player, "A " + species + " will not take a tag");
+            return;
+        }
+        const bool renaming = Tomulo::Chickens::tagged(*animal);
+        if (renaming && animal->tag.owner != player.name) {
+            petChat(player, animal->tag.name + " is " + animal->tag.owner + "'s");
+            return;
+        }
+        if (player.experience.level(Skills::Breeding) < needed) {
+            petChat(player, "You need Breeding level " + std::to_string(needed) + " to tag a " + species);
+            return;
+        }
+        uint32_t& tags = player.inventory.loot[static_cast<size_t>(Terrain::WoodenTagLoot)];
+        if (tags == 0) {
+            petChat(player, "You need a wooden tag (made at a crafting table from wood and wool)");
+            sendInventory(player);
+            return;
+        }
+        if (!renaming) {
+            int owned = 0;
+            for (const auto& entry : world.getPets()) {
+                owned += entry.second.tag.owner == player.name ? 1 : 0;
+            }
+            if (owned >= Breeding::MaxPetsPerOwner) {
+                petChat(player, "You have " + std::to_string(owned) + " tagged animals already, the most anyone may have");
+                return;
+            }
+        }
+        Breeding::Tag tag;
+        tag.pet = renaming ? animal->tag.pet : flock.newPetNumber();
+        tag.name = name;
+        tag.owner = player.name;
+        if (!flock.tagAnimal(animal->id, tag)) {
+            petChat(player, "It will not take a tag");
+            return;
+        }
+        tags -= 1;
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        // (Xp for the first tag only: a new name is not more husbandry.)
+        if (!renaming) {
+            grantXp(player, Skills::Breeding, Breeding::tagXp(animal->species));
+        }
+        syncPets();
+        // Everyone who sees it learns its new name with the next snapshot.
+        for (auto& entry : players) {
+            entry.second.petNamesSent.erase(animal->id);
+        }
+        petChat(player, renaming ? "Your " + species + " is called " + name + " now" : "You tag the " + species + ": " + name + " is yours, and stays");
+        std::cout << "[server] " << player.name << (renaming ? " renamed a " : " tagged a ") << species << " " << name << std::endl;
+    }
+
+    void Server::updatePets(float deltaTime) {
+        const int64_t now = unixNow();
+        // The tagged ones that died: their owners hear of it.
+        bool changed = false;
+        for (const Breeding::Pet& lost : flock.takeLostPets()) {
+            changed = true;
+            if (const Player* owner = findPlayerByName(lost.tag.owner)) {
+                petChat(*owner, lost.tag.name + " the " + Tomulo::Chickens::speciesName(lost.species) + " has died");
+            }
+            std::cout << "[server] breeding: " << lost.tag.owner << "'s " << Tomulo::Chickens::speciesName(lost.species) << " " << lost.tag.name << " died" << std::endl;
+        }
+        // The night is over: the pairs that spent it together may breed.
+        const bool night = Fishing::nightAt(static_cast<double>(now));
+        if (petNightKnown && petNight && !night) {
+            std::map<std::string, int> owned;
+            for (const auto& entry : world.getPets()) {
+                owned[entry.second.tag.owner]++;
+            }
+            auto levelOf = [&](const std::string& owner) { return world.getExperience(owner).level(Skills::Breeding); };
+            auto room = [&](const std::string& owner) {
+                int& count = owned[owner];
+                if (count >= Breeding::MaxPetsPerOwner) {
+                    return false;
+                }
+                count++;
+                return true;
+            };
+            for (const Tomulo::Chickens::Flock::Birth& birth : flock.breed(levelOf, room)) {
+                changed = true;
+                const std::string species = Tomulo::Chickens::speciesName(birth.young.species);
+                const float xp = Breeding::breedXp(birth.young.species);
+                grantXpByName(birth.mother.tag.owner, Skills::Breeding, xp);
+                if (birth.father.tag.owner != birth.mother.tag.owner) {
+                    grantXpByName(birth.father.tag.owner, Skills::Breeding, xp);
+                }
+                for (const std::string& owner : {birth.mother.tag.owner, birth.father.tag.owner}) {
+                    if (const Player* online = findPlayerByName(owner)) {
+                        petChat(*online, birth.mother.tag.name + " and " + birth.father.tag.name + " had a young " + species + " in the night: " + birth.young.tag.name);
+                    }
+                    if (birth.father.tag.owner == birth.mother.tag.owner) {
+                        break;
+                    }
+                }
+                std::cout << "[server] breeding: " << birth.mother.tag.owner << "'s " << species << " " << birth.mother.tag.name << " had " << birth.young.tag.name << std::endl;
+            }
+        }
+        petNight = night;
+        petNightKnown = true;
+        petClock += deltaTime;
+        if (changed || petClock >= PetSyncSeconds) {
+            petClock = 0.0;
+            syncPets();
+        }
+    }
+}

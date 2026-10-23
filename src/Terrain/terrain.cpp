@@ -1992,7 +1992,8 @@ namespace Tomulo {
                                                     "wool hood", "wool robe top", "wool robe bottom", "wool boots", "silverweave hood", "silverweave robe top", "silverweave robe bottom", "silverweave boots",
                                                     "sapphire-woven hood", "sapphire-woven robe top", "sapphire-woven robe bottom", "sapphire-woven boots",
                                                     "voidweave hood", "voidweave robe top", "voidweave robe bottom", "voidweave boots", "starfall hood", "starfall robe top", "starfall robe bottom", "starfall boots",
-                                                    "cooked carp", "cooked pike", "cooked perch", "cooked bream", "cooked trout", "cooked eel", "cooked catfish", "cooked golden carp", "cooked sturgeon"};
+                                                    "cooked carp", "cooked pike", "cooked perch", "cooked bream", "cooked trout", "cooked eel", "cooked catfish", "cooked golden carp", "cooked sturgeon",
+                                                    "wooden tag"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

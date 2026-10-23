@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 
 #include "Game/appearance.hpp"
+#include "Game/breeding.hpp"
 #include "Game/farming.hpp"
 #include "Game/notices.hpp"
 #include "Game/sculpt.hpp"
@@ -380,6 +381,12 @@ namespace Tomulo {
                 const std::map<uint64_t, Tomulo::Farming::Grown>& farmGrown() const { return farmGrownMap; }
                 void putGrown(uint64_t key, const Tomulo::Farming::Grown& grown) { farmGrownMap[key] = grown; dirty = true; }
                 void removeGrown(uint64_t key) { dirty = farmGrownMap.erase(key) > 0 || dirty; }
+                // The tagged animals (Game/breeding.hpp), by number (saved as "pet <number> <species> <x> <y> <z> <yaw> <home x>
+                // <home z> <born> <mother> <bred at> <owner> <name>" lines; a world file from before has none). setPets puts the
+                // whole list as the flock has it now: a new one, one gone or a tag changed makes the world dirty, one that only
+                // walked about does not (it is saved where it stands with the next save anyway).
+                const std::map<uint64_t, Tomulo::Breeding::Pet>& getPets() const { return pets; }
+                void setPets(const std::vector<Tomulo::Breeding::Pet>& list);
                 // The character each player made (by name, saved in the world file). hasLook is false until they have.
                 // True once this player's tools and crafting table have been recorded (so a later join does not hand them out again).
                 bool hasGear(const std::string& name) const;
@@ -545,6 +552,7 @@ namespace Tomulo {
                 std::map<uint64_t, int64_t> herbPicked;
                 std::map<uint64_t, Tomulo::Farming::Seed> farmSeedMap;
                 std::map<uint64_t, Tomulo::Farming::Grown> farmGrownMap;
+                std::map<uint64_t, Tomulo::Breeding::Pet> pets;
         };
 
         struct RayHit {

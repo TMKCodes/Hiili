@@ -499,8 +499,11 @@ namespace Tomulo {
                 w.u8(chicken.species);
                 writeOffset(w, glm::vec3(chicken.position - base));
                 w.u16(packAngle(chicken.yaw));
-                w.u8(chicken.state);
+                w.u8(static_cast<uint8_t>(chicken.state | (chicken.pet ? ChickenState::Tagged : 0)));
                 w.u8(chicken.health);
+                if (chicken.pet) {
+                    w.u8(chicken.growth);
+                }
             }
             return w.data();
         }
@@ -551,6 +554,11 @@ namespace Tomulo {
                 chicken.yaw = unpackAngle(r.u16());
                 chicken.state = r.u8();
                 chicken.health = r.u8();
+                chicken.pet = (chicken.state & ChickenState::Tagged) != 0;
+                chicken.state = static_cast<uint8_t>(chicken.state & ~ChickenState::Tagged);
+                if (chicken.pet) {
+                    chicken.growth = r.u8();
+                }
                 const bool boss = chicken.species == Species::Krikkenkakkelkookel;
                 if (number >= ChickenIdBase || chicken.species >= Species::Count || chicken.state > (boss ? BossState::Last : (chicken.species == Species::Crow || chicken.species == Species::Eagle) ? ChickenState::Flying : ChickenState::Dead)) return false;
                 message.chickens.push_back(chicken);
@@ -1874,6 +1882,25 @@ namespace Tomulo {
                 message.name = r.str();
             }
             message.text = r.str();
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const PetTagMessage& message, MessageType type) {
+            Writer w = begin(type);
+            w.u32(message.animal);
+            w.str(message.name);
+            if (type == MessageType::PetName) {
+                w.str(message.owner);
+            }
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, PetTagMessage& message, MessageType type) {
+            Reader r(data, size);
+            if (!expect(r, type)) return false;
+            message.animal = r.u32();
+            message.name = r.str();
+            if (type == MessageType::PetName) {
+                message.owner = r.str();
+            }
             return finish(r);
         }
         std::vector<uint8_t> encode(const HeldMessage& message) {

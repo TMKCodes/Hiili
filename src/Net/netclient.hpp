@@ -5,6 +5,7 @@
 #include <map>
 #include <random>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "protocol.hpp"
@@ -214,6 +215,10 @@ namespace Tomulo {
             void sendDismantle(uint32_t machine, uint16_t kind);
             // Names the sculpture we carry in that place (Terrain::StatueItemBase + place).
             void sendStatueName(uint8_t place, const std::string& name);
+            // Puts a wooden tag from the bag on an animal and names it, or renames our own tagged one (Game/breeding.hpp).
+            void sendPetTag(uint32_t animal, const std::string& name);
+            // What a tagged animal we have seen is called and whose it is (PetName), null if we were not told.
+            const Net::PetTagMessage* petName(uint32_t animal) const;
             // Our own pose in the newest snapshot: 0 standing, 1 sitting, 2 lying (Building::SeatPose), and where the server
             // holds the body then.
             uint8_t ownPose() const;
@@ -334,6 +339,7 @@ namespace Tomulo {
             bool clockValid = false;
             std::map<uint32_t, RemoteEntity> entities;
             std::vector<Net::ChickenEntry> chickens;
+            std::unordered_map<uint32_t, Net::PetTagMessage> petNames;
             void handlePacket(const uint8_t* data, size_t size);
             void send(const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);
             void destroyHost();

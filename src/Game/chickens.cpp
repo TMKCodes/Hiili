@@ -114,7 +114,8 @@ namespace Tomulo {
 
         bool Flock::takeMount(uint32_t id, Chicken& taken) {
             for (auto it = chickens.begin(); it != chickens.end(); ++it) {
-                if (it->id == id && !it->dead && rideable(it->species)) {
+                // (A young tagged one is too small to carry anyone.)
+                if (it->id == id && !it->dead && rideable(it->species) && Tomulo::Breeding::grown(it->tag, unixNow)) {
                     taken = *it;
                     chickens.erase(it);
                     return true;
@@ -132,7 +133,285 @@ namespace Tomulo {
             animal.rage = 0.0f;
             animal.target = 0;
             animal.rest = uniform(2.0f, 6.0f);
+            if (tagged(animal)) {
+                animal.tag.home = glm::dvec2(at.x, at.z);
+            }
             chickens.push_back(animal);
+        }
+
+        void Flock::setTime(int64_t unixSeconds) {
+            unixNow = unixSeconds;
+        }
+
+        bool Flock::tagAnimal(uint32_t id, const Tomulo::Breeding::Tag& tag) {
+            Chicken* chicken = find(id);
+            if (chicken == nullptr || chicken->dead || chicken->raid != 0) {
+                return false;
+            }
+            if (tagged(*chicken)) {
+                chicken->tag.name = tag.name;
+                return true;
+            }
+            chicken->tag = tag;
+            chicken->tag.home = glm::dvec2(chicken->position.x, chicken->position.z);
+            // Calm from now on: whatever it was fighting or fleeing is over.
+            chicken->rage = 0.0f;
+            chicken->target = 0;
+            chicken->animalTarget = 0;
+            chicken->panic = 0.0f;
+            chicken->walking = false;
+            chicken->rest = uniform(1.0f, 3.0f);
+            return true;
+        }
+
+        uint64_t Flock::newPetNumber() {
+            return nextPet++;
+        }
+
+        void Flock::setNextPet(uint64_t next) {
+            nextPet = std::max(nextPet, next);
+        }
+
+        Tomulo::Breeding::Pet Flock::petOf(const Chicken& chicken) {
+            Tomulo::Breeding::Pet pet;
+            pet.tag = chicken.tag;
+            pet.species = chicken.species;
+            pet.position = chicken.position;
+            pet.yaw = chicken.yaw;
+            return pet;
+        }
+
+        void Flock::pets(std::vector<Tomulo::Breeding::Pet>& out) const {
+            for (const Chicken& chicken : chickens) {
+                if (tagged(chicken) && !chicken.dead) {
+                    out.push_back(petOf(chicken));
+                }
+            }
+            for (const auto& cell : resting) {
+                for (const Chicken& chicken : cell.second) {
+                    out.push_back(petOf(chicken));
+                }
+            }
+        }
+
+        void Flock::adoptPets(const std::vector<Tomulo::Breeding::Pet>& list) {
+            resting.clear();
+            chickens.erase(std::remove_if(chickens.begin(), chickens.end(), [](const Chicken& chicken) { return tagged(chicken); }), chickens.end());
+            for (const Tomulo::Breeding::Pet& pet : list) {
+                if (pet.tag.pet == 0 || pet.species >= Net::Species::Count) {
+                    continue;
+                }
+                Chicken animal;
+                animal.id = newId();
+                animal.species = pet.species;
+                animal.position = pet.position;
+                animal.yaw = pet.yaw;
+                animal.health = Net::maxHealth(pet.species);
+                animal.tag = pet.tag;
+                animal.rest = uniform(1.0f, 5.0f);
+                resting[restKey(animal.position)].push_back(animal);
+                nextPet = std::max(nextPet, pet.tag.pet + 1);
+            }
+        }
+
+        std::vector<Tomulo::Breeding::Pet> Flock::takeLostPets() {
+            std::vector<Tomulo::Breeding::Pet> taken;
+            taken.swap(lostPets);
+            return taken;
+        }
+
+        int64_t Flock::restKey(const glm::dvec3& at) {
+            const int64_t cx = static_cast<int64_t>(std::floor(at.x / RestCell)), cz = static_cast<int64_t>(std::floor(at.z / RestCell));
+            return (cx << 32) ^ static_cast<int64_t>(static_cast<uint32_t>(cz));
+        }
+
+        void Flock::restPets(const std::vector<Target>& players) {
+            auto apart = [](const glm::dvec3& a, const glm::dvec3& b) { return glm::length(glm::dvec2(a.x - b.x, a.z - b.z)); };
+            // Awake ones with nobody near (and nothing going on): to rest, where they stand.
+            chickens.erase(std::remove_if(chickens.begin(), chickens.end(), [&](const Chicken& chicken) {
+                if (!tagged(chicken) || chicken.dead || chicken.rage > 0.0f || chicken.panic > 0.0f) {
+                    return false;
+                }
+                for (const Target& player : players) {
+                    if (apart(player.position, chicken.position) < DespawnRadius) {
+                        return false;
+                    }
+                }
+                Chicken still = chicken;
+                still.walking = false;
+                still.follow = 0;
+                resting[restKey(still.position)].push_back(still);
+                return true;
+            }), chickens.end());
+            // Resting ones somebody came near: awake again.
+            const int reach = static_cast<int>(std::ceil(WakeRadius / RestCell));
+            for (const Target& player : players) {
+                const int64_t px = static_cast<int64_t>(std::floor(player.position.x / RestCell)), pz = static_cast<int64_t>(std::floor(player.position.z / RestCell));
+                for (int64_t dz = -reach; dz <= reach; dz++) {
+                    for (int64_t dx = -reach; dx <= reach; dx++) {
+                        auto cell = resting.find(((px + dx) << 32) ^ static_cast<int64_t>(static_cast<uint32_t>(pz + dz)));
+                        if (cell == resting.end()) {
+                            continue;
+                        }
+                        std::vector<Chicken>& sleepers = cell->second;
+                        for (auto it = sleepers.begin(); it != sleepers.end();) {
+                            if (apart(player.position, it->position) < WakeRadius) {
+                                it->rest = uniform(1.0f, 4.0f);
+                                chickens.push_back(*it);
+                                it = sleepers.erase(it);
+                            } else {
+                                ++it;
+                            }
+                        }
+                        if (sleepers.empty()) {
+                            resting.erase(cell);
+                        }
+                    }
+                }
+            }
+        }
+
+        bool Flock::followMother(Chicken& young, float deltaTime) {
+            Chicken* mother = young.follow != 0 ? find(young.follow) : nullptr;
+            if (mother == nullptr || mother->dead || mother->tag.pet != young.tag.mother) {
+                mother = nullptr;
+                young.follow = 0;
+                // (Looked for now and then, not every step: she may be ridden, or resting far off.)
+                young.huntClock -= deltaTime;
+                if (young.huntClock > 0.0f) {
+                    return false;
+                }
+                young.huntClock = 5.0f;
+                for (Chicken& other : chickens) {
+                    if (tagged(other) && !other.dead && other.tag.pet == young.tag.mother) {
+                        mother = &other;
+                        young.follow = other.id;
+                        break;
+                    }
+                }
+                if (mother == nullptr) {
+                    return false;
+                }
+            }
+            const glm::dvec2 here(young.position.x, young.position.z);
+            // A little behind her, on its own side of her (by its id).
+            const float yaw = glm::radians(mother->yaw);
+            const glm::dvec2 forward(std::cos(yaw), -std::sin(yaw));
+            const glm::dvec2 side(-forward.y, forward.x);
+            const double behind = bodyRadius(mother->species) + bodyRadius(young.species);
+            const glm::dvec2 spot = glm::dvec2(mother->position.x, mother->position.z) - forward * behind + side * ((young.id & 1u) != 0 ? 0.6 : -0.6);
+            const glm::dvec2 offset = spot - here;
+            const float distance = static_cast<float>(glm::length(offset));
+            // Lost (she was ridden off, or it was left behind somewhere): it wanders about where it is.
+            if (distance > 40.0f) {
+                return false;
+            }
+            young.tag.home = glm::dvec2(mother->position.x, mother->position.z);
+            if (distance <= Tomulo::Breeding::FollowDistance * 0.5f) {
+                // By her: it stands (and grazes, pecks) while she does.
+                young.walking = false;
+                return true;
+            }
+            const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(young.species);
+            const float walk = beast != nullptr ? beast->walk : WalkSpeed;
+            // It trots to keep up, and runs when she got far ahead.
+            const float speed = walk * (distance > 6.0f ? 2.5f : 1.4f);
+            young.walking = false;
+            if (!move(young, glm::vec2(offset / static_cast<double>(distance)), std::min(distance, speed * deltaTime))) {
+                return false;
+            }
+            return true;
+        }
+
+        std::vector<Flock::Birth> Flock::breed(const std::function<int(const std::string&)>& levelOf, const std::function<bool(const std::string&)>& room) {
+            std::vector<Birth> births;
+            // Every grown tagged one, awake (resting false) or resting, that has not bred lately.
+            struct Candidate {
+                Chicken* animal;
+                bool resting;
+            };
+            std::vector<Candidate> all;
+            auto ready = [&](const Chicken& chicken) {
+                return tagged(chicken) && !chicken.dead && Tomulo::Breeding::grown(chicken.tag, unixNow)
+                       && static_cast<double>(unixNow - chicken.tag.bredAt) >= Tomulo::Breeding::BreedCooldownSeconds;
+            };
+            for (Chicken& chicken : chickens) {
+                if (ready(chicken)) all.push_back({&chicken, false});
+            }
+            for (auto& cell : resting) {
+                for (Chicken& chicken : cell.second) {
+                    if (ready(chicken)) all.push_back({&chicken, true});
+                }
+            }
+            // (In no order: who pairs with whom is not decided by who was tagged first.)
+            std::shuffle(all.begin(), all.end(), random);
+            std::vector<bool> paired(all.size(), false);
+            struct Newborn {
+                Chicken young;
+                bool resting;
+            };
+            std::vector<Newborn> newborns;
+            for (size_t i = 0; i < all.size(); i++) {
+                if (paired[i]) {
+                    continue;
+                }
+                Chicken& a = *all[i].animal;
+                const int needed = Tomulo::Breeding::levelFor(a.species);
+                if (needed <= 0) {
+                    continue;
+                }
+                size_t mate = all.size();
+                for (size_t j = i + 1; j < all.size(); j++) {
+                    const Chicken& b = *all[j].animal;
+                    if (!paired[j] && b.species == a.species
+                        && glm::length(glm::dvec2(b.position.x - a.position.x, b.position.z - a.position.z)) <= Tomulo::Breeding::PairDistance) {
+                        mate = j;
+                        break;
+                    }
+                }
+                if (mate == all.size()) {
+                    continue;
+                }
+                // (Each tries once a night, with whoever it was near.)
+                paired[i] = paired[mate] = true;
+                const bool aMother = uniform(0.0f, 1.0f) < 0.5f;
+                Candidate& mother = aMother ? all[i] : all[mate];
+                Chicken& m = *mother.animal;
+                Chicken& f = *(aMother ? all[mate] : all[i]).animal;
+                const int motherLevel = levelOf(m.tag.owner);
+                if (motherLevel < needed || levelOf(f.tag.owner) < needed || uniform(0.0f, 1.0f) >= Tomulo::Breeding::breedChance(motherLevel, needed)
+                    || !room(m.tag.owner)) {
+                    continue;
+                }
+                m.tag.bredAt = unixNow;
+                f.tag.bredAt = unixNow;
+                Chicken young;
+                young.id = newId();
+                young.species = m.species;
+                const float yaw = glm::radians(m.yaw);
+                young.position = m.position - glm::dvec3(std::cos(yaw), 0.0, -std::sin(yaw)) * static_cast<double>(bodyRadius(m.species));
+                young.yaw = m.yaw;
+                young.health = Net::maxHealth(m.species);
+                young.tag.pet = newPetNumber();
+                young.tag.name = Tomulo::Breeding::newbornName(m.species, m.tag.name);
+                young.tag.owner = m.tag.owner;
+                young.tag.born = unixNow;
+                young.tag.mother = m.tag.pet;
+                young.tag.home = m.tag.home;
+                young.follow = mother.resting ? 0 : m.id;
+                young.rest = uniform(1.0f, 4.0f);
+                births.push_back({petOf(young), petOf(m), petOf(f)});
+                newborns.push_back({young, mother.resting});
+            }
+            // (Added only now: the candidates point into the lists.)
+            for (Newborn& born : newborns) {
+                if (born.resting) {
+                    resting[restKey(born.young.position)].push_back(born.young);
+                } else {
+                    chickens.push_back(born.young);
+                }
+            }
+            return births;
         }
 
         size_t Flock::wantedNear(uint8_t species, const glm::dvec3& at) const {
@@ -1106,7 +1385,7 @@ namespace Tomulo {
             const Fighting* fighting = fightingOf(chicken.species);
             const bool fighter = fighting != nullptr;
             chicken.ramCooldown = std::max(0.0f, chicken.ramCooldown - deltaTime);
-            if (fighter && fighting->sense > 0.0f && (night || !wolf) && chicken.rage <= 0.0f && chicken.calm <= 0.0f) {
+            if (fighter && fighting->sense > 0.0f && (night || !wolf) && chicken.rage <= 0.0f && chicken.calm <= 0.0f && !tagged(chicken)) {
                 // At night a wolf hunts the nearest player that comes close (not one safe in a parcel, nor high above it); a
                 // crocodile, a shark, a whale and an octopus go for one that comes near them any time.
                 const Target* prey = nullptr;
@@ -1274,6 +1553,10 @@ namespace Tomulo {
                 chicken.rest = uniform(1.0f, 3.0f);
                 return;
             }
+            // A young tagged one goes after its mother.
+            if (tagged(chicken) && chicken.tag.mother != 0 && !Tomulo::Breeding::grown(chicken.tag, unixNow) && followMother(chicken, deltaTime)) {
+                return;
+            }
             // Wandering: rest, then walk to a place a few meters off.
             if (!chicken.walking) {
                 chicken.rest -= deltaTime;
@@ -1292,6 +1575,14 @@ namespace Tomulo {
                         angle = uniform(0.0f, 6.2831853f);
                     }
                     chicken.goal = here + glm::dvec2(glm::vec2(std::cos(angle), std::sin(angle)) * distance);
+                    // A tagged one keeps near its home: a goal too far from it is taken back toward it.
+                    if (tagged(chicken)) {
+                        const glm::dvec2 fromHome = chicken.goal - chicken.tag.home;
+                        const double far = glm::length(fromHome);
+                        if (far > Tomulo::Breeding::HomeRange) {
+                            chicken.goal = chicken.tag.home + fromHome * (static_cast<double>(uniform(0.2f, 0.9f)) * Tomulo::Breeding::HomeRange / far);
+                        }
+                    }
                     chicken.walking = true;
                 }
                 return;
@@ -1344,7 +1635,7 @@ namespace Tomulo {
             raidSearchBudget = RaidSearchesPerUpdate;
             // A beast far from every player that is not fighting or fleeing sleeps (it is not moved): many of them cost little.
             auto asleep = [&](const Chicken& chicken) {
-                if (Tomulo::Beasts::of(chicken.species) == nullptr || chicken.rage > 0.0f || chicken.panic > 0.0f) {
+                if ((Tomulo::Beasts::of(chicken.species) == nullptr && !tagged(chicken)) || chicken.rage > 0.0f || chicken.panic > 0.0f) {
                     return false;
                 }
                 for (const Target& player : players) {
@@ -1415,13 +1706,22 @@ namespace Tomulo {
             }
             deltaTime = wholeStep;
             separate(deltaTime);
+            // A tagged one that died is a carcass like any other from now on (its owner is told; when it was born stays, for
+            // a young one's smaller share of loot).
+            for (Chicken& chicken : chickens) {
+                if (chicken.dead && tagged(chicken)) {
+                    lostPets.push_back(petOf(chicken));
+                    chicken.tag.pet = 0;
+                    chicken.follow = 0;
+                }
+            }
             // Gone: eaten by time, looted, or left behind by everyone.
             chickens.erase(std::remove_if(chickens.begin(), chickens.end(), [&](const Chicken& chicken) {
                 if (chicken.dead) {
                     return chicken.deadTime <= 0.0f;
                 }
-                // (A raid's beasts stay until the raid is cleared.)
-                if (chicken.raid != 0) {
+                // (A raid's beasts stay until the raid is cleared; a tagged one rests instead, restPets.)
+                if (chicken.raid != 0 || tagged(chicken)) {
                     return false;
                 }
                 for (const Target& player : players) {
@@ -1431,6 +1731,11 @@ namespace Tomulo {
                 }
                 return true;
             }), chickens.end());
+            restClock += deltaTime;
+            if (restClock >= 1.0f) {
+                restClock = 0.0f;
+                restPets(players);
+            }
             // A boss in the lairs players come near.
             lairClock += deltaTime;
             if (lairClock >= 1.0f) {
@@ -1443,7 +1748,9 @@ namespace Tomulo {
             spawnClock += deltaTime;
             spawnTime += deltaTime;
             // (Every 1.5 s; a beast of a hotspot none of which is about, every 0.75 s.)
-            if (spawnClock < 0.75f || chickens.size() >= MaxChickens) {
+            // (The tagged ones are not counted: a pen full of them keeps the wild ones coming.)
+            const size_t wild = static_cast<size_t>(std::count_if(chickens.begin(), chickens.end(), [](const Chicken& chicken) { return !tagged(chicken); }));
+            if (spawnClock < 0.75f || wild >= MaxChickens) {
                 return;
             }
             std::vector<const Target*> places;
@@ -1463,7 +1770,7 @@ namespace Tomulo {
                 const Target& player = *places[index];
                 size_t near[Net::Species::Count] = {};
                 auto count = [&](const Chicken& chicken) {
-                    if (!chicken.dead && chicken.species < Net::Species::Count
+                    if (!chicken.dead && !tagged(chicken) && chicken.species < Net::Species::Count
                         && glm::distance(glm::dvec2(player.position.x, player.position.z), glm::dvec2(chicken.position.x, chicken.position.z)) < NearRadius) {
                         near[chicken.species]++;
                     }
@@ -1930,7 +2237,7 @@ namespace Tomulo {
                         float nearest = 25.0f;
                         for (Chicken& other : chickens) {
                             const float distance = static_cast<float>(glm::distance(glm::dvec2(other.position.x, other.position.z), here));
-                            if (!other.dead && preyOf(griffin.species, other.species) && distance < nearest) {
+                            if (!other.dead && !tagged(other) && preyOf(griffin.species, other.species) && distance < nearest) {
                                 nearest = distance;
                                 prey = &other;
                             }
@@ -2002,7 +2309,7 @@ namespace Tomulo {
 
         bool Flock::huntAnimals(Chicken& chicken, float deltaTime, const std::vector<Target>& players) {
             const Fighting* fighting = fightingOf(chicken.species);
-            if (fighting == nullptr || chicken.rage > 0.0f || chicken.dead || chicken.calm > 0.0f || (chicken.species == Net::Species::Wolf && !night)
+            if (fighting == nullptr || chicken.rage > 0.0f || chicken.dead || chicken.calm > 0.0f || tagged(chicken) || (chicken.species == Net::Species::Wolf && !night)
                 || !(chicken.species == Net::Species::Chimera || chicken.species == Net::Species::Manticore || chicken.species == Net::Species::Wolf || chicken.species == Net::Species::Crocodile || chicken.species == Net::Species::Shark || chicken.species == Net::Species::Scylla)) {
                 return false;
             }
@@ -2034,7 +2341,7 @@ namespace Tomulo {
                 float nearest = std::min(fighting->sense, 14.0f);
                 for (Chicken& other : chickens) {
                     const float distance = static_cast<float>(glm::distance(glm::dvec2(other.position.x, other.position.z), here));
-                    if (&other != &chicken && !other.dead && preyOf(chicken.species, other.species) && distance < nearest && std::fabs(other.position.y - chicken.position.y) < 3.0f) {
+                    if (&other != &chicken && !other.dead && !tagged(other) && preyOf(chicken.species, other.species) && distance < nearest && std::fabs(other.position.y - chicken.position.y) < 3.0f) {
                         nearest = distance;
                         prey = &other;
                     }
@@ -2173,7 +2480,7 @@ namespace Tomulo {
                 if (chicken.species == Net::Species::Wolf || Tomulo::Beasts::of(chicken.species) != nullptr) {
                     // And its pack (its herd) with it.
                     for (Chicken& other : chickens) {
-                        if (other.species == chicken.species && !other.dead && other.rage <= 0.0f && (chicken.raid == 0 || (other.raid == chicken.raid && other.home == chicken.home && other.homeFloor == chicken.homeFloor))
+                        if (other.species == chicken.species && !other.dead && other.rage <= 0.0f && !tagged(other) && (chicken.raid == 0 || (other.raid == chicken.raid && other.home == chicken.home && other.homeFloor == chicken.homeFloor))
                             && glm::distance(glm::dvec2(other.position.x, other.position.z), glm::dvec2(chicken.position.x, chicken.position.z)) < PackDistance) {
                             other.target = by.id;
                             other.rage = RageSeconds;
@@ -2391,6 +2698,14 @@ namespace Tomulo {
                 }
                 dropped.pieces[1] = 0;
                 dropped.pieces[Tomulo::Terrain::WoolLoot] = 0;
+            }
+            // A young one (Game/breeding.hpp) gives less, by how far it has grown: a newborn a quarter (each kind of loot
+            // rounded up, the coins too).
+            if (const float grown = Tomulo::Breeding::growth(chicken.tag, unixNow); grown < 1.0f) {
+                const float share = 0.25f + 0.75f * grown;
+                for (uint32_t& pieces : dropped.pieces) {
+                    pieces = static_cast<uint32_t>(std::ceil(static_cast<float>(pieces) * share));
+                }
             }
             // The next update removes it.
             chicken.deadTime = 0.0f;

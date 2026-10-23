@@ -39,7 +39,9 @@ namespace Tomulo {
     //                                                own position 3 x i16 (centimeters), body; then the players that just went out of view: count u8, count x
     //                                                id var; then the animals near it (Net::ChickenRange), all of them each
     //                                                time: count u8, count x (id - ChickenIdBase var, species u8 (Species::Chicken ...), offset 3 x i16 (cm),
-    //                                                yaw angle, state u8 (ChickenState::Walking ..., BossState for the boss), health u8 (0 to 255 of its full health)).
+    //                                                yaw angle, state u8 (ChickenState::Walking ..., BossState for the boss; ChickenState::Tagged
+    //                                                added for a tagged animal), health u8 (0 to 255 of its full health), and for a tagged one
+    //                                                growth u8 (0 newborn to 255 grown, Breeding::growth)).
     //                                                body = flags u8 (EntityState::Crouched ...), extras u8 (EntityState::HasArmour ...: which of these follow),
     //                                                [armour u32 (Combat::packWorn)], [shield u8 (Combat::packShield)], [mount u8 (World::packMount: the animal
     //                                                ridden and its coat)], [held var (as in Held)], boatWood u8 if flags has Boat, yaw, [pitch, roll], [scale vec3]
@@ -182,6 +184,11 @@ namespace Tomulo {
     //   ParcelOffer, WalletLink, ParcelBuy, ParcelInvoice, ParcelClaim, ParcelStatus, ParcelOwned, ParcelActivate, Parcels:
     //                  land parcels bought with HTN, see Net/parcelprotocol.hpp
     //   MapRequest, MapTile: the world map, see Net/mapprotocol.hpp
+    //   PetTag         client -> server  reliable    animal u32, name str: put a wooden tag from the bag on that animal (within reach) and
+    //                                                name it, or give our own tagged one a new name (Game/breeding.hpp; Breeding::cleanName);
+    //                                                answered with Inventory, Experience and a PetName, or Rejected and a chat line why
+    //   PetName        server -> client  reliable    animal u32, name str, owner str: what a tagged animal in our snapshots is called and
+    //                                                whose it is (once per animal, again when it is renamed)
     //
     // transform = position 3 x f64, rotation (degrees) 3 x f32, scale 3 x f32; vec3 = 3 x f32. A place in the world (the own
     // player's position, an object's, a point aimed at, an arrow's) is 3 x f64 where these say vec3: far from the middle of the
@@ -202,7 +209,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 158;
+        constexpr uint16_t ProtocolVersion = 159;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -331,7 +338,10 @@ namespace Tomulo {
             BirthDate = 80,
             // The world map (Net/mapprotocol.hpp).
             MapRequest = 81,
-            MapTile = 82
+            MapTile = 82,
+            // Tagged animals (Game/breeding.hpp).
+            PetTag = 83,
+            PetName = 84
         };
 
         // Sent as ENet disconnect data.
@@ -908,6 +918,8 @@ namespace Tomulo {
             constexpr uint8_t Dead = 2;
             // A bird in the air (Chickens::flying): no blade reaches it there.
             constexpr uint8_t Flying = 3;
+            // Added to the state of a tagged animal on the wire (ChickenEntry::pet), its growth byte following.
+            constexpr uint8_t Tagged = 0x80;
         }
         // What the boss is doing (its ChickenEntry::state; Walking and Dead as for the animals). Each attack has a wind-up
         // the players can see coming, then the strike.
@@ -948,6 +960,10 @@ namespace Tomulo {
             uint8_t state = ChickenState::Walking;
             // How much of its full health is left: 0 to 255.
             uint8_t health = 255;
+            // Tagged with a wooden tag (Game/breeding.hpp; its name comes in a PetName), and how far it has grown (0 newborn to
+            // 255 grown).
+            bool pet = false;
+            uint8_t growth = 255;
         };
         // entities[0] is the receiver's own player, exact. The others' positions are within a centimeter, their angles
         // within 0.006 degrees, and inputAck, verticalSpeed and push are 0 (only the own player's are sent).
@@ -1213,6 +1229,13 @@ namespace Tomulo {
             std::string name;
             std::string text;
         };
+        // A wooden tag put on an animal with its name (MessageType::PetTag, owner unused), or what a tagged one is called and
+        // whose it is (MessageType::PetName).
+        struct PetTagMessage {
+            uint32_t animal = 0;
+            std::string name;
+            std::string owner;
+        };
         // What a player's hand shows: Items::Kind in bits 0 to 3; above them a sword's metal + 1, a bow's draw (steps, bits 4
         // to 6) and its tier (Combat::bowTier, bits 8 to 11), or a bucket's iron (bit 4) and what it holds (bits 5 and 6).
         // Sent as a var, so what fits in seven bits takes a byte.
@@ -1370,6 +1393,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const SculptMessage& message);
         // Both chat types use ChatMessage; the type says which one is built or expected.
         std::vector<uint8_t> encode(const ChatMessage& message, MessageType type);
+        std::vector<uint8_t> encode(const PetTagMessage& message, MessageType type);
 
         // Each decode reads the type byte too and fails on the wrong type, truncated or
         // trailing data, or values that make no sense (e.g. non-finite floats).
@@ -1442,6 +1466,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, SculptRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, SculptMessage& message);
         bool decode(const uint8_t* data, size_t size, ChatMessage& message, MessageType type);
+        bool decode(const uint8_t* data, size_t size, PetTagMessage& message, MessageType type);
 
         // Type byte of a packet, or 0 for an empty packet.
         uint8_t peekType(const uint8_t* data, size_t size);

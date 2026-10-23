@@ -27,6 +27,7 @@ namespace Tomulo {
                 case Farming: return "Farming";
                 case Magic: return "Sorcery";
                 case Hitpoints: return "Hitpoints";
+                case Breeding: return "Breeding";
             }
             return "?";
         }
@@ -47,7 +48,7 @@ namespace Tomulo {
                 {"attack", Attack},       {"woodcutting", Woodcutting}, {"construction", Construction}, {"sailing", Sailing},
                 {"ranged", Ranged},       {"strength", Strength},       {"defence", Defence},           {"defense", Defence},
                 {"smithing", Smithing},   {"fletching", Fletching},     {"herblore", Herblore},         {"magic", Magic},
-                {"hp", Hitpoints}};
+                {"hp", Hitpoints},        {"husbandry", Breeding}};
             for (const auto& other : others) {
                 if (lower == other.first) {
                     skill = other.second;
