@@ -3916,19 +3916,18 @@ namespace {
         return Net::weaponDamage(weapon) * Skills::damageFactor(player.effectiveLevel(Skills::Strength));
     }
     float Server::strikeAnimal(Tomulo::Chickens::Chicken& animal, float damage, int attack, const Tomulo::Chickens::Target& by, bool arrow, bool* killed, uint8_t spell) {
-        // A tagged animal (Game/breeding.hpp) is hurt only by its owner.
+        // A tagged animal (Game/breeding.hpp) is hurt by no player, its owner neither.
         if (Tomulo::Chickens::tagged(animal)) {
-            auto striker = players.find(by.id);
-            if (striker == players.end() || striker->second.name != animal.tag.owner) {
-                if (killed != nullptr) {
-                    *killed = false;
-                }
-                if (striker != players.end() && steadySeconds() - striker->second.lastPetWarning > 5.0) {
-                    striker->second.lastPetWarning = steadySeconds();
-                    tellPlayer(striker->second, animal.tag.name + " is " + animal.tag.owner + "'s: only they can hurt it");
-                }
-                return 0.0f;
+            if (killed != nullptr) {
+                *killed = false;
             }
+            auto striker = players.find(by.id);
+            if (striker != players.end() && steadySeconds() - striker->second.lastPetWarning > 5.0) {
+                striker->second.lastPetWarning = steadySeconds();
+                tellPlayer(striker->second, striker->second.name == animal.tag.owner ? animal.tag.name + " is your tagged animal: it cannot be hurt"
+                                                                                       : animal.tag.name + " is " + animal.tag.owner + "'s tagged animal: it cannot be hurt");
+            }
+            return 0.0f;
         }
         const float before = std::max(animal.health, 0.0f);
         const bool died = flock.hit(animal, damage * Combat::damageRoll(damageRandom) * Skills::hitShare(attack, Skills::effectiveLevel(Net::combatLevel(animal.species), 1)), by, arrow);

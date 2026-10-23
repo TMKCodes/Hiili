@@ -10,7 +10,7 @@ namespace Tomulo {
     // it (the chat line opens for the name: /tag <name>), and the animal is the tagger's from then on. A tagged animal never
     // goes away: it is not left behind when everyone walks off (the flock keeps it resting where it was, Flock::rest, and the
     // world file keeps it over a restart, "pet" lines), it keeps near where it was tagged (home), it no longer goes for players
-    // or other animals unprovoked, and nobody but its owner can hurt it. Two grown tagged animals of a kind that spend the
+    // or other animals unprovoked, and no player can hurt it (its owner neither). Two grown tagged animals of a kind that spend the
     // night near each other (PairDistance) may breed when the day comes (breedChance, by the owner's Breeding level): a young
     // one is born by the mother, follows her about, and grows to full size over GrowSeconds (three weeks of the game's days).
     // Each kind takes a Breeding level to tag and to breed (levelFor), and both give Breeding xp.

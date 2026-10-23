@@ -1082,7 +1082,7 @@ namespace Tomulo {
             case Cluster::Type::AnimalHit: {
                 Cluster::AnimalHitMessage hit;
                 Tomulo::Chickens::Chicken* animal = Cluster::decode(data, size, hit) ? flock.find(hit.animal) : nullptr;
-                // (A tagged animal is hurt only by its owner, who plays on the server that has it.)
+                // (No player hurts a tagged animal.)
                 if (animal != nullptr && !animal->dead && !Tomulo::Chickens::tagged(*animal)) {
                     if (flock.hit(*animal, std::clamp(hit.damage, 0.0f, 8.0f), {localPlayer(link.node, hit.attacker), hit.from}, hit.arrow != 0)) {
                         std::cout << "[cluster] a player of server " << link.node << " killed a " << Tomulo::Chickens::speciesName(animal->species) << std::endl;
