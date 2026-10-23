@@ -141,7 +141,7 @@ namespace Tomulo {
     //                                                reeled in empty (kind: why). From a client also: landed the hooked fish
     //   Seat           client -> server  reliable    object u32: sit on the bench or stool, or lie in the bed, aimed at (within reach); 0: get up.
     //                                                With SeatMessage::RowerBit: object is a player rowing a boat, get in as its passenger.
-    //                                                With SeatMessage::MountBit too: object is a living horse, unicorn, cow or pig (its id with
+    //                                                With SeatMessage::MountBit too: object is a living animal that can be ridden (its id with
     //                                                MountBit set), get on and ride it (World::ride; 0 gets off again).
     //                                                The server puts the body there and says so in the snapshot (EntityState::Seated, Lying)
     //                                                (sent to everyone who has that chest open whenever it changes)
@@ -202,7 +202,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 157;
+        constexpr uint16_t ProtocolVersion = 158;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -430,7 +430,7 @@ namespace Tomulo {
             uint32_t armour = 0;
             // Players: the shield worn (Combat::packShield: its kind + 1, and ShieldRaised while it blocks).
             uint8_t shield = 0;
-            // Players: the horse or unicorn ridden and its coat (World::packMount), 0 on foot.
+            // Players: the animal ridden and its coat (World::packMount), 0 on foot.
             uint8_t mount = 0;
             // Players rowing (Boat): the boat's kind of wood (Terrain::woodName).
             uint8_t boatWood = 0;

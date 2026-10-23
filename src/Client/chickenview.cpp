@@ -23,6 +23,8 @@ namespace Tomulo {
             bool saddle = false;
             // A leg's thigh (1) or shin (2), split by BeastShapes::withDetails to bend at the knee (0 the rest).
             unsigned char segment = 0;
+            // Hidden while it is saddled: a detail that would stick up through the seat (saddleUp).
+            bool bare = false;
         };
         struct SpeciesLook {
             const Part* parts;
@@ -493,8 +495,47 @@ namespace Tomulo {
             }
             return Looks[species < Tomulo::Beasts::FirstSpecies ? species : 0];
         }
-        // Its look with the details added (BeastShapes::withDetails: feet, fangs, spines, horn tips, tail tufts),
-        // made once a species. Birds (placed part by part) and the boss (bossview.cpp) keep their own.
+        // A saddle for a mount whose look has none of its own (own: its look's parts, before the details): a horse's,
+        // fitted to its back. The seat at World::saddleHeight over the middle of its body (on a camel's hump), a cantle
+        // behind, the girth down both flanks to the belly and, unless the rider's legs go out in front, stirrups under
+        // the feet. And the details (BeastShapes::withDetails' spines) that would stick up through the seat come off
+        // while it is on.
+        void saddleUp(std::vector<Part>& parts, size_t own, uint8_t species) {
+            const Tomulo::World::MountKind& kind = Tomulo::World::mountKind(Tomulo::Chickens::mountKind(species));
+            const float seat = kind.saddle;
+            for (size_t i = own; i < parts.size(); i++) {
+                Part& p = parts[i];
+                if (!p.head && p.leg == 0 && std::fabs(p.offset.x) < 0.3f + 0.5f * p.size.x && p.offset.y + 0.5f * p.size.y > seat - 0.1f) {
+                    p.bare = true;
+                }
+            }
+            if (std::any_of(parts.begin(), parts.begin() + own, [](const Part& p) { return p.saddle; })) {
+                return;
+            }
+            // The body: the biggest part that is not the head or a leg (as Gait's torso).
+            size_t body = 0;
+            float biggest = -1.0f;
+            for (size_t i = 0; i < own; i++) {
+                const float volume = parts[i].size.x * parts[i].size.y * parts[i].size.z;
+                if (!parts[i].head && parts[i].leg == 0 && volume > biggest) {
+                    biggest = volume;
+                    body = i;
+                }
+            }
+            const float half = 0.5f * parts[body].size.z;
+            const float belly = parts[body].offset.y - 0.5f * parts[body].size.y + 0.04f;
+            parts.push_back({{0.0f, seat - 0.005f, 0.0f}, {0.5f, 0.07f, 2.0f * half + 0.05f}, Saddle, false, 0, true});
+            parts.push_back({{-0.2f, seat + 0.05f, 0.0f}, {0.08f, 0.1f, std::min(0.4f, 2.0f * half)}, Saddle, false, 0, true});
+            for (const float side : {1.0f, -1.0f}) {
+                parts.push_back({{0.0f, 0.5f * (seat + belly), side * (half + 0.015f)}, {0.1f, seat - belly, 0.02f}, Saddle, false, 0, true});
+                if (kind.astride <= 45.0f) {
+                    parts.push_back({{0.02f, seat - 0.59f, side * std::max(kind.straddle + 0.1f, half + 0.035f)}, {0.1f, 0.03f, 0.06f}, Hoof, false, 0, true});
+                }
+            }
+        }
+        // Its look with the details added (BeastShapes::withDetails: feet, fangs, spines, horn tips, tail tufts) and,
+        // on a mount, its saddle (saddleUp), made once a species. Birds (placed part by part) and the boss
+        // (bossview.cpp) keep their own.
         const SpeciesLook& lookOf(uint8_t species) {
             const SpeciesLook& base = baseLookOf(species);
             if (base.parts == nullptr || Tomulo::Chickens::bird(species)) return base;
@@ -502,6 +543,9 @@ namespace Tomulo {
             auto found = detailed.find(species);
             if (found == detailed.end()) {
                 std::vector<Part> parts = Tomulo::BeastShapes::withDetails(base.parts, base.count, Net::combatLevel(species));
+                if (Tomulo::Chickens::rideable(species)) {
+                    saddleUp(parts, base.count, species);
+                }
                 found = detailed.emplace(species, std::make_pair(std::move(parts), base)).first;
                 found->second.second.parts = found->second.first.data();
                 found->second.second.count = found->second.first.size();
@@ -758,7 +802,7 @@ namespace Tomulo {
                 const glm::vec3 size = static_cast<int>(i) == rig.torso ? part.size * breathe : part.size;
                 object->transform = Tomulo::Transform(view.position + glm::dvec3(glm::vec3(m[3])), eulerYXZ(glm::mat3(m)), size);
                 object->previous = object->transform;
-                object->visible = !part.saddle || view.saddled;
+                object->visible = part.saddle ? view.saddled : !(part.bare && view.saddled);
             }
             return;
         }
@@ -795,7 +839,7 @@ namespace Tomulo {
             const glm::vec3 world(offset.x * c + offset.z * s, offset.y, -offset.x * s + offset.z * c);
             object->transform = Tomulo::Transform(view.position + glm::dvec3(world), glm::vec3(0.0f, view.yaw, 0.0f), size);
             object->previous = object->transform;
-            object->visible = !part.saddle || view.saddled;
+            object->visible = part.saddle ? view.saddled : !(part.bare && view.saddled);
         }
     }
 

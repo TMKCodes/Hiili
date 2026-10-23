@@ -182,40 +182,74 @@ namespace Tomulo {
         // speedMultiplier scales BoatSpeed (boatSpeed of the boat's wood and the rower's Seafaring level), and BoatTurnSpeed
         // up to 1.5 times: the server and the client (predicting its own boat) must agree, so both pass the same boatSpeed.
         void rowBoat(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, float speedMultiplier = 1.0f);
-        // Riding a horse, a unicorn, a cow or a pig (Chickens::rideable: E at one gets on, E gets off). The rider's
-        // transform is the mount's: its feet on the ground, its yaw the way the animal faces. The movement keys walk it
-        // relative to the look (as walking does) at its speed, Shift gallops (forward only), Space jumps it; it turns toward
-        // where it goes at RideTurnSpeed. It collides like a player body rideHeight tall (rider and all), or PlayerHeight
-        // where that does not fit (the rider ducks); no crouching or shield in the saddle. Server and client run the same
-        // step, like applyInput.
-        enum class Mount : uint8_t { None = 0, Horse = 1, Unicorn = 2, Cow = 3, Pig = 4 };
+        // Riding an animal (Chickens::rideable: E at one gets on, E gets off). The rider's transform is the mount's: its
+        // feet on the ground, its yaw the way the animal faces. The movement keys walk it relative to the look (as walking
+        // does) at its speed, Shift gallops (forward only), Space jumps it; it turns toward where it goes at RideTurnSpeed.
+        // It collides like a player body rideHeight tall (rider and all), or PlayerHeight where that does not fit (the
+        // rider ducks); no crouching or shield in the saddle. Server and client run the same step, like applyInput.
+        // (Only ever appended: the numbers go over the network.)
+        enum class Mount : uint8_t {
+            None = 0, Horse, Unicorn, Cow, Pig, Sheep, Wolf, Tarpan, Zebra, Reindeer, Camel, Moose, Elephant, Ostrich, Yak, BrownBear,
+            PolarBear, MountainGoat, Tortoise, Rhinoceros, Count
+        };
         constexpr float GallopSpeed = 1.6f;
         constexpr float RideTurnSpeed = 300.0f;
-        // How fast it walks, how high it jumps (take-off speed), and the rider's hips over its feet (on its back): a
-        // unicorn is the fastest and jumps the highest, a cow plods, and on a pig the rider's feet nearly touch the ground.
-        inline float mountSpeed(Mount mount) {
-            return mount == Mount::Unicorn ? 7.5f : mount == Mount::Cow ? 4.0f : mount == Mount::Pig ? 4.5f : 6.0f;
+        // How fast it walks, how high it jumps (take-off speed), and the rider's hips over its feet (on its back, a
+        // hair over the top of its body: on a camel's hump). And how the rider sits (the client's rig): the legs
+        // swung forward (degrees; on a low back stuck out in front, on a broad one laid along the top) and how far
+        // apart the hips go round its body over a player's own stance.
+        // A unicorn and an ostrich are the fastest, a mountain goat jumps the highest, a cow, a yak and an elephant
+        // plod, and a giant tortoise is slower than walking.
+        struct MountKind {
+            float speed;
+            float jump;
+            float saddle;
+            float astride;
+            float straddle;
+        };
+        inline const MountKind& mountKind(Mount mount) {
+            static constexpr MountKind kinds[] = {
+                {6.0f, 8.5f, 1.45f, 24.0f, 0.21f},   // (None: as a horse, never asked)
+                {6.0f, 8.5f, 1.45f, 24.0f, 0.21f},   // Horse
+                {7.5f, 8.5f, 1.45f, 24.0f, 0.21f},   // Unicorn
+                {4.0f, 7.0f, 1.33f, 30.0f, 0.26f},   // Cow
+                {4.5f, 6.5f, 0.8f, 62.0f, 0.2f},     // Pig
+                {4.0f, 6.5f, 0.97f, 40.0f, 0.22f},   // Sheep
+                {6.5f, 8.5f, 0.76f, 58.0f, 0.13f},   // Wolf
+                {6.5f, 8.5f, 1.32f, 24.0f, 0.17f},   // Tarpan
+                {6.5f, 8.0f, 1.29f, 24.0f, 0.16f},   // Zebra
+                {6.0f, 9.0f, 1.12f, 30.0f, 0.15f},   // Reindeer
+                {5.5f, 6.5f, 1.97f, 22.0f, 0.17f},   // Camel
+                {5.5f, 7.5f, 1.82f, 22.0f, 0.22f},   // Moose
+                {4.5f, 5.0f, 2.72f, 86.0f, 0.3f},    // Elephant
+                {7.5f, 7.5f, 1.52f, 20.0f, 0.26f},   // Ostrich
+                {4.5f, 7.0f, 1.37f, 30.0f, 0.29f},   // Yak
+                {5.5f, 7.5f, 1.32f, 30.0f, 0.31f},   // BrownBear
+                {5.5f, 7.5f, 1.52f, 30.0f, 0.36f},   // PolarBear
+                {5.0f, 10.0f, 0.95f, 34.0f, 0.14f},  // MountainGoat
+                {3.0f, 4.0f, 1.0f, 80.0f, 0.25f},    // Tortoise
+                {6.0f, 6.0f, 1.57f, 30.0f, 0.37f}    // Rhinoceros
+            };
+            static_assert(sizeof(kinds) / sizeof(kinds[0]) == static_cast<size_t>(Mount::Count), "a MountKind for every Mount");
+            return kinds[static_cast<size_t>(mount) < static_cast<size_t>(Mount::Count) ? static_cast<size_t>(mount) : 0];
         }
-        inline float mountJump(Mount mount) {
-            return mount == Mount::Cow ? 7.0f : mount == Mount::Pig ? 6.5f : 8.5f;
-        }
-        inline float saddleHeight(Mount mount) {
-            return mount == Mount::Cow ? 1.33f : mount == Mount::Pig ? 0.8f : 1.45f;
-        }
+        inline float mountSpeed(Mount mount) { return mountKind(mount).speed; }
+        inline float mountJump(Mount mount) { return mountKind(mount).jump; }
+        inline float saddleHeight(Mount mount) { return mountKind(mount).saddle; }
         // The rider's eye, and the height it collides with (the rider's head over the saddle).
         inline float rideEyeHeight(Mount mount) { return saddleHeight(mount) + PlayerEyeHeight - 0.76f; }
         inline float rideHeight(Mount mount) { return saddleHeight(mount) + 1.05f; }
         // The kinds of coat a mount can have (by the animal's id: Chickens::coatOf), and the byte a snapshot carries for
-        // a rider (Net::EntityState::mount): the mount in the low bits, the coat over it; 0 on foot.
+        // a rider (Net::EntityState::mount): the mount in the low six bits, the coat over it; 0 on foot.
         constexpr int CoatKinds = 4;
         inline uint8_t packMount(Mount mount, int coat) {
-            return mount == Mount::None ? 0 : static_cast<uint8_t>(static_cast<int>(mount) | ((coat & 15) << 4));
+            return mount == Mount::None ? 0 : static_cast<uint8_t>(static_cast<int>(mount) | ((coat & 3) << 6));
         }
         inline Mount mountOf(uint8_t packed) {
-            const int kind = packed & 15;
-            return kind >= 1 && kind <= 4 ? static_cast<Mount>(kind) : Mount::None;
+            const int kind = packed & 63;
+            return kind >= 1 && kind < static_cast<int>(Mount::Count) ? static_cast<Mount>(kind) : Mount::None;
         }
-        inline int coatOf(uint8_t packed) { return packed >> 4; }
+        inline int coatOf(uint8_t packed) { return packed >> 6; }
         void ride(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, Mount mount, const Tomulo::Terrain::Field* terrain,
                   const std::vector<Box>* boxes = nullptr, const std::vector<glm::dvec3>* others = nullptr, glm::vec3* push = nullptr,
                   const std::vector<Body>* animals = nullptr);

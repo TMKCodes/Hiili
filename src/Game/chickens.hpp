@@ -202,25 +202,25 @@ namespace Tomulo {
         inline float seaDraft(uint8_t species) { return species == 13 ? 0.75f : species == 19 ? 0.5f : species == 12 ? 0.4f : 0.32f; }
         // An octopus keeps to water no deeper than this, where swimmers come.
         constexpr float OctopusMaxDepth = 4.0f;
-        // What a player can ride on (Net::Species): a horse, a unicorn, a cow or a pig, as the World::Mount it is, and
-        // back (Mount::None for the rest; Net::Species::Chicken for Mount::None, never asked).
-        inline Tomulo::World::Mount mountKind(uint8_t species) {
-            switch (species) {
-                case 7: return Tomulo::World::Mount::Horse;
-                case 8: return Tomulo::World::Mount::Unicorn;
-                case 1: return Tomulo::World::Mount::Cow;
-                case 9: return Tomulo::World::Mount::Pig;
-                default: return Tomulo::World::Mount::None;
-            }
-        }
+        // What a player can ride on (Net::Species): a horse, a unicorn, a cow, a pig, a sheep, a wolf and the beasts with
+        // a back to sit on, as the World::Mount it is, and back (Mount::None for the rest; Net::Species::Chicken for
+        // Mount::None, never asked).
         inline uint8_t mountSpecies(Tomulo::World::Mount mount) {
-            switch (mount) {
-                case Tomulo::World::Mount::Horse: return 7;
-                case Tomulo::World::Mount::Unicorn: return 8;
-                case Tomulo::World::Mount::Cow: return 1;
-                case Tomulo::World::Mount::Pig: return 9;
-                default: return 0;
+            using Tomulo::Beasts::speciesNamed;
+            static constexpr uint8_t species[] = {
+                0, 7, 8, 1, 9, 5, 6, speciesNamed("tarpan"), speciesNamed("zebra"), speciesNamed("reindeer"), speciesNamed("camel"),
+                speciesNamed("moose"), speciesNamed("elephant"), speciesNamed("ostrich"), speciesNamed("yak"), speciesNamed("brown bear"),
+                speciesNamed("polar bear"), speciesNamed("mountain goat"), speciesNamed("giant tortoise"), speciesNamed("rhinoceros")
+            };
+            static_assert(sizeof(species) == static_cast<size_t>(Tomulo::World::Mount::Count), "a species for every Mount");
+            const size_t kind = static_cast<size_t>(mount);
+            return kind < sizeof(species) ? species[kind] : 0;
+        }
+        inline Tomulo::World::Mount mountKind(uint8_t species) {
+            for (int kind = 1; kind < static_cast<int>(Tomulo::World::Mount::Count); kind++) {
+                if (mountSpecies(static_cast<Tomulo::World::Mount>(kind)) == species) return static_cast<Tomulo::World::Mount>(kind);
             }
+            return Tomulo::World::Mount::None;
         }
         inline bool rideable(uint8_t species) { return mountKind(species) != Tomulo::World::Mount::None; }
         // The coat of an animal (World::CoatKinds of them: a horse is bay, chestnut, black or grey), from its id, so the

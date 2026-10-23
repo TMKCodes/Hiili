@@ -47,7 +47,7 @@ namespace Tomulo {
                 // The wood of the boat it rows (Net::EntityState::Boat), -1 for none, and whether it sits in someone's boat.
                 int boat = -1;
                 bool passenger = false;
-                // The horse or unicorn it rides and its coat (World::packMount), 0 on foot.
+                // The animal it rides and its coat (World::packMount), 0 on foot.
                 uint8_t mount = 0;
                 // The armour it wears (Combat::packWorn).
                 uint32_t armour = 0;

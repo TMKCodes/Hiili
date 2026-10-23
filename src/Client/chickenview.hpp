@@ -138,7 +138,7 @@ namespace Tomulo {
                 // The boss's pose, eased toward what its move wants (bossview.cpp), and how far its tentacles have whirled.
                 std::vector<float> pose;
                 float spin = 0.0f;
-                // Its coat (Chickens::coatOf), a black sheep, and a saddle on its back (a ridden horse).
+                // Its coat (Chickens::coatOf), a black sheep, and a saddle on its back (ridden).
                 int coat = 0;
                 bool black = false;
                 bool saddled = false;
@@ -154,7 +154,7 @@ namespace Tomulo {
             Tomulo::Assets* assets;
             Tomulo::Scene* scene;
             std::map<uint32_t, View> chickens;
-            // The ridden horses and unicorns, by rider.
+            // The ridden animals, by rider.
             std::map<uint32_t, View> ridden;
             std::vector<glm::dvec3> deaths;
             std::vector<Call> calls;

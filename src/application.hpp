@@ -406,7 +406,7 @@ namespace Tomulo {
             std::unordered_map<uint32_t, PlayerRig> rigs;
             // When steam last hissed (water boiling on lava keeps sending edits: one hiss a moment is enough).
             double lastHiss = 0.0;
-            // The horses and unicorns ridden this frame, under their riders as updateRigs drew them (ChickenView::updateRidden).
+            // The animals ridden this frame, under their riders as updateRigs drew them (ChickenView::updateRidden).
             std::vector<Tomulo::ChickenView::Ridden> riddenThisFrame;
             // What we rode in the last snapshot we told about (World::packMount), for the message on getting on.
             uint8_t shownMount = 0;

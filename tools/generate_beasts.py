@@ -438,6 +438,20 @@ FOOTER = '''            {}
         inline const Beast* of(uint8_t species) {
             return species >= FirstSpecies && species < FirstSpecies + Count ? &List[species - FirstSpecies] : nullptr;
         }
+        // The species of the beast of this name (as in List), worked out at compile time: a name not in List does not compile.
+        constexpr bool sameName(const char* a, const char* b) {
+            while (*a && *a == *b) {
+                ++a;
+                ++b;
+            }
+            return *a == *b;
+        }
+        constexpr uint8_t speciesNamed(const char* name) {
+            for (int i = 0; i < Count; i++) {
+                if (sameName(List[i].name, name)) return static_cast<uint8_t>(FirstSpecies + i);
+            }
+            throw "no beast of that name";
+        }
         // How far out of spawn (meters) a beast of this level lives: the low ones anywhere, a level 300 one 7 km out, a level 600 one 14 km.
         inline float nearestFromSpawn(int level) {
             return level <= 8 ? 0.0f : static_cast<float>(level - 8) * 24.0f;

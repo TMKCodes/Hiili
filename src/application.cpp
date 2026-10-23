@@ -2462,7 +2462,7 @@ namespace Tomulo {
                 float diff = std::fmod(root->transform.rotation.y - from + 540.0f, 360.0f) - 180.0f;
                 yaw = from + diff * simulation->interpolationAlpha();
             }
-            // On horseback: the body faces the way the animal does (it turns on its own, World::ride), and the animal is drawn
+            // On an animal's back: the body faces the way the animal does (it turns on its own, World::ride), and the animal is drawn
             // under it.
             uint8_t mount = 0;
             {
@@ -2725,9 +2725,9 @@ namespace Tomulo {
                 armR = glm::mix(glm::mix(armR, 22.0f, sitting), 0.0f, lying);
                 legL = glm::mix(glm::mix(legL, 86.0f, sitting), 90.0f, lying);
                 legR = glm::mix(glm::mix(legR, 86.0f, sitting), 90.0f, lying);
-                // Astride: the legs a little forward down the flanks (on a pig, whose back is low, stuck out in front), the
-                // hands out in front on the reins.
-                const float astride = mounted == Tomulo::World::Mount::Pig ? 62.0f : mounted == Tomulo::World::Mount::Cow ? 30.0f : 24.0f;
+                // Astride: the legs a little forward down the flanks (on a low back stuck out in front, on a broad one
+                // laid along the top: World::MountKind), the hands out in front on the reins.
+                const float astride = Tomulo::World::mountKind(mounted).astride;
                 legL = glm::mix(legL, astride, riding);
                 legR = glm::mix(legR, astride, riding);
                 armL = glm::mix(armL, 38.0f, riding);
@@ -2849,7 +2849,7 @@ namespace Tomulo {
             place(2, glm::vec3(0.0f, 1.30f, -0.30f), armL, one, true);
             place(3, glm::vec3(0.0f, 1.30f, 0.30f), armR, one, true);
             // (Astride, the legs go round the animal's body.)
-            const float straddle = 0.115f + (mounted == Tomulo::World::Mount::Cow ? 0.26f : mounted == Tomulo::World::Mount::Pig ? 0.2f : 0.21f) * riding;
+            const float straddle = 0.115f + Tomulo::World::mountKind(mounted).straddle * riding;
             place(4, glm::vec3(0.0f, 0.76f, -straddle), legL + swimTilt, one, false);
             place(5, glm::vec3(0.0f, 0.76f, straddle), legR + swimTilt, one, false);
             {
@@ -3495,7 +3495,7 @@ namespace Tomulo {
                     }
                 }
             }
-            // A horse or a unicorn under the crosshair, within reach: E gets on it.
+            // An animal that can be ridden under the crosshair, within reach: E gets on it.
             uint32_t steed = 0;
             if (aimed == Aimed::Nothing && net->ownMount() == 0 && net->ownBoat() < 0 && !net->ownPassenger() && chickenView != nullptr) {
                 glm::dvec3 origin;
