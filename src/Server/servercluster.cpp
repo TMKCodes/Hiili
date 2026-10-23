@@ -12,6 +12,7 @@
 #include "server.hpp"
 
 #include "Game/combat.hpp"
+#include "Game/drops.hpp"
 #include "Game/skills.hpp"
 #include "Net/parcelprotocol.hpp"
 #include "Terrain/trees.hpp"
@@ -719,6 +720,10 @@ namespace Tomulo {
         const Building::PlacedObject* object = change.id != 0 ? world.find(change.id) : nullptr;
         if (object == nullptr) {
             return;
+        }
+        // A drop of another server (or one added to there) lies its while from now.
+        if (Drops::isDrop(object->asset) && (change.addedId != 0 || change.chest)) {
+            noteDrop(uid);
         }
         if (change.addedId != 0) {
             sendAt(object->position, Net::encode(objectAddMessage(*object)));

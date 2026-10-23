@@ -898,6 +898,19 @@ namespace Tomulo {
             void applyCook(const Net::CookMessage& message);
             void updateCooking();
             void removeCookView(uint32_t cook);
+            // Items dropped on the ground (Game/drops.hpp): placed objects "dropped:<kind>", drawn as the item itself turning
+            // slowly over the spot (dressDrop, when one comes; updateDrops forgets the ones gone). F picks up the nearest
+            // within reach (dropNear), and coming within reach of one says so.
+            std::unordered_set<uint32_t> dropIds;
+            uint32_t dropHinted = 0;
+            void dressDrop(const Tomulo::Building::PlacedObject& object);
+            void updateDrops();
+            uint32_t dropNear();
+            // What we last asked to pick up and how many of it we had then (the Inventory after says how many came), and
+            // until when a drop we asked for is on its way (a second click meanwhile would drop more of the bag's stacks).
+            Tomulo::Terrain::ItemKind pickUpKind = 0;
+            uint32_t pickUpHad = 0;
+            double dropAwaitUntil = 0.0;
             bool craftShown = false;
             uint32_t craftPanelId = 0;
             // What is in the cells of the grid (Crafting::Grid), and the kind of item picked below it to put in them (0: none).

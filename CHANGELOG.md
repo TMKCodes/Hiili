@@ -1,5 +1,7 @@
 # Changelog
 
+## Dropping items: in the inventory, click outside the windows with a stack on the mouse and it goes down on the ground by your feet (right click drops one of it). It lies there as the item itself, turning slowly, for anyone to pick up: F by it takes as much as the bag holds (walking up to one says what it is and who dropped it), and F still loots a dead animal when no dropped item is near. Dropping more of the same thing on the same spot adds to that pile. A drop is gone 10 minutes after it was dropped (or last added to), and stays over a server restart until then. Not the crafting table, nor a sculpture. Drops are not solid, do not keep the ground from being dug, and cannot be taken down like placed objects. Protocol 162.
+
 ## No parent and young breed together: a young one now remembers its father as well as its mother, and a pair where one is the mother or father of the other never breeds (siblings still may). Young born before this only know their mother, so only that link counts for them.
 
 ## /release <name> lets one of your tagged animals go: it is wild again (no name, no owner, it may wander off, be left behind and hunted) and its place among your 30 is free. A young one keeps growing and a hybrid keeps its looks after it is let go (and if it is tagged again). Protocol 161.

@@ -7,6 +7,7 @@
 #include "Game/sorcery.hpp"
 #include "Game/fishing.hpp"
 #include "Game/cooking.hpp"
+#include "Game/drops.hpp"
 #include "Game/gems.hpp"
 #include "Game/herblore.hpp"
 #include "Game/farming.hpp"
@@ -1353,6 +1354,7 @@ namespace Tomulo {
             updateSplats(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateSpellFlashes(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateCooking();
+            updateDrops();
             updateBowZoom(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateBoats();
             updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
@@ -1499,13 +1501,19 @@ namespace Tomulo {
                     object.owner = event.object.owner;
                     placed.remove(*scene, object.id);
                     Tomulo::Building::PlacedObject& added = placed.add(*scene, object);
+                    dressDrop(added);
                     Tomulo::GameObject* sceneObject = scene->findById(added.sceneId);
                     if (sceneObject != nullptr) {
                         bindRenderResources(*sceneObject);
                     }
-                    // Our own place already sounded when we asked. The first second is the saved world arriving.
+                    // Our own place already sounded when we asked. The first second is the saved world arriving. Something
+                    // dropped only falls softly.
                     if (object.owner != config.playerName && glfwGetTime() >= buildSoundsAt) {
-                        Tomulo::Audio::play(Tomulo::Sfx::Build, object.position, 0.8f);
+                        if (Tomulo::Drops::isDrop(object.asset)) {
+                            Tomulo::Audio::play(Tomulo::Sfx::Place, object.position, 0.4f);
+                        } else {
+                            Tomulo::Audio::play(Tomulo::Sfx::Build, object.position, 0.8f);
+                        }
                     }
                     // A plant under it is hidden (Game/herbplants.hpp).
                     herbPlantsDirty = true;
@@ -1519,7 +1527,8 @@ namespace Tomulo {
                         setHovered(0);
                     }
                     if (const Tomulo::Building::PlacedObject* object = placed.find(event.objectId)) {
-                        if (object->owner != config.playerName && glfwGetTime() >= buildSoundsAt) {
+                        // (A drop picked up or gone makes no sound of its own.)
+                        if (object->owner != config.playerName && glfwGetTime() >= buildSoundsAt && !Tomulo::Drops::isDrop(object->asset)) {
                             Tomulo::Audio::play(Tomulo::Sfx::Remove, object->position, 0.75f);
                         }
                     }
@@ -1564,10 +1573,20 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Inventory:
                     {
-                        // What was added to the bag from an animal.
+                        // What was added to the bag from an animal (or picked up from the ground: just that).
                         std::ostringstream text;
                         bool gained = false;
-                        for (int kind = 0; kind < Tomulo::Terrain::LootKinds && inventoryReceived; kind++) {
+                        dropAwaitUntil = 0.0;
+                        bool pickedUp = false;
+                        if (pickUpKind != 0 && inventoryReceived) {
+                            const uint32_t have = event.inventory.items(pickUpKind);
+                            if (have > pickUpHad) {
+                                text << "Picked up: " << (have - pickUpHad) << " " << Tomulo::Crafting::kindName(pickUpKind);
+                                gained = pickedUp = true;
+                            }
+                            pickUpKind = 0;
+                        }
+                        for (int kind = 0; kind < Tomulo::Terrain::LootKinds && inventoryReceived && !pickedUp; kind++) {
                             const size_t k = static_cast<size_t>(kind);
                             if (event.inventory.loot[k] > inventory.loot[k]) {
                                 // What animals dropped is looted. A craft we just asked for is crafted. A torch picked
@@ -3645,14 +3664,19 @@ namespace Tomulo {
             }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
-        // F takes what a dead chicken near us dropped.
-        if (cameraController->keyPressed(GLFW_KEY_F) && !tradeOpen && net != nullptr && chickenView != nullptr) {
+        // F picks up the nearest thing dropped on the ground (Game/drops.hpp), else takes what a dead chicken near us dropped.
+        if (cameraController->keyPressed(GLFW_KEY_F) && !tradeOpen && net != nullptr) {
             const Tomulo::GameObject* self = ownPlayerObject();
-            const uint32_t corpse = self != nullptr ? chickenView->deadNear(self->transform.position) : 0;
-            if (corpse != 0) {
+            const uint32_t drop = dropNear();
+            const uint32_t corpse = drop == 0 && self != nullptr && chickenView != nullptr ? chickenView->deadNear(self->transform.position) : 0;
+            if (const Tomulo::Building::PlacedObject* object = drop != 0 ? placed.find(drop) : nullptr) {
+                pickUpKind = Tomulo::Drops::kindOf(object->asset);
+                pickUpHad = inventory.items(pickUpKind);
+                net->sendPickUp(drop);
+            } else if (corpse != 0) {
                 net->sendLoot(corpse);
             } else {
-                showMessage("Nothing to loot within reach");
+                showMessage("Nothing to pick up or loot within reach");
             }
         }
         // R turns around the vertical axis, T pitches and Y rolls (like Transform: yaw, then pitch, then roll).
@@ -5554,6 +5578,79 @@ namespace Tomulo {
         }
     }
 
+    void Application::dressDrop(const Tomulo::Building::PlacedObject& object) {
+        const Tomulo::Terrain::ItemKind kind = Tomulo::Drops::kindOf(object.asset);
+        Tomulo::GameObject* sceneObject = kind != 0 ? scene->findById(object.sceneId) : nullptr;
+        if (sceneObject == nullptr) {
+            return;
+        }
+        // The item as its slot shows it (bindRenderResources loads it).
+        std::string model, material;
+        itemKindVisual(kind, model, material);
+        sceneObject->modelName = model;
+        sceneObject->materialName = material;
+        sceneObject->model = nullptr;
+        sceneObject->material = nullptr;
+        dropIds.insert(object.id);
+    }
+
+    void Application::updateDrops() {
+        const double now = glfwGetTime();
+        const glm::dvec3 eye = camera->getPosition();
+        const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(Tomulo::Drops::Asset);
+        const float halfHeight = asset != nullptr ? asset->size.y * 0.5f : 0.2f;
+        for (auto it = dropIds.begin(); it != dropIds.end();) {
+            const Tomulo::Building::PlacedObject* object = placed.find(*it);
+            Tomulo::GameObject* sceneObject = object != nullptr ? scene->findById(object->sceneId) : nullptr;
+            if (sceneObject == nullptr || !Tomulo::Drops::isDrop(object->asset)) {
+                it = dropIds.erase(it);
+                continue;
+            }
+            ++it;
+            // Only the ones near enough to be seen turn.
+            if (glm::distance(eye, object->position) > 96.0) {
+                continue;
+            }
+            // A block of material or wood a little cube, a picture about as big as in the hand; hovering a hand over the
+            // spot, bobbing and turning (each its own way round).
+            const bool block = fillsSlot(sceneObject->modelName);
+            const float scale = block ? 0.28f : 1.0f;
+            const float half = block ? scale * 0.5f : scale * 0.18f;
+            const float phase = static_cast<float>(object->id % 360u);
+            const float bob = 0.08f + 0.04f * std::sin(static_cast<float>(now) * 2.2f + phase);
+            const float turn = std::fmod(static_cast<float>(now) * 55.0f + phase, 360.0f);
+            const glm::dvec3 at = object->position + glm::dvec3(0.0, -halfHeight + half + bob, 0.0);
+            sceneObject->transform = Tomulo::Transform(at, glm::vec3(0.0f, turn, 0.0f), glm::vec3(scale));
+            sceneObject->snap();
+        }
+        // Coming within reach of one says what F picks up (once for each).
+        const uint32_t reachable = dropNear();
+        if (reachable != 0 && reachable != dropHinted && !inventoryOpen) {
+            if (const Tomulo::Building::PlacedObject* object = placed.find(reachable)) {
+                showMessage("F: pick up " + Tomulo::Crafting::kindName(Tomulo::Drops::kindOf(object->asset)) + " (dropped by " + object->owner + ")", 2.5);
+            }
+        }
+        dropHinted = reachable;
+    }
+
+    uint32_t Application::dropNear() {
+        const Tomulo::GameObject* self = ownPlayerObject();
+        if (self == nullptr) {
+            return 0;
+        }
+        uint32_t best = 0;
+        double bestDistance = Tomulo::Drops::Reach;
+        for (uint32_t id : dropIds) {
+            const Tomulo::Building::PlacedObject* object = placed.find(id);
+            const double distance = object != nullptr ? glm::distance(self->transform.position, object->position) : 1.0e9;
+            if (distance <= bestDistance) {
+                best = id;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
     void Application::useSkills() {
         // F1 to F4, with a melee weapon in hand: its skills (Game/combat.hpp). The server decides; its Skill message starts the cooldown.
         if (net == nullptr || heldItem().kind != Tomulo::Items::Kind::Sword || inventoryOpen || tradeOpen || craftOpen || storageOpen || noticeOpen) {
@@ -7065,8 +7162,40 @@ namespace Tomulo {
             }
         }
 
-        // The name of what is under the mouse (nothing while a stack is carried).
+        // A click outside the windows with a stack on the mouse drops it on the ground by our feet (right click: one of
+        // it; Game/drops.hpp). The stack stays on the mouse until the server has taken it from the bag.
+        auto within = [&](const glm::vec3& point, const glm::vec3& middle, float width, float height) {
+            const glm::vec3 d = point - middle;
+            return std::fabs(glm::dot(d, right)) <= width * 0.5f && std::fabs(glm::dot(d, up)) <= height * 0.5f;
+        };
+        const bool overBar = !hudSlotCenters.empty()
+                             && within(mouseOnBar, (hudSlotCenters.front() + hudSlotCenters.back()) * 0.5f,
+                                       glm::distance(hudSlotCenters.front(), hudSlotCenters.back()) + hudSlotSize * 1.2f, hudSlotSize * 1.2f);
+        const bool overWindow = hoverBag >= 0 || hoverBar >= 0 || hoverArmour >= 0 || hoverChest >= 0 || overBar || within(mouseOnPanel, center, panelWidth, panelHeight)
+                                || (storageOpen && within(mouseOnPanel, chestCenter, panelWidth, chestPanelHeight))
+                                || within(mouseOnPanel, armourTop - up * ((slotSize + gap) * 2.0f), slotSize * 1.4f, (slotSize + gap) * 5.0f + slotSize * 0.3f)
+                                || within(mouseOnPanel, jewelleryTop - up * ((slotSize + gap) * 0.5f), slotSize * 1.4f, (slotSize + gap) * 2.0f + slotSize * 0.3f);
+        if (net != nullptr && !chestHandled && (leftClick || rightClick) && !overWindow && heldCell.type != 0 && !tradeOpen) {
+            if (heldCell.type == 1) {
+                destroyNote("Only items can be dropped (the bucket stays on the hotbar)");
+            } else if (heldCell.type == 6) {
+                destroyNote("The crafting table can't be dropped");
+            } else if (heldCell.type == 8) {
+                destroyNote("A sculpture can't be dropped: put it down from the hotbar, or keep it in a chest");
+            } else if (glfwGetTime() >= dropAwaitUntil) {
+                const uint32_t count = leftClick ? heldCell.count : 1u;
+                net->sendDrop(heldCell.material, count);
+                dropAwaitUntil = glfwGetTime() + 1.0;
+                destroyNote("Dropped " + cellName(heldCell) + (count > 1 ? " x" + std::to_string(count) : std::string()) + " (F picks it up)");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.4f, 0.8f);
+            }
+        }
+
+        // The name of what is under the mouse (nothing while a stack is carried, but where a click drops it).
         tooltipText.clear();
+        if (heldCell.type >= 2 && !overWindow && !tradeOpen) {
+            tooltipText = "CLICK: DROP IT ON THE GROUND   RIGHT CLICK: DROP ONE";
+        }
         if (heldCell.type == 0) {
             const BagCell* hovered = hoverBag >= 0 ? &bagCells[static_cast<size_t>(hoverBag)] : nullptr;
             if (hoverBar >= 0) {
@@ -10100,6 +10229,7 @@ namespace Tomulo {
             object.owner = entry.owner;
             placed.remove(*scene, object.id);
             Tomulo::Building::PlacedObject& added = placed.add(*scene, object);
+            dressDrop(added);
             if (Tomulo::GameObject* sceneObject = scene->findById(added.sceneId)) {
                 bindRenderResources(*sceneObject);
             }

@@ -757,6 +757,16 @@ namespace Tomulo {
             bool petNightKnown = false;
             // Destroys items the player carries, for good (not the crafting table).
             void handleDestroy(Player& player, const Net::DestroyMessage& request);
+            // Items dropped on the ground (Game/drops.hpp): put down from the bag by the feet (into a drop of the same kind
+            // there if there is one), and picked up into the bag.
+            void handleDrop(Player& player, const Net::DropMessage& request);
+            void handlePickUp(Player& player, const Net::PickUpMessage& request);
+            // When each drop goes (steady seconds, by uid): from when it was dropped or last added to, a drop of another server
+            // of the cluster from when its record came, and one of the world file from the start. Only the world's clock
+            // server takes them away (updateDrops), and its records tell the others.
+            std::unordered_map<uint64_t, double> dropExpiry;
+            void noteDrop(uint64_t uid);
+            void updateDrops();
             // Cooking on a campfire and eating (Game/cooking.hpp).
             void handleCook(Player& player, const Net::CookMessage& request);
             void handleEat(Player& player, const Net::EatMessage& request);

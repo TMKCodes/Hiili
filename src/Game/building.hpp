@@ -297,8 +297,8 @@ namespace Tomulo {
                 const PlacedObject* find(uint32_t id) const;
                 const PlacedObject* findBySceneId(uint32_t sceneId) const;
                 const std::map<uint32_t, PlacedObject>& getObjects() const;
-                // Is any object's position closer than radius (horizontally) to the point? Through a grid, not all the objects:
-                // the trees ask it for every spot they might grow on.
+                // Is any object's position closer than radius (horizontally) to the point (not counting drops, Game/drops.hpp)?
+                // Through a grid, not all the objects: the trees ask it for every spot they might grow on.
                 bool anyWithin(double x, double z, float radius) const;
                 // Counts every change to the objects' boxes (added, removed, a door opened or shut, a statue fitted to its
                 // sculpture): World::collectColliders gives the same boxes as long as it stays the same.

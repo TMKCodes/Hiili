@@ -1563,6 +1563,30 @@ namespace Tomulo {
             message.items = r.u32();
             return finish(r);
         }
+        std::vector<uint8_t> encode(const DropMessage& message) {
+            Writer w = begin(MessageType::Drop);
+            w.u16(message.kind);
+            w.u32(message.items);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, DropMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Drop)) return false;
+            message.kind = r.u16();
+            message.items = r.u32();
+            return finish(r) && message.kind > 0 && message.kind < Tomulo::Terrain::ItemKindEnd && message.items > 0;
+        }
+        std::vector<uint8_t> encode(const PickUpMessage& message) {
+            Writer w = begin(MessageType::PickUp);
+            w.u32(message.object);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, PickUpMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::PickUp)) return false;
+            message.object = r.u32();
+            return finish(r) && message.object != 0;
+        }
         std::vector<uint8_t> encode(const CookMessage& message) {
             Writer w = begin(MessageType::Cook);
             w.u8(message.state);

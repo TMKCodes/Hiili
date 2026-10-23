@@ -172,6 +172,9 @@ namespace Tomulo {
             void sendSeat(uint32_t object);
             // Destroys items we carry, for good (Net::DestroyMessage); the Inventory event shows what is left.
             void sendDestroy(Tomulo::Terrain::ItemKind kind, uint32_t items);
+            // Puts items we carry down on the ground (Net::DropMessage), and picks up a drop (Net::PickUpMessage, its object id).
+            void sendDrop(Tomulo::Terrain::ItemKind kind, uint32_t items);
+            void sendPickUp(uint32_t object);
             // Puts one raw piece of that kind from our bag on a campfire within reach (Net::CookMessage); answered with Cook events
             // (to everyone: on the fire, done, or taken off), or a Rejected one.
             void sendCook(uint32_t fire, Tomulo::Terrain::ItemKind kind);

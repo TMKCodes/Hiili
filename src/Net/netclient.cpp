@@ -879,6 +879,17 @@ namespace Tomulo {
         message.items = items;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
+    void NetClient::sendDrop(Tomulo::Terrain::ItemKind kind, uint32_t items) {
+        Net::DropMessage message;
+        message.kind = kind;
+        message.items = items;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendPickUp(uint32_t object) {
+        Net::PickUpMessage message;
+        message.object = object;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
     void NetClient::sendFarmPlant(uint16_t kind, int32_t xMm, int32_t zMm) {
         Net::FarmPlantMessage message;
         message.kind = kind;

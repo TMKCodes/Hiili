@@ -19,6 +19,7 @@
 #include "Game/combat.hpp"
 #include "Game/fishing.hpp"
 #include "Game/cooking.hpp"
+#include "Game/drops.hpp"
 #include "Game/gems.hpp"
 #include "Game/jewellery.hpp"
 #include "Game/sorcery.hpp"
@@ -203,6 +204,15 @@ namespace {
                 std::cout << "[server] " << config.worldPath << ": " << warning << std::endl;
             }
             std::cout << "[server] world " << config.worldPath << ": " << world.getObjects().size() << " placed objects loaded" << std::endl;
+            // Drops of the last run lie a while longer from now.
+            for (const auto& entry : world.getObjects()) {
+                if (Drops::isDrop(entry.second.asset)) {
+                    noteDrop(entry.second.uid);
+                }
+            }
+            if (!dropExpiry.empty()) {
+                std::cout << "[server] " << dropExpiry.size() << " dropped items lie about" << std::endl;
+            }
         }
         // What seeds grew into stands in the field again (Game/farming.hpp): the trees with their age, the herb plants.
         {
@@ -1160,6 +1170,28 @@ namespace {
                 handleDestroy(it->second, message);
                 break;
             }
+            case Net::MessageType::Drop: {
+                Net::DropMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                handleDrop(it->second, message);
+                break;
+            }
+            case Net::MessageType::PickUp: {
+                Net::PickUpMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                handlePickUp(it->second, message);
+                break;
+            }
             case Net::MessageType::Cook: {
                 Net::CookMessage message;
                 auto it = players.find(id);
@@ -2109,6 +2141,7 @@ namespace {
                 {
                     PartTimer timer(*this, PartLoot);
                     updateLootChests(deltaTime);
+                    updateDrops();
                 }
                 PartTimer timer(*this, PartTowns);
                 updateTowns(deltaTime);
@@ -4370,8 +4403,8 @@ namespace {
             reject(player, request.requestId, Building::Result::NeedWood);
             return;
         }
-        // The raid's furnishings are the server's alone.
-        if (request.asset.rfind("raid_", 0) == 0) {
+        // The raid's furnishings are the server's alone, and so are drops (Game/drops.hpp).
+        if (request.asset.rfind("raid_", 0) == 0 || Drops::isDrop(request.asset)) {
             reject(player, request.requestId, Building::Result::UnknownAsset);
             return;
         }
@@ -5349,6 +5382,179 @@ namespace {
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
         std::cout << "[server] " << player.name << " destroyed " << moved << " " << Crafting::kindName(request.kind) << std::endl;
+    }
+    void Server::handleDrop(Player& player, const Net::DropMessage& request) {
+        if (refuseWorldChange(player, 0)) {
+            return;
+        }
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        if (self == nullptr) {
+            return;
+        }
+        // A sculpture is one of a kind (it lives in its place in the bag), and the crafting table is the only one.
+        if (!Storage::storable(request.kind) || Terrain::isStatueItem(request.kind)) {
+            reject(player, 0, Building::Result::NotStorable);
+            return;
+        }
+        if (player.inventory.items(request.kind) == 0) {
+            reject(player, 0, Building::Result::NeedIngredients);
+            sendInventory(player);
+            return;
+        }
+        if (!takeBuildToken(player)) {
+            reject(player, 0, Building::Result::RateLimited);
+            return;
+        }
+        // Half a meter in front of the feet, on whatever is under that (the ground, a floor, a table, the water), looked for
+        // from a little above the feet (a step up); with nothing under it, at the feet.
+        const Building::Asset* asset = Building::findAsset(Drops::Asset);
+        const float halfHeight = asset != nullptr ? asset->size.y * 0.5f : 0.2f;
+        const float yaw = glm::radians(player.yaw);
+        const glm::dvec3 feet = self->transform.position;
+        glm::dvec3 spot = feet + glm::dvec3(std::cos(yaw), 0.0, std::sin(yaw)) * static_cast<double>(Drops::Ahead);
+        Building::RayHit hit;
+        if (Building::raycast(scene, spot + glm::dvec3(0.0, 0.6, 0.0), glm::vec3(0.0f, -1.0f, 0.0f), 40.0f, hit, self->id, &terrain)) {
+            spot.y = hit.point.y + halfHeight;
+        } else {
+            spot = feet + glm::dvec3(0.0, halfHeight, 0.0);
+        }
+        // Into a drop of the same kind right there when it has room, else a new one.
+        const std::string assetId = Drops::assetFor(request.kind);
+        const Building::PlacedObject* into = nullptr;
+        std::vector<const Building::PlacedObject*> nearby;
+        for (int az = Terrain::areaAlongZ(spot.z - Drops::MergeRadius); az <= Terrain::areaAlongZ(spot.z + Drops::MergeRadius) && into == nullptr; az++) {
+            for (int ax = Terrain::areaAlongX(spot.x - Drops::MergeRadius); ax <= Terrain::areaAlongX(spot.x + Drops::MergeRadius) && into == nullptr; ax++) {
+                world.objectsIn(Terrain::areaKey(ax, az), nearby);
+                for (const Building::PlacedObject* object : nearby) {
+                    if (object->asset == assetId && glm::distance(object->position, spot) < Drops::MergeRadius) {
+                        into = object;
+                        break;
+                    }
+                }
+            }
+        }
+        uint32_t moved = 0;
+        Storage::Outcome outcome = Storage::Outcome::NoRoom;
+        if (into != nullptr) {
+            Terrain::Inventory contents = world.getChest(into->uid);
+            outcome = Storage::move(player.inventory, contents, Drops::Slots, request.kind, request.items, &moved);
+            if (outcome == Storage::Outcome::Ok) {
+                world.setChest(into->uid, contents);
+                noteDrop(into->uid);
+            }
+        }
+        if (outcome == Storage::Outcome::NoRoom) {
+            if (world.getMaxObjects() != 0 && world.getObjects().size() >= world.getMaxObjects()) {
+                reject(player, 0, Building::Result::TooManyObjects);
+                return;
+            }
+            Terrain::Inventory contents;
+            outcome = Storage::move(player.inventory, contents, Drops::Slots, request.kind, request.items, &moved);
+            if (outcome == Storage::Outcome::Ok) {
+                Building::PlacedObject object;
+                object.asset = assetId;
+                object.position = spot;
+                object.owner = player.name;
+                const Building::PlacedObject& added = world.add(scene, object);
+                world.setChest(added.uid, contents);
+                noteDrop(added.uid);
+                into = &added;
+                sendAt(added.position, Net::encode(objectAddMessage(added)));
+            }
+        }
+        if (outcome != Storage::Outcome::Ok) {
+            reject(player, 0, outcome == Storage::Outcome::NotStorable ? Building::Result::NotStorable : Building::Result::NeedIngredients);
+            sendInventory(player);
+            return;
+        }
+        terrainDirty = true;
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        std::cout << "[server] " << player.name << " dropped " << moved << " " << Crafting::kindName(request.kind) << " (drop " << into->id << ") at "
+                  << spot.x << ", " << spot.y << ", " << spot.z << std::endl;
+    }
+    void Server::handlePickUp(Player& player, const Net::PickUpMessage& request) {
+        if (refuseWorldChange(player, 0)) {
+            return;
+        }
+        // Within reach (a little more than the client asks for: the player may have moved on).
+        const Building::PlacedObject* drop = world.find(request.object);
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        if (drop == nullptr || !Drops::isDrop(drop->asset) || self == nullptr || glm::distance(self->transform.position, drop->position) > Drops::Reach + 1.5f) {
+            reject(player, 0, Building::Result::OutOfReach);
+            return;
+        }
+        if (player.digTokens < 1.0) {
+            reject(player, 0, Building::Result::RateLimited);
+            return;
+        }
+        player.digTokens -= 1.0;
+        const uint64_t uid = drop->uid;
+        const uint32_t id = drop->id;
+        const glm::dvec3 at = drop->position;
+        const Terrain::ItemKind kind = Drops::kindOf(drop->asset);
+        // Whatever it holds (one kind, the one it shows, unless the item kinds were numbered again since it was saved).
+        Terrain::Inventory contents = world.getChest(uid);
+        uint32_t moved = 0;
+        bool full = false;
+        for (int k = 1; k < Terrain::ItemKindEnd; k++) {
+            const Terrain::ItemKind each = static_cast<Terrain::ItemKind>(k);
+            if (contents.items(each) == 0 || !Storage::storable(each) || Terrain::isStatueItem(each)) {
+                continue;
+            }
+            uint32_t some = 0;
+            full = Storage::move(contents, player.inventory, Terrain::CarrySlots, each, std::numeric_limits<uint32_t>::max(), &some) == Storage::Outcome::NoRoom || full;
+            moved += some;
+        }
+        if (moved == 0 && full) {
+            reject(player, 0, Building::Result::InventoryFull);
+            return;
+        }
+        if (Storage::empty(contents)) {
+            // All of it taken (or nothing was left in it): it is gone.
+            world.setChest(uid, Terrain::Inventory());
+            world.remove(scene, id);
+            dropExpiry.erase(uid);
+            sendObjectRemoved(id, at);
+        } else {
+            world.setChest(uid, contents);
+        }
+        terrainDirty = true;
+        if (moved == 0) {
+            return;
+        }
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        std::cout << "[server] " << player.name << " picked up " << moved << " " << Crafting::kindName(kind) << " (drop " << id << ")" << std::endl;
+    }
+    void Server::noteDrop(uint64_t uid) {
+        dropExpiry[uid] = steadySeconds() + Drops::DropSeconds;
+    }
+    void Server::updateDrops() {
+        // Once a second is soon enough.
+        if (dropExpiry.empty() || simulation.getTick() % 20 != 0) {
+            return;
+        }
+        const double now = steadySeconds();
+        for (auto it = dropExpiry.begin(); it != dropExpiry.end();) {
+            if (it->second > now) {
+                ++it;
+                continue;
+            }
+            const uint64_t uid = it->first;
+            it = dropExpiry.erase(it);
+            const Building::PlacedObject* drop = world.findByUid(uid);
+            if (drop == nullptr || !Drops::isDrop(drop->asset)) {
+                continue;
+            }
+            const uint32_t id = drop->id;
+            const glm::dvec3 at = drop->position;
+            std::cout << "[server] drop " << id << " (" << Crafting::kindName(Drops::kindOf(drop->asset)) << ", dropped by " << drop->owner << ") is gone" << std::endl;
+            world.setChest(uid, Terrain::Inventory());
+            world.remove(scene, id);
+            sendObjectRemoved(id, at);
+            terrainDirty = true;
+        }
     }
     void Server::handleCook(Player& player, const Net::CookMessage& request) {
         if (request.state == Net::CookMessage::Stop) {
@@ -6886,8 +7092,9 @@ namespace {
             reject(player, request.requestId, Building::Result::NotEmpty);
             return;
         }
-        // The dungeons' furnishings and the walls that shut a lair stay (Server::updateRaids).
-        if (object->owner == "dungeon") {
+        // The dungeons' furnishings and the walls that shut a lair stay (Server::updateRaids). A drop is picked up, not
+        // taken down (what it holds would be lost).
+        if (object->owner == "dungeon" || Drops::isDrop(object->asset)) {
             reject(player, request.requestId, Building::Result::NotRemovable);
             return;
         }

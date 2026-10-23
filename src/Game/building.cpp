@@ -1,5 +1,6 @@
 #include "building.hpp"
 #include "Game/cooking.hpp"
+#include "Game/drops.hpp"
 #include "Game/world.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -54,6 +55,8 @@ namespace Tomulo {
                 {RaidBannerAsset, "banner", "primitive:raid_banner", "textures/player_base.png", glm::vec3(1.0f, 2.2f, 0.12f), 0},
                 {RaidDebrisAsset, "broken crate", "primitive:raid_debris", "textures/player_base.png", glm::vec3(1.0f, 0.5f, 1.0f), 0},
                 {RaidChestAsset, "raid chest", "primitive:raid_chest", "textures/player_base.png", glm::vec3(1.6f, 1.1f, 1.0f), 0},
+                // Items dropped on the ground (Game/drops.hpp), placed by the server only. The client draws the item itself.
+                {Tomulo::Drops::Asset, "dropped item", CubeModel, "textures/crate.png", glm::vec3(0.35f), 0},
                 {TorchAsset, "torch", TorchModel, "textures/items.png", glm::vec3(0.14f, 0.7f, 0.14f), 0, TorchLoot, 1, true, 12.0f, glm::vec3(1.15f, 0.62f, 0.24f), glm::vec3(0.0f, 0.26f, 0.0f)},
                 // A campfire from the bag (made at the crafting table): logs on a ring of stones, low and wide. E at it cooks
                 // (Game/cooking.hpp). It lights up further than a torch, a little redder.
@@ -166,6 +169,9 @@ namespace Tomulo {
             static constexpr char statuePrefix[] = "statue:";
             if (id.size() >= sizeof(statuePrefix) - 1 && id.compare(0, sizeof(statuePrefix) - 1, statuePrefix) == 0) {
                 return findAsset(StatueAsset);
+            }
+            if (Tomulo::Drops::isDrop(id)) {
+                return findAsset(Tomulo::Drops::Asset);
             }
             // The palette never changes after the first call. A linear scan of it, once per plank per frame, was the stall.
             static const std::unordered_map<std::string, const Asset*> index = [] {
@@ -519,9 +525,10 @@ namespace Tomulo {
                     if (cell == grid.end()) {
                         continue;
                     }
+                    // (Drops are not built against, nor in the way.)
                     for (uint32_t id : cell->second) {
                         auto it = objects.find(id);
-                        if (it != objects.end()) {
+                        if (it != objects.end() && !Tomulo::Drops::isDrop(it->second.asset)) {
                             found.push_back(&*it);
                         }
                     }
@@ -539,7 +546,7 @@ namespace Tomulo {
                     }
                     for (uint32_t id : cell->second) {
                         auto it = objects.find(id);
-                        if (it == objects.end()) {
+                        if (it == objects.end() || Tomulo::Drops::isDrop(it->second.asset)) {
                             continue;
                         }
                         const float dx = static_cast<float>(it->second.position.x - x);
@@ -984,7 +991,8 @@ namespace Tomulo {
 
         void PlacedObjects::blockTerrain(const PlacedObject& object, int delta) {
             const Asset* asset = findAsset(object.asset);
-            if (terrain == nullptr || asset == nullptr || !finiteVec(object.position)) {
+            // (A drop keeps no ground out: it may be dug from under.)
+            if (terrain == nullptr || asset == nullptr || !finiteVec(object.position) || Tomulo::Drops::isDrop(object.asset)) {
                 return;
             }
             using Tomulo::Terrain::Field;
@@ -1046,6 +1054,8 @@ namespace Tomulo {
             sceneObject.modelName = asset != nullptr ? asset->model : CubeModel;
             sceneObject.materialName = asset != nullptr ? asset->material : "textures/tomulo.png";
             sceneObject.open = source.open;
+            // Something dropped lies there for anyone to pick up: nothing bumps into it or aims at it.
+            sceneObject.solid = !Tomulo::Drops::isDrop(source.asset);
             if (asset != nullptr && asset->light) {
                 sceneObject.lightRadius = asset->lightRadius;
                 sceneObject.lightColor = asset->lightColor;
@@ -3754,7 +3764,8 @@ namespace Tomulo {
             float bestOff = ThinAimRadius;
             for (const auto& entry : world.getObjects()) {
                 const Asset* asset = findAsset(entry.second.asset);
-                if (asset == nullptr || std::min(asset->size.x, asset->size.z) > 0.35f) {
+                // (A drop is picked up with F, not aimed at.)
+                if (asset == nullptr || std::min(asset->size.x, asset->size.z) > 0.35f || Tomulo::Drops::isDrop(entry.second.asset)) {
                     continue;
                 }
                 const glm::vec3 up = glm::mat3_cast(Tomulo::Transform(glm::vec3(0.0f), entry.second.rotation).orientation()) * glm::vec3(0.0f, 1.0f, 0.0f);

@@ -189,6 +189,12 @@ namespace Tomulo {
     //   PetTag         client -> server  reliable    animal u32, name str: put a wooden tag from the bag on that animal (within reach) and
     //                                                name it, or give our own tagged one a new name (Game/breeding.hpp; Breeding::cleanName);
     //                                                answered with Inventory, Experience and a PetName, or Rejected and a chat line why
+    //   Drop           client -> server  reliable    kind u16 (item kind), items u32: put that many of what we carry down on the ground by
+    //                                                our feet (Game/drops.hpp); answered with Inventory and an ObjectAdd of the drop (or
+    //                                                Rejected)
+    //   PickUp         client -> server  reliable    object u32: take what that drop (a placed "dropped:<kind>" object within reach)
+    //                                                holds into the bag, as much as fits; answered with Inventory (and an ObjectRemove
+    //                                                when nothing is left of it), or Rejected
     //   PetName        server -> client  reliable    animal u32, name str, owner str: what a tagged animal in our snapshots is called and
     //                                                whose it is (once per animal, again when it is renamed)
     //
@@ -211,7 +217,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 161;
+        constexpr uint16_t ProtocolVersion = 162;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -343,7 +349,10 @@ namespace Tomulo {
             MapTile = 82,
             // Tagged animals (Game/breeding.hpp).
             PetTag = 83,
-            PetName = 84
+            PetName = 84,
+            // Items dropped on the ground (Game/drops.hpp).
+            Drop = 85,
+            PickUp = 86
         };
 
         // Sent as ENet disconnect data.
@@ -725,11 +734,13 @@ namespace Tomulo {
         // fist; a melee weapon has its own (weaponReach, weaponSeconds).
         constexpr float MeleeReach = 3.0f;
         // A blade's forgiving aim at an animal (ChickenView::aliveUnderRay with forgiving): the ray may pass this far beside
-        // the body (at least), or within MeleeConeDegrees of its middle, or (a small one at the feet) MeleeUnderDegrees to the
-        // side within MeleeUnderReach; the reach grows by MeleeSlack. The server allows that reach and more.
+        // the body (at least), or, not pointed at, within MeleeConeDegrees of its middle when it is within MeleeConeReach (+
+        // its body), or (a small one at the feet) MeleeUnderDegrees to the side within MeleeUnderReach; the reach grows by
+        // MeleeSlack. The server allows that reach and more.
         constexpr float MeleeMinRadius = 0.5f;
         constexpr float MeleeConeDegrees = 35.0f;
-        constexpr float MeleeUnderReach = 1.8f;
+        constexpr float MeleeConeReach = 1.5f;
+        constexpr float MeleeUnderReach = 1.2f;
         constexpr float MeleeUnderDegrees = 50.0f;
         constexpr float MeleeSlack = 0.5f;
         constexpr double MeleeSeconds = 0.5;
@@ -1125,6 +1136,13 @@ namespace Tomulo {
             Tomulo::Terrain::ItemKind kind = 0;
             uint32_t items = 0;
         };
+        struct DropMessage {
+            Tomulo::Terrain::ItemKind kind = 0;
+            uint32_t items = 0;
+        };
+        struct PickUpMessage {
+            uint32_t object = 0;
+        };
         struct CookMessage {
             static constexpr uint8_t Start = 0;
             static constexpr uint8_t Cooking = 1;
@@ -1366,6 +1384,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const DoorMessage& message);
         std::vector<uint8_t> encode(const SeatMessage& message);
         std::vector<uint8_t> encode(const DestroyMessage& message);
+        std::vector<uint8_t> encode(const DropMessage& message);
+        std::vector<uint8_t> encode(const PickUpMessage& message);
         std::vector<uint8_t> encode(const CookMessage& message);
         std::vector<uint8_t> encode(const EatMessage& message);
         std::vector<uint8_t> encode(const CutGemMessage& message);
@@ -1440,6 +1460,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, DoorMessage& message);
         bool decode(const uint8_t* data, size_t size, SeatMessage& message);
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message);
+        bool decode(const uint8_t* data, size_t size, DropMessage& message);
+        bool decode(const uint8_t* data, size_t size, PickUpMessage& message);
         bool decode(const uint8_t* data, size_t size, CookMessage& message);
         bool decode(const uint8_t* data, size_t size, EatMessage& message);
         bool decode(const uint8_t* data, size_t size, CutGemMessage& message);
