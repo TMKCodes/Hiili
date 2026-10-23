@@ -383,7 +383,8 @@ namespace Tomulo {
                 void removeGrown(uint64_t key) { dirty = farmGrownMap.erase(key) > 0 || dirty; }
                 // The tagged animals (Game/breeding.hpp), by number (saved as "pet <number> <species> <x> <y> <z> <yaw> <home x>
                 // <home z> <born> <mother> <bred at> <owner> <name>" lines, each hybrid's followed by "pet-hybrid <number> <head
-                // species>"; a world file from before has none). setPets puts the
+                // species>" and each with a known father by "pet-father <number> <father>"; a world file from before has none).
+                // setPets puts the
                 // whole list as the flock has it now: a new one, one gone or a tag changed makes the world dirty, one that only
                 // walked about does not (it is saved where it stands with the next save anyway).
                 const std::map<uint64_t, Tomulo::Breeding::Pet>& getPets() const { return pets; }

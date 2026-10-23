@@ -33,6 +33,8 @@ namespace Tomulo {
             // when it last bred.
             int64_t born = 0;
             uint64_t mother = 0;
+            // Its father's number (0: none, or born before fathers were kept). A parent and its young never breed (parentOf).
+            uint64_t father = 0;
             int64_t bredAt = 0;
             // Where it keeps near (x, z): where it was tagged, let go after a ride, or born.
             glm::dvec2 home = glm::dvec2(0.0);
@@ -40,6 +42,10 @@ namespace Tomulo {
             uint8_t head = NoHead;
         };
         inline bool hybrid(const Tag& tag) { return tag.head != NoHead; }
+        // Whether one is the mother or the father of the other (either way round): such a pair never breeds.
+        inline bool parentOf(const Tag& a, const Tag& b) {
+            return (a.pet != 0 && (b.mother == a.pet || b.father == a.pet)) || (b.pet != 0 && (a.mother == b.pet || a.father == b.pet));
+        }
         // A tagged animal as the world file keeps it.
         struct Pet {
             Tag tag;

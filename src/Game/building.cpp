@@ -1474,7 +1474,7 @@ namespace Tomulo {
             for (auto a = now.begin(), b = pets.begin(); !changed && a != now.end(); ++a, ++b) {
                 const Tomulo::Breeding::Tag& x = a->second.tag;
                 const Tomulo::Breeding::Tag& y = b->second.tag;
-                changed = a->first != b->first || x.name != y.name || x.owner != y.owner || x.born != y.born || x.mother != y.mother || x.bredAt != y.bredAt || x.head != y.head;
+                changed = a->first != b->first || x.name != y.name || x.owner != y.owner || x.born != y.born || x.mother != y.mother || x.father != y.father || x.bredAt != y.bredAt || x.head != y.head;
             }
             pets.swap(now);
             dirty = dirty || changed;
@@ -1830,6 +1830,14 @@ namespace Tomulo {
                 auto found = pets.find(number);
                 if (!in.fail() && found != pets.end() && head >= 0 && head < Tomulo::Breeding::NoHead) {
                     found->second.tag.head = static_cast<uint8_t>(head);
+                }
+            } else if (keyword == "pet-father") {
+                // pet-father <number> <father's number>: the tagged animal of that number (its pet line came first) and its father.
+                uint64_t number = 0, father = 0;
+                in >> number >> father;
+                auto found = pets.find(number);
+                if (!in.fail() && found != pets.end()) {
+                    found->second.tag.father = father;
                 }
             } else if (keyword == "farm-grown") {
                 // farm-grown <seed> <x mm> <z mm> <ground mm> <unix seconds it grew> [<herb picks left>]: what a seed grew
@@ -2418,6 +2426,9 @@ namespace Tomulo {
                          << pet.tag.owner << " " << pet.tag.name << "\n";
                     if (Tomulo::Breeding::hybrid(pet.tag)) {
                         file << "pet-hybrid " << pet.tag.pet << " " << static_cast<int>(pet.tag.head) << "\n";
+                    }
+                    if (pet.tag.father != 0) {
+                        file << "pet-father " << pet.tag.pet << " " << pet.tag.father << "\n";
                     }
                 }
             }

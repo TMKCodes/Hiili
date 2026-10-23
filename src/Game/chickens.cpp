@@ -463,11 +463,11 @@ namespace Tomulo {
                 if (Tomulo::Breeding::levelFor(a.species) <= 0) {
                     continue;
                 }
-                // Its own kind near it first; else one of another kind (a hybrid then).
+                // Its own kind near it first; else one of another kind (a hybrid then). Never its own parent or young.
                 size_t mate = all.size(), other = all.size();
                 for (size_t j = i + 1; j < all.size() && mate == all.size(); j++) {
                     const Chicken& b = *all[j].animal;
-                    if (!paired[j] && Tomulo::Breeding::levelFor(b.species) > 0
+                    if (!paired[j] && Tomulo::Breeding::levelFor(b.species) > 0 && !Tomulo::Breeding::parentOf(a.tag, b.tag)
                         && glm::length(glm::dvec2(b.position.x - a.position.x, b.position.z - a.position.z)) <= Tomulo::Breeding::PairDistance) {
                         if (b.species == a.species) {
                             mate = j;
@@ -509,6 +509,7 @@ namespace Tomulo {
                 young.tag.owner = m.tag.owner;
                 young.tag.born = unixNow;
                 young.tag.mother = m.tag.pet;
+                young.tag.father = f.tag.pet;
                 young.tag.home = m.tag.home;
                 // A hybrid: her body, his head and tail.
                 young.tag.head = cross ? f.species : Tomulo::Breeding::NoHead;
