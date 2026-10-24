@@ -396,16 +396,14 @@ namespace Tomulo {
                 const int z0 = static_cast<int>(std::floor((center.y - half.y) / ObstacleCell)), z1 = static_cast<int>(std::floor((center.y + half.y) / ObstacleCell));
                 for (int x = x0; x <= x1; x++) {
                     for (int z = z0; z <= z1; z++) {
-                        auto cell = obstacleGrid.find(squareKey(x, z));
-                        if (cell == obstacleGrid.end()) continue;
-                        for (uint32_t i : cell->second) {
+                        obstacleGrid.each(squareKey(x, z), [&](uint32_t i) {
                             const Tomulo::World::Box& box = obstacles[i];
                             uint64_t h = static_cast<uint64_t>(std::llround(box.center.x * 100.0)) * 0x9E3779B97F4A7C15ull;
                             h ^= static_cast<uint64_t>(std::llround(box.center.y * 100.0)) * 0xC2B2AE3D27D4EB4Full;
                             h ^= static_cast<uint64_t>(std::llround(box.center.z * 100.0)) * 0x165667B19E3779F9ull;
                             h ^= static_cast<uint64_t>(std::llround((box.half.x + box.half.y * 7.0f + box.half.z * 13.0f) * 100.0f)) * 0x27D4EB2F165667C5ull;
                             stamp += h;
-                        }
+                        });
                     }
                 }
             }

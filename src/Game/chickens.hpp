@@ -46,19 +46,86 @@ namespace Tomulo {
             return static_cast<int64_t>((static_cast<uint64_t>(cx) << 32) ^ static_cast<uint64_t>(static_cast<uint32_t>(cz)));
         }
 
-        // Points (by index) in squares, made again each update without allocating (the vector keeps its room): the
-        // (square, index) pairs sorted, a square's found by binary search. (Hash maps of vectors made again each tick were
-        // thousands of allocations a tick.)
+        // Points (by index) in squares, made again each update without allocating (the vectors keep their room): the
+        // squares that hold any in an open-addressed table of where their run of indices starts and ends, so a look is a
+        // probe or two (most squares looked in are empty: one). Made in two passes, counting then filling, with no sort;
+        // each square's indices in the order they were added. Only the slots used last time are cleared. (Hash maps of
+        // vectors made again each tick were thousands of allocations a tick; a binary search for each of the squares round
+        // every animal, and sorting the boxes' hundred thousand squares, were most of the time that saved.)
         struct SquareGrid {
+            struct Slot {
+                int64_t key = 0;
+                uint32_t begin = 0, end = 0;
+                bool used = false;
+            };
             std::vector<std::pair<int64_t, uint32_t>> entries;
-            void clear() { entries.clear(); }
+            std::vector<uint32_t> order;
+            std::vector<Slot> slots;
+            std::vector<uint32_t> usedSlots;
+            uint32_t mask = 0;
+            // (Looked in only once built: the slots are the last build's till then.)
+            bool built = false;
+            static uint32_t slotOf(int64_t key) { return static_cast<uint32_t>((static_cast<uint64_t>(key) * 0x9E3779B97F4A7C15ull) >> 40); }
+            void clear() {
+                entries.clear();
+                built = false;
+            }
             void add(int64_t key, uint32_t index) { entries.emplace_back(key, index); }
-            void sort() { std::sort(entries.begin(), entries.end()); }
-            template <typename Visit> void each(int64_t key, Visit&& visit) const {
-                for (auto it = std::lower_bound(entries.begin(), entries.end(), std::make_pair(key, uint32_t(0))); it != entries.end() && it->first == key; ++it) {
-                    visit(it->second);
+            uint32_t find(int64_t key) const {
+                uint32_t at = slotOf(key) & mask;
+                while (slots[at].used && slots[at].key != key) at = (at + 1) & mask;
+                return at;
+            }
+            void build() {
+                built = true;
+                for (uint32_t at : usedSlots) slots[at] = Slot{};
+                usedSlots.clear();
+                if (slots.empty()) {
+                    slots.assign(64, Slot{});
+                    mask = 63;
+                }
+                // Counted (in end), the table doubled whenever over half full.
+                for (const auto& entry : entries) {
+                    uint32_t at = find(entry.first);
+                    if (!slots[at].used) {
+                        if ((usedSlots.size() + 1) * 2 > slots.size()) {
+                            std::vector<Slot> kept;
+                            kept.reserve(usedSlots.size());
+                            for (uint32_t u : usedSlots) kept.push_back(slots[u]);
+                            slots.assign(slots.size() * 2, Slot{});
+                            mask = static_cast<uint32_t>(slots.size() - 1);
+                            usedSlots.clear();
+                            for (const Slot& slot : kept) {
+                                const uint32_t to = find(slot.key);
+                                slots[to] = slot;
+                                usedSlots.push_back(to);
+                            }
+                            at = find(entry.first);
+                        }
+                        slots[at].used = true;
+                        slots[at].key = entry.first;
+                        usedSlots.push_back(at);
+                    }
+                    slots[at].end++;
+                }
+                uint32_t running = 0;
+                for (uint32_t at : usedSlots) {
+                    const uint32_t count = slots[at].end;
+                    slots[at].begin = slots[at].end = running;
+                    running += count;
+                }
+                order.resize(entries.size());
+                for (const auto& entry : entries) {
+                    order[slots[find(entry.first)].end++] = entry.second;
                 }
             }
+            template <typename Visit> void each(int64_t key, Visit&& visit) const {
+                if (!built) return;
+                const Slot& slot = slots[find(key)];
+                if (!slot.used) return;
+                for (uint32_t k = slot.begin; k < slot.end; k++) visit(order[k]);
+            }
+            bool empty() const { return !built || usedSlots.empty(); }
         };
 
         struct Chicken {
@@ -851,7 +918,7 @@ namespace Tomulo {
                 // revision they are of.
                 static constexpr float ObstacleCell = 4.0f;
                 std::vector<Tomulo::World::Box> obstacles;
-                std::unordered_map<int64_t, std::vector<uint32_t>> obstacleGrid;
+                SquareGrid obstacleGrid;
                 uint64_t obstacleRevision = ~0ull;
                 // Would a body (radius, height) with its feet there be inside an object's box? A box that low (a step) does
                 // not count for a walker. One it is already in does not hold it (so it can get out).

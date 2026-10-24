@@ -1482,10 +1482,11 @@ namespace Tomulo {
                 }
                 for (int x = x0; x <= x1; x++) {
                     for (int z = z0; z <= z1; z++) {
-                        obstacleGrid[squareKey(x, z)].push_back(i);
+                        obstacleGrid.add(squareKey(x, z), i);
                     }
                 }
             }
+            obstacleGrid.build();
         }
         bool Flock::inObstacle(const glm::dvec3& feet, float radius, float height, float stepUp) const {
             if (obstacleGrid.empty()) {
@@ -1493,24 +1494,19 @@ namespace Tomulo {
             }
             const int x = static_cast<int>(std::floor(feet.x / ObstacleCell));
             const int z = static_cast<int>(std::floor(feet.z / ObstacleCell));
-            auto found = obstacleGrid.find(squareKey(x, z));
-            if (found == obstacleGrid.end()) {
-                return false;
-            }
             const glm::dvec3 middle = feet + glm::dvec3(0.0, height * 0.5f, 0.0);
-            for (uint32_t i : found->second) {
+            bool inside = false;
+            obstacleGrid.each(squareKey(x, z), [&](uint32_t i) {
                 const Tomulo::World::Box& box = obstacles[i];
                 const double top = box.center.y + std::fabs(box.axes[0].y) * box.half.x + std::fabs(box.axes[1].y) * box.half.y + std::fabs(box.axes[2].y) * box.half.z;
-                if (top <= feet.y + stepUp) {
-                    continue;
+                if (inside || top <= feet.y + stepUp) {
+                    return;
                 }
                 const glm::vec3 d(middle - box.center);
-                if (std::fabs(glm::dot(d, box.axes[0])) < box.half.x + radius && std::fabs(glm::dot(d, box.axes[1])) < box.half.y + height * 0.5f
-                    && std::fabs(glm::dot(d, box.axes[2])) < box.half.z + radius) {
-                    return true;
-                }
-            }
-            return false;
+                inside = std::fabs(glm::dot(d, box.axes[0])) < box.half.x + radius && std::fabs(glm::dot(d, box.axes[1])) < box.half.y + height * 0.5f
+                         && std::fabs(glm::dot(d, box.axes[2])) < box.half.z + radius;
+            });
+            return inside;
         }
         bool Flock::blockedByObject(const Chicken& chicken, const glm::dvec3& to) const {
             // (A raid's beast squeezes through the doorways past the furnishings.)
@@ -1587,7 +1583,7 @@ namespace Tomulo {
                 bodyGrid.add(squareKey(cellOf(chickens[i].position.x), cellOf(chickens[i].position.z)), i);
                 largest = std::max(largest, bodyRadius(chickens[i].species));
             }
-            bodyGrid.sort();
+            bodyGrid.build();
             int pairs = 0;
             // (Pushed out by up to 6 m/s: apart in a few ticks, not in a jump.)
             const float most = std::max(0.02f, 6.0f * deltaTime);
@@ -2008,9 +2004,9 @@ namespace Tomulo {
                 const auto [fx, fz] = squareAt(at, DespawnRadius);
                 farGrid.add(squareKey(fx, fz), i);
             }
-            nearGrid.sort();
-            farGrid.sort();
-            playerGrid.sort();
+            nearGrid.build();
+            farGrid.build();
+            playerGrid.build();
             auto playerWithin = [&](const SquareGrid& grid, float radius, const glm::dvec3& position) {
                 const glm::dvec2 at(position.x, position.z);
                 const auto [cx, cz] = squareAt(at, radius);
@@ -2282,7 +2278,7 @@ namespace Tomulo {
                     }
                 }
             }
-            spawnGrid.sort();
+            spawnGrid.build();
             auto addAnimal = [&](const Chicken& chicken, size_t index) {
                 if (counts(chicken)) {
                     spawnedNow.push_back(static_cast<uint32_t>(index));
