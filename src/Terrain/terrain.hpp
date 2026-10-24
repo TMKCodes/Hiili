@@ -1195,6 +1195,11 @@ namespace Tomulo {
                 // Whether tiles are made ahead on other threads at all (startPreparing).
                 bool preparing() const;
                 size_t takePreparedTiles();
+                // For a server's stats: the tiles asked of the preparing threads and not made yet, and how many were made
+                // where they were read (not ready in time) since the last call.
+                size_t tilesWaiting() const;
+                size_t takeTilesMadeOnRead();
+                mutable std::atomic<size_t> tilesMadeOnRead{0};
                 // How many tiles to keep (32 KB each), 4096 by default: a server with players spread out needs a few
                 // for each of them.
                 void setTileCache(size_t tiles);

@@ -562,6 +562,7 @@ namespace {
                     }
                     // (Density: the share of the full numbers of animals wanted now, kept down by their time budget.)
                     std::cout << "; animals " << flock.all().size() << ", density " << flock.density * 100.0f << "%";
+                    std::cout << "; tiles waiting " << terrain.tilesWaiting() << ", made where read " << static_cast<double>(terrain.takeTilesMadeOnRead()) / statsSeconds << "/s";
                     std::cout << "; longest tick ms:";
                     for (int part = 0; part < PartCount; part++) {
                         if (busiestParts[static_cast<size_t>(part)] >= 0.001) {
@@ -1822,7 +1823,11 @@ namespace {
             }
             for (const auto& entry : players) {
                 if (const Tomulo::GameObject* body = entry.second.remote() ? nullptr : scene.findById(entry.first)) {
-                    terrain.prepareTiles(body->transform.position.x, body->transform.position.z, entry.second.bot ? 16.0f : AnimalTilesRadius);
+                    // (What it stands on and is about to first, then its animals' ground.)
+                    terrain.prepareTiles(body->transform.position.x, body->transform.position.z, 24.0f, true);
+                    if (!entry.second.bot) {
+                        terrain.prepareTiles(body->transform.position.x, body->transform.position.z, AnimalTilesRadius);
+                    }
                 }
             }
         }

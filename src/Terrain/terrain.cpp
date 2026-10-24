@@ -2663,6 +2663,7 @@ namespace Tomulo {
                 }
             }
             // Made here, outside the lock (the other threads go on reading), with this thread's dungeons.
+            tilesMadeOnRead.fetch_add(1, std::memory_order_relaxed);
             auto made = std::make_unique<Tile>();
             buildTile(*made, tileX, tileZ, seed, mine.dungeons);
             std::unique_lock<std::shared_mutex> lock(tileMutex);
@@ -2686,6 +2687,13 @@ namespace Tomulo {
             uint32_t seed = 0;
             std::mutex mutex;
             std::condition_variable wake;
+            // Two queues: the urgent (what a player stands on and is about to, a newcomer's start; first come first made)
+            // and the rest (made ahead, the newest first: the players are near those now, and the oldest are dropped past
+            // MaxAhead, asked for again if still wanted). One queue in order, a thousand players far apart each asking for
+            // the 80 m round them, held a hundred thousand tiles, the ones underfoot behind them all.
+            static constexpr size_t MaxAhead = 32768;
+            std::deque<TileIndex> urgentWanted;
+            std::unordered_set<TileIndex> promoted;
             std::deque<TileIndex> wanted;
             // Asked for and not taken in yet (so a tile is not asked for twice).
             std::unordered_set<TileIndex> pending;
@@ -2727,7 +2735,7 @@ namespace Tomulo {
                     std::unique_ptr<Tile> tile;
                     {
                         std::unique_lock<std::mutex> lock(mutex);
-                        wake.wait(lock, [this] { return stopping || !wanted.empty() || !wantedDungeons.empty(); });
+                        wake.wait(lock, [this] { return stopping || !urgentWanted.empty() || !wanted.empty() || !wantedDungeons.empty(); });
                         if (stopping) {
                             return;
                         }
@@ -2740,8 +2748,17 @@ namespace Tomulo {
                             doneDungeons.emplace_back(cell, std::move(dungeon));
                             continue;
                         }
-                        key = wanted.front();
-                        wanted.pop_front();
+                        if (!urgentWanted.empty()) {
+                            key = urgentWanted.front();
+                            urgentWanted.pop_front();
+                        } else {
+                            key = wanted.back();
+                            wanted.pop_back();
+                            if (promoted.erase(key) != 0) {
+                                // (Made already, from the urgent queue.)
+                                continue;
+                            }
+                        }
                         if (!spare.empty()) {
                             tile = std::move(spare.back());
                             spare.pop_back();
@@ -2810,11 +2827,22 @@ namespace Tomulo {
                 for (TileIndex key : missing) {
                     if (preparer->pending.insert(key).second) {
                         if (urgent) {
-                            preparer->wanted.push_front(key);
+                            preparer->urgentWanted.push_back(key);
                         } else {
                             preparer->wanted.push_back(key);
                         }
                         any = true;
+                    } else if (urgent && preparer->promoted.insert(key).second) {
+                        // Waiting in the other queue: made now (and passed over there).
+                        preparer->urgentWanted.push_back(key);
+                        any = true;
+                    }
+                }
+                while (preparer->wanted.size() > Preparer::MaxAhead) {
+                    const TileIndex dropped = preparer->wanted.front();
+                    preparer->wanted.pop_front();
+                    if (preparer->promoted.erase(dropped) == 0) {
+                        preparer->pending.erase(dropped);
                     }
                 }
             }
@@ -2839,6 +2867,16 @@ namespace Tomulo {
         }
         bool Field::preparing() const {
             return preparer != nullptr;
+        }
+        size_t Field::tilesWaiting() const {
+            if (!preparer) {
+                return 0;
+            }
+            std::lock_guard<std::mutex> lock(preparer->mutex);
+            return preparer->wanted.size();
+        }
+        size_t Field::takeTilesMadeOnRead() {
+            return tilesMadeOnRead.exchange(0, std::memory_order_relaxed);
         }
         size_t Field::takePreparedTiles() {
             if (!preparer) {
