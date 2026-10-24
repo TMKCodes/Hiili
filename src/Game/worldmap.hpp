@@ -5,7 +5,8 @@
 namespace Tomulo {
     // The world map (M in the game). The server draws it from the seed (Terrain::mapPixels: the ground as generated, no
     // chunks loaded) in square tiles of TilePixels, at zoom levels 0 (1 m a pixel) to Levels - 1 (1024 m a pixel: the whole
-    // 1024 x 1024 km world in 8 x 8 tiles), each tile when someone first asks for it, and keeps them (Server/mapservice.hpp).
+    // 1024 x 1024 km world in 8 x 8 tiles), each tile when someone first asks for it, and keeps them (Server/mapservice.hpp:
+    // the coarser levels on disk too).
     // Tile (tx, tz) of a level covers x from -WorldSize / 2 + tx * tileMeters(level), z likewise (+Z down on the map).
     // Fog of war (the server's --map-fog 1; off by default): the server remembers the ExploreCell squares each player came
     // within ExploreRadius of, and the tiles it sends that player are dark elsewhere.

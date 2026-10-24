@@ -251,29 +251,37 @@ void Application::updateWorldMap() {
         for (auto it = mapAsked.begin(); it != mapAsked.end();) {
             it = now - it->second > MapAskAgainSeconds ? mapAsked.erase(it) : std::next(it);
         }
-        bool drewOne = false;
+        // The nearest to the middle of the screen first: what one looks at comes before the corners.
+        std::vector<std::pair<double, std::pair<int, int>>> missing;
         for (int tz = tz0; tz <= tz1; tz++) {
             for (int tx = tx0; tx <= tx1; tx++) {
                 const uint64_t key = WorldMap::tileKey(level, tx, tz);
                 if (mapTileCache.count(key) != 0 || mapAsked.count(key) != 0) continue;
-                if (net != nullptr) {
-                    if (mapAsked.size() >= MapMaxAsked) continue;
-                    net->sendMapRequest(level, tx, tz);
-                    mapAsked[key] = now;
-                } else if (!drewOne) {
-                    // No server: draw it here, one a frame.
-                    std::vector<uint8_t> rgb(static_cast<size_t>(WorldMap::TilePixels) * WorldMap::TilePixels * 3);
-                    Tomulo::Terrain::mapPixels(terrain.getSeed(), WorldMap::tileX0(level, tx), WorldMap::tileX0(level, tz), WorldMap::metersPerPixel(level), WorldMap::TilePixels, rgb.data());
-                    MapTileData& data = mapTileCache[key];
-                    data.pixels.resize(rgb.size() / 3);
-                    for (size_t i = 0; i < data.pixels.size(); i++) {
-                        data.pixels[i] = static_cast<uint16_t>(((rgb[i * 3] >> 3) << 11) | ((rgb[i * 3 + 1] >> 2) << 5) | (rgb[i * 3 + 2] >> 3));
-                    }
-                    data.explored.fill(0xFF);
-                    drewOne = true;
-                    mapDirty = true;
-                }
+                const double dx = WorldMap::tileX0(level, tx) + tile * 0.5 - mapCenterX, dz = WorldMap::tileX0(level, tz) + tile * 0.5 - mapCenterZ;
+                missing.push_back({dx * dx + dz * dz, {tx, tz}});
             }
+        }
+        std::sort(missing.begin(), missing.end());
+        for (const auto& entry : missing) {
+            const int tx = entry.second.first, tz = entry.second.second;
+            const uint64_t key = WorldMap::tileKey(level, tx, tz);
+            if (net != nullptr) {
+                if (mapAsked.size() >= MapMaxAsked) break;
+                net->sendMapRequest(level, tx, tz);
+                mapAsked[key] = now;
+                continue;
+            }
+            // No server: draw it here, one a frame.
+            std::vector<uint8_t> rgb(static_cast<size_t>(WorldMap::TilePixels) * WorldMap::TilePixels * 3);
+            Tomulo::Terrain::mapPixels(terrain.getSeed(), WorldMap::tileX0(level, tx), WorldMap::tileX0(level, tz), WorldMap::metersPerPixel(level), WorldMap::TilePixels, rgb.data());
+            MapTileData& data = mapTileCache[key];
+            data.pixels.resize(rgb.size() / 3);
+            for (size_t i = 0; i < data.pixels.size(); i++) {
+                data.pixels[i] = static_cast<uint16_t>(((rgb[i * 3] >> 3) << 11) | ((rgb[i * 3 + 1] >> 2) << 5) | (rgb[i * 3 + 2] >> 3));
+            }
+            data.explored.fill(0xFF);
+            mapDirty = true;
+            break;
         }
         // Keep the client's tiles to a few thousand: the ones furthest from the view go.
         if (mapTileCache.size() > 3000) {

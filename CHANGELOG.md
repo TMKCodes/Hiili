@@ -1,5 +1,7 @@
 # Changelog
 
+## The map (M) loads faster: the server draws its tiles on several threads at once instead of one after another (a screenful at the usual zoom in about a third of the time, zoomed far out in about a quarter), and the client asks for the tiles in the middle of the screen first. The zoomed-out tiles (16 m a pixel and more, the slow ones) are also kept on disk in <world>.mapcache/, so after a server restart they come at once; that folder is emptied by itself when the seed or the server program changes.
+
 ## Dropping items: in the inventory, click outside the windows with a stack on the mouse and it goes down on the ground by your feet (right click drops one of it). It lies there as the item itself, turning slowly, for anyone to pick up: F by it takes as much as the bag holds (walking up to one says what it is and who dropped it), and F still loots a dead animal when no dropped item is near. Dropping more of the same thing on the same spot adds to that pile. A drop is gone 10 minutes after it was dropped (or last added to), and stays over a server restart until then. Not the crafting table, nor a sculpture. Drops are not solid, do not keep the ground from being dug, and cannot be taken down like placed objects. Protocol 162.
 
 ## No parent and young breed together: a young one now remembers its father as well as its mother, and a pair where one is the mother or father of the other never breeds (siblings still may). Young born before this only know their mother, so only that link counts for them.

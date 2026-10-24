@@ -1,9 +1,22 @@
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
+
 #include "Server/mapservice.hpp"
+#include "Simulation/threads.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <sstream>
 
 namespace Tomulo {
@@ -13,14 +26,44 @@ namespace Tomulo {
             tx = static_cast<int>((key >> 20) & 0xFFFFFu);
             tz = static_cast<int>(key & 0xFFFFFu);
         }
+        uint16_t pack565(int r, int g, int b) {
+            return static_cast<uint16_t>(((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3));
+        }
         uint16_t rgb565(const uint8_t* p) {
-            return static_cast<uint16_t>(((p[0] >> 3) << 11) | ((p[1] >> 2) << 5) | (p[2] >> 3));
+            return pack565(p[0], p[1], p[2]);
+        }
+        // The server's program as a stamp (its size and when it was written), empty when it cannot be told.
+        std::string programStamp() {
+            std::error_code error;
+#ifdef _WIN32
+            char buffer[MAX_PATH] = {};
+            const DWORD length = GetModuleFileNameA(nullptr, buffer, MAX_PATH);
+            if (length == 0 || length >= MAX_PATH) return std::string();
+            const std::filesystem::path self(std::string(buffer, length));
+#else
+            const std::filesystem::path self = std::filesystem::read_symlink("/proc/self/exe", error);
+            if (error) return std::string();
+#endif
+            const uintmax_t size = std::filesystem::file_size(self, error);
+            if (error) return std::string();
+            const auto written = std::filesystem::last_write_time(self, error);
+            if (error) return std::string();
+            return std::to_string(size) + " " + std::to_string(static_cast<long long>(written.time_since_epoch().count()));
         }
         constexpr uint16_t Unexplored = static_cast<uint16_t>(((22 >> 3) << 11) | ((24 >> 2) << 5) | (30 >> 3));
     }
 
-    MapService::MapService(uint32_t seed, bool fog, std::string explorePath) : seed{seed}, fogOn{fog}, explorePath{std::move(explorePath)} {
-        worker = std::thread([this]() { work(); });
+    MapService::MapService(uint32_t seed, bool fog, std::string explorePath, std::string cachePath)
+        : seed{seed}, fogOn{fog}, explorePath{std::move(explorePath)}, cachePath{std::move(cachePath)} {
+        checkCache();
+        // A screenful of tiles drawn at once; below the simulation, which must not wait for them.
+        const int threads = std::max(2, hardwareThreads() / 2);
+        for (int i = 0; i < threads; i++) {
+            workers.emplace_back([this]() {
+                lowerThreadPriority();
+                work();
+            });
+        }
     }
     MapService::~MapService() {
         {
@@ -28,11 +71,46 @@ namespace Tomulo {
             stopping = true;
         }
         wake.notify_all();
-        if (worker.joinable()) worker.join();
+        for (std::thread& worker : workers) {
+            if (worker.joinable()) worker.join();
+        }
+    }
+
+    void MapService::checkCache() {
+        if (cachePath.empty()) return;
+        const std::string program = programStamp();
+        if (program.empty()) {
+            std::cout << "[server] the map's tiles are not kept on disk: can't tell which program this is" << std::endl;
+            cachePath.clear();
+            return;
+        }
+        const std::string stamp = "seed " + std::to_string(seed) + " pixels " + std::to_string(WorldMap::TilePixels) + " program " + program;
+        const std::filesystem::path folder(cachePath);
+        std::string found;
+        {
+            std::ifstream in(folder / "stamp");
+            std::getline(in, found);
+        }
+        if (found == stamp) return;
+        std::error_code error;
+        std::filesystem::remove_all(folder, error);
+        std::filesystem::create_directories(folder, error);
+        std::ofstream out(folder / "stamp", std::ios::trunc);
+        out << stamp << '\n';
+        if (error || !out.flush()) {
+            std::cout << "[server] the map's tiles are not kept on disk: can't write " << cachePath << std::endl;
+            cachePath.clear();
+        }
+    }
+
+    std::string MapService::tilePath(int level, int tx, int tz) const {
+        if (cachePath.empty() || level < DiskLevel) return std::string();
+        return cachePath + "/" + std::to_string(level) + "_" + std::to_string(tx) + "_" + std::to_string(tz) + ".tile";
     }
 
     void MapService::work() {
         std::vector<uint8_t> rgb(static_cast<size_t>(WorldMap::TilePixels) * WorldMap::TilePixels * 3);
+        const std::streamsize bytes = static_cast<std::streamsize>(WorldMap::TilePixels) * WorldMap::TilePixels * sizeof(uint16_t);
         for (;;) {
             uint64_t key = 0;
             {
@@ -44,9 +122,32 @@ namespace Tomulo {
             }
             int level = 0, tx = 0, tz = 0;
             splitKey(key, level, tx, tz);
-            Terrain::mapPixels(seed, WorldMap::tileX0(level, tx), WorldMap::tileX0(level, tz), WorldMap::metersPerPixel(level), WorldMap::TilePixels, rgb.data());
+            std::vector<uint16_t> pixels(static_cast<size_t>(WorldMap::TilePixels) * WorldMap::TilePixels);
+            // From the disk if it was drawn before (this machine's own byte order), else drawn and put there.
+            const std::string path = tilePath(level, tx, tz);
+            bool kept = false;
+            if (!path.empty()) {
+                std::ifstream in(path, std::ios::binary);
+                kept = in.read(reinterpret_cast<char*>(pixels.data()), bytes) && in.gcount() == bytes;
+            }
+            if (!kept) {
+                Terrain::mapPixels(seed, WorldMap::tileX0(level, tx), WorldMap::tileX0(level, tz), WorldMap::metersPerPixel(level), WorldMap::TilePixels, rgb.data());
+                for (size_t i = 0; i < pixels.size(); i++) pixels[i] = rgb565(&rgb[i * 3]);
+                if (!path.empty()) {
+                    // (No two threads draw the same tile: request asks for it once until it is answered.)
+                    const std::string temporary = path + ".tmp";
+                    bool written = false;
+                    {
+                        std::ofstream out(temporary, std::ios::binary | std::ios::trunc);
+                        written = out.write(reinterpret_cast<const char*>(pixels.data()), bytes) && out.flush();
+                    }
+                    std::error_code error;
+                    if (written) std::filesystem::rename(temporary, path, error);
+                    if (!written || error) std::filesystem::remove(temporary, error);
+                }
+            }
             std::lock_guard<std::mutex> lock(mutex);
-            drawn.emplace_back(key, rgb);
+            drawn.emplace_back(key, std::move(pixels));
         }
     }
 
@@ -112,7 +213,7 @@ namespace Tomulo {
         return found != explored.end() && found->second.count(cellKey(cx, cz)) != 0;
     }
 
-    void MapService::overlayEdits(const Terrain::Field& terrain, int level, int tx, int tz, std::vector<uint8_t>& rgb) const {
+    void MapService::overlayEdits(const Terrain::Field& terrain, int level, int tx, int tz, std::vector<uint16_t>& pixels) const {
         // Only the two finest levels (1 and 2 m a pixel): there a column of chunks is 16 or 8 pixels across.
         if (level > 1) return;
         const double mpp = WorldMap::metersPerPixel(level);
@@ -148,15 +249,15 @@ namespace Tomulo {
                         if (!terrain.columnAt(vx, vz, generated, rock)) continue;
                         const double ground = terrain.drawnGround(x, z);
                         const double change = ground - generated * 0.001;
-                        uint8_t* p = &rgb[(static_cast<size_t>(j) * WorldMap::TilePixels + i) * 3];
+                        uint16_t& p = pixels[static_cast<size_t>(j) * WorldMap::TilePixels + i];
                         if (change > 0.4) {
                             // Built up: wood brown, lighter the higher.
                             const double lift = std::clamp(change / 12.0, 0.0, 1.0);
-                            p[0] = static_cast<uint8_t>(150 + 70 * lift); p[1] = static_cast<uint8_t>(112 + 60 * lift); p[2] = static_cast<uint8_t>(72 + 40 * lift);
+                            p = pack565(static_cast<int>(150 + 70 * lift), static_cast<int>(112 + 60 * lift), static_cast<int>(72 + 40 * lift));
                         } else if (change < -0.4) {
                             // Dug down: dark earth.
                             const double depth = std::clamp(-change / 12.0, 0.0, 1.0);
-                            p[0] = static_cast<uint8_t>(96 - 50 * depth); p[1] = static_cast<uint8_t>(74 - 40 * depth); p[2] = static_cast<uint8_t>(52 - 30 * depth);
+                            p = pack565(static_cast<int>(96 - 50 * depth), static_cast<int>(74 - 40 * depth), static_cast<int>(52 - 30 * depth));
                         }
                     }
                 }
@@ -220,7 +321,7 @@ namespace Tomulo {
     }
 
     void MapService::poll(const Terrain::Field& terrain, double now, const std::function<void(uint32_t, const std::vector<uint8_t>&)>& send, int budget) {
-        std::deque<std::pair<uint64_t, std::vector<uint8_t>>> done;
+        std::deque<std::pair<uint64_t, std::vector<uint16_t>>> done;
         {
             std::lock_guard<std::mutex> lock(mutex);
             while (!drawn.empty() && static_cast<int>(done.size()) < budget) {
@@ -233,8 +334,7 @@ namespace Tomulo {
             splitKey(entry.first, level, tx, tz);
             overlayEdits(terrain, level, tx, tz, entry.second);
             Tile& tile = cache[entry.first];
-            tile.pixels.resize(static_cast<size_t>(WorldMap::TilePixels) * WorldMap::TilePixels);
-            for (size_t i = 0; i < tile.pixels.size(); i++) tile.pixels[i] = rgb565(&entry.second[i * 3]);
+            tile.pixels = std::move(entry.second);
             tile.drawnAt = now;
             tile.usedAt = now;
             auto list = waiting.find(entry.first);

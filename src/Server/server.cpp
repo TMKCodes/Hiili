@@ -1700,7 +1700,9 @@ namespace {
     }
     MapService& Server::mapService() {
         if (!maps) {
-            maps = std::make_unique<MapService>(terrain.getSeed(), config.mapFog, config.worldPath == "none" ? std::string() : config.worldPath + ".explored");
+            const bool kept = config.worldPath != "none";
+            maps = std::make_unique<MapService>(terrain.getSeed(), config.mapFog, kept ? config.worldPath + ".explored" : std::string(),
+                                                kept ? config.worldPath + ".mapcache" : std::string());
             std::string error;
             if (!maps->load(error)) {
                 std::cout << "[server] the map's explored squares: " << error << std::endl;
