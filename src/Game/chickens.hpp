@@ -191,6 +191,10 @@ namespace Tomulo {
             float floorClock = 0.0f;
             // Asleep this update (far from every player, Flock::update): it is not stepped, nor pushes others apart.
             bool asleep = false;
+            // The terrain tile it was last on whose ground and the eight round it were found made, and the field's
+            // Field::tilesDropped then (Flock::groundAround).
+            int64_t madeTile = INT64_MIN;
+            uint64_t madeDropped = 0;
             // A bird's seconds until its flock flies off (Flock::BirdStaySeconds).
             float leaveIn = 0.0f;
             // A predator after another animal: its id, and the seconds until it looks for prey again.
@@ -821,6 +825,17 @@ namespace Tomulo {
                 void birdsLand(const Chicken& bird, const glm::dvec3& spot);
                 // A flock of birds of a species comes flying near a player (spawnNear).
                 bool spawnBirds(const glm::dvec3& player, uint8_t species);
+                // The ground made (Field::tilesReady) within reach of a spot a new one may come to: a spot whose tiles are not
+                // made yet is passed over (the ground looked at there was made on the tick, some tens of ms a spawn). Only
+                // while spawning near the players (a beast's home looked for far off makes the ground it looks at).
+                bool groundMade(double x, double z, float reach) const;
+                // The ground made on the tile an animal is on and the eight round it (all it reads in a step): one whose
+                // ground is not made waits where it is (its steps made the tiles on the tick, some tens of ms each).
+                bool groundAround(Chicken& chicken) const;
+                // The terrain's tile at a spot made (what a flyer reads under it: over one not made yet it goes as over
+                // no ground).
+                bool tileMade(double x, double z) const;
+                bool spawningNear = false;
                 // A dead bird in the air falls to the ground (or onto the water).
                 void fallDead(Chicken& bird, float deltaTime);
                 // How an animal that fights goes about it (nullptr for one that runs): how close a player must come for it to

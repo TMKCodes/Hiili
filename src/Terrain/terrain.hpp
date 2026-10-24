@@ -1200,6 +1200,9 @@ namespace Tomulo {
                 size_t tilesWaiting() const;
                 size_t takeTilesMadeOnRead();
                 mutable std::atomic<size_t> tilesMadeOnRead{0};
+                // Counts up whenever tiles are dropped: a tile found made stays made till it changes. (Read on the field's
+                // thread, or in a parallel phase, when none are dropped.)
+                uint64_t tilesDropped() const { return tileEpoch; }
                 // How many tiles to keep (32 KB each), 4096 by default: a server with players spread out needs a few
                 // for each of them.
                 void setTileCache(size_t tiles);

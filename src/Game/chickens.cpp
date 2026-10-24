@@ -862,7 +862,7 @@ namespace Tomulo {
 
         bool Flock::beastSpot(const Tomulo::Beasts::Beast& beast, uint8_t species, double x, double z, float fromY, float& ground) const {
             const bool cave = beast.land == Tomulo::Beasts::Land::Cave;
-            if (habitat(species, x, z, terrain.getSeed()) < (cave ? 0.05f : 0.25f)) {
+            if (!groundMade(x, z, 1.0f) || habitat(species, x, z, terrain.getSeed()) < (cave ? 0.05f : 0.25f)) {
                 return false;
             }
             ground = terrain.groundHeight(x, z, fromY + (cave ? 1.5f : 40.0f));
@@ -958,7 +958,7 @@ namespace Tomulo {
         }
 
         bool Flock::fits(uint8_t species, double x, double z, float fromY, float& ground) const {
-            if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f) {
+            if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f || !groundMade(x, z, 3.5f)) {
                 return false;
             }
             // (A cave beast's from just over its floor: the rock over it would be found as the ground.)
@@ -982,6 +982,34 @@ namespace Tomulo {
             if (hunter(species) && inLight(glm::dvec3(x, ground + 1.0f, z))) {
                 return false;
             }
+            return true;
+        }
+
+        bool Flock::groundMade(double x, double z, float reach) const {
+            return !spawningNear || !terrain.preparing() || terrain.tilesReady(x, z, reach);
+        }
+
+        bool Flock::tileMade(double x, double z) const {
+            return !terrain.preparing() || terrain.tilesReady(x, z, 0.0f);
+        }
+
+        bool Flock::groundAround(Chicken& chicken) const {
+            if (!terrain.preparing()) {
+                return true;
+            }
+            constexpr double Tile = Tomulo::Terrain::VoxelSize * Tomulo::Terrain::ChunkVoxels;
+            const int64_t tile = squareKey(static_cast<int64_t>(std::floor((chicken.position.x - Tomulo::Terrain::OriginX) / Tile)),
+                                           static_cast<int64_t>(std::floor((chicken.position.z - Tomulo::Terrain::OriginZ) / Tile)));
+            const uint64_t dropped = terrain.tilesDropped();
+            if (chicken.madeTile == tile && chicken.madeDropped == dropped) {
+                return true;
+            }
+            // (A tile's width from anywhere on it reaches into each of the eight round it.)
+            if (!terrain.tilesReady(chicken.position.x, chicken.position.z, static_cast<float>(Tile))) {
+                return false;
+            }
+            chicken.madeTile = tile;
+            chicken.madeDropped = dropped;
             return true;
         }
 
@@ -1219,7 +1247,7 @@ namespace Tomulo {
                     const float distance = uniform(40.0f, 80.0f);
                     const double x = player.x + std::cos(angle) * distance;
                     const double z = player.z + std::sin(angle) * distance;
-                    if (std::fabs(x) > -Tomulo::Terrain::OriginX - 10.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 10.0f) {
+                    if (std::fabs(x) > -Tomulo::Terrain::OriginX - 10.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 10.0f || !groundMade(x, z, 1.0f)) {
                         continue;
                     }
                     const float ground = terrain.groundHeight(x, z, player.y + 80.0f);
@@ -1247,7 +1275,7 @@ namespace Tomulo {
                     const float distance = uniform(9.0f, 28.0f);
                     const double x = player.x + std::cos(angle) * distance;
                     const double z = player.z + std::sin(angle) * distance;
-                    if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f) {
+                    if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f || !groundMade(x, z, 2.0f)) {
                         continue;
                     }
                     const float ground = terrain.groundHeight(x, z, player.y + 3.0f);
@@ -1284,7 +1312,7 @@ namespace Tomulo {
                     const float distance = uniform(35.0f, 75.0f);
                     const double x = player.x + std::cos(angle) * distance;
                     const double z = player.z + std::sin(angle) * distance;
-                    if (habitat(species, x, z, seed) < 0.25f) {
+                    if (!groundMade(x, z, 1.0f) || habitat(species, x, z, seed) < 0.25f) {
                         continue;
                     }
                     const float ground = terrain.groundHeight(x, z, player.y + 40.0f);
@@ -1318,7 +1346,8 @@ namespace Tomulo {
                     const double x = player.x + std::cos(angle) * distance;
                     const double z = player.z + std::sin(angle) * distance;
                     if (std::fabs(x) > -Tomulo::Terrain::OriginX - 10.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 10.0f
-                        || Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), terrain.getSeed()) > 600 || !seaRoom(species, x, z)) {
+                        || !groundMade(x, z, 8.0f) || Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), terrain.getSeed()) > 600
+                        || !seaRoom(species, x, z)) {
                         continue;
                     }
                     const int pod = species == Net::Species::Dolphin ? static_cast<int>(uniform(2.0f, 4.99f)) : 1;
@@ -1327,7 +1356,7 @@ namespace Tomulo {
                         const float apart = member == 0 ? 0.0f : uniform(2.0f, 5.0f);
                         const double ax = x + std::cos(around) * apart, az = z + std::sin(around) * apart;
                         float height = 0.0f;
-                        if (!seaSpot(species, ax, az, height) || (hunter(species) && inLight(glm::dvec3(ax, height, az)))) {
+                        if (!groundMade(ax, az, 1.0f) || !seaSpot(species, ax, az, height) || (hunter(species) && inLight(glm::dvec3(ax, height, az)))) {
                             continue;
                         }
                         Chicken animal;
@@ -1356,7 +1385,7 @@ namespace Tomulo {
                     const float distance = uniform(10.0f, 50.0f);
                     const double x = player.x + std::cos(angle) * distance;
                     const double z = player.z + std::sin(angle) * distance;
-                    if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f
+                    if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f || !groundMade(x, z, 3.0f)
                         || Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), terrain.getSeed()) > 600) {
                         continue;
                     }
@@ -1408,7 +1437,7 @@ namespace Tomulo {
                 const float distance = uniform(22.0f, 65.0f);
                 const double x = player.x + std::cos(angle) * distance;
                 const double z = player.z + std::sin(angle) * distance;
-                if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f) {
+                if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f || !groundMade(x, z, 4.0f)) {
                     continue;
                 }
                 const float ground = terrain.groundHeight(x, z, player.y + 40.0f);
@@ -2068,7 +2097,8 @@ namespace Tomulo {
                         fallDead(chicken, dt);
                     } else if (chicken.species == Net::Species::Griffin) {
                         // Down like a stone.
-                        const float ground = terrain.groundHeight(chicken.position.x, chicken.position.z, chicken.position.y + 1.0f);
+                        const float ground = tileMade(chicken.position.x, chicken.position.z) ? terrain.groundHeight(chicken.position.x, chicken.position.z, chicken.position.y + 1.0f)
+                                                                                              : Tomulo::Terrain::NoGroundBelow - 1.0f;
                         chicken.position.y = std::max(ground > Tomulo::Terrain::NoGroundBelow ? ground : chicken.position.y, chicken.position.y - 9.0f * dt);
                     }
                 } else if (chicken.species == Net::Species::Griffin) {
@@ -2077,8 +2107,8 @@ namespace Tomulo {
                     stepBoss(chicken, dt, around, struck);
                 } else if (bird(chicken.species) && stepBird(chicken, dt, around, near)) {
                     // (In the air, or just taking off.)
-                } else if (!near && chicken.rage <= 0.0f && chicken.panic <= 0.0f) {
-                    // (Asleep, far from everyone: nor kept at the water's top below.)
+                } else if ((!near && chicken.rage <= 0.0f && chicken.panic <= 0.0f) || !groundAround(chicken)) {
+                    // (Asleep, far from everyone: nor kept at the water's top below. Or waiting for its ground.)
                     chicken.asleep = true;
                     return;
                 } else if (!burnInLava(chicken, dt) && !huntAnimals(chicken, dt, around)) {
@@ -2367,7 +2397,11 @@ namespace Tomulo {
                     const uint8_t chosen = missing[pick];
                     first = -1;
                     const size_t before = chickens.size();
-                    if (spawnNear(player.position, chosen)) {
+                    // (Only on ground made: groundMade.)
+                    spawningNear = true;
+                    const bool spawnedOne = spawnNear(player.position, chosen);
+                    spawningNear = false;
+                    if (spawnedOne) {
                         // (Counted for the places after this one.)
                         for (size_t i = before; i < chickens.size(); i++) {
                             addAnimal(chickens[i], i);
@@ -2402,7 +2436,10 @@ namespace Tomulo {
 
         float Flock::birdFloor(double x, double z, float fromY) const {
             // The ground (searched for from the bird down, so one that would be inside a hill finds its top), or the water
-            // over it.
+            // over it. (Over ground not made yet, as over none: making it on the tick for a bird going over took tens of ms.)
+            if (!tileMade(x, z)) {
+                return terrain.lakeLevel();
+            }
             const float floor = std::max(terrain.groundHeight(x, z, fromY), terrain.waterLevelAt(x, z));
             return floor < Tomulo::Terrain::NoGroundBelow ? terrain.lakeLevel() : floor;
         }
@@ -2429,7 +2466,7 @@ namespace Tomulo {
                 const float angle = uniform(0.0f, 6.2831853f);
                 const float distance = uniform(40.0f, 80.0f);
                 const glm::dvec2 middle(player.x + std::cos(angle) * distance, player.z + std::sin(angle) * distance);
-                if (std::fabs(middle.x) > -Tomulo::Terrain::OriginX - 40.0f || std::fabs(middle.y) > -Tomulo::Terrain::OriginZ - 40.0f) {
+                if (std::fabs(middle.x) > -Tomulo::Terrain::OriginX - 40.0f || std::fabs(middle.y) > -Tomulo::Terrain::OriginZ - 40.0f || !groundMade(middle.x, middle.y, kind.radiusLargest + 4.0f)) {
                     continue;
                 }
                 const float ground = birdFloor(middle.x, middle.y, player.y + 60.0f);
@@ -2837,7 +2874,8 @@ namespace Tomulo {
                 }
             }
             auto groundAt = [&](double x, double z) {
-                const float ground = terrain.groundHeight(x, z, griffin.position.y + 40.0f);
+                // (Over ground not made yet, as over none.)
+                const float ground = tileMade(x, z) ? terrain.groundHeight(x, z, griffin.position.y + 40.0f) : Tomulo::Terrain::NoGroundBelow - 1.0f;
                 return ground > Tomulo::Terrain::NoGroundBelow ? ground : griffin.position.y - griffin.altitude;
             };
             glm::dvec3 goal;
