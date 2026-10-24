@@ -404,7 +404,11 @@ namespace Tomulo {
         constexpr int CookedFishKinds = 9;
         // Then the wooden tag (421; Game/breeding.hpp): E puts it on an animal and names it.
         constexpr int WoodenTagLoot = FirstCookedFishLoot + CookedFishKinds;
-        constexpr int LootKinds = WoodenTagLoot + 1;
+        // Then the fishing rods of the better woods (422 to 429; Game/fishing.hpp's rodItem): oak, willow, cherry, maple,
+        // mahogany, yew, aetherwood and giant cedar. The plain rod (FishingRodLoot) is of any wood.
+        constexpr int FirstRodLoot = WoodenTagLoot + 1;
+        constexpr int RodKinds = 8;
+        constexpr int LootKinds = FirstRodLoot + RodKinds;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;

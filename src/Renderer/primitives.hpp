@@ -69,13 +69,14 @@ namespace Tomulo {
             static void dragonfly(int variant, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void firefly(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Fishing (Game/fishing.hpp). The rod, on the item atlas like the tools: a cork handle with a reel from y -0.14
-            // to 0, then a thin rod up to its tip at (0, 0.42, 0). The float, on the player atlas: red over white, the
+            // to 0, then a thin rod up to its tip at (0, 0.42, 0), in the colour of its wood (Terrain::Trees::Kind; -1 plain)
+            // with its reel and guides in its metal's (as Primitives::weapon's; -1 plain). The float, on the player atlas: red over white, the
             // waterline at the origin. The line: a light box of 1 x 1 x 1 from y 0 to 1 (scaled along its length).
             // A rowed boat (World::rowBoat): the boat's hull without the oars lying in it (in the unit cube, like woodForm),
             // and one oar in meters, from its oarlock at the origin out along +Z (the client sweeps it while rowing).
             static void boatHull(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void boatOar(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
-            static void fishingRod(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void fishingRod(int wood, int metal, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Arms (Game/combat.hpp; metal 0 copper, 1 iron, 2 gold). A sword on the item atlas like the tools, about 0.48
             // tall: the grip at the origin, the blade up along +Y. Armour on the white cell of the player atlas, tinted:
             // the plates over one body part (part as Primitives::PlayerPart, its origin and size; first and second: the

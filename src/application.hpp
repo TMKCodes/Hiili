@@ -1093,6 +1093,8 @@ namespace Tomulo {
             // BowDrawSteps).
             Tomulo::Terrain::ItemKind heldBow() const;
             std::string heldBowModel(int step) const;
+            // The tier of the fishing rod on the hotbar slot in use (Fishing::rodTier), -1 for none.
+            int heldRod() const;
             // The cooked food selected on the hotbar (its item kind), 0 for none. Holding the right button eats (eatHeld sends one).
             Tomulo::Terrain::ItemKind heldFood() const;
             void eatHeld();

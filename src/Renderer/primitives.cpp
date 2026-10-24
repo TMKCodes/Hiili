@@ -310,6 +310,13 @@ namespace Tomulo {
         glm::vec3 toolTierTint(int tier) {
             return tier <= 1 ? glm::vec3(0.62f, 0.62f, 0.64f) : metalTint(tier - 2);
         }
+        // A wood's tint over the plain wood texture (Terrain::Trees::Kind order): oak, pine, birch, maple, cherry, willow,
+        // mahogany, yew, aetherwood (a green sheen) and giant cedar. Bows and fishing rods.
+        glm::vec3 woodTint(int wood) {
+            static const glm::vec3 woods[] = {{0.78f, 0.58f, 0.36f}, {0.85f, 0.62f, 0.42f}, {0.95f, 0.85f, 0.68f}, {0.95f, 0.74f, 0.5f},  {0.86f, 0.46f, 0.36f},
+                                              {0.9f, 0.82f, 0.56f},  {0.58f, 0.3f, 0.22f},  {0.78f, 0.5f, 0.26f},  {0.48f, 0.82f, 0.68f}, {0.92f, 0.38f, 0.28f}};
+            return woods[std::clamp(wood, 0, static_cast<int>(std::size(woods)) - 1)];
+        }
     }
     void Primitives::hand(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
@@ -1020,17 +1027,19 @@ namespace Tomulo {
         addBox(vertices, indices, {0.0f, -0.11f, 0.0f}, {0.03f, 0.13f, 0.02f}, headUV, nullptr, 0.1f, tint);
         addBox(vertices, indices, {0.0f, -0.18f, 0.0f}, {0.05f, 0.02f, 0.012f}, headUV, nullptr, 0.1f, tint);
     }
-    void Primitives::fishingRod(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    void Primitives::fishingRod(int wood, int metal, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
+        const glm::vec3 rod = wood < 0 ? glm::vec3(1.0f) : woodTint(wood);
+        const glm::vec3 fittings = metal < 0 ? glm::vec3(1.0f) : metalTint(metal);
         // The cork handle, a metal reel on its side, then the rod narrowing in three steps to the tip, with line guides.
         addBox(vertices, indices, {0.0f, -0.07f, 0.0f}, {0.03f, 0.14f, 0.03f}, SleeveUV);
-        addBox(vertices, indices, {0.026f, -0.05f, 0.0f}, {0.03f, 0.045f, 0.045f}, MetalUV);
-        addBox(vertices, indices, {0.0f, 0.07f, 0.0f}, {0.018f, 0.14f, 0.018f}, WoodUV);
-        addBox(vertices, indices, {0.0f, 0.21f, 0.0f}, {0.013f, 0.14f, 0.013f}, WoodUV);
-        addBox(vertices, indices, {0.0f, 0.35f, 0.0f}, {0.009f, 0.14f, 0.009f}, WoodUV);
+        addBox(vertices, indices, {0.026f, -0.05f, 0.0f}, {0.03f, 0.045f, 0.045f}, MetalUV, nullptr, 0.1f, fittings);
+        addBox(vertices, indices, {0.0f, 0.07f, 0.0f}, {0.018f, 0.14f, 0.018f}, WoodUV, nullptr, 0.1f, rod);
+        addBox(vertices, indices, {0.0f, 0.21f, 0.0f}, {0.013f, 0.14f, 0.013f}, WoodUV, nullptr, 0.1f, rod);
+        addBox(vertices, indices, {0.0f, 0.35f, 0.0f}, {0.009f, 0.14f, 0.009f}, WoodUV, nullptr, 0.1f, rod);
         for (float y : {0.12f, 0.26f, 0.4f}) {
-            addBox(vertices, indices, {0.012f, y, 0.0f}, {0.012f, 0.012f, 0.012f}, MetalUV);
+            addBox(vertices, indices, {0.012f, y, 0.0f}, {0.012f, 0.012f, 0.012f}, MetalUV, nullptr, 0.1f, fittings);
         }
     }
     namespace {
@@ -1174,11 +1183,8 @@ namespace Tomulo {
         vertices.clear();
         indices.clear();
         draw = std::clamp(draw, 0.0f, 1.0f);
-        // The limbs' colour by the wood (Terrain::Trees::Kind order): oak, pine, birch, maple, cherry, willow, mahogany, yew,
-        // aetherwood (a green sheen) and giant cedar.
-        static const glm::vec3 woods[] = {{0.78f, 0.58f, 0.36f}, {0.85f, 0.62f, 0.42f}, {0.95f, 0.85f, 0.68f}, {0.95f, 0.74f, 0.5f},  {0.86f, 0.46f, 0.36f},
-                                          {0.9f, 0.82f, 0.56f},  {0.58f, 0.3f, 0.22f},  {0.78f, 0.5f, 0.26f},  {0.48f, 0.82f, 0.68f}, {0.92f, 0.38f, 0.28f}};
-        const glm::vec3 limb = woods[std::clamp(wood, 0, static_cast<int>(std::size(woods)) - 1)];
+        // The limbs' colour by the wood.
+        const glm::vec3 limb = woodTint(wood);
         // A leather-wrapped grip, and above and below it a limb bending back toward the archer, the more the further drawn.
         addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.032f, 0.075f, 0.03f}, SleeveUV, nullptr, 0.1f, glm::vec3(0.75f, 0.5f, 0.32f));
         const float half = 0.26f * (1.0f - 0.07f * draw);

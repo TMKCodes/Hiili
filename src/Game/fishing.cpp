@@ -1,4 +1,6 @@
 #include "fishing.hpp"
+#include "Game/combat.hpp"
+#include "Terrain/trees.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -62,7 +64,30 @@ namespace Tomulo {
             return kind >= 0 && kind < CatchKinds ? catches[kind].fight : catches[0].fight;
         }
 
-        int fishFor(float roll, float depth, bool night, bool rain, int level) {
+        int rodWood(int tier) {
+            using namespace Tomulo::Terrain::Trees;
+            static const int woods[RodTiers] = {-1, Oak, Willow, Cherry, Maple, Mahogany, Yew, Aetherwood, GiantCedar};
+            return woods[std::clamp(tier, 0, RodTiers - 1)];
+        }
+        int rodReel(int tier) {
+            using namespace Tomulo::Combat;
+            static const int reels[RodTiers] = {-1, -1, -1, Copper, Iron, Steel, Mithril, Tungstenite, Astralite};
+            return reels[std::clamp(tier, 0, RodTiers - 1)];
+        }
+        int bestRod(const Tomulo::Terrain::Inventory& bag, int level) {
+            for (int tier = RodTiers - 1; tier >= 0; tier--) {
+                if (level >= rodLevel(tier) && bag.items(rodItem(tier)) > 0) {
+                    return tier;
+                }
+            }
+            return -1;
+        }
+        float rodChance(int tier, Rarity rarity) {
+            static const float perTier[] = {0.0f, 0.1f, 0.25f, 0.35f, -0.1f};
+            return 1.0f + perTier[rarity] * static_cast<float>(std::clamp(tier, 0, RodTiers - 1));
+        }
+
+        int fishFor(float roll, float depth, bool night, bool rain, int level, int rod) {
             // How much more (or less) often each rarity bites at level 99 than at 1, in a straight line between.
             static const float boost[] = {-0.6f, 3.0f, 9.0f, 12.0f, -0.5f};
             const float share = static_cast<float>(std::clamp(level, 1, 99) - 1) / 98.0f;
@@ -71,7 +96,8 @@ namespace Tomulo {
             for (int i = 0; i < CatchKinds; i++) {
                 const Catch& c = catches[i];
                 weights[i] = depth < c.minDepth ? 0.0f
-                                                : c.weight * (night ? c.night : 1.0f) * (rain ? c.rain : 1.0f) * (1.0f + boost[c.rarity] * share);
+                                                : c.weight * (night ? c.night : 1.0f) * (rain ? c.rain : 1.0f) * (1.0f + boost[c.rarity] * share)
+                                                      * rodChance(rod, c.rarity);
                 total += weights[i];
             }
             float at = roll * total;

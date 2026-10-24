@@ -1,5 +1,6 @@
 #include "crafting.hpp"
 #include "Game/combat.hpp"
+#include "Game/fishing.hpp"
 #include "Game/herblore.hpp"
 #include "Game/jewellery.hpp"
 #include "Game/sorcery.hpp"
@@ -19,6 +20,7 @@ namespace Tomulo {
             const Tomulo::Terrain::ItemKind Torch = Tomulo::Terrain::lootItem(9);
             const Tomulo::Terrain::ItemKind Feather = Tomulo::Terrain::lootItem(1);
             const Tomulo::Terrain::ItemKind Leather = Tomulo::Terrain::lootItem(3);
+            const Tomulo::Terrain::ItemKind Wool = Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot);
             const Tomulo::Terrain::ItemKind FishingRod = Tomulo::Terrain::lootItem(Tomulo::Terrain::FishingRodLoot);
             const Tomulo::Terrain::ItemKind Campfire = Tomulo::Terrain::lootItem(Tomulo::Terrain::CampfireLoot);
             const Tomulo::Terrain::ItemKind Stove = Tomulo::Terrain::lootItem(Tomulo::Terrain::StoveLoot);
@@ -425,6 +427,17 @@ namespace Tomulo {
                 {"noticeboard", "Notice board", {"WWW", "WFW", "W W"}, {{'W', AnyWood}, {'F', Feather}}, {0, 1}, Tomulo::Terrain::PieceNoticeBoard},
                 // A hull: two sides on a bottom (a shelf upside down). One kind of wood.
                 {"boat", "Boat", {"W W", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBoat},
+                // A rod of one of the better woods (all three of it; before the plain rod, which takes any wood), with a wool line
+                // or a reel of metal at the butt (Fishing::rodItem): oak and willow wool, then copper, iron, steel, mithril,
+                // tungstenite and astralite.
+                {"oak_fishing_rod", "Oak fishing rod", {"  W", " WF", "WL "}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Fishing::rodWood(1))}, {'F', Feather}, {'L', Wool}}, {Tomulo::Fishing::rodItem(1), 1}},
+                {"willow_fishing_rod", "Willow fishing rod", {"  W", " WF", "WL "}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Fishing::rodWood(2))}, {'F', Feather}, {'L', Wool}}, {Tomulo::Fishing::rodItem(2), 1}},
+                {"cherry_fishing_rod", "Cherry fishing rod", {"  W", " WF", "WR "}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Fishing::rodWood(3))}, {'F', Feather}, {'R', CopperIngot}}, {Tomulo::Fishing::rodItem(3), 1}},
+                {"maple_fishing_rod", "Maple fishing rod", {"  W", " WF", "WR "}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Fishing::rodWood(4))}, {'F', Feather}, {'R', IronIngot}}, {Tomulo::Fishing::rodItem(4), 1}},
+                {"mahogany_fishing_rod", "Mahogany fishing rod", {"  W", " WF", "WR "}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Fishing::rodWood(5))}, {'F', Feather}, {'R', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 1)}}, {Tomulo::Fishing::rodItem(5), 1}},
+                {"yew_fishing_rod", "Yew fishing rod", {"  W", " WF", "WR "}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Fishing::rodWood(6))}, {'F', Feather}, {'R', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 3)}}, {Tomulo::Fishing::rodItem(6), 1}},
+                {"aetherwood_fishing_rod", "Aetherwood fishing rod", {"  W", " WF", "WR "}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Fishing::rodWood(7))}, {'F', Feather}, {'R', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 4)}}, {Tomulo::Fishing::rodItem(7), 1}},
+                {"giant_cedar_fishing_rod", "Giant cedar fishing rod", {"  W", " WF", "WR "}, {{'W', Tomulo::Terrain::woodItem(Tomulo::Fishing::rodWood(8))}, {'F', Feather}, {'R', Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBarLoot + 5)}}, {Tomulo::Fishing::rodItem(8), 1}},
                 {"fishing_rod", "Fishing rod", {"  W", " WF", "W  "}, {{'W', AnyWood}, {'F', Feather}}, {FishingRod, 1}},
                 // A wooden tag on a cord of wool, to name an animal with (Game/breeding.hpp): a piece of wood and a wool make three.
                 {"wooden_tag", "Wooden tag", {"W", "L"}, {{'W', AnyWood}, {'L', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}}, {Tomulo::Terrain::lootItem(Tomulo::Terrain::WoodenTagLoot), 3}},
@@ -539,7 +552,8 @@ namespace Tomulo {
                 // bronze arrows (level 1), a bow a shortbow of its logs cut and strung (plain 5, oak 20, willow 35, maple 50,
                 // yew 65, aetherwood 80; cherry, mahogany and giant cedar, which OSRS makes no bow of, between them and above), the
                 // wooden shield an oak shield (27). The fishing rod, the wooden tools and the wooden tag (Game/breeding.hpp),
-                // which OSRS does not fletch, from level 1 at 2 xp a piece of wood.
+                // which OSRS does not fletch, from level 1 at 2 xp a piece of wood; a rod of a better wood (Fishing::rodItem)
+                // about where its wood's bow is, from oak 15 to giant cedar 90.
                 struct Fletch {
                     const char* id;
                     int level;
@@ -551,7 +565,10 @@ namespace Tomulo {
                                                   {"willow_bow", 35, 66.5f}, {"cherry_bow", 40, 75.0f}, {"maple_bow", 50, 100.0f},
                                                   {"mahogany_bow", 55, 110.0f}, {"yew_bow", 65, 135.0f}, {"aetherwood_bow", 80, 166.5f},
                                                   {"giant_cedar_bow", 90, 200.0f}, {"wooden_shield", 27, 50.0f},
-                                                  {"fishing_rod", 1, 6.0f}, {"pickaxe", 1, 10.0f}, {"axe", 1, 8.0f},
+                                                  {"fishing_rod", 1, 6.0f}, {"oak_fishing_rod", 15, 25.0f}, {"willow_fishing_rod", 30, 50.0f},
+                                                  {"cherry_fishing_rod", 35, 60.0f}, {"maple_fishing_rod", 45, 85.0f}, {"mahogany_fishing_rod", 50, 95.0f},
+                                                  {"yew_fishing_rod", 60, 120.0f}, {"aetherwood_fishing_rod", 75, 150.0f}, {"giant_cedar_fishing_rod", 90, 190.0f},
+                                                  {"pickaxe", 1, 10.0f}, {"axe", 1, 8.0f},
                                                   {"chisel", 1, 4.0f}, {"wooden_tag", 1, 5.0f}};
                 // The archer's and the mage's armour: Crafting, the set's level (leather and wool 1, studded and silverweave 20,
                 // mithril-studded and sapphire-woven 40) plus the piece's (helmet 0, boots 2, leggings 4, chestplate 6), and the

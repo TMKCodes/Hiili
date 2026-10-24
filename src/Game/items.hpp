@@ -37,7 +37,7 @@ namespace Tomulo {
             // down from the bag, X (or Delete) carves; Shift makes the brush bigger. Made at a crafting table, like the pickaxe
             // and the axe, in wood, stone, copper, iron or gold (Terrain::ToolTier): a better tier works faster.
             Chisel,
-            // Fishing rod (a stack of the loot Terrain::FishingRodLoot on the hotbar): the left button casts the float onto
+            // A fishing rod of any wood (a stack of a Fishing::rodItem on the hotbar): the left button casts the float onto
             // water and, when a fish bites, reels it in (Game/fishing.hpp).
             FishingRod,
             // A sword (a stack of a Combat sword loot on the hotbar): strikes harder than a tool; F1 to F4 use its skills.

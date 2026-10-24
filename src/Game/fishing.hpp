@@ -1,11 +1,13 @@
 #pragma once
 
+#include <algorithm>
+
 #include <glm/glm.hpp>
 
 #include "Terrain/terrain.hpp"
 
 namespace Tomulo {
-    // Fishing with the rod (Terrain::FishingRodLoot, made at a crafting table): the left button casts its float onto a lake,
+    // Fishing with a rod (rodItem, made at a crafting table): the left button casts its float onto a lake,
     // pond or river within CastReach; after a while (the server picks it) a fish bites and pulls the float under for
     // BiteSeconds (before that it may only nibble), and a click then hooks it: a roach, a carp or now and then a pike
     // (Terrain::FirstFishLoot + kind). Then the fight (Fight), and a fish landed goes in the bag. A click before the bite,
@@ -35,11 +37,38 @@ namespace Tomulo {
         inline bool isFish(int kind) { return kind >= 0 && kind < OldBoot; }
         Rarity rarityOf(int kind);
         const char* rarityName(Rarity rarity);
+        // The rods, as the bows go (Combat::bowItem): the plain rod of any wood (tier 0, Terrain::FishingRodLoot), then one of
+        // every better wood in the order of the Woodcutting levels of its trees (tiers 1 to 8, Terrain::FirstRodLoot on):
+        // oak and willow strung with a wool line, then cherry, maple, mahogany, yew, aetherwood and giant cedar with a reel
+        // of copper, iron, steel, mithril, tungstenite and astralite. A better rod makes the rarer fish bite more often
+        // (rodChance), takes a Fishing level to cast (rodLevel) and a Fletching level to make (Crafting::training). The rod
+        // in hand is the one cast.
+        constexpr int RodTiers = 1 + Tomulo::Terrain::RodKinds;
+        inline Tomulo::Terrain::ItemKind rodItem(int tier = 0) {
+            return Tomulo::Terrain::lootItem(tier <= 0 ? Tomulo::Terrain::FishingRodLoot : Tomulo::Terrain::FirstRodLoot + std::min(tier, RodTiers - 1) - 1);
+        }
+        // The tier of a rod item kind, -1 if it is none.
+        inline int rodTier(Tomulo::Terrain::ItemKind kind) {
+            for (int tier = 0; tier < RodTiers; tier++) {
+                if (kind == rodItem(tier)) return tier;
+            }
+            return -1;
+        }
+        // Its wood (Terrain::Trees::Kind; -1: the plain rod's, any) and the Combat::Metal of its reel (-1: a plain one).
+        int rodWood(int tier);
+        int rodReel(int tier);
+        // The Fishing level it takes to cast: plain 1, then oak 10 up to giant cedar 80, ten levels a tier.
+        inline int rodLevel(int tier) { return tier <= 0 ? 1 : 10 * std::min(tier, RodTiers - 1); }
+        // The best rod a bag holds that this Fishing level may cast (-1: none it may).
+        int bestRod(const Tomulo::Terrain::Inventory& bag, int level);
+        // How many times as often a rarity bites on a rod of this tier as on the plain rod: per tier an uncommon fish
+        // 10% more, a rare one 25%, a legendary one 35% and junk 10% less (giant cedar: 1.8, 3, 3.8 and 0.2 times).
+        float rodChance(int tier, Rarity rarity);
         // What bites for a roll in 0..1, by the water under the float (meters deep), the night and the rain.
         // level: the angler's Fishing level. The higher, the more often the rarer fish bite (as OSRS's better fish come
         // with the level): at 99 an uncommon one 4 times as often as at 1, a rare one 10 times, a legendary one 13 times,
-        // a common one 0.4 times and junk half as often.
-        int fishFor(float roll, float depth, bool night, bool rain, int level = 1);
+        // a common one 0.4 times and junk half as often. rod: the tier of the rod cast, times its rodChance on top.
+        int fishFor(float roll, float depth, bool night, bool rain, int level = 1, int rod = 0);
         // The day and night of the wall clock (unix seconds): a day lasts DayLengthSeconds, as on the clients.
         constexpr double DayLengthSeconds = 1200.0;
         bool nightAt(double unixSeconds);

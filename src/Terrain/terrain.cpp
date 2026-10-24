@@ -1994,7 +1994,9 @@ namespace Tomulo {
                                                     "sapphire-woven hood", "sapphire-woven robe top", "sapphire-woven robe bottom", "sapphire-woven boots",
                                                     "voidweave hood", "voidweave robe top", "voidweave robe bottom", "voidweave boots", "starfall hood", "starfall robe top", "starfall robe bottom", "starfall boots",
                                                     "cooked carp", "cooked pike", "cooked perch", "cooked bream", "cooked trout", "cooked eel", "cooked catfish", "cooked golden carp", "cooked sturgeon",
-                                                    "wooden tag"};
+                                                    "wooden tag",
+                                                    "oak fishing rod", "willow fishing rod", "cherry fishing rod", "maple fishing rod", "mahogany fishing rod",
+                                                    "yew fishing rod", "aetherwood fishing rod", "giant cedar fishing rod"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

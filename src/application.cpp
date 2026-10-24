@@ -89,6 +89,9 @@ namespace Tomulo {
     // The fishing rod (on the item atlas, like the tools), its float and line, and what it catches ("primitive:fish_0" to
     // "primitive:fish_11", Fishing's catches, on the player atlas).
     static const char* FishingRodModel = "primitive:fishing_rod";
+    // A rod of a better wood (Fishing::rodItem): "primitive:fishing_rod_<tier>", its rod in the colour of its wood and its reel
+    // in its metal's.
+    static std::string rodModel(int tier) { return tier > 0 ? std::string(FishingRodModel) + "_" + std::to_string(tier) : std::string(FishingRodModel); }
     static const char* BobberModel = "primitive:bobber";
     static const char* FishingLineModel = "primitive:fishing_line";
     static const char* FishModelPrefix = "primitive:fish_";
@@ -515,8 +518,8 @@ namespace Tomulo {
             material = "textures/pillar.png";
             return;
         }
-        if (kind == Tomulo::Terrain::lootItem(Tomulo::Terrain::FishingRodLoot)) {
-            model = FishingRodModel;
+        if (const int rod = Tomulo::Fishing::rodTier(kind); rod >= 0) {
+            model = rodModel(rod);
             material = ItemsMaterial;
             return;
         }
@@ -1158,9 +1161,12 @@ namespace Tomulo {
             Tomulo::Primitives::waterStrand(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
-        if (name == FishingRodModel || name == BobberModel || name == FishingLineModel || name.rfind(FishModelPrefix, 0) == 0) {
-            if (name == FishingRodModel) {
-                Tomulo::Primitives::fishingRod(vertices, indices);
+        if (name.rfind(FishingRodModel, 0) == 0 || name == BobberModel || name == FishingLineModel || name.rfind(FishModelPrefix, 0) == 0) {
+            if (name.rfind(FishingRodModel, 0) == 0) {
+                // "_<tier>" after it for a rod of one of the better woods.
+                const size_t mark = name.size() > std::strlen(FishingRodModel) ? std::strlen(FishingRodModel) : std::string::npos;
+                const int tier = mark != std::string::npos ? std::atoi(name.c_str() + mark + 1) : 0;
+                Tomulo::Primitives::fishingRod(Tomulo::Fishing::rodWood(tier), Tomulo::Fishing::rodReel(tier), vertices, indices);
             } else if (name == BobberModel) {
                 Tomulo::Primitives::bobber(vertices, indices);
             } else if (name == FishingLineModel) {
@@ -2950,9 +2956,10 @@ namespace Tomulo {
                     const int bowTier = held != heldKinds.end() ? std::min((held->second >> 8) & 15, Tomulo::Combat::BowTiers - 1) : 0;
                     // (A bucket says it is iron in bit 4 and what it holds in bits 5 and 6.)
                     const int bucketBits = held != heldKinds.end() ? (held->second >> 4) & 15 : 0;
-                    // (A staff says its gem + 1 there.)
+                    // (A staff says its gem + 1 there, and a fishing rod its tier where a bow does.)
                     const int staffGem = held != heldKinds.end() ? ((held->second >> 4) & 15) - 1 : 0;
-                    const std::string model = bucket ? bucketModel((bucketBits & 1) != 0, (bucketBits >> 1) & 3) : chisel ? ChiselModel : rod ? FishingRodModel
+                    const int rodTier = held != heldKinds.end() ? std::min((held->second >> 8) & 15, Tomulo::Fishing::RodTiers - 1) : 0;
+                    const std::string model = bucket ? bucketModel((bucketBits & 1) != 0, (bucketBits >> 1) & 3) : chisel ? ChiselModel : rod ? rodModel(rodTier)
                                               : bow ? BowModelPrefix + std::to_string(bowStep) + (bowTier > 0 ? "_" + std::to_string(bowTier) : std::string())
                                               : staff ? staffModel(staffGem)
                                               : kind == Tomulo::Items::Kind::Sword ? weaponModel(weaponType, weaponMaterial) : shovel ? (kind == Tomulo::Items::Kind::Leveller ? LevellerModel : ShovelModel) : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
@@ -5168,6 +5175,10 @@ namespace Tomulo {
         return at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4 && Tomulo::Combat::bowTier(barCells[at].material) >= 0 ? barCells[at].material
                                                                                                                                               : 0;
     }
+    int Application::heldRod() const {
+        const size_t at = hotbar.getSelectedIndex();
+        return at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 4 ? Tomulo::Fishing::rodTier(barCells[at].material) : -1;
+    }
     std::string Application::heldBowModel(int step) const {
         const int tier = std::max(0, Tomulo::Combat::bowTier(heldBow()));
         return BowModelPrefix + std::to_string(step) + (tier > 0 ? "_" + std::to_string(tier) : std::string());
@@ -6284,7 +6295,7 @@ namespace Tomulo {
             } else if (barCells[at].type == 5 && Tomulo::Terrain::isTool(barCells[at].material)) {
                 // Only the shovel is left: the one tool with no tiers.
                 id = "shovel";
-            } else if (barCells[at].type == 4 && barCells[at].material == Tomulo::Terrain::lootItem(Tomulo::Terrain::FishingRodLoot)) {
+            } else if (barCells[at].type == 4 && Tomulo::Fishing::rodTier(barCells[at].material) >= 0) {
                 id = "fishing_rod";
             } else if (barCells[at].type == 4 && Tomulo::Combat::isWeapon(barCells[at].material)) {
                 id = "sword";
@@ -10822,7 +10833,7 @@ namespace Tomulo {
         } else if (kind == Tomulo::Items::Kind::FishingRod) {
             // The cork handle in the fist, the rod reaching forward and up past the middle of the view; flicked forward
             // when cast.
-            model = FishingRodModel;
+            model = rodModel(std::max(0, heldRod()));
             material = ItemsMaterial;
             const float scale = 2.6f * armScale * 0.8f;
             size = glm::vec3(scale);
@@ -12790,6 +12801,13 @@ namespace Tomulo {
         if (self == nullptr) {
             return;
         }
+        // A better rod takes a Fishing level to cast (the server would cast the best one in the bag the level may).
+        const int rod = std::max(0, heldRod());
+        if (const int level = Tomulo::Fishing::rodLevel(rod); skills.level(Tomulo::Skills::Fishing) < level) {
+            showMessage("You need Fishing level " + std::to_string(level) + " to cast " + Tomulo::Crafting::kindName(Tomulo::Fishing::rodItem(rod)));
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            return;
+        }
         // Where the float lands: where the aim meets the water, or as far as the rod casts in the direction looked at.
         const glm::dvec3 feet = self->transform.position;
         glm::vec3 flat(direction.x, 0.0f, direction.z);
@@ -12819,7 +12837,7 @@ namespace Tomulo {
             return;
         }
         point.y = surface;
-        net->sendFish(Tomulo::Net::FishMessage::Cast, point);
+        net->sendFish(Tomulo::Net::FishMessage::Cast, point, static_cast<uint8_t>(rod));
         fishState = 1;
         fishBobber = point;
         fishFrom = rodTipValid ? rodTip : camera->getPosition() + glm::dvec3(camera->getFront() * 0.5f);
@@ -13173,11 +13191,12 @@ namespace Tomulo {
             bucketBits = (item.id == "iron_bucket" ? 1 : 0) | (heldBucketContents(bucketContents()) << 1);
         }
         const int bowTier = item.kind == Tomulo::Items::Kind::Bow ? std::max(0, Tomulo::Combat::bowTier(heldBow())) : 0;
+        const int rodTier = item.kind == Tomulo::Items::Kind::FishingRod ? std::max(0, heldRod()) : 0;
         int weaponType = 0, weaponMaterial = 0;
         const bool melee = item.kind == Tomulo::Items::Kind::Sword && Net::meleeOf(heldWeapon(), weaponType, weaponMaterial);
         const int staffGem = item.kind == Tomulo::Items::Kind::Staff ? std::max(0, heldGem()) : -1;
         const int heldCode = static_cast<int>(item.kind) | (melee ? ((weaponMaterial + 1) << 4) | (weaponType << 8) : 0) | (bowStep << 4)
-                             | (bucketBits << 4) | (bowTier << 8) | ((staffGem + 1) << 4);
+                             | (bucketBits << 4) | (bowTier << 8) | (rodTier << 8) | ((staffGem + 1) << 4);
         if (net != nullptr && sentHeldKind != heldCode) {
             sentHeldKind = heldCode;
             net->sendHeld(static_cast<uint16_t>(heldCode));
@@ -13200,7 +13219,7 @@ namespace Tomulo {
             const bool bow = item.kind == Tomulo::Items::Kind::Bow;
             const bool staff = item.kind == Tomulo::Items::Kind::Staff;
             std::string model = bucket ? heldBucketModel(hotbar.selected().id == "iron_bucket", bucketContents())
-                              : chisel ? chiselModel(Tomulo::Terrain::bestChiselTier(carried())) : rod ? FishingRodModel : bow ? heldBowModel(bowStep)
+                              : chisel ? chiselModel(Tomulo::Terrain::bestChiselTier(carried())) : rod ? rodModel(rodTier) : bow ? heldBowModel(bowStep)
                               : staff ? staffModel(staffGem)
                               : item.kind == Tomulo::Items::Kind::Sword ? weaponModel(heldWeapon())
                               : item.kind == Tomulo::Items::Kind::Leveller ? LevellerModel

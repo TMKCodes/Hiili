@@ -140,7 +140,7 @@ namespace Tomulo {
     //                                                u32, pay kind u16, pay count u32, filled u8, filler str, text str: a note when not empty);
     //                                                to everyone with that board open
     //   Fish           both ways         reliable    action u8 (FishMessage::Cast ...), point vec3, seconds f32, kind u8. From a client: cast
-    //                                                the float to point, or reel in. From the server: the cast holds and a fish bites in
+    //                                                the float to point (kind: the rod's tier), or reel in. From the server: the cast holds and a fish bites in
     //                                                seconds; a fish of kind is hooked (the fight is on); caught it (it is in the bag); or
     //                                                reeled in empty (kind: why). From a client also: landed the hooked fish
     //   Seat           client -> server  reliable    object u32: sit on the bench or stool, or lie in the bed, aimed at (within reach); 0: get up.
@@ -217,7 +217,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 162;
+        constexpr uint16_t ProtocolVersion = 163;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -1086,7 +1086,8 @@ namespace Tomulo {
             std::string name;
         };
         struct FishMessage {
-            // Client: cast the float onto the water at point (Game/fishing.hpp), or reel in. Server: the float is out and a
+            // Client: cast the float onto the water at point (Game/fishing.hpp) with the rod of tier kind (Fishing::rodTier),
+            // or reel in. Server: the float is out and a
             // fish bites in seconds; a fish of kind (0 roach, 1 carp, 2 pike) was caught; the hook came back empty.
             static constexpr uint8_t Cast = 0;
             static constexpr uint8_t Reel = 1;
@@ -1264,7 +1265,8 @@ namespace Tomulo {
             std::string owner;
         };
         // What a player's hand shows: Items::Kind in bits 0 to 3; above them a sword's metal + 1, a bow's draw (steps, bits 4
-        // to 6) and its tier (Combat::bowTier, bits 8 to 11), or a bucket's iron (bit 4) and what it holds (bits 5 and 6).
+        // to 6) and its tier (Combat::bowTier, bits 8 to 11), a fishing rod's tier (Fishing::rodTier, bits 8 to 11), or a
+        // bucket's iron (bit 4) and what it holds (bits 5 and 6).
         // Sent as a var, so what fits in seven bits takes a byte.
         struct HeldMessage {
             uint32_t id = 0;

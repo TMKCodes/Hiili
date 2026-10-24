@@ -189,8 +189,9 @@ namespace Tomulo {
             void sendFarmPlant(uint16_t kind, int32_t xMm, int32_t zMm);
             // Cuts one uncut gem we carry with the chisel (Net::CutGemMessage); answered with Inventory and Experience, or Rejected.
             void sendCutGem(Tomulo::Terrain::ItemKind kind);
-            // Casts the fishing rod's float to a point on the water, or reels in (Net::FishMessage); answered with Fish events.
-            void sendFish(uint8_t action, const glm::dvec3& point);
+            // Casts the fishing rod's float to a point on the water (kind: the rod's tier, Fishing::rodTier), or reels in
+            // (Net::FishMessage); answered with Fish events.
+            void sendFish(uint8_t action, const glm::dvec3& point, uint8_t kind = 0);
             // Opens, closes or uses a notice board (Net::NoticeRequestMessage); answered with Notices events, or Rejected.
             void sendNotice(const Net::NoticeRequestMessage& message);
             // Talks to Aino (Net::NpcRequestMessage); answered with an Npc event, and an Inventory event when goods move.

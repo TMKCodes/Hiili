@@ -7,6 +7,7 @@
 #include "Game/cooking.hpp"
 #include "Game/crafting.hpp"
 #include "Game/farming.hpp"
+#include "Game/fishing.hpp"
 #include "Game/gems.hpp"
 #include "Game/herblore.hpp"
 #include "Game/jewellery.hpp"
@@ -113,6 +114,13 @@ namespace Tomulo {
                         add(Terrain::Trees::levelNeeded(static_cast<uint8_t>(kind)), std::string("Chop ") + Terrain::woodName(kind) + " trees");
                     }
                     break;
+                case Skills::Fishing:
+                    // Every rod at the level it takes to cast, and how much more often a rare fish bites on it.
+                    for (int tier = 0; tier < Fishing::RodTiers; tier++) {
+                        const int rare = static_cast<int>(std::lround((Fishing::rodChance(tier, Fishing::Rare) - 1.0f) * 100.0f));
+                        add(Fishing::rodLevel(tier), "Cast the " + Crafting::kindName(Fishing::rodItem(tier)) + (tier > 0 ? " (rare fish +" + std::to_string(rare) + "%)" : ""));
+                    }
+                    break;
                 case Skills::Farming:
                     for (int seed = 0; seed < Farming::SeedKinds; seed++) {
                         add(Farming::levelNeeded(seed), std::string("Plant ") + Farming::seedName(seed));
@@ -159,7 +167,7 @@ namespace Tomulo {
                 case Skills::Smithing: return "Bars, arms, armour and tools at a crafting table.";
                 case Skills::Woodcutting: return "Gates the trees an axe chops.";
                 case Skills::Fletching: return "Bows, arrows and wooden gear at a crafting table.";
-                case Skills::Fishing: return "Rarer fish bite more often as it rises. Nothing is gated.";
+                case Skills::Fishing: return "Rarer fish bite more often as it rises. Gates the rods.";
                 case Skills::Cooking: return "Better meat needs a level; burns less as it rises.";
                 case Skills::Herblore: return "Potions at a crafting table from herbs.";
                 case Skills::Farming: return "Gates the seeds you can plant.";

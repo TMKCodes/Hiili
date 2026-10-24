@@ -867,10 +867,11 @@ namespace Tomulo {
     void NetClient::sendNpc(const Net::NpcRequestMessage& message) {
         send(Net::encode(message), Net::ReliableChannel, true);
     }
-    void NetClient::sendFish(uint8_t action, const glm::dvec3& point) {
+    void NetClient::sendFish(uint8_t action, const glm::dvec3& point, uint8_t kind) {
         Net::FishMessage message;
         message.action = action;
         message.point = point;
+        message.kind = kind;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendDestroy(Tomulo::Terrain::ItemKind kind, uint32_t items) {
