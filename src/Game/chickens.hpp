@@ -897,6 +897,11 @@ namespace Tomulo {
                 // ahead); asks for those that are not (urgent: ahead of the rest).
                 bool roomsReady(uint64_t key, bool urgent);
                 std::unordered_set<uint64_t> roomsMade;
+                // When a dungeon's rooms not yet made were last looked at (visitLairs): again only after RoomsRecheckSeconds,
+                // and no more of them than RoomsCheckMs a visit.
+                std::unordered_map<uint64_t, double> roomsCheckedAt;
+                static constexpr double RoomsRecheckSeconds = 5.0;
+                static constexpr double RoomsCheckMs = 3.0;
             public:
                 bool onOpenFloor(const glm::dvec2& center, const glm::vec2& half, float floor, float radius, double x, double z);
                 // A spot of open floor in the room, free of other bodies (false: none found).

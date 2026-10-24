@@ -229,10 +229,25 @@ namespace Tomulo {
                 }
             }
             // (The rooms of a dungeon a player is near are made ready on the terrain's own threads: they reach far past the
-            // ground made round him, and a raid's beasts put down in them made it on the tick, most of a second.)
+            // ground made round him, and a raid's beasts put down in them made it on the tick, most of a second. One whose
+            // rooms are not made yet is looked at again only now and then, a few ms of them a visit: hundreds near players
+            // far apart, their tiles waiting behind the players' own, each looked at every second took a few tens of ms.)
             near = since();
             for (const Tomulo::Terrain::Lair& lair : activeLairs) {
-                roomsReady(lair.key, false);
+                if (roomsMade.count(lair.key) != 0) {
+                    continue;
+                }
+                double& checked = roomsCheckedAt.try_emplace(lair.key, -RoomsRecheckSeconds).first->second;
+                if (clock - checked < RoomsRecheckSeconds) {
+                    continue;
+                }
+                if (since() - near > RoomsCheckMs) {
+                    break;
+                }
+                checked = clock;
+                if (roomsReady(lair.key, false)) {
+                    roomsCheckedAt.erase(lair.key);
+                }
             }
             ready = since();
             for (uint64_t key : occupied) {
