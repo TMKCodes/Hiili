@@ -306,7 +306,7 @@ namespace Tomulo {
             struct Mix {
                 int64_t w[BiomeCount] = {};
             };
-            Mix regionMix(int32_t xMm, int32_t zMm, uint32_t seed) {
+            Mix regionMixMade(int32_t xMm, int32_t zMm, uint32_t seed) {
                 Mix mix;
                 const int64_t radius = isqrt(static_cast<int64_t>(xMm) * xMm + static_cast<int64_t>(zMm) * zMm);
                 const int64_t away = smoothRamp(radius, 4000000, 8000000);
@@ -354,6 +354,26 @@ namespace Tomulo {
                 mix.w[BiomeDesert] += south * away / 1024;
                 mix.w[BiomeTemperate] += 1024 - away;
                 return mix;
+            }
+            // (The last ones asked on this thread, by the point: the animals ask the same point again and again, for each kind
+            // its biome and habitat, and a volcano's site is asked between a tile's columns.)
+            Mix regionMix(int32_t xMm, int32_t zMm, uint32_t seed) {
+                struct Kept {
+                    int32_t xMm = 0, zMm = 0;
+                    uint32_t seed = 0;
+                    bool set = false;
+                    Mix mix;
+                };
+                thread_local std::array<Kept, 64> kept;
+                Kept& slot = kept[(static_cast<uint32_t>(xMm) * 0x9E3779B1u ^ static_cast<uint32_t>(zMm) * 0x85EBCA77u ^ seed) >> 26];
+                if (!slot.set || slot.xMm != xMm || slot.zMm != zMm || slot.seed != seed) {
+                    slot.mix = regionMixMade(xMm, zMm, seed);
+                    slot.xMm = xMm;
+                    slot.zMm = zMm;
+                    slot.seed = seed;
+                    slot.set = true;
+                }
+                return slot.mix;
             }
             // Volcanoes: one at the site of an ash-field region (where the site really lies in the ash fields), at least
             // 40 km from spawn and inside the middle zone. A cone of 400 to 1200 m, with a crater holding a lake of lava,
