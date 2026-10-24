@@ -7788,7 +7788,11 @@ namespace {
                     const double markerZ = site.z + markerOffsetZ;
                     const float markerGround = terrain.groundHeight(markerX, markerZ, site.ground + 12.0f);
                     const float markerY = markerGround + Tomulo::Town::LayoutMarkerLift;
+                    // (Where its layout's time went, for the log: the plan, the old pieces and the seats, the levelling worked
+                    // out and made, the pieces planned.)
+                    auto sinceStart = [&]() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - townStarted).count(); };
                     const std::vector<Tomulo::Town::Piece> plan = Tomulo::Town::pieces(terrain.getSeed(), site.cellX, site.cellZ);
+                    const double planned = sinceStart();
                     bool marked = false;
                     std::vector<uint32_t> townIds;
                     // (The objects of the areas the plot reaches, not all of the world's: with players everywhere villages go
@@ -8035,6 +8039,8 @@ namespace {
                             removed++;
                         }
                     }
+                    const double seated = sinceStart();
+                    double scanned = seated;
                     if (!seats.empty()) {
                         double minX = 1.0e9;
                         double minZ = 1.0e9;
@@ -8138,6 +8144,7 @@ namespace {
                         } else {
                             for (size_t r = 0; r < rows.size(); r++) scanRow(r);
                         }
+                        scanned = sinceStart();
                         for (const std::vector<Job>& row : rows) {
                             for (const Job& job : row) {
                                 if (jobs.size() < 20000) jobs.push_back(job);
@@ -8231,19 +8238,28 @@ namespace {
                             } else {
                                 for (size_t k = 0; k < jobs.size(); k++) levelColumn(k);
                             }
+                            const double workedOut = sinceStart();
+                            size_t changed = 0;
                             for (const std::vector<Change>& column : changes) {
+                                changed += column.size();
                                 for (const Change& change : column) {
                                     edit.previous.push_back(change.previous);
                                     edit.changes.push_back(change.now);
-                                    terrain.set(change.now.index, Tomulo::Terrain::Voxel{change.now.fill, change.now.material});
                                 }
                             }
+                            // (All at once: the chunks first edited made on the movers, the caches round the columns dropped
+                            // once each. One voxel at a time was a fifth of a second.)
+                            terrain.setMany(edit.changes, [this](size_t count, const std::function<void(size_t)>& job) { movers->run(count, job); });
+                            const double set = sinceStart();
                             if (!edit.changes.empty()) {
                                 broadcastTerrainEdit(edit, 0, 0);
+                                std::cout << "[server] village levelling: " << jobs.size() << " columns worked out in " << static_cast<int>((workedOut - scanned) * 1000.0) << " ms, "
+                                          << changed << " voxels set in " << static_cast<int>((set - workedOut) * 1000.0) << " ms, sent in " << static_cast<int>((sinceStart() - set) * 1000.0) << " ms" << std::endl;
                                 terrainDirty = true;
                             }
                         }
                     }
+                    const double levelled = sinceStart();
                     int placed = 0;
                     uint64_t chestUid = 0;
                     uint64_t boardUid = 0;
@@ -8367,6 +8383,9 @@ namespace {
                         later.at = glm::dvec3(site.x, ground, site.z);
                         later.started = townStarted;
                         later.planSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - townStarted).count();
+                        std::cout << "[server] village layout: plan " << static_cast<int>(planned * 1000.0) << " ms, old pieces and seats " << static_cast<int>((seated - planned) * 1000.0)
+                                  << ", levelling found " << static_cast<int>((scanned - seated) * 1000.0) << ", made " << static_cast<int>((levelled - scanned) * 1000.0)
+                                  << ", pieces planned " << static_cast<int>((later.planSeconds - levelled) * 1000.0) << std::endl;
                         pendingTowns.push_back(std::move(later));
                     } else if (placed > 0 || removed > 0) {
                         terrainDirty = true;

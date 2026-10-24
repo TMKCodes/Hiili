@@ -3527,6 +3527,83 @@ namespace Tomulo {
                 write(voxelIndex, voxel);
             }
         }
+        void Field::setMany(const std::vector<VoxelChange>& changes, const std::function<void(size_t, const std::function<void(size_t)>&)>& run) {
+            // The chunks to make: those with no edits yet in which a change differs from the generated ground (write
+            // stores nothing for one that does not).
+            std::vector<ChunkIndex> make;
+            {
+                std::unordered_set<ChunkIndex> wanted;
+                for (const VoxelChange& change : changes) {
+                    if (change.index >= VoxelCount) continue;
+                    int x, y, z;
+                    coords(change.index, x, y, z);
+                    const ChunkIndex chunk = chunkOf(x, y, z);
+                    if (chunks.count(chunk) == 0 && wanted.count(chunk) == 0 && !(Voxel{change.fill, change.material} == generated(x, y, z))) {
+                        wanted.insert(chunk);
+                        make.push_back(chunk);
+                    }
+                }
+            }
+            // Made from the generator, each on its own (as materialize does), then put in here.
+            std::vector<std::unique_ptr<Chunk>> made(make.size());
+            auto build = [&](size_t i) {
+                auto chunk = std::make_unique<Chunk>();
+                int cx, cy, cz;
+                chunkCoords(make[i], cx, cy, cz);
+                for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
+                    for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
+                        CaveColumn caves(x, z, seed);
+                        for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
+                            chunk->voxels[static_cast<size_t>(localIndex(x, y, z))] = generateVoxel(x, y, z, caves);
+                        }
+                    }
+                }
+                made[i] = std::move(chunk);
+            };
+            if (run && make.size() > 1) {
+                beginParallel();
+                run(make.size(), build);
+                endParallel();
+            } else {
+                for (size_t i = 0; i < make.size(); i++) build(i);
+            }
+            for (size_t i = 0; i < make.size(); i++) {
+                chunkEpoch++;
+                chunks[make[i]] = std::move(made[i]);
+                chunkAdded(make[i]);
+            }
+            // The voxels, in order (as write: one equal to the generated ground in a chunk with no edits stores nothing).
+            std::vector<std::pair<int, int>> columns, stored;
+            std::unordered_set<uint64_t> seenColumns, storedColumns;
+            std::unordered_set<ChunkIndex> touched;
+            for (const VoxelChange& change : changes) {
+                if (change.index >= VoxelCount) continue;
+                int x, y, z;
+                coords(change.index, x, y, z);
+                const ChunkIndex chunk = chunkOf(x, y, z);
+                if (seenColumns.insert(static_cast<uint64_t>(z) * static_cast<uint64_t>(SizeX) + static_cast<uint64_t>(x)).second) {
+                    columns.push_back({x, z});
+                }
+                const Voxel voxel{change.fill, change.material};
+                auto found = chunks.find(chunk);
+                if (found == chunks.end()) {
+                    continue;
+                }
+                found->second->voxels[static_cast<size_t>(localIndex(x, y, z))] = voxel;
+                touched.insert(chunk);
+                if (storedColumns.insert(static_cast<uint64_t>(z) * static_cast<uint64_t>(SizeX) + static_cast<uint64_t>(x)).second) {
+                    stored.push_back({x, z});
+                }
+            }
+            for (ChunkIndex chunk : touched) {
+                forgetModified(chunk);
+            }
+            for (const auto& column : stored) {
+                touchArea(column.first, column.second);
+            }
+            groundChangedMany(columns);
+        }
+
         void Field::apply(const std::vector<VoxelChange>& changes) {
             for (const VoxelChange& change : changes) {
                 set(change.index, Voxel{change.fill, change.fill == 0 ? static_cast<uint8_t>(Air) : change.material});
@@ -4603,6 +4680,88 @@ namespace Tomulo {
                 wakeColumn(x, z - 1);
             }
         }
+        void Field::groundChangedMany(const std::vector<std::pair<int, int>>& columns) {
+            if (columns.empty()) {
+                return;
+            }
+            int x0 = columns.front().first, x1 = x0, z0 = columns.front().second, z1 = z0;
+            for (const auto& column : columns) {
+                x0 = std::min(x0, column.first);
+                x1 = std::max(x1, column.first);
+                z0 = std::min(z0, column.second);
+                z1 = std::max(z1, column.second);
+            }
+            // (Columns far apart: one at a time, as groundChanged.)
+            if (static_cast<int64_t>(x1 - x0 + 6) * (z1 - z0 + 6) * 16 > 4000000) {
+                for (const auto& column : columns) {
+                    groundChanged(column.first, 0, column.second);
+                }
+                return;
+            }
+            // The drawn ground's cache: the quarter cells 4 (x - 2) .. 4 (x + 3) of each column, each dropped once.
+            {
+                const int i0 = std::max(0, 4 * (x0 - 2)), j0 = std::max(0, 4 * (z0 - 2));
+                const int w = 4 * (x1 + 3) - i0 + 1, h = 4 * (z1 + 3) - j0 + 1;
+                std::vector<uint8_t> mask(static_cast<size_t>(w) * static_cast<size_t>(h), 0);
+                for (const auto& column : columns) {
+                    for (int j = std::max(0, 4 * (column.second - 2)); j <= 4 * (column.second + 3); j++) {
+                        uint8_t* row = &mask[static_cast<size_t>(j - j0) * static_cast<size_t>(w)];
+                        const int from = std::max(0, 4 * (column.first - 2)) - i0, to = 4 * (column.first + 3) - i0;
+                        std::fill(row + from, row + to + 1, static_cast<uint8_t>(1));
+                    }
+                }
+                std::unique_lock<std::mutex> groundLock(cacheMutex);
+                if (!groundCache.empty()) {
+                    for (int j = 0; j < h; j++) {
+                        for (int i = 0; i < w; i++) {
+                            if (mask[static_cast<size_t>(j) * static_cast<size_t>(w) + static_cast<size_t>(i)]) {
+                                groundCache.erase(static_cast<uint64_t>(j + j0) * static_cast<uint64_t>(4 * SizeX + 1) + static_cast<uint64_t>(i + i0));
+                            }
+                        }
+                    }
+                }
+            }
+            // The growth cache (GrowthReach round each column) and the water to wake (2 round), each column once; and the
+            // columns dug.
+            {
+                const int reach = std::max(GrowthReach, 2);
+                const int ax0 = x0 - reach, az0 = z0 - reach;
+                const int w = x1 - x0 + 1 + 2 * reach, h = z1 - z0 + 1 + 2 * reach;
+                std::vector<uint8_t> grow(static_cast<size_t>(w) * static_cast<size_t>(h), 0), wake(grow.size(), 0);
+                for (const auto& column : columns) {
+                    for (int dz = -reach; dz <= reach; dz++) {
+                        for (int dx = -reach; dx <= reach; dx++) {
+                            const size_t at = static_cast<size_t>(column.second + dz - az0) * static_cast<size_t>(w) + static_cast<size_t>(column.first + dx - ax0);
+                            if (std::abs(dx) <= GrowthReach && std::abs(dz) <= GrowthReach) grow[at] = 1;
+                            if (std::abs(dx) <= 2 && std::abs(dz) <= 2) wake[at] = 1;
+                        }
+                    }
+                    dugColumns.insert(columnOf(column.first, column.second));
+                }
+                std::vector<std::vector<ColumnIndex>> byShard(GrowthShards);
+                for (int j = 0; j < h; j++) {
+                    for (int i = 0; i < w; i++) {
+                        const size_t at = static_cast<size_t>(j) * static_cast<size_t>(w) + static_cast<size_t>(i);
+                        const int x = ax0 + i, z = az0 + j;
+                        if (grow[at] && columnInside(x, z)) {
+                            const ColumnIndex column = columnOf(x, z);
+                            byShard[column % GrowthShards].push_back(column);
+                        }
+                        if (wake[at]) {
+                            wakeColumn(x, z);
+                        }
+                    }
+                }
+                for (size_t shard = 0; shard < GrowthShards; shard++) {
+                    if (byShard[shard].empty()) continue;
+                    std::lock_guard<std::mutex> lock(growthShards[shard].mutex);
+                    for (ColumnIndex column : byShard[shard]) {
+                        growthShards[shard].columns.erase(column);
+                    }
+                }
+            }
+        }
+
         void Field::groundChanged(int x, int y, int z) {
             (void)y;
             // The cells x - 1 and x of the surface nets read this voxel; their vertices lie within a column and a half of

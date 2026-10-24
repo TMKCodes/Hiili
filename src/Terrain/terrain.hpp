@@ -1256,6 +1256,11 @@ namespace Tomulo {
                 Voxel base(VoxelIndex index) const;
                 void set(VoxelIndex index, Voxel voxel);
                 void apply(const std::vector<VoxelChange>& changes);
+                // Many voxels set at once, the same as set on each in turn (fill and material as given): the chunks they
+                // first make are made from the generator on several threads (run, when given: job(i) for i in [0, count)),
+                // and the caches round the columns they change are dropped once each, not once a voxel (a village's
+                // levelling, fifteen thousand voxels, took a fifth of a second on the server's tick).
+                void setMany(const std::vector<VoxelChange>& changes, const std::function<void(size_t, const std::function<void(size_t)>&)>& run = {});
                 // The edits of a chunk, to read it elsewhere (another field from the same seed, on another thread):
                 // copyEdits gives every voxel of the chunk (ChunkVoxels^3 of them, in Field's order) and true if it has edits, false
                 // if it is still as generated. setEdits makes a chunk hold those voxels; clearEdits drops every edit.
@@ -1568,6 +1573,8 @@ namespace Tomulo {
                 void wakeColumn(int x, int z);
                 // A voxel changed: the ground near it is not what it was.
                 void groundChanged(int x, int y, int z);
+                // groundChanged for many columns (x, z) at once, each cache entry dropped once.
+                void groundChangedMany(const std::vector<std::pair<int, int>>& columns);
                 bool pourWater(const glm::dvec3& point, const glm::vec3& normal, float radius, uint32_t available, Edit& edit);
                 uint32_t takeWater(const glm::dvec3& point, float radius, uint32_t capacity, Edit& edit);
             public:
