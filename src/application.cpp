@@ -1387,6 +1387,7 @@ namespace Tomulo {
             renderer->setViewRange(terrainView->getViewDistance(), terrainView->getViewFloor());
             const glm::dvec3 eye = camera->getPosition();
             bool roofed = false;
+            bool underRoof = false;
             {
                 // Is there ground over the camera? Then it is dark (the light comes in through holes only),
                 // and rain falling outside should not be visible, only heard through the ceiling.
@@ -1396,6 +1397,20 @@ namespace Tomulo {
                     roofed = terrain.sample(eye + glm::dvec3(0.0, t, 0.0)) >= 0.5f;
                 }
                 const float target = roofed ? 1.0f : 0.0f;
+                // A roof that was built (a placed piece straight up within 40 m) keeps the rain out too, but not the light
+                // (it is not a cave). Past whatever else the ray meets first (a player overhead), a few times.
+                bool sheltered = roofed;
+                glm::dvec3 from = eye;
+                for (int tries = 0; tries < 3 && !sheltered; tries++) {
+                    Tomulo::Building::RayHit over;
+                    const float left = 40.0f - static_cast<float>(from.y - eye.y);
+                    if (left <= 0.0f || !Tomulo::Building::raycast(*scene, from, glm::vec3(0.0f, 1.0f, 0.0f), left, over, rainId)) {
+                        break;
+                    }
+                    sheltered = placed.findBySceneId(over.sceneId) != nullptr;
+                    from = over.point + glm::dvec3(0.0, 0.05, 0.0);
+                }
+                underRoof = sheltered;
                 // Like eyes getting used to the dark (slowly, about 2 s) and to the light (about 1 s).
                 const float step = static_cast<float>(std::min(frameSeconds, 0.1)) * (target > undergroundAmount ? 0.45f : 0.9f);
                 undergroundAmount += std::clamp(target - undergroundAmount, -step, step);
@@ -1412,7 +1427,7 @@ namespace Tomulo {
                 Tomulo::Audio::setEnvironment(dayFraction(), undergroundAmount);
                 renderer->setWater(static_cast<float>(std::fmod(glfwGetTime(), 3600.0)), underwater ? 1.0f : 0.0f, rain);
                 if (Tomulo::GameObject* rainObject = scene->findById(rainId)) {
-                    rainObject->visible = rain > 0.01f && !roofed;
+                    rainObject->visible = rain > 0.01f && !roofed && !underRoof;
                 }
             }
             updateRecording(frameSeconds);

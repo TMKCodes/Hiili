@@ -131,9 +131,11 @@ vec2 cloudWind(vec2 xz) {
 }
 
 // How much of the sky the clouds cover over a point of the pattern: weather that comes and goes over kilometers, and the
-// whole sky in the rain.
+// whole sky in the rain. Rain falls only from cloud: from the first drops on the gaps close (past 1 every point is inside a
+// cloud, cloudExcess) and the clouds swell thick and low, a grey overcast from horizon to horizon.
 float cloudCover(vec2 q) {
-    return clamp(0.2 + 0.42 * tiledNoise(q / 2048.0, 8.0, 41.0) + 0.6 * ubo.water.z, 0.0, 0.97);
+    float fair = clamp(0.2 + 0.42 * tiledNoise(q / 2048.0, 8.0, 41.0) + 0.6 * ubo.water.z, 0.0, 0.97);
+    return mix(fair, 1.25, smoothstep(0.0, 0.25, ubo.water.z));
 }
 
 // How far into a cloud a point of the pattern is: below 0 in the clear sky, 0 at a cloud's edge, more inside (where it is
