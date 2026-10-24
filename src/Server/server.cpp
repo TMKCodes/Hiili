@@ -2778,6 +2778,10 @@ namespace {
     void Server::handleChickenStrike(Player& player, const Net::AttackRequestMessage& request) {
         // Attacking anything ends a sanctuary potion.
         endPotion(player, Herblore::SanctuaryPotion);
+        // Only a weapon or a tool in hand strikes an animal, not the fist.
+        if (ownedWeapon(player.inventory, request.weapon) == static_cast<uint8_t>(Net::Weapon::Fist)) {
+            return;
+        }
         Tomulo::Chickens::Chicken* chicken = flock.find(request.target);
         Tomulo::GameObject* self = scene.findById(player.id);
         if (const Net::ChickenEntry* remote = chicken == nullptr && self != nullptr ? remoteAnimal(request.target) : nullptr) {

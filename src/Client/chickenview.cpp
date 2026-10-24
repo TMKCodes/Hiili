@@ -1058,14 +1058,14 @@ namespace Tomulo {
                 }
                 continue;
             }
-            // A blow: on the ray's line (a body at least MeleeMinRadius wide), in the cone, or close by at the feet a little
-            // to the side; not behind a wall. The nearest to the player wins.
+            // A blow: on the ray's line (a body at least MeleeMinRadius wide), in the cone when close, or close by at the feet
+            // a little to the side; not behind a wall. The nearest to the player wins.
             if (along >= blockedAt + 0.5f) {
                 continue;
             }
             const float length = glm::length(center);
             const bool onLine = along > 0.0f && glm::length(direction * along - center) <= std::max(look.aimRadius * view.size, Net::MeleeMinRadius);
-            const bool inCone = length > 1.0e-4f && glm::dot(center / length, direction) >= coneCos;
+            const bool inCone = away <= Net::MeleeConeReach + bulkOf(view.species) && length > 1.0e-4f && glm::dot(center / length, direction) >= coneCos;
             glm::vec2 toward(static_cast<float>(view.position.x - from.x), static_cast<float>(view.position.z - from.z));
             const float flatAway = glm::length(toward);
             const bool atFeet = flatAway <= Net::MeleeUnderReach && (flatAway < 0.3f || glm::dot(toward / std::max(flatAway, 1.0e-4f), flat) >= underCos);

@@ -4006,8 +4006,9 @@ namespace Tomulo {
         const float strikeReach = Net::weaponReach(weapon);
         uint32_t strikeTarget = (weapon != 255 && aiming && net != nullptr && !overHotbar)
             ? playerUnderRay(origin, direction, hasHit ? hit.distance : 1.0e9f, strikeReach) : 0;
-        if (strikeTarget == 0 && weapon != 255 && aiming && net != nullptr && !overHotbar && chickenView != nullptr) {
-            // No player there: a chicken, maybe. Aimed right at a placed object or a tree trunk (a fence to chop, a wall, a
+        if (strikeTarget == 0 && weapon != 255 && item.kind != Tomulo::Items::Kind::Hand && aiming && net != nullptr && !overHotbar && chickenView != nullptr) {
+            // No player there: a chicken, maybe, only with a weapon or a tool in hand (the empty hand picks up by an animal
+            // without striking it). Aimed right at a placed object or a tree trunk (a fence to chop, a wall, a
             // tree), only an animal on the crosshair in front of it is struck: the forgiving aim (one beside the line, or at
             // the feet) would take the animal by the fence instead, and the fence would never be hit.
             float objectAt = hasHit && !hit.terrain && hit.sceneId != 0 ? hit.distance : -1.0f;
