@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+Network protocol 164: clients and servers of 0.36.0 do not talk to this one.
+
+### Game
+- Wanderers: eight new beasts of levels 5 to 50 that live on any dry land in every biome, so every stretch of the world has fights for those levels, not only the biomes with beasts of their own (the swamp had none, the jungle, the flower meadows and the arctic one each). Giant rat (level 5, neutral, packs of 2 to 4), feral dog (10, aggressive, packs), giant spider (15, aggressive; eight jointed legs that walk), wildcat (21, aggressive, alone), Briarhog (27, neutral: a boar with a bramble-bark back grown with moss), dire wolf (33, aggressive, packs), Mossback (40, neutral: a bear under a mossy tortoise shell) and Rockjaw (48, aggressive: a badger with crocodile jaws and stone plates). Like the other beasts they live farther out of spawn the higher their level (a level 48 one from about 1 km). Their hotspots cover nearly all the land, about three kinds at any spot.
+- Many more animals and monsters: every player (players within 60 m of each other count as one) now gets a new one every 0.75 s while some kind is short around them; before, the whole server got one every 1.5 s, shared by all its players, and most of those turns went to ducks, frogs and sea animals that found no water. The cap of 120 animals on the whole server is gone. A kind that finds no spot is not tried there again for 6 s, and up to four kinds are tried each turn.
+- Beasts come first: a beast kind that is short near a player comes before the chickens, cows and pigs. Beast hotspots are wider, so more kinds share each spot, and about twice as many beasts are about: up to 30 within 90 m of a player (was 14), each kind up to twice its herd.
+- Packs that fight come spread out: the members of a wolf pack or of a beast herd that is not skittish come 10 to 18 m apart (more for big ones; before 2 to 5 m, in a clump that all went for a player at once), and hitting one brings in only those of its kind within 12 m (was 25 m; a dungeon raid's pack still all of its room). Skittish herds, sheep and horses still come close together.
+- The forest beasts (wild turkey, red fox, roe deer, hedgehog, porcupine, Thornlop, badger, raccoon, wild boar, red stag, brown bear) also live in any thick wood, not only in the rare forest hotspots: there were none within 1.5 km of spawn, so they never came there.
+- Land animals come on ground up to 400 m high: above 90 m (a fifth of the land) none ever came, the horses' hotspot west of spawn included.
+- Chickens and sheep come no more often than before (only one try in 10 for a chicken, one in 12 for sheep).
+- The server no longer stalls a tick every 0.75 s bringing in new animals: the players' turns are spread over the ticks, and a frog's or crocodile's search for a shore no longer goes down through the rock under a hill.
+
 ## 0.36.0 (24.10.2026)
 
 Network protocol 163: clients and servers of 0.35.0 do not talk to this one. A server of 0.36.0 copies the world it loads to <file>.before-protocol-163 once before saving over it.

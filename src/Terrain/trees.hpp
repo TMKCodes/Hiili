@@ -73,6 +73,8 @@ namespace Tomulo {
             // build area around the spawn point (75 m), on steep slopes, on bare rock or above the tree line.
             // Trees whose trunk stands in the rectangle [min, max) (world millimeters).
             std::vector<Tree> inRect(const Field& field, int32_t minXMm, int32_t minZMm, int32_t maxXMm, int32_t maxZMm);
+            // How thick the woods are at a point (world millimeters): the chance, per mille, that a cell there has a tree.
+            int32_t woodsChance(uint32_t seed, int32_t xMm, int32_t zMm);
             // Trees whose trunk is within radius meters of a point.
             std::vector<Tree> around(const Field& field, double x, double z, float radius);
             // A tree stands as long as the ground under its trunk is still there. Cut it away (dig,

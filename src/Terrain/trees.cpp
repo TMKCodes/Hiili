@@ -161,25 +161,31 @@ namespace Tomulo {
                     tree.variant = h ^ (h2 * 2654435761u);
                     return true;
                 }
+            }
+
+            int32_t woodsChance(uint32_t seed, int32_t xMm, int32_t zMm) {
+                // Forests: 3 % of the cells where the forest noise is low, up to 83 % where it is high.
+                int32_t density = noiseMm(xMm, zMm, 150000, seed + 909);
+                int32_t chance = 30 + std::max(0, density - 400) * 4 / 3;
+                if ((seed & HotspotSeedBit) != 0) {
+                    // Hotspot generator: no bare stretches. A quarter of the cells have a tree even where the forest
+                    // noise is low, up to 88 % where it is high. (Older worlds keep the old numbers: a new tree
+                    // could stand in something built.)
+                    chance = 250 + std::max(0, density - 350) * 63 / 65;
+                }
+                // Forest hotspots are thick woods (up to 90 %).
+                chance = std::max(chance, forestHotspot(xMm, zMm, seed) * 950 / 1024);
+                // The biomes thin or thicken the woods (hotspot generator only: elsewhere all is temperate).
+                return biomeChance(chance, biomeWeights(xMm, zMm, seed));
+            }
+
+            namespace {
                 bool candidate(const Field& field, int32_t ix, int32_t iz, Tree& tree) {
                     const uint32_t seed = field.getSeed();
                     uint32_t h = cellHash(ix, iz, seed ^ 0x7EE5u);
                     int32_t centerX = ix * CellMm + CellMm / 2;
                     int32_t centerZ = iz * CellMm + CellMm / 2;
-                    // Forests: 3 % of the cells where the forest noise is low, up to 83 % where it is high.
-                    int32_t density = noiseMm(centerX, centerZ, 150000, seed + 909);
-                    int32_t chance = 30 + std::max(0, density - 400) * 4 / 3;
-                    if ((seed & HotspotSeedBit) != 0) {
-                        // Hotspot generator: no bare stretches. A quarter of the cells have a tree even where the forest
-                        // noise is low, up to 88 % where it is high. (Older worlds keep the old numbers: a new tree
-                        // could stand in something built.)
-                        chance = 250 + std::max(0, density - 350) * 63 / 65;
-                    }
-                    // Forest hotspots are thick woods (up to 90 %).
-                    chance = std::max(chance, forestHotspot(centerX, centerZ, seed) * 950 / 1024);
-                    // The biomes thin or thicken the woods (hotspot generator only: elsewhere all is temperate).
-                    chance = biomeChance(chance, biomeWeights(centerX, centerZ, seed));
-                    if (static_cast<int32_t>(h % 1000u) >= chance) {
+                    if (static_cast<int32_t>(h % 1000u) >= woodsChance(seed, centerX, centerZ)) {
                         return false;
                     }
                     uint32_t h2 = cellHash(ix, iz, seed ^ 0x51DEu);

@@ -260,3 +260,50 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
           quad(L=2.8, H=1.0, W=1.0, leg=.45, legT=.25, coat=X("boss_scales"), belly=T("golden"), head=(.6, .5, .55), headTex=X("boss_scales"), snout=(.3, .25, .35, T("darkgrey")), eyes=X("boss_eye"),
                neck=.4, neckUp=.4, tail=(1.6, .3, .3, X("boss_scales"), .1), extra=[("body", (0, .6, .8), (1.2, .04, .9), X("boss_wing"), True), ("head", (-.1, .3, .2), (.08, .4, .08), X("boss_antler"), True)]),
           "drake of the vault: dragon body, antlers, golden belly, wings")
+    # The wanderers (Land::Any): levels 5 to 50 on any dry land of every biome, so each stretch of the world has fights for
+    # those levels whatever beasts of its own its biome has.
+    beast("giantrat", "giant rat", False, 5, N, "Any", (2, 4), 0.5, 5.0, "Small", basic(5),
+          quad(L=.5, H=.22, W=.22, leg=.08, legT=.06, coat=T("darkgrey"), belly=T("grey"), head=(.18, .14, .14), snout=(.08, .06, .07, T("pink")), ears=(.05, .06, .02, T("pink")),
+               tail=(.45, .04, .04, T("pink"), .0), eyes=X("chicken_eye")),
+          "dog-sized grey rat, pink ears and tail")
+    beast("feraldog", "feral dog", False, 10, A, "Any", (2, 4), 0.8, 5.8, "Howl", basic(10),
+          quad(L=.75, H=.32, W=.26, leg=.35, legT=.08, coat=T("brown"), legTex=T("darkbrown"), belly=T("cream"), head=(.24, .2, .18), snout=(.12, .09, .1, T("black")), ears=(.05, .09, .03, T("darkbrown")),
+               tail=(.3, .06, .06, T("brown"), .08), extra=[("body", (-.1, .12, .06), (.25, .1, .16), T("black"), False)]),
+          "scruffy brown dog, black saddle patch and muzzle")
+    def spider(coat, fang, mark):
+        # quad's four legs out and eight in: each a strut out from the body at the knee's height and an upright leg from
+        # it down to the ground, so all eight walk (Client/gait.hpp's many-legged wave).
+        leg, H = .22, .22
+        parts, look, _, _ = quad(L=.4, H=H, W=.32, leg=leg, legT=.05, coat=coat, head=(.18, .16, .24), headUp=-.04, snout=(.04, .06, .14, fang), eyes=BE,
+                                 extra=[("body", (-.36, .06, 0), (.4, .34, .44), coat, False), ("body", (-.4, .24, 0), (.2, .03, .2), mark, False)])
+        parts = [p for p in parts if p[4] == 0]
+        knee = leg + H / 2 + .14
+        for i, (x, out) in enumerate(((.17, .44), (.06, .5), (-.05, .5), (-.15, .44))):
+            for side in (1, -1):
+                parts.append(((x, knee, side * (.16 + out) / 2), (.05, .05, out - .16), coat, False, 0))
+                parts.append(((x, knee / 2, side * out), (.05, knee, .05), coat, False, 1 if (i + (side > 0)) % 2 else -1))
+        return parts, look, .55, round(max(knee, leg + H / 2 + .23) + .05, 2)
+    beast("giantspider", "giant spider", False, 15, A, "Any", (1, 3), 0.6, 5.5, "Small", basic(15, bones=False),
+          spider(T("black"), T("red"), T("red")),
+          "giant black spider, eight jointed legs, red fangs, round abdomen with a red mark")
+    beast("wildcat", "wildcat", False, 21, A, "Any", (1, 1), 0.6, 5.9, "Growl", basic(21),
+          quad(L=.6, H=.26, W=.22, leg=.22, legT=.07, coat=T("grey"), belly=T("cream"), head=(.18, .16, .17), snout=(.05, .06, .08, T("pink")), ears=(.04, .07, .03, T("grey")),
+               tail=(.35, .08, .08, T("darkgrey"), .05), extra=[("body", (0, .13, 0), (.5, .02, .06), T("black"), False)]),
+          "tabby grey cat, black back stripe, thick dark tail")
+    beast("briarhog", "Briarhog", True, 27, N, "Any", (2, 3), 0.55, 4.6, "Grunt", basic(27),
+          quad(L=.95, H=.5, W=.45, leg=.25, legT=.12, coat=T("darkbrown"), belly=T("brown"), head=(.32, .3, .3), snout=(.12, .12, .14, X("pig_snout")), ears=(.05, .08, .04, T("darkbrown")), hoof=T("hoof"), eyes=BE,
+               tail=(.1, .04, .04, T("darkbrown"), .05), extra=[("body", (0, .28, 0), (.8, .14, .36), T("bark"), False), ("body", (0, .38, 0), (.6, .1, .1), T("moss"), False),
+                                                         ("front", (.02, -.12, .15), (.05, .14, .04), T("ivory"), True)]),
+          "boar + bramble-bark back grown with moss, thorny tusks")
+    beast("direwolf", "dire wolf", False, 33, A, "Any", (2, 4), 0.9, 6.0, "Howl", basic(33),
+          quad(L=1.1, H=.45, W=.38, leg=.5, legT=.12, coat=T("darkgrey"), belly=T("grey"), head=(.32, .28, .26), snout=(.16, .12, .14, T("black")), ears=(.06, .12, .04, T("darkgrey")),
+               tail=(.45, .1, .1, T("darkgrey"), .05), mane=T("shaggy")),
+          "huge dark grey wolf, shaggy ruff")
+    beast("mossback", "Mossback", True, 40, N, "Any", (1, 2), 0.5, 5.2, "Low", basic(40),
+          quad(L=1.5, H=.75, W=.85, leg=.4, legT=.2, coat=T("brown"), head=(.42, .36, .38), snout=(.14, .14, .18, T("darkbrown")), ears=(.07, .07, .05, T("brown")), eyes=BE,
+               extra=[("body", (-.05, .38, 0), (1.4, .3, .95), T("bark"), False), ("body", (-.05, .56, 0), (1.1, .12, .75), T("moss"), False)]),
+          "brown bear + domed tortoise shell grown over with moss")
+    beast("rockjaw", "Rockjaw", True, 48, A, "Any", (1, 2), 0.5, 5.6, "Growl", basic(48),
+          quad(L=1.2, H=.45, W=.6, leg=.25, legT=.14, coat=T("grey"), legTex=T("black"), belly=T("black"), head=(.34, .26, .3), headTex=X("croc_skin"), snout=(.35, .12, .22, X("croc_skin")), eyes=BE,
+               tail=(.35, .12, .18, T("grey"), 0), extra=[("body", (-.1, .26, 0), (1.0, .1, .5), T("darkgrey"), False), ("front", (.1, -.08, .08), (.3, .04, .03), T("ivory"), True)]),
+          "badger + crocodile jaws + stone plates on its back")

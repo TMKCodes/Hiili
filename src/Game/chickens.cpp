@@ -38,6 +38,9 @@ namespace Tomulo {
                 const float c = cellValue(cx, cz + 1, seed, salt), d = cellValue(cx + 1, cz + 1, seed, salt);
                 return (a + (b - a) * tx) + ((c + (d - c) * tx) - (a + (b - a) * tx)) * tz;
             }
+            // The beasts' hotspots are wider than their table's thresholds (Beast::threshold) by this: with those alone a
+            // player out of spawn found one or two kinds to fight, and long stretches with none.
+            constexpr float BeastHotspotWiden = 0.08f;
             bool hotspotSpecies(uint8_t species) {
                 return species == Net::Species::Sheep || species == Net::Species::Wolf || species == Net::Species::Horse || species == Net::Species::Unicorn
                        || Tomulo::Beasts::of(species) != nullptr;
@@ -58,7 +61,7 @@ namespace Tomulo {
                             return false;
                         }
                         cell = beast->cell;
-                        threshold = beast->threshold;
+                        threshold = beast->threshold - BeastHotspotWiden;
                         return true;
                     }
                 }
@@ -685,7 +688,7 @@ namespace Tomulo {
                     return 0;
                 }
                 // (At least one anywhere in it: a lone one's hotspot edge rounded to none, so /tp found none come.)
-                return std::max<size_t>(1, static_cast<size_t>(std::lround(static_cast<float>(beast->wanted) * here)));
+                return std::max<size_t>(1, static_cast<size_t>(std::lround(static_cast<float>(beast->wanted * BeastsWantedFactor) * here)));
             }
             switch (species) {
                 case Net::Species::Chicken: return WantedChickens;
@@ -727,15 +730,19 @@ namespace Tomulo {
             const uint32_t seed = terrain.getSeed();
             const int32_t xMm = static_cast<int32_t>(x * 1000.0f), zMm = static_cast<int32_t>(z * 1000.0f);
             const float lake = terrain.lakeLevel();
-            // Strictly in its home biomes (Beast::biomes, by the biome that weighs most here); a cave beast's set is every biome.
+            // Strictly in its home biomes (Beast::biomes, by the biome that weighs most here); a cave beast's and a wanderer's
+            // (Land::Any) set is every biome.
             const Tomulo::Terrain::BiomeWeights biome = Tomulo::Terrain::biomeWeights(xMm, zMm, seed);
             if (((beast.biomes >> biome.main) & 1u) == 0) {
                 return false;
             }
             const uint8_t main = biome.main;
-            // A forest hotspot (anywhere), or the jungle's and the autumn forest's woods (for the forest beasts).
+            // A forest hotspot (anywhere), or the jungle's and the autumn forest's woods (for the forest beasts), or woods thick
+            // enough (WoodsChance) anywhere else: the forest hotspots are few and far, and none is near spawn, so the low
+            // forest beasts never came there.
             const bool grove = Tomulo::Terrain::forestHotspot(xMm, zMm, seed) > 350;
-            const bool wood = grove || main == Tomulo::Terrain::BiomeJungle || main == Tomulo::Terrain::BiomeAutumnForest;
+            const bool wood = grove || main == Tomulo::Terrain::BiomeJungle || main == Tomulo::Terrain::BiomeAutumnForest
+                              || (beast.land == Land::Forest && Tomulo::Terrain::Trees::woodsChance(seed, xMm, zMm) >= WoodsChance);
             // Within its biomes, the lie of the land it wants.
             switch (beast.land) {
                 case Land::Grass: return !grove && ground > lake + 0.5f && ground < 60.0f;
@@ -746,6 +753,8 @@ namespace Tomulo {
                 case Land::Lowland: return ground > lake - 0.5f && ground < lake + 5.0f;
                 case Land::Cave: return inDark(glm::dvec3(x, ground + 1.0f, z));
                 case Land::Desert: return ground > lake + 0.5f;
+                // Any dry land of any biome: the wanderers that keep every stretch of the world in fights of their levels.
+                case Land::Any: return ground > lake + 0.5f;
                 default: return false;
             }
         }
@@ -904,16 +913,35 @@ namespace Tomulo {
                     continue;
                 }
                 const int herd = beastsCrowded ? 1 : beast.herdLow + static_cast<int>(uniform(0.0f, static_cast<float>(beast.herdHigh - beast.herdLow) + 0.999f));
-                for (int member = 1, tries = 0; member < herd && tries < herd * 4; tries++) {
-                    const float around = uniform(0.0f, 6.2831853f);
-                    const float apart = uniform(2.0f + beast.radius * 2.0f, 4.0f + beast.radius * 3.0f + static_cast<float>(herd) * 0.4f);
-                    if (placeAnimal(species, x + std::cos(around) * apart, z + std::sin(around) * apart, ground)) {
-                        member++;
-                    }
+                // A pack that fights comes spread out (a player meets them one or two at a time), a skittish herd close.
+                if (beast.temper != Tomulo::Beasts::Temper::Skittish) {
+                    placeHerd(species, x, z, ground, herd, FightersApartLow + beast.radius * 2.0f, FightersApartHigh + beast.radius * 3.0f);
+                } else {
+                    placeHerd(species, x, z, ground, herd, 2.0f + beast.radius * 2.0f, 4.0f + beast.radius * 3.0f + static_cast<float>(herd) * 0.4f);
                 }
                 return true;
             }
             return false;
+        }
+
+        void Flock::placeHerd(uint8_t species, double x, double z, float ground, int herd, float nearest, float farthest) {
+            // Round the first one (at x, z), each at its own share of the circle; one whose spot does not fit tries anywhere
+            // round, though never nearer another of the herd than the first is.
+            const float turn = uniform(0.0f, 6.2831853f);
+            std::vector<glm::dvec2> placed{glm::dvec2(x, z)};
+            for (int member = 1, tries = 0; member < herd && tries < herd * 8; tries++) {
+                const float share = 6.2831853f / static_cast<float>(herd - 1);
+                const float around = tries < herd - 1 ? turn + share * static_cast<float>(member - 1) + uniform(-0.3f, 0.3f) * share : uniform(0.0f, 6.2831853f);
+                const float apart = uniform(nearest, farthest);
+                const glm::dvec2 spot(x + std::cos(around) * apart, z + std::sin(around) * apart);
+                if (std::any_of(placed.begin(), placed.end(), [&](const glm::dvec2& other) { return glm::distance(other, spot) < nearest; })) {
+                    continue;
+                }
+                if (placeAnimal(species, spot.x, spot.y, ground)) {
+                    placed.push_back(spot);
+                    member++;
+                }
+            }
         }
 
         bool Flock::placeAnimal(uint8_t species, double x, double z, float fromY) {
@@ -938,8 +966,7 @@ namespace Tomulo {
             // (A cave beast's from just over its floor: the rock over it would be found as the ground.)
             const Tomulo::Beasts::Beast* placed = Tomulo::Beasts::of(species);
             ground = terrain.groundHeight(x, z, fromY + (placed != nullptr && placed->land == Tomulo::Beasts::Land::Cave ? 1.5f : 4.0f));
-            // (The beasts of the heights go higher.)
-            if (ground < -1.0f || ground > (Tomulo::Beasts::of(species) != nullptr ? 400.0f : 90.0f) || std::fabs(ground - fromY) > 4.0f) {
+            if (ground < -1.0f || ground > HighestGround || std::fabs(ground - fromY) > 4.0f) {
                 return false;
             }
             // Gentle ground, dry, and no trunk right there (a big animal needs more room).
@@ -1231,7 +1258,8 @@ namespace Tomulo {
             }
             if (hotspotSpecies(species)) {
                 // A herd (a pack) comes together, at a spot in the species' hotspot out of sight of the player.
-                if (species == Net::Species::Unicorn && static_cast<int>(uniform(0.0f, static_cast<float>(UnicornOdds))) != 0) {
+                if ((species == Net::Species::Unicorn && static_cast<int>(uniform(0.0f, static_cast<float>(UnicornOdds))) != 0)
+                    || (species == Net::Species::Sheep && static_cast<int>(uniform(0.0f, static_cast<float>(SheepOdds))) != 0)) {
                     return false;
                 }
                 const uint32_t seed = terrain.getSeed();
@@ -1250,12 +1278,11 @@ namespace Tomulo {
                     const int herd = species == Net::Species::Sheep ? static_cast<int>(uniform(2.0f, 4.99f))
                                      : species == Net::Species::Wolf || species == Net::Species::Horse ? static_cast<int>(uniform(1.0f, 3.99f))
                                                                                                          : 1;
-                    for (int member = 1, tries = 0; member < herd && tries < herd * 4; tries++) {
-                        const float around = uniform(0.0f, 6.2831853f);
-                        const float apart = uniform(2.5f, 6.0f);
-                        if (placeAnimal(species, x + std::cos(around) * apart, z + std::sin(around) * apart, ground)) {
-                            member++;
-                        }
+                    // (A wolf pack spread out as the beasts' that fight.)
+                    if (species == Net::Species::Wolf) {
+                        placeHerd(species, x, z, ground, herd, FightersApartLow, FightersApartHigh);
+                    } else {
+                        placeHerd(species, x, z, ground, herd, 2.5f, 6.0f);
                     }
                     return true;
                 }
@@ -1324,7 +1351,9 @@ namespace Tomulo {
                             continue;
                         }
                     } else {
-                        const float ground = terrain.groundHeight(x, z, lake + 5.0f);
+                        // (Looked for from over the player as well: from by the lake's level under a hill it went down through
+                        // all the rock, some ms a try.)
+                        const float ground = terrain.groundHeight(x, z, std::max(lake + 5.0f, static_cast<float>(player.y) + 30.0f));
                         if (ground < lake - 0.2f || ground > lake + 0.35f || !(crocodile ? crocodileSpot(x, z, ground, height) : frogSpot(x, z, ground, height))) {
                             continue;
                         }
@@ -1354,6 +1383,9 @@ namespace Tomulo {
                 }
                 return false;
             }
+            if (species == Net::Species::Chicken && static_cast<int>(uniform(0.0f, static_cast<float>(ChickenOdds))) != 0) {
+                return false;
+            }
             for (int attempt = 0; attempt < 12; attempt++) {
                 const float angle = uniform(0.0f, 6.2831853f);
                 const float distance = uniform(22.0f, 65.0f);
@@ -1363,7 +1395,7 @@ namespace Tomulo {
                     continue;
                 }
                 const float ground = terrain.groundHeight(x, z, player.y + 40.0f);
-                if (ground < -1.0f || ground > 90.0f || std::fabs(ground - player.y) > 25.0f) {
+                if (ground < -1.0f || ground > HighestGround || std::fabs(ground - player.y) > 25.0f) {
                     continue;
                 }
                 // Gentle ground, dry, and no trunk right there (a cow is bigger: more room).
@@ -2025,64 +2057,129 @@ namespace Tomulo {
                 visitLairs(players);
             }
             // New ones near players that have few around, one at a time (so they do not pop up in a bunch). Players close
-            // together (ShareRadius) count as one place, which gets one turn: a crowd does not bring more animals than one
-            // player there. The places take turns at being first, so each gets its animals in time.
-            spawnClock += deltaTime;
+            // together (ShareRadius) count as one place: a crowd does not bring more animals than one player there. Every
+            // place gets one each SpawnSeconds (one for the whole server, shared by its players, was far too few). The places
+            // take their turns a share of them each tick, so their tries are spread over the ticks (all of them in one tick
+            // stalled it, a few ms each).
             spawnTime += deltaTime;
-            // (Every 1.5 s; a beast of a hotspot none of which is about, every 0.75 s.)
-            // (The tagged ones are not counted: a pen full of them keeps the wild ones coming.)
-            const size_t wild = static_cast<size_t>(std::count_if(chickens.begin(), chickens.end(), [](const Chicken& chicken) { return !tagged(chicken); }));
-            if (spawnClock < 0.75f || wild >= MaxChickens) {
-                return;
-            }
+            // (By squares, so many players do not each go through all the others and every animal.)
+            auto squareOf = [](const glm::dvec3& at, float size) {
+                return std::make_pair(static_cast<int64_t>(std::floor(at.x / size)), static_cast<int64_t>(std::floor(at.z / size)));
+            };
             std::vector<const Target*> places;
+            std::unordered_map<int64_t, std::vector<const Target*>> placeSquares;
             for (const Target& player : players) {
                 if (player.remote) {
                     continue;
                 }
-                const bool shared = std::any_of(places.begin(), places.end(), [&](const Target* place) {
-                    return glm::distance(glm::dvec2(player.position.x, player.position.z), glm::dvec2(place->position.x, place->position.z)) < ShareRadius;
-                });
+                const auto [px, pz] = squareOf(player.position, ShareRadius);
+                bool shared = false;
+                for (int64_t dz = -1; dz <= 1 && !shared; dz++) {
+                    for (int64_t dx = -1; dx <= 1 && !shared; dx++) {
+                        auto square = placeSquares.find(squareKey(px + dx, pz + dz));
+                        shared = square != placeSquares.end() && std::any_of(square->second.begin(), square->second.end(), [&](const Target* place) {
+                            return glm::distance(glm::dvec2(player.position.x, player.position.z), glm::dvec2(place->position.x, place->position.z)) < ShareRadius;
+                        });
+                    }
+                }
                 if (!shared) {
                     places.push_back(&player);
+                    placeSquares[squareKey(px, pz)].push_back(&player);
                 }
             }
-            for (size_t turn = 0; turn < places.size(); turn++) {
-                const size_t index = (spawnTurn + turn) % places.size();
-                const Target& player = *places[index];
-                size_t near[Net::Species::Count] = {};
-                auto count = [&](const Chicken& chicken) {
-                    if (!chicken.dead && !tagged(chicken) && chicken.species < Net::Species::Count
-                        && glm::distance(glm::dvec2(player.position.x, player.position.z), glm::dvec2(chicken.position.x, chicken.position.z)) < NearRadius) {
-                        near[chicken.species]++;
+            if (places.empty()) {
+                spawnFailed.clear();
+                return;
+            }
+            spawnShare += static_cast<float>(places.size()) * deltaTime / SpawnSeconds;
+            const size_t visits = std::min(places.size(), static_cast<size_t>(spawnShare));
+            if (visits == 0) {
+                return;
+            }
+            spawnShare -= static_cast<float>(visits);
+            const size_t from = spawnTurn % places.size();
+            spawnTurn = from + visits;
+            if (spawnTurn >= places.size()) {
+                // Round them all: the places that are gone forget what failed there.
+                spawnTurn -= places.size();
+                std::unordered_map<uint32_t, std::array<float, 256>> kept;
+                for (const Target* place : places) {
+                    auto failed = spawnFailed.find(place->id);
+                    if (failed != spawnFailed.end()) {
+                        kept.emplace(place->id, failed->second);
                     }
-                };
-                std::for_each(chickens.begin(), chickens.end(), count);
-                if (others != nullptr) {
-                    std::for_each(others->begin(), others->end(), count);
+                }
+                spawnFailed.swap(kept);
+            }
+            // The animals that count (alive and wild: a pen full of tagged ones keeps the wild ones coming), this flock's by
+            // their index and the other servers' over OthersFrom.
+            std::unordered_map<int64_t, std::vector<size_t>> animalSquares;
+            constexpr size_t OthersFrom = static_cast<size_t>(1) << 31;
+            auto addAnimal = [&](const Chicken& chicken, size_t index) {
+                if (!chicken.dead && !tagged(chicken) && chicken.species < Net::Species::Count) {
+                    const auto [ax, az] = squareOf(chicken.position, NearRadius);
+                    animalSquares[squareKey(ax, az)].push_back(index);
+                }
+            };
+            for (size_t i = 0; i < chickens.size(); i++) {
+                addAnimal(chickens[i], i);
+            }
+            if (others != nullptr) {
+                for (size_t i = 0; i < others->size(); i++) {
+                    addAnimal((*others)[i], OthersFrom + i);
+                }
+            }
+            for (size_t visit = 0; visit < visits; visit++) {
+                const Target& player = *places[(from + visit) % places.size()];
+                // When each kind last found no spot here (new ones as long past: spawnTime starts past SpawnRetrySeconds).
+                std::array<float, 256>& failed = spawnFailed.try_emplace(player.id).first->second;
+                size_t near[Net::Species::Count] = {};
+                const auto [px, pz] = squareOf(player.position, NearRadius);
+                for (int64_t dz = -1; dz <= 1; dz++) {
+                    for (int64_t dx = -1; dx <= 1; dx++) {
+                        auto square = animalSquares.find(squareKey(px + dx, pz + dz));
+                        if (square == animalSquares.end()) {
+                            continue;
+                        }
+                        for (size_t index : square->second) {
+                            const Chicken& chicken = index >= OthersFrom ? (*others)[index - OthersFrom] : chickens[index];
+                            if (glm::distance(glm::dvec2(player.position.x, player.position.z), glm::dvec2(chicken.position.x, chicken.position.z)) < NearRadius) {
+                                near[chicken.species]++;
+                            }
+                        }
+                    }
                 }
                 // (The beasts together are only so many near one place.)
                 size_t beastsNear = 0;
                 for (int species = Tomulo::Beasts::FirstSpecies; species < Net::Species::Count; species++) {
                     beastsNear += near[species];
                 }
-                // One of the kinds that are short here, picked at random (ducks and frogs only come where there is water,
-                // so a try for one of them may find no place; the others still get their turns). The animals of the
-                // hotspots are wanted only in theirs, and by the time of day (wantedNear).
-                // A beast whose hotspot this is and none of which are about comes first, most times (else a rare one
-                // waited behind the common animals); there is room kept for it over MaxBeastsNear.
+                // One of the kinds that are short here, picked at random. The animals of the hotspots are wanted only in
+                // theirs, and by the time of day (wantedNear). A kind that finds no spot makes way for another, up to
+                // SpawnTries of them (ducks, frogs and the sea animals are wanted anywhere but only come at water: they
+                // used up most turns away from it).
+                // A beast whose hotspot this is and that is short here comes first (the players' fights and their levels are
+                // the beasts': they waited behind the chickens, cows and pigs); there is room kept over MaxBeastsNear for a
+                // kind none of which is about. A kind that found no spot here lately is not tried again for a while (else
+                // the water animals away from water, a herd with no room, kept taking the turns).
+                // (Only the beasts of the biome here, far enough out of spawn, are asked: most are of other biomes.)
+                const uint8_t biome = Tomulo::Terrain::biomeWeights(static_cast<int32_t>(player.position.x * 1000.0), static_cast<int32_t>(player.position.z * 1000.0), terrain.getSeed()).main;
+                const float fromSpawn = static_cast<float>(std::sqrt(player.position.x * player.position.x + player.position.z * player.position.z));
                 uint8_t missing[Net::Species::Count];
                 int kinds = 0;
                 int first = -1;
                 float firstStrength = 0.0f;
                 for (uint8_t species = 0; species < Net::Species::Count; species++) {
-                    const bool beast = Tomulo::Beasts::of(species) != nullptr;
+                    const Tomulo::Beasts::Beast* kind = Tomulo::Beasts::of(species);
+                    const bool beast = kind != nullptr;
                     const bool none = near[species] == 0;
-                    if (species != Net::Species::Krikkenkakkelkookel && (!beast || beastsNear < MaxBeastsNear || (none && beastsNear < MaxBeastsNear + BeastsReserved))
-                        && near[species] < wantedNear(species, player.position)) {
-                        // (One of them at random, so where hotspots overlap each kind gets in; not one whose herd found no spot
-                        // here lately: it would keep the others out.)
-                        if (beast && none && spawnTime - beastFailed[species] > BeastRetrySeconds) {
+                    if (species == Net::Species::Krikkenkakkelkookel || spawnTime - failed[species] <= SpawnRetrySeconds
+                        || (beast && (((kind->biomes >> biome) & 1u) == 0 || fromSpawn < Tomulo::Beasts::nearestFromSpawn(kind->level)))) {
+                        continue;
+                    }
+                    if ((!beast || beastsNear < MaxBeastsNear || (none && beastsNear < MaxBeastsNear + BeastsReserved)) && near[species] < wantedNear(species, player.position)) {
+                        // (One of them at random, so where hotspots overlap each kind gets in.)
+                        if (beast) {
                             firstStrength += 1.0f;
                             if (uniform(0.0f, firstStrength) < 1.0f) {
                                 first = species;
@@ -2091,17 +2188,24 @@ namespace Tomulo {
                         missing[kinds++] = species;
                     }
                 }
-                if (kinds > 0 && (first >= 0 || spawnClock >= 1.5f)) {
-                    spawnClock = 0.0f;
-                    spawnTurn = index + 1;
+                // (Over MaxBeastsNear, one alone comes: where many hotspots overlap each kind gets its place.)
+                beastsCrowded = beastsNear >= MaxBeastsNear;
+                for (int tries = 0; tries < SpawnTries && kinds > 0; tries++) {
                     const bool beastFirst = first >= 0;
-                    const uint8_t chosen = beastFirst ? static_cast<uint8_t>(first) : missing[static_cast<int>(uniform(0.0f, static_cast<float>(kinds) - 0.001f))];
-                    // (Over MaxBeastsNear, one alone comes: where many hotspots overlap each kind gets its place.)
-                    beastsCrowded = beastsNear >= MaxBeastsNear;
-                    if (!spawnNear(player.position, chosen)) {
-                        beastFailed[chosen] = spawnTime;
+                    const int pick = beastFirst ? static_cast<int>(std::find(missing, missing + kinds, static_cast<uint8_t>(first)) - missing)
+                                                : static_cast<int>(uniform(0.0f, static_cast<float>(kinds) - 0.001f));
+                    const uint8_t chosen = missing[pick];
+                    first = -1;
+                    const size_t before = chickens.size();
+                    if (spawnNear(player.position, chosen)) {
+                        // (Counted for the places after this one.)
+                        for (size_t i = before; i < chickens.size(); i++) {
+                            addAnimal(chickens[i], i);
+                        }
+                        break;
                     }
-                    return;
+                    failed[chosen] = spawnTime;
+                    missing[pick] = missing[--kinds];
                 }
             }
         }
@@ -2765,10 +2869,10 @@ namespace Tomulo {
                 chicken.rage = RageSeconds;
                 chicken.backOff = 0.0f;
                 if (chicken.species == Net::Species::Wolf || Tomulo::Beasts::of(chicken.species) != nullptr) {
-                    // And its pack (its herd) with it.
+                    // And those of its pack (its herd) close by with it.
                     for (Chicken& other : chickens) {
                         if (other.species == chicken.species && !other.dead && other.rage <= 0.0f && !tagged(other) && (chicken.raid == 0 || (other.raid == chicken.raid && other.home == chicken.home && other.homeFloor == chicken.homeFloor))
-                            && glm::distance(glm::dvec2(other.position.x, other.position.z), glm::dvec2(chicken.position.x, chicken.position.z)) < PackDistance) {
+                            && glm::distance(glm::dvec2(other.position.x, other.position.z), glm::dvec2(chicken.position.x, chicken.position.z)) < (chicken.raid != 0 ? PackDistance : JoinDistance)) {
                             other.target = by.id;
                             other.rage = RageSeconds;
                             other.backOff = 0.0f;

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <random>
@@ -373,15 +374,37 @@ namespace Tomulo {
                 static constexpr float HorseFleeSpeed = 7.0f;
                 static constexpr float UnicornFleeSpeed = 9.0f;
                 // A wolf bites this close, then waits this long; at night it hunts a player this close (one not in a safe
-                // parcel). The wolves this close to one that is hit join the fight.
+                // parcel). The wolves and beasts this close to one of their kind that is hit join the fight (a raid's beasts
+                // within PackDistance, their room's), and a skittish beast's herd within PackDistance bolts with it.
                 static constexpr float BiteReach = 1.5f;
                 static constexpr float BitePause = 1.3f;
                 static constexpr float HuntDistance = 16.0f;
                 static constexpr float PackDistance = 25.0f;
-                static constexpr size_t MaxChickens = 120;
+                static constexpr float JoinDistance = 12.0f;
+                // How far apart (meters, from the first one, more for a big one) the packs that fight come: the wolves and
+                // the beasts that are not skittish. Close together they all went for a player at once.
+                static constexpr float FightersApartLow = 10.0f;
+                static constexpr float FightersApartHigh = 18.0f;
+                // Each place with players gets a new animal this often (when some kind is short there), trying this many
+                // kinds before it gives up till the next time.
+                static constexpr float SpawnSeconds = 0.75f;
+                static constexpr int SpawnTries = 4;
+                // Only one try in this many for a chicken, a sheep, brings any (they would fill the turns the beasts
+                // get: a player on the move saw several times as many as before SpawnSeconds was each place's).
+                static constexpr int ChickenOdds = 10;
+                static constexpr int SheepOdds = 12;
+                // The forest beasts live where the woods are this thick too (Trees::woodsChance, per mille), not only in
+                // the forest hotspots.
+                static constexpr int32_t WoodsChance = 550;
+                // The highest ground a land animal comes to (the hills of the world's land reach over 100 m: a limit of 90 m
+                // kept a fifth of it empty).
+                static constexpr float HighestGround = 400.0f;
                 // The beasts (Game/beasts.hpp): at most this many of them near one place, and one farther than BeastSleepRadius from
                 // every player (and neither fighting nor fleeing) sleeps: it is not moved until someone comes near again.
-                static constexpr size_t MaxBeastsNear = 14;
+                // (14 left a player walking out to level with a dozen spread over the 90 m round him.) Each kind may be
+                // BeastsWantedFactor times its herd near a player in the middle of its hotspot.
+                static constexpr size_t MaxBeastsNear = 30;
+                static constexpr size_t BeastsWantedFactor = 2;
                 // Over it, room for the first herd of a kind none of which is about (the one of the hotspot a player came to).
                 static constexpr size_t BeastsReserved = 12;
                 static constexpr float BeastSleepRadius = 64.0f;
@@ -572,6 +595,8 @@ namespace Tomulo {
                 uint32_t newId();
                 // Puts one animal of a species down at x, z (a spot spawnNear found), true if it fits there.
                 bool placeAnimal(uint8_t species, double x, double z, float fromY);
+                // The rest of a herd of herd round the first one (at x, z, on ground), from nearest to farthest meters from it.
+                void placeHerd(uint8_t species, double x, double z, float ground, int herd, float nearest, float farthest);
                 // Whether one fits there (placeAnimal's checks: its ground near fromY, gentle, dry, no trunk, no camp light
                 // for a hunter), and its ground; and puts one that fits in the flock.
                 bool fits(uint8_t species, double x, double z, float fromY, float& ground) const;
@@ -592,15 +617,16 @@ namespace Tomulo {
                 std::vector<Chicken> chickens;
                 std::mt19937 random{std::random_device{}()};
                 uint32_t nextId = 0;
-                float spawnClock = 0.0f;
-                // Seconds of spawning, and when each kind last found no spot (a beast is not first in line again for a while).
-                static constexpr float BeastRetrySeconds = 6.0f;
-                // (Starting past BeastRetrySeconds: none failed yet.)
+                // Seconds of spawning; how many places' turns are due (update takes them a share each tick) and whose turn is
+                // next; and per place (by the id of the player it is) when each kind last found no spot there: it is not
+                // tried there again for SpawnRetrySeconds.
+                static constexpr float SpawnRetrySeconds = 6.0f;
+                // (Starting past SpawnRetrySeconds: none failed yet.)
                 float spawnTime = 100.0f;
-                bool beastsCrowded = false;
-                float beastFailed[256] = {};
-                // Which of the places with players (update's spawn turns) is first in line for the next new animal.
+                float spawnShare = 0.0f;
                 size_t spawnTurn = 0;
+                std::unordered_map<uint32_t, std::array<float, 256>> spawnFailed;
+                bool beastsCrowded = false;
                 float uniform(float low, float high);
                 bool spawnNear(const glm::dvec3& player, uint8_t species);
                 // Ground an animal can stand on at x, z (reached from height y): false for water, a cliff and so on.

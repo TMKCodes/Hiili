@@ -265,7 +265,7 @@ beasts_more.add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL)
 BIOME_BITS = dict(Temperate=0, Savanna=1, Swamp=2, Badlands=3, Autumn=4, Tundra=5, Jungle=6, Meadow=7, Ash=8, Desert=9, Arctic=10)
 LAND_BIOMES = dict(Grass=("Temperate", "Meadow"), Forest=("Temperate", "Autumn"), Snow=("Arctic", "Tundra"), Hot=("Savanna", "Badlands", "Desert"),
                    Desert=("Desert",), Lowland=("Swamp", "Temperate"), Mountain=("Temperate", "Tundra", "Badlands"), Cave=tuple(BIOME_BITS),
-                   Dungeon=tuple(BIOME_BITS))
+                   Dungeon=tuple(BIOME_BITS), Any=tuple(BIOME_BITS))
 BEAST_BIOMES = {
     # the savanna and the badlands
     "emu": ("Savanna", "Meadow"), "kangaroo": ("Savanna", "Meadow"), "cheetah": ("Savanna",), "lion": ("Savanna",), "elephant": ("Savanna",),
@@ -303,6 +303,10 @@ def stats(b):
     pause = 1.2 + radius * 0.35
     hi = b["herd"][1]
     thr = (0.55 if lvl < 30 else 0.6 if lvl < 100 else 0.66 if lvl < 200 else 0.72 if lvl <= 300 else 0.74) + (0.04 if chim else 0.0)
+    if b["land"] == "Any":
+        # The wanderers' hotspots are wide (most of the land has some of them): they are the fights of levels 5 to 50
+        # everywhere, whatever beasts of its own a biome has.
+        thr = 0.64
     cell = 380.0 if hi > 2 else 450.0
     return dict(health=round(health, 2), damage=round(damage, 3), sense=round(sense, 1), reach=round(reach, 2), pause=round(pause, 2), thr=round(thr, 2), cell=cell, wanted=max(1, hi), radius=radius, height=height)
 
@@ -365,8 +369,8 @@ namespace Tomulo {
             constexpr uint8_t Aggressive = 2;
         }
         // Where its hotspots are (Flock::beastGround): open grassland, the forest hotspots, the heights (30 m up), the snow,
-        // hot dry open ground, the lowland basins by the water, the dark of the caves, or the desert of the far south
-        // (Terrain::BiomeDesert, the southernmost tenth of the world).
+        // hot dry open ground, the lowland basins by the water, the dark of the caves, the desert of the far south
+        // (Terrain::BiomeDesert, the southernmost tenth of the world), or any dry land of any biome (the wanderers).
         namespace Land {
             constexpr uint8_t Grass = 0;
             constexpr uint8_t Forest = 1;
@@ -378,6 +382,7 @@ namespace Tomulo {
             constexpr uint8_t Desert = 7;
             // Only in the dungeons' raids (Game/boss.cpp, Flock::spawnRaid): never out in the land.
             constexpr uint8_t Dungeon = 8;
+            constexpr uint8_t Any = 9;
         }
         // Its voice (the client's sounds): a bird's, a bleat, a grunt, a low moo and bellow, a growl and roar, a neigh,
         // a howl, a small one's squeak.

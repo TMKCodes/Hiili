@@ -19,8 +19,8 @@ namespace Tomulo {
             constexpr uint8_t Aggressive = 2;
         }
         // Where its hotspots are (Flock::beastGround): open grassland, the forest hotspots, the heights (30 m up), the snow,
-        // hot dry open ground, the lowland basins by the water, the dark of the caves, or the desert of the far south
-        // (Terrain::BiomeDesert, the southernmost tenth of the world).
+        // hot dry open ground, the lowland basins by the water, the dark of the caves, the desert of the far south
+        // (Terrain::BiomeDesert, the southernmost tenth of the world), or any dry land of any biome (the wanderers).
         namespace Land {
             constexpr uint8_t Grass = 0;
             constexpr uint8_t Forest = 1;
@@ -32,6 +32,7 @@ namespace Tomulo {
             constexpr uint8_t Desert = 7;
             // Only in the dungeons' raids (Game/boss.cpp, Flock::spawnRaid): never out in the land.
             constexpr uint8_t Dungeon = 8;
+            constexpr uint8_t Any = 9;
         }
         // Its voice (the client's sounds): a bird's, a bleat, a grunt, a low moo and bellow, a growl and roar, a neigh,
         // a howl, a small one's squeak.
@@ -321,6 +322,22 @@ namespace Tomulo {
             {"Torchmaw", true, 540, 32.37f, 0.26f, 1.1f, 1.51f, 0.55f, 5.8f, Temper::Aggressive, 22.0f, 1.98f, 1.58f, 1, 1, Land::Dungeon, 450.0f, 0.78f, 1, Voice::Growl, {{54, 6, 7, 100}, {3, 5, 6, 100}, {53, 1, 4, 100}, {285, 1, 1, 4}, {209, 1, 1, 5}, {112, 1, 2, 30}}, 0x7ff},
             // drake of the vault: dragon body, antlers, golden belly, wings (chimera)
             {"Vaultwyrm", true, 760, 36.66f, 0.26f, 1.65f, 2.03f, 0.5f, 5.8f, Temper::Aggressive, 22.0f, 2.42f, 1.78f, 1, 1, Land::Dungeon, 450.0f, 0.78f, 1, Voice::Low, {{54, 8, 9, 100}, {3, 7, 8, 100}, {53, 1, 6, 100}, {285, 1, 1, 6}, {229, 1, 1, 5}, {112, 1, 3, 30}}, 0x7ff},
+            // dog-sized grey rat, pink ears and tail (animal)
+            {"giant rat", false, 5, 0.65f, 0.107f, 0.38f, 0.46f, 0.5f, 5.0f, Temper::Neutral, 9.2f, 1.4f, 1.33f, 2, 4, Land::Any, 380.0f, 0.64f, 4, Voice::Small, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}}, 0x7ff},
+            // scruffy brown dog, black saddle patch and muzzle (animal)
+            {"feral dog", false, 10, 1.0f, 0.133f, 0.55f, 0.84f, 0.8f, 5.8f, Temper::Aggressive, 9.4f, 1.54f, 1.39f, 2, 4, Land::Any, 380.0f, 0.64f, 4, Voice::Howl, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}}, 0x7ff},
+            // giant black spider, eight jointed legs, red fangs, round abdomen with a red mark (animal)
+            {"giant spider", false, 15, 1.35f, 0.14f, 0.55f, 0.61f, 0.6f, 5.5f, Temper::Aggressive, 9.6f, 1.54f, 1.39f, 1, 3, Land::Any, 380.0f, 0.64f, 3, Voice::Small, {{54, 1, 2, 100}, {3, 1, 1, 100}}, 0x7ff},
+            // tabby grey cat, black back stripe, thick dark tail (animal)
+            {"wildcat", false, 21, 1.77f, 0.148f, 0.42f, 0.64f, 0.6f, 5.9f, Temper::Aggressive, 9.8f, 1.44f, 1.35f, 1, 1, Land::Any, 450.0f, 0.64f, 1, Voice::Growl, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}}, 0x7ff},
+            // boar + bramble-bark back grown with moss, thorny tusks (chimera)
+            {"Briarhog", true, 27, 2.85f, 0.196f, 0.7f, 0.93f, 0.55f, 4.6f, Temper::Neutral, 14.1f, 1.66f, 1.44f, 2, 3, Land::Any, 380.0f, 0.64f, 3, Voice::Grunt, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}, {103, 1, 1, 7}}, 0x7ff},
+            // huge dark grey wolf, shaggy ruff (animal)
+            {"dire wolf", false, 33, 2.61f, 0.164f, 0.79f, 1.13f, 0.9f, 6.0f, Temper::Aggressive, 10.3f, 1.73f, 1.48f, 2, 4, Land::Any, 380.0f, 0.64f, 4, Voice::Howl, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}}, 0x7ff},
+            // brown bear + domed tortoise shell grown over with moss (chimera)
+            {"Mossback", true, 40, 4.03f, 0.213f, 1.0f, 1.31f, 0.5f, 5.2f, Temper::Neutral, 14.6f, 1.9f, 1.55f, 1, 2, Land::Any, 450.0f, 0.64f, 2, Voice::Low, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}, {103, 1, 1, 8}, {43, 4, 9, 20}}, 0x7ff},
+            // badger + crocodile jaws + stone plates on its back (chimera)
+            {"Rockjaw", true, 48, 4.76f, 0.244f, 0.85f, 0.87f, 0.5f, 5.6f, Temper::Aggressive, 14.9f, 1.78f, 1.5f, 1, 2, Land::Any, 450.0f, 0.64f, 2, Voice::Growl, {{54, 1, 2, 100}, {3, 1, 1, 100}, {53, 1, 1, 100}, {103, 1, 1, 8}, {43, 4, 9, 20}}, 0x7ff},
             {}
         };
         constexpr int Count = static_cast<int>(sizeof(List) / sizeof(List[0])) - 1;
