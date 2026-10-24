@@ -473,6 +473,18 @@ namespace Tomulo {
                 static constexpr float LeadLost = 60.0f;
                 int lead(uint32_t player, const std::string& owner, const glm::dvec3& at, const std::string& name);
                 int stay(uint32_t player);
+                // A grown hybrid (Breeding::hybrid) a player leads defends it: when an animal or a monster strikes the player (a
+                // Ram), the hybrids following it go for that one (within DefendRange of the player, for DefendSeconds after the
+                // last blow, or until it is dead) and strike it, their blows the player's (it keeps fighting the player, a
+                // raid counts the player in). The blow is the stronger of its two kinds' (Fighting::damage, a plain
+                // DefendDamage if neither fights) grown by the higher of their levels as a monster's is
+                // (Skills::monsterDamageFactor), every DefendPause seconds.
+                static constexpr float DefendRange = 25.0f;
+                static constexpr double DefendSeconds = 8.0;
+                static constexpr float DefendDamage = 0.1f;
+                static constexpr float DefendPause = 1.2f;
+                // A hybrid's blow (for the probes too).
+                static float defendDamage(uint8_t body, uint8_t head);
                 // A player lets its tagged animal of that name (any case, within WakeRadius of at) go: it is wild again, as any
                 // other (it may be left behind and dropped, hurt and killed), but a young one keeps growing and a hybrid stays
                 // one. False if the player has none of that name near it; released is the animal as it was.
@@ -540,6 +552,10 @@ namespace Tomulo {
                 bool followMother(Chicken& young, float deltaTime);
                 // A led one walks after its leader (true when that took its step).
                 bool followLeader(Chicken& chicken, float deltaTime, const std::vector<Target>& players);
+                // A led hybrid goes for whatever struck its leader lately (true when that took its step). attackedBy: the
+                // animal that last struck each player (by player id), and when (the flock's clock).
+                bool defend(Chicken& chicken, float deltaTime, const std::vector<Target>& players);
+                std::unordered_map<uint32_t, std::pair<uint32_t, double>> attackedBy;
                 // Walks a tagged one toward a spot it keeps up with: standing when within near of it, trotting, and running
                 // when it is far behind. False if it got nowhere.
                 bool keepUp(Chicken& chicken, const glm::dvec2& spot, float near, float deltaTime);

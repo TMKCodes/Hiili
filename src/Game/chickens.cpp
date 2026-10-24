@@ -357,6 +357,63 @@ namespace Tomulo {
             return true;
         }
 
+        float Flock::defendDamage(uint8_t body, uint8_t head) {
+            float base = 0.0f;
+            for (uint8_t kind : {body, head}) {
+                if (const Fighting* fighting = kind < Net::Species::Count ? fightingOf(kind) : nullptr) {
+                    base = std::max(base, fighting->damage);
+                }
+            }
+            const int level = std::max(Net::combatLevel(body), head < Net::Species::Count ? Net::combatLevel(head) : 1);
+            return (base > 0.0f ? base : DefendDamage) * Tomulo::Skills::monsterDamageFactor(level);
+        }
+
+        bool Flock::defend(Chicken& chicken, float deltaTime, const std::vector<Target>& players) {
+            if (!Tomulo::Breeding::hybrid(chicken.tag) || !Tomulo::Breeding::grown(chicken.tag, unixNow)) {
+                return false;
+            }
+            chicken.ramCooldown = std::max(0.0f, chicken.ramCooldown - deltaTime);
+            const Target* leader = nullptr;
+            for (const Target& player : players) {
+                if (player.id == chicken.leader) {
+                    leader = &player;
+                }
+            }
+            auto struck = attackedBy.find(chicken.leader);
+            if (leader == nullptr || struck == attackedBy.end() || clock - struck->second.second > DefendSeconds) {
+                chicken.animalTarget = 0;
+                return false;
+            }
+            Chicken* foe = find(struck->second.first);
+            const glm::dvec2 home(leader->position.x, leader->position.z);
+            if (foe == nullptr || foe->dead || tagged(*foe) || glm::length(glm::dvec2(foe->position.x, foe->position.z) - home) > DefendRange
+                || std::fabs(foe->position.y - chicken.position.y) > 4.0) {
+                chicken.animalTarget = 0;
+                return false;
+            }
+            chicken.animalTarget = foe->id;
+            const glm::dvec2 here(chicken.position.x, chicken.position.z), there(foe->position.x, foe->position.z);
+            const float distance = static_cast<float>(glm::length(there - here));
+            const glm::vec2 toward = distance > 0.01f ? glm::vec2((there - here) / static_cast<double>(distance)) : glm::vec2(1.0f, 0.0f);
+            const float reach = bodyRadius(chicken.species) + bodyRadius(foe->species) + 0.6f;
+            chicken.walking = false;
+            if (distance <= reach) {
+                chicken.yaw = glm::degrees(std::atan2(-toward.y, toward.x));
+                if (chicken.ramCooldown <= 0.0f) {
+                    // (The blow is the leader's: the foe keeps after the player, a raid counts the player as one who fought.)
+                    Target by = *leader;
+                    by.position = chicken.position;
+                    hit(*foe, defendDamage(chicken.species, chicken.tag.head), by, false);
+                    chicken.ramCooldown = DefendPause;
+                }
+                return true;
+            }
+            const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(chicken.species);
+            const float charge = std::min(beast != nullptr ? beast->run : RunSpeed, 6.0f);
+            move(chicken, toward, std::min(distance - reach * 0.8f, charge * deltaTime));
+            return true;
+        }
+
         int Flock::lead(uint32_t player, const std::string& owner, const glm::dvec3& at, const std::string& name) {
             auto lower = [](std::string text) {
                 std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -1669,6 +1726,9 @@ namespace Tomulo {
                 return;
             }
             // A tagged one goes after the player leading it, a young one after its mother.
+            if (tagged(chicken) && chicken.leader != 0 && defend(chicken, deltaTime, players)) {
+                return;
+            }
             if (tagged(chicken) && chicken.leader != 0 && followLeader(chicken, deltaTime, players)) {
                 return;
             }
@@ -1749,6 +1809,7 @@ namespace Tomulo {
         void Flock::update(float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams, const std::vector<Chicken>* others) {
             solidPlayers = &players;
             clock += deltaTime;
+            const size_t ramsBefore = rams.size();
             const float wholeStep = deltaTime;
             raidSearchBudget = RaidSearchesPerUpdate;
             // A beast far from every player that is not fighting or fleeing sleeps (it is not moved): many of them cost little.
@@ -1823,6 +1884,10 @@ namespace Tomulo {
                 }
             }
             deltaTime = wholeStep;
+            // Who struck whom this update (a led hybrid defends its leader: defend).
+            for (size_t i = ramsBefore; i < rams.size(); i++) {
+                attackedBy[rams[i].player] = {rams[i].animal, clock};
+            }
             separate(deltaTime);
             // A tagged one that died is a carcass like any other from now on (its owner is told; when it was born stays, for
             // a young one's smaller share of loot).
@@ -1853,6 +1918,9 @@ namespace Tomulo {
             if (restClock >= 1.0f) {
                 restClock = 0.0f;
                 restPets(players);
+                for (auto it = attackedBy.begin(); it != attackedBy.end();) {
+                    it = clock - it->second.second > DefendSeconds ? attackedBy.erase(it) : std::next(it);
+                }
             }
             // A boss in the lairs players come near.
             lairClock += deltaTime;
