@@ -2163,7 +2163,8 @@ namespace Tomulo {
         bool toolWorks(Tool tool, int tier, uint8_t material, int miningLevel) {
             switch (tool) {
                 case Tool::Shovel: return material == Soil || material == Clay || material == Sand || material == Gravel || material == Snow;
-                case Tool::Leveller: return material == Soil || material == Clay || material == Sand || material == Gravel || material == Snow;
+                // (And stone, which the shovel leaves to the pickaxe.)
+                case Tool::Leveller: return material == Soil || material == Clay || material == Sand || material == Gravel || material == Snow || material == Rock;
                 // Any bucket takes water; lava only an iron one (or better). tier < 0 means no bucket at all.
                 case Tool::Bucket: return tier >= 0 && (material == Water || (material == Lava && tier >= TierIron));
                 // The pickaxe breaks most things in any tier, only in smaller bites than the shovel; the ores need a
@@ -5673,7 +5674,8 @@ namespace Tomulo {
                 room[m] = m == Air ? 0 : static_cast<int>(carrying.roomFor(materialItem(m)) / ItemsPerFill);
                 have[m] = static_cast<int>(carrying.units[m] / ItemsPerFill);
             }
-            auto loose = [](uint8_t material) { return material == Soil || material == Clay || material == Sand || material == Gravel || material == Snow; };
+            // (What it takes and puts down: the loose ground, and stone.)
+            auto loose = [](uint8_t material) { return material == Soil || material == Clay || material == Sand || material == Gravel || material == Snow || material == Rock; };
             int budget = LevelBudget;
             // The height to level to, in fill units from the bottom of the field, and the voxel layer it lies in.
             const int surface = static_cast<int>(std::lround((targetY - OriginY) / VoxelSize * static_cast<float>(FullFill)));
@@ -5729,7 +5731,7 @@ namespace Tomulo {
                         if (m == Air && loose(below.material) && have[below.material] > 0) {
                             m = below.material;
                         }
-                        for (uint8_t candidate : {static_cast<uint8_t>(Soil), static_cast<uint8_t>(Sand), static_cast<uint8_t>(Gravel), static_cast<uint8_t>(Clay)}) {
+                        for (uint8_t candidate : {static_cast<uint8_t>(Soil), static_cast<uint8_t>(Sand), static_cast<uint8_t>(Gravel), static_cast<uint8_t>(Clay), static_cast<uint8_t>(Rock)}) {
                             if (m == Air && have[candidate] > 0) {
                                 m = candidate;
                             }

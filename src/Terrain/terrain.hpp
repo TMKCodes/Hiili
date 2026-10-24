@@ -1197,9 +1197,10 @@ namespace Tomulo {
                 // not into it. Counted like blockVoxel, per cap.
                 void capVoxel(VoxelIndex index, uint8_t cap, int delta);
                 int fillCap(VoxelIndex index) const;
-                // The leveller: the loose ground (soil, clay, sand, gravel, snow) of the columns within LevelRadius of point
-                // above targetY is taken into the bag (as far as it has room), and below it filled from the bag (the material
-                // under it first, else soil, sand, gravel or clay), never past fillCap. False when nothing changed.
+                // The leveller: the loose ground (soil, clay, sand, gravel, snow) and the stone (Rock: no ore) of the columns
+                // within LevelRadius of point above targetY is taken into the bag (as far as it has room), and below it filled
+                // from the bag (the material under it first, else soil, sand, gravel, clay or stone), never past fillCap. (Stone
+                // taken so gives no Mining xp and turns up no gems: those are the pickaxe's.) False when nothing changed.
                 bool level(const glm::dvec3& point, float targetY, const Inventory& carrying, Edit& edit);
                 // Bought land (Game/parcels.hpp): the parcel a column lies in (0: nobody's), told by whoever knows the parcels;
                 // none by default. dig() and place() change only the columns outside every parcel and those in the parcels

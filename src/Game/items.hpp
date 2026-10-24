@@ -45,8 +45,8 @@ namespace Tomulo {
             // A bow of any wood (a stack of a Combat::bowItem on the hotbar): holding the left button draws it, letting go shoots an
             // arrow from the bag (Game/combat.hpp's archery).
             Bow,
-            // Leveller: hold the left button on the ground to flatten it toward the height first aimed at: what is above
-            // goes into the bag, what is below is filled from it (Terrain::Field::level). Made at a crafting table.
+            // Leveller: hold the left button on the ground (or stone) to flatten it toward the height first aimed at: what is
+            // above goes into the bag, what is below is filled from it (Terrain::Field::level). Made at a crafting table.
             Leveller,
             // A staff (a stack of a Sorcery::staffItem on the hotbar): the left button casts the spell chosen in the spell book
             // (one its gem channels), or with none chosen the bolt of the gem at its head, without using a gem up
