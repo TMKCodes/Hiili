@@ -2194,6 +2194,7 @@ namespace Tomulo {
                 }
             }
             // A boss in the lairs players come near.
+            placePendingRaids();
             lairClock += deltaTime;
             if (lairClock >= 1.0f) {
                 lairClock = 0.0f;

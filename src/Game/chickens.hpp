@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <deque>
 #include <map>
 #include <random>
 #include <unordered_map>
@@ -411,6 +412,7 @@ namespace Tomulo {
                 static constexpr float DefaultBudget = 0.2f;
                 // An update longer than this (seconds) is told on the log, part by part.
                 static constexpr double SlowUpdateSeconds = 0.15;
+                static constexpr double SlowLairsMs = 100.0;
                 static constexpr float MinDensity = 0.1f;
                 static constexpr float DensityRecover = 0.7f;
                 // With fewer animals than this to step alone the runner is not called; nor for a room's open floor
@@ -850,6 +852,17 @@ namespace Tomulo {
                     bool solo = false;
                     uint8_t miniBossSpecies = 0;
                     double miniBossGoneAt = -1.0;
+                    // The beasts of a raid just come, put down RaidSpawnSeconds of each update (placePendingRaids) in the
+                    // order they were planned: all at once, every room's open floor worked out, held the tick a third of
+                    // a second. Its rooms as they were then; the lair stays shut till they are all down.
+                    struct Pending {
+                        size_t room = 0;
+                        uint8_t species = 0;
+                        bool gatekeeper = false;
+                        bool miniBoss = false;
+                    };
+                    std::deque<Pending> pending;
+                    std::vector<Tomulo::Terrain::DungeonRoom> rooms;
                 };
                 std::map<uint64_t, Raid> raids;
                 std::vector<RaidCleared> raidClears;
@@ -857,6 +870,8 @@ namespace Tomulo {
                 std::vector<Tomulo::Terrain::Lair> activeLairs;
                 std::vector<uint8_t> dungeonSpecies() const;
                 void spawnRaid(uint64_t key, Raid& raid);
+                void placePendingRaids();
+                static constexpr double RaidSpawnSeconds = 0.004;
                 void refillRaid(uint64_t key, Raid& raid, const std::vector<Target>& players);
                 void spawnSolo(uint64_t key, Raid& raid, const std::vector<Tomulo::Terrain::DungeonRoom>& rooms, const std::vector<uint8_t>& species);
                 void spawnMiniBoss(uint64_t key, Raid& raid, const Tomulo::Terrain::DungeonRoom& lair);

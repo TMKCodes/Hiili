@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iostream>
+#include <chrono>
 #include <cmath>
 #include <unordered_set>
 
@@ -165,6 +166,12 @@ namespace Tomulo {
             if (!this->lairs) {
                 return;
             }
+            // (A slow visit says where its time went: the bosses' lairs, the raids' dungeons near players, their rooms
+            // made ready, the raids filled, the empty ones cleared.)
+            const auto started = std::chrono::steady_clock::now();
+            auto since = [&]() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(); };
+            double bosses = 0.0, near = 0.0, ready = 0.0, filled = 0.0;
+            int spawned = 0, refilled = 0;
             std::vector<Tomulo::Terrain::Lair> lairs;
             for (const Target& player : players) {
                 // (Of the dungeons made so far: the others are made on the terrain's own threads, and come in a moment.)
@@ -197,6 +204,7 @@ namespace Tomulo {
                     chickens.push_back(boss);
                 }
             }
+            bosses = since();
             // ---- The raids: a dungeon with a player down in it is filled; one left empty long enough is cleared. ----
             activeLairs.clear();
             std::vector<uint64_t> occupied;
@@ -222,9 +230,11 @@ namespace Tomulo {
             }
             // (The rooms of a dungeon a player is near are made ready on the terrain's own threads: they reach far past the
             // ground made round him, and a raid's beasts put down in them made it on the tick, most of a second.)
+            near = since();
             for (const Tomulo::Terrain::Lair& lair : activeLairs) {
                 roomsReady(lair.key, false);
             }
+            ready = since();
             for (uint64_t key : occupied) {
                 Raid& raid = raids[key];
                 raid.emptySince = -1.0;
@@ -232,11 +242,14 @@ namespace Tomulo {
                     // (Its beasts come once its rooms' ground is made: a moment after he comes down, at worst.)
                     if (roomsReady(key, true)) {
                         spawnRaid(key, raid);
+                        spawned++;
                     }
                 } else {
                     refillRaid(key, raid, players);
+                    refilled++;
                 }
             }
+            filled = since();
             for (auto it = raids.begin(); it != raids.end();) {
                 Raid& raid = it->second;
                 if (std::find(occupied.begin(), occupied.end(), it->first) == occupied.end()) {
@@ -253,6 +266,12 @@ namespace Tomulo {
                     }
                 }
                 ++it;
+            }
+            const double total = since();
+            if (total > SlowLairsMs) {
+                std::cout << "[flock] slow lairs " << static_cast<int>(total) << " ms: bosses " << static_cast<int>(bosses) << ", dungeons near players " << static_cast<int>(near - bosses)
+                          << ", rooms made ready (" << activeLairs.size() << ") " << static_cast<int>(ready - near) << ", raids filled (" << spawned << " new, " << refilled << " refilled) "
+                          << static_cast<int>(filled - ready) << ", cleared " << static_cast<int>(total - filled) << std::endl;
             }
         }
 
@@ -571,6 +590,8 @@ namespace Tomulo {
             }
             raid.spawned = true;
             raid.fresh = true;
+            raid.rooms = rooms;
+            raid.pending.clear();
             const std::vector<uint8_t> species = dungeonSpecies();
             const int top = static_cast<int>(species.size()) - 1;
             if (rooms.front().solo) {
@@ -589,7 +610,7 @@ namespace Tomulo {
                 }
                 if (best < 0) continue;
                 const int pick = levels <= 1 ? top : std::clamp(top - (levels - 1 - level), 0, top);
-                raidMob(raid, key, species[static_cast<size_t>(pick)], rooms[static_cast<size_t>(best)], true);
+                raid.pending.push_back({static_cast<size_t>(best), species[static_cast<size_t>(pick)], true, false});
             }
             // A pack of one to four in every other room (not the entrance, where players come down, nor the lair), the
             // beasts stronger the further in the room is: by level, and on a level by how far it is from where the level
@@ -632,7 +653,7 @@ namespace Tomulo {
                 raid.packs[i] = static_cast<uint8_t>(std::clamp(1 + static_cast<int>(uniform(0.0f, 2.99f) + further), 1, 4));
                 raid.packSpecies[i] = species[static_cast<size_t>(tier)];
                 for (int k = 0; k < raid.packs[i]; k++) {
-                    raidMob(raid, key, raid.packSpecies[i], rooms[i], false);
+                    raid.pending.push_back({i, raid.packSpecies[i], false, false});
                 }
             }
         }
@@ -649,14 +670,38 @@ namespace Tomulo {
             for (size_t i = 0; i < rooms.size(); i++) {
                 const Tomulo::Terrain::DungeonRoom& room = rooms[i];
                 if (room.lair) {
-                    spawnMiniBoss(key, raid, room);
+                    raid.pending.push_back({i, raid.miniBossSpecies, false, true});
                     continue;
                 }
                 if (room.entry) continue;
                 raid.packs[i] = static_cast<uint8_t>(1 + (uniform(0.0f, 1.0f) < 0.5f ? 1 : 0));
                 raid.packSpecies[i] = species[static_cast<size_t>(uniform(0.0f, 1.0f) < 0.5f ? 0 : weak)];
                 for (int k = 0; k < raid.packs[i]; k++) {
-                    raidMob(raid, key, raid.packSpecies[i], room, false);
+                    raid.pending.push_back({i, raid.packSpecies[i], false, false});
+                }
+            }
+        }
+
+        void Flock::placePendingRaids() {
+            const auto started = std::chrono::steady_clock::now();
+            bool any = false;
+            for (auto& entry : raids) {
+                Raid& raid = entry.second;
+                while (!raid.pending.empty()) {
+                    if (any && std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count() >= RaidSpawnSeconds) {
+                        return;
+                    }
+                    const Raid::Pending next = raid.pending.front();
+                    raid.pending.pop_front();
+                    any = true;
+                    if (next.room >= raid.rooms.size()) {
+                        continue;
+                    }
+                    if (next.miniBoss) {
+                        spawnMiniBoss(entry.first, raid, raid.rooms[next.room]);
+                    } else {
+                        raidMob(raid, entry.first, next.species, raid.rooms[next.room], next.gatekeeper);
+                    }
                 }
             }
         }
@@ -669,7 +714,8 @@ namespace Tomulo {
         }
 
         void Flock::refillRaid(uint64_t key, Raid& raid, const std::vector<Target>& players) {
-            if (clock - raid.refillClock < 5.0) return;
+            // (Not before its first beasts are all down.)
+            if (clock - raid.refillClock < 5.0 || !raid.pending.empty()) return;
             raid.refillClock = clock;
             std::vector<Tomulo::Terrain::DungeonRoom> rooms;
             if (!terrain.dungeonRooms(key, rooms) || rooms.size() != raid.packs.size()) return;
@@ -769,7 +815,7 @@ namespace Tomulo {
                     const Chicken* mob = found != byId.end() ? found->second : nullptr;
                     if (mob != nullptr && mob->gatekeeper && !mob->dead) state.gatekeepersLeft++;
                 }
-                state.open = raid.spawned && state.gatekeepersLeft == 0;
+                state.open = raid.spawned && raid.pending.empty() && state.gatekeepersLeft == 0;
                 state.fight = fighting.count(entry.first) != 0;
                 states.push_back(state);
             }
