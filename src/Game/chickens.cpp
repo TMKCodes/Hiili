@@ -14,6 +14,11 @@
 namespace Tomulo {
     namespace Chickens {
         namespace {
+            // The key of a square of a grid by its column and row, either of them below zero too (shifted as unsigned: a
+            // negative number shifted left is undefined, and -O3 made of it a crash).
+            int64_t squareKey(int64_t cx, int64_t cz) {
+                return static_cast<int64_t>((static_cast<uint64_t>(cx) << 32) ^ static_cast<uint64_t>(static_cast<uint32_t>(cz)));
+            }
             // A number from 0 to 1 for a cell of the hotspot grid (the same for a seed and a species).
             float cellValue(int32_t cx, int32_t cz, uint32_t seed, uint32_t salt) {
                 uint32_t h = static_cast<uint32_t>(cx) * 73856093u ^ static_cast<uint32_t>(cz) * 19349663u ^ seed * 83492791u ^ salt * 2654435761u;
@@ -227,7 +232,7 @@ namespace Tomulo {
 
         int64_t Flock::restKey(const glm::dvec3& at) {
             const int64_t cx = static_cast<int64_t>(std::floor(at.x / RestCell)), cz = static_cast<int64_t>(std::floor(at.z / RestCell));
-            return (cx << 32) ^ static_cast<int64_t>(static_cast<uint32_t>(cz));
+            return squareKey(cx, cz);
         }
 
         void Flock::restPets(const std::vector<Target>& players) {
@@ -255,7 +260,7 @@ namespace Tomulo {
                 const int64_t px = static_cast<int64_t>(std::floor(player.position.x / RestCell)), pz = static_cast<int64_t>(std::floor(player.position.z / RestCell));
                 for (int64_t dz = -reach; dz <= reach; dz++) {
                     for (int64_t dx = -reach; dx <= reach; dx++) {
-                        auto cell = resting.find(((px + dx) << 32) ^ static_cast<int64_t>(static_cast<uint32_t>(pz + dz)));
+                        auto cell = resting.find(squareKey(px + dx, pz + dz));
                         if (cell == resting.end()) {
                             continue;
                         }
@@ -406,6 +411,22 @@ namespace Tomulo {
                     hit(*foe, defendDamage(chicken.species, chicken.tag.head), by, false);
                     chicken.ramCooldown = DefendPause;
                 }
+                // The foe strikes back at it as it would at a player (its own blow, on its own pause: chicken.cooldown counts it
+                // down); the boss with the weight of its level.
+                chicken.cooldown = std::max(0.0f, chicken.cooldown - deltaTime);
+                if (!foe->dead && chicken.cooldown <= 0.0f) {
+                    const Fighting* fighting = fightingOf(foe->species);
+                    const bool boss = foe->species == Net::Species::Krikkenkakkelkookel;
+                    if (fighting != nullptr || boss) {
+                        Target by;
+                        by.id = foe->id;
+                        by.position = foe->position;
+                        const float blow = (boss ? 0.3f : fighting->damage) * Tomulo::Skills::monsterDamageFactor(Net::combatLevel(foe->species))
+                                           * (foe->miniBoss ? MiniBossStrength : 1.0f);
+                        hit(chicken, blow, by, false);
+                        chicken.cooldown = boss ? 2.0f : fighting->pause;
+                    }
+                }
                 return true;
             }
             const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(chicken.species);
@@ -504,9 +525,25 @@ namespace Tomulo {
                     if (ready(chicken)) all.push_back({&chicken, true});
                 }
             }
-            // (In no order: who pairs with whom is not decided by who was tagged first.)
-            std::shuffle(all.begin(), all.end(), random);
+            // (In no order: who pairs with whom is not decided by who was tagged first. Shuffled by hand: GCC 10.3's std::shuffle,
+            // two swaps a draw, wrote past the list at -O3 once there were a few hundred.)
+            for (size_t left = all.size(); left > 1; left--) {
+                std::swap(all[left - 1], all[std::uniform_int_distribution<size_t>(0, left - 1)(random)]);
+            }
             std::vector<bool> paired(all.size(), false);
+            // By squares of PairDistance, so each looks for a mate only in its own and the eight round it (a server with
+            // thousands of players has tens of thousands of them: all against all was a stall at every dawn).
+            auto cellOf = [](const Chicken& chicken) {
+                const int64_t cx = static_cast<int64_t>(std::floor(chicken.position.x / Tomulo::Breeding::PairDistance));
+                const int64_t cz = static_cast<int64_t>(std::floor(chicken.position.z / Tomulo::Breeding::PairDistance));
+                return std::make_pair(cx, cz);
+            };
+            auto cellKey = [](int64_t cx, int64_t cz) { return squareKey(cx, cz); };
+            std::unordered_map<int64_t, std::vector<size_t>> grid;
+            for (size_t i = 0; i < all.size(); i++) {
+                const auto [cx, cz] = cellOf(*all[i].animal);
+                grid[cellKey(cx, cz)].push_back(i);
+            }
             struct Newborn {
                 Chicken young;
                 bool resting;
@@ -522,14 +559,26 @@ namespace Tomulo {
                 }
                 // Its own kind near it first; else one of another kind (a hybrid then). Never its own parent or young.
                 size_t mate = all.size(), other = all.size();
-                for (size_t j = i + 1; j < all.size() && mate == all.size(); j++) {
-                    const Chicken& b = *all[j].animal;
-                    if (!paired[j] && Tomulo::Breeding::levelFor(b.species) > 0 && !Tomulo::Breeding::parentOf(a.tag, b.tag)
-                        && glm::length(glm::dvec2(b.position.x - a.position.x, b.position.z - a.position.z)) <= Tomulo::Breeding::PairDistance) {
-                        if (b.species == a.species) {
-                            mate = j;
-                        } else if (other == all.size()) {
-                            other = j;
+                const auto [ax, az] = cellOf(a);
+                for (int64_t dz = -1; dz <= 1 && mate == all.size(); dz++) {
+                    for (int64_t dx = -1; dx <= 1 && mate == all.size(); dx++) {
+                        auto cell = grid.find(cellKey(ax + dx, az + dz));
+                        if (cell == grid.end()) {
+                            continue;
+                        }
+                        for (size_t j : cell->second) {
+                            const Chicken& b = *all[j].animal;
+                            if (j == i || paired[j] || Tomulo::Breeding::levelFor(b.species) <= 0 || Tomulo::Breeding::parentOf(a.tag, b.tag)
+                                || glm::length(glm::dvec2(b.position.x - a.position.x, b.position.z - a.position.z)) > Tomulo::Breeding::PairDistance) {
+                                continue;
+                            }
+                            if (b.species == a.species) {
+                                mate = j;
+                                break;
+                            }
+                            if (other == all.size()) {
+                                other = j;
+                            }
                         }
                     }
                 }
@@ -1340,7 +1389,7 @@ namespace Tomulo {
                 }
                 for (int x = x0; x <= x1; x++) {
                     for (int z = z0; z <= z1; z++) {
-                        obstacleGrid[(static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(z)].push_back(i);
+                        obstacleGrid[squareKey(x, z)].push_back(i);
                     }
                 }
             }
@@ -1351,7 +1400,7 @@ namespace Tomulo {
             }
             const int x = static_cast<int>(std::floor(feet.x / ObstacleCell));
             const int z = static_cast<int>(std::floor(feet.z / ObstacleCell));
-            auto found = obstacleGrid.find((static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(z));
+            auto found = obstacleGrid.find(squareKey(x, z));
             if (found == obstacleGrid.end()) {
                 return false;
             }
@@ -1826,6 +1875,11 @@ namespace Tomulo {
                 return true;
             };
             for (Chicken& chicken : chickens) {
+                // A tagged one hurt in a fight (Flock::defend) heals up out of it, whole in TagHealSeconds.
+                if (tagged(chicken) && !chicken.dead && chicken.animalTarget == 0) {
+                    const float full = Net::maxHealth(chicken.species);
+                    chicken.health = std::min(full, chicken.health + full * wholeStep / TagHealSeconds);
+                }
                 // A chilled one lives at its slower pace (a dead one is past it).
                 deltaTime = wholeStep;
                 if (chicken.chill > 0.0f) {
@@ -2646,6 +2700,11 @@ namespace Tomulo {
                 chicken.rage = 0.0f;
                 chicken.deadTime = CorpseSeconds;
                 return true;
+            }
+            // A tagged one (only another animal hurts it: a foe its hybrid defender fights, Flock::defend) neither flees nor
+            // takes up a fight of its own.
+            if (tagged(chicken)) {
+                return false;
             }
             if (bird(chicken.species)) {
                 // The whole flock flies off from whoever hurt it: up off the ground, or away to wheel somewhere else.

@@ -48,6 +48,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <ctime>
+#include <filesystem>
 #include <fstream>
 
 namespace Tomulo {
@@ -99,6 +100,38 @@ namespace {
         return false;
     }
     // Seconds on the wall clock (trees grow back while the server is stopped too).
+    // Before a server of a new protocol (a new release) first loads a world: a copy of everything it is kept in (the world file,
+    // the terrain's header and drained lakes and its regions), named <file>.before-protocol-<N>, once per protocol, so the
+    // release can be rolled back with the world as the last one left it. The terrain of the format before regions is kept
+    // as <terrain>.before-regions by its first save in the new one besides.
+    void backupForRelease(const std::string& worldPath, const std::string& terrainPath) {
+        namespace fs = std::filesystem;
+        std::error_code code;
+        const std::string suffix = ".before-protocol-" + std::to_string(Net::ProtocolVersion);
+        if (!fs::exists(worldPath, code) || fs::exists(worldPath + suffix, code)) {
+            return;
+        }
+        uintmax_t bytes = 0;
+        for (const std::string& path : {worldPath, terrainPath, terrainPath + ".lakes", terrainPath + ".regions"}) {
+            if (!fs::exists(path, code)) {
+                continue;
+            }
+            fs::copy(path, path + suffix, fs::copy_options::recursive | fs::copy_options::overwrite_existing, code);
+            if (code) {
+                std::cout << "[server] backing up " << path << " failed: " << code.message() << std::endl;
+                continue;
+            }
+            if (fs::is_directory(path, code)) {
+                for (const fs::directory_entry& entry : fs::recursive_directory_iterator(path, code)) {
+                    bytes += entry.is_regular_file(code) ? entry.file_size(code) : 0;
+                }
+            } else {
+                bytes += fs::file_size(path, code);
+            }
+        }
+        std::cout << "[server] first start of protocol " << Net::ProtocolVersion << " on this world: its files copied to *" << suffix << " (" << bytes / (1024 * 1024)
+                  << " MB), to roll back with" << std::endl;
+    }
     double unixSeconds() {
         return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
     }
@@ -167,6 +200,7 @@ namespace {
         if (config.worldPath != "none") {
             // The terrain first: placed objects are checked against it.
             terrainPath = Terrain::pathForWorld(config.worldPath);
+            backupForRelease(config.worldPath, terrainPath);
             std::string terrainError;
             size_t loaded = 0;
             if (!terrain.load(terrainPath, terrainError, &loaded)) {

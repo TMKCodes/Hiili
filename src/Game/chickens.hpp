@@ -478,11 +478,13 @@ namespace Tomulo {
                 // last blow, or until it is dead) and strike it, their blows the player's (it keeps fighting the player, a
                 // raid counts the player in). The blow is the stronger of its two kinds' (Fighting::damage, a plain
                 // DefendDamage if neither fights) grown by the higher of their levels as a monster's is
-                // (Skills::monsterDamageFactor), every DefendPause seconds.
+                // (Skills::monsterDamageFactor), every DefendPause seconds. The foe strikes back at it as it would at a player:
+                // a hybrid can die defending (its owner is told). A hurt tagged one heals whole in TagHealSeconds out of a fight.
                 static constexpr float DefendRange = 25.0f;
                 static constexpr double DefendSeconds = 8.0;
                 static constexpr float DefendDamage = 0.1f;
                 static constexpr float DefendPause = 1.2f;
+                static constexpr float TagHealSeconds = 120.0f;
                 // A hybrid's blow (for the probes too).
                 static float defendDamage(uint8_t body, uint8_t head);
                 // A player lets its tagged animal of that name (any case, within WakeRadius of at) go: it is wild again, as any
