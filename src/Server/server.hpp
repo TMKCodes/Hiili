@@ -112,6 +112,7 @@ namespace Tomulo {
             // out), and as many kept for each (11 x 11 tiles; a bot 12, its own few).
             static constexpr float AnimalTilesRadius = Tomulo::Chickens::Flock::GroundReadyRadius;
             static constexpr size_t AnimalTiles = 121;
+            static constexpr double PrepareAgainSeconds = 2.0;
             // Inputs waiting to be applied. More than CatchUpThreshold: apply two per tick until the
             // queue is short again (e.g. after a network hiccup delivered a burst). Above
             // MaxQueuedInputs the oldest are dropped.
@@ -250,6 +251,10 @@ namespace Tomulo {
                 int spawnSlot = 0;
                 _ENetPeer* peer = nullptr;
                 bool bot = false;
+                // The tile (16 m) whose ground round it was last asked of the preparing threads, and when (the server's
+                // clock): asked again when it walks into another, or after a while (a tile may have been dropped).
+                int64_t preparedTile = -1;
+                double preparedAt = -1.0e9;
                 // Received but not yet applied inputs, oldest first, with their sequence numbers (and, for the newest of a
                 // message, where the client's prediction had it after: Net::MoveClaim).
                 struct QueuedInput {

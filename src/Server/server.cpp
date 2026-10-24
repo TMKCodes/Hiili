@@ -1821,12 +1821,22 @@ namespace {
             if (simulation.getTick() % 20 == 0) {
                 prepareStarts();
             }
-            for (const auto& entry : players) {
+            // (Each player's only when it came into another tile or a while has passed: a thousand players each asking for
+            // the 130 tiles round them every few ticks was tens of thousands of lookups a tick.)
+            const double clock = steadySeconds();
+            for (auto& entry : players) {
                 if (const Tomulo::GameObject* body = entry.second.remote() ? nullptr : scene.findById(entry.first)) {
+                    const glm::dvec3& at = body->transform.position;
+                    const int64_t tile = Chickens::squareKey(static_cast<int64_t>(std::floor(at.x / 16.0)), static_cast<int64_t>(std::floor(at.z / 16.0)));
+                    if (tile == entry.second.preparedTile && clock - entry.second.preparedAt < PrepareAgainSeconds) {
+                        continue;
+                    }
+                    entry.second.preparedTile = tile;
+                    entry.second.preparedAt = clock;
                     // (What it stands on and is about to first, then its animals' ground.)
-                    terrain.prepareTiles(body->transform.position.x, body->transform.position.z, 24.0f, true);
+                    terrain.prepareTiles(at.x, at.z, 24.0f, true);
                     if (!entry.second.bot) {
-                        terrain.prepareTiles(body->transform.position.x, body->transform.position.z, AnimalTilesRadius);
+                        terrain.prepareTiles(at.x, at.z, AnimalTilesRadius);
                     }
                 }
             }
