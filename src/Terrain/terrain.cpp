@@ -898,9 +898,10 @@ namespace Tomulo {
                 // The columns measured here stay the natural ground. A village plot must not shift the rooms.
                 TownDepthGuard naturalGround;
                 auto rnd = [&](int32_t a, int32_t b) { return hash(cellX * 97 + a, cellZ * 89 + b, seed ^ 0xD0D0D0D0u); };
-                // A raid in 35% of the cells (as ever); a solo dungeon in 80% of the rest (more of them than raids).
-                const bool solo = rnd(0, 0) % 100 >= 35;
-                if (solo && rnd(0, 7) % 100 >= 80) {
+                // A raid in 10% of the cells; a solo dungeon in 20% of the rest (more of them than raids). (Before, a raid in
+                // 35% and a solo dungeon in 80% of the rest: a dungeon under nearly every cell.)
+                const bool solo = rnd(0, 0) % 100 >= 10;
+                if (solo && rnd(0, 7) % 100 >= 20) {
                     return nullptr;
                 }
                 const int32_t ax = cellX * DungeonCellMm + 40000 + static_cast<int32_t>(rnd(1, 0) % 176) * 1000;
@@ -1651,6 +1652,10 @@ namespace Tomulo {
             }
             return found;
         }
+        int32_t generatedSurface(int32_t xMm, int32_t zMm, uint32_t seed) {
+            return makeColumn(xMm, zMm, seed).surface;
+        }
+
         int32_t forestHotspot(int32_t xMm, int32_t zMm, uint32_t seed) {
             if ((seed & HotspotSeedBit) == 0) {
                 return 0;
@@ -2553,10 +2558,21 @@ namespace Tomulo {
             }
             std::nth_element(stamps.begin(), stamps.begin() + static_cast<std::ptrdiff_t>(stamps.size() / 4), stamps.end());
             const uint64_t cutoff = stamps[stamps.size() / 4];
+            // (Handed to the preparing threads to make new tiles of, up to a quarter of the cache: freeing them all here
+            // was the most of it.)
+            std::vector<std::unique_ptr<Tile>> dropped;
             for (auto it = tiles.begin(); it != tiles.end();) {
-                it = it->second->used.load(std::memory_order_relaxed) < cutoff ? tiles.erase(it) : std::next(it);
+                if (it->second->used.load(std::memory_order_relaxed) < cutoff) {
+                    if (preparer) {
+                        dropped.push_back(std::move(it->second));
+                    }
+                    it = tiles.erase(it);
+                } else {
+                    ++it;
+                }
             }
             tileEpoch++;
+            spareTiles(dropped);
         }
         const Field::Chunk* Field::chunkPtr(ChunkIndex chunk) const {
             Local& mine = local();
@@ -2666,6 +2682,7 @@ namespace Tomulo {
         // The threads making tiles ahead (Field::startPreparing). They share nothing with the field but the queues
         // here: each has its own dungeons, and a finished tile waits in done until the field's thread takes it.
         struct Field::Preparer {
+            static constexpr size_t PreparerDungeons = 8192;
             uint32_t seed = 0;
             std::mutex mutex;
             std::condition_variable wake;
@@ -2673,6 +2690,14 @@ namespace Tomulo {
             // Asked for and not taken in yet (so a tile is not asked for twice).
             std::unordered_set<TileIndex> pending;
             std::vector<std::pair<TileIndex, std::unique_ptr<Tile>>> done;
+            // The dungeons of 256 m cells asked for (by cell key; Field::lairsNearMade), the same way: made first, as
+            // something waits for each.
+            std::deque<uint64_t> wantedDungeons;
+            std::unordered_set<uint64_t> pendingDungeons;
+            std::vector<std::pair<uint64_t, std::unique_ptr<Dungeon>>> doneDungeons;
+            // Tiles the field dropped (Field::evictTiles), made again into new ones here: a server's cache of tens of
+            // thousands, a quarter of it freed at once on its tick, stalled it for seconds.
+            std::vector<std::unique_ptr<Tile>> spare;
             bool stopping = false;
             std::vector<std::thread> threads;
 
@@ -2699,19 +2724,40 @@ namespace Tomulo {
                 std::unordered_map<uint64_t, std::unique_ptr<Dungeon>> dungeons;
                 while (true) {
                     TileIndex key = 0;
+                    std::unique_ptr<Tile> tile;
                     {
                         std::unique_lock<std::mutex> lock(mutex);
-                        wake.wait(lock, [this] { return stopping || !wanted.empty(); });
+                        wake.wait(lock, [this] { return stopping || !wanted.empty() || !wantedDungeons.empty(); });
                         if (stopping) {
                             return;
                         }
+                        if (!wantedDungeons.empty()) {
+                            const uint64_t cell = wantedDungeons.front();
+                            wantedDungeons.pop_front();
+                            lock.unlock();
+                            std::unique_ptr<Dungeon> dungeon = buildDungeon(static_cast<int32_t>(cell >> 32), static_cast<int32_t>(cell & 0xFFFFFFFFu), seed);
+                            lock.lock();
+                            doneDungeons.emplace_back(cell, std::move(dungeon));
+                            continue;
+                        }
                         key = wanted.front();
                         wanted.pop_front();
+                        if (!spare.empty()) {
+                            tile = std::move(spare.back());
+                            spare.pop_back();
+                        }
                     }
-                    auto tile = std::make_unique<Tile>();
+                    if (tile) {
+                        tile->shapes.clear();
+                        tile->shapeMinY = tile->shapeMaxY = 0;
+                    } else {
+                        tile = std::make_unique<Tile>();
+                    }
                     buildTile(*tile, static_cast<int>(key % ChunksX), static_cast<int>(key / ChunksX), seed, dungeons);
-                    // The dungeons of a few cells are enough to keep (a tile reads the 3 x 3 cells around it).
-                    if (dungeons.size() > 256) {
+                    // A tile reads the dungeons of the 3 x 3 cells around it. Kept for many cells (most have none, and one
+                    // that has is a few kB): with players far apart a thread makes tiles all over, and 256 had it lay the
+                    // same dungeons out again and again.
+                    if (dungeons.size() > PreparerDungeons) {
                         dungeons.clear();
                     }
                     std::lock_guard<std::mutex> lock(mutex);
@@ -2719,6 +2765,16 @@ namespace Tomulo {
                 }
             }
         };
+        void Field::spareTiles(std::vector<std::unique_ptr<Tile>>& dropped) const {
+            if (dropped.empty()) {
+                return;
+            }
+            std::lock_guard<std::mutex> lock(preparer->mutex);
+            const size_t room = maxTiles / 4 > preparer->spare.size() ? maxTiles / 4 - preparer->spare.size() : 0;
+            for (size_t i = 0; i < dropped.size() && i < room; i++) {
+                preparer->spare.push_back(std::move(dropped[i]));
+            }
+        }
         void Field::startPreparing(int threads) {
             preparer.reset();
             preparerThreads = std::max(0, threads);
@@ -2726,7 +2782,7 @@ namespace Tomulo {
                 preparer = std::make_unique<Preparer>(seed, preparerThreads);
             }
         }
-        void Field::prepareTiles(double x, double z, float radius) {
+        void Field::prepareTiles(double x, double z, float radius, bool urgent) const {
             if (!preparer) {
                 return;
             }
@@ -2753,7 +2809,11 @@ namespace Tomulo {
                 std::lock_guard<std::mutex> lock(preparer->mutex);
                 for (TileIndex key : missing) {
                     if (preparer->pending.insert(key).second) {
-                        preparer->wanted.push_back(key);
+                        if (urgent) {
+                            preparer->wanted.push_front(key);
+                        } else {
+                            preparer->wanted.push_back(key);
+                        }
                         any = true;
                     }
                 }
@@ -2777,17 +2837,29 @@ namespace Tomulo {
             }
             return true;
         }
+        bool Field::preparing() const {
+            return preparer != nullptr;
+        }
         size_t Field::takePreparedTiles() {
             if (!preparer) {
                 return 0;
             }
             std::vector<std::pair<TileIndex, std::unique_ptr<Tile>>> finished;
+            std::vector<std::pair<uint64_t, std::unique_ptr<Dungeon>>> laidOut;
             {
                 std::lock_guard<std::mutex> lock(preparer->mutex);
                 finished.swap(preparer->done);
                 for (const auto& entry : finished) {
                     preparer->pending.erase(entry.first);
                 }
+                laidOut.swap(preparer->doneDungeons);
+                for (const auto& entry : laidOut) {
+                    preparer->pendingDungeons.erase(entry.first);
+                }
+            }
+            // (One made here meanwhile is the same dungeon: emplace keeps it.)
+            for (auto& entry : laidOut) {
+                dungeons.emplace(entry.first, std::move(entry.second));
             }
             size_t taken = 0;
             std::unique_lock<std::shared_mutex> lock(tileMutex);
@@ -2871,10 +2943,13 @@ namespace Tomulo {
             if (found == dungeons.end()) {
                 found = dungeons.emplace(key, buildDungeon(cx, cz, seed)).first;
             }
-            if (!found->second || found->second->lairShape < 0) {
+            return found->second && lairOf(*found->second, key, lair);
+        }
+
+        bool Field::lairOf(const Dungeon& dungeon, uint64_t key, Lair& lair) {
+            if (dungeon.lairShape < 0) {
                 return false;
             }
-            const Dungeon& dungeon = *found->second;
             const Shape& room = dungeon.shapes[static_cast<size_t>(dungeon.lairShape)];
             lair = Lair();
             lair.key = key;
@@ -2939,6 +3014,54 @@ namespace Tomulo {
                 }
             }
             return true;
+        }
+
+        bool Field::lairsNearMade(double x, double z, float reach, std::vector<Lair>& lairs) const {
+            if (!preparer) {
+                lairsNear(x, z, reach, lairs);
+                return true;
+            }
+            lairs.clear();
+            // (As lairsNear: the cells two round.)
+            const int32_t cellX = floorDiv(static_cast<int32_t>(std::floor(x * 1000.0)), DungeonCellMm);
+            const int32_t cellZ = floorDiv(static_cast<int32_t>(std::floor(z * 1000.0)), DungeonCellMm);
+            std::vector<uint64_t> missing;
+            Lair lair;
+            for (int32_t cz = cellZ - 2; cz <= cellZ + 2; cz++) {
+                for (int32_t cx = cellX - 2; cx <= cellX + 2; cx++) {
+                    const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
+                    auto found = dungeons.find(key);
+                    if (found == dungeons.end()) {
+                        missing.push_back(key);
+                        continue;
+                    }
+                    if (!found->second || !lairOf(*found->second, key, lair)) {
+                        continue;
+                    }
+                    const float outX = std::max(0.0f, static_cast<float>(std::fabs(x - lair.center.x)) - lair.half.x);
+                    const float outZ = std::max(0.0f, static_cast<float>(std::fabs(z - lair.center.y)) - lair.half.y);
+                    if (outX * outX + outZ * outZ <= reach * reach) {
+                        lairs.push_back(lair);
+                    }
+                }
+            }
+            if (missing.empty()) {
+                return true;
+            }
+            bool any = false;
+            {
+                std::lock_guard<std::mutex> lock(preparer->mutex);
+                for (uint64_t key : missing) {
+                    if (preparer->pendingDungeons.insert(key).second) {
+                        preparer->wantedDungeons.push_back(key);
+                        any = true;
+                    }
+                }
+            }
+            if (any) {
+                preparer->wake.notify_all();
+            }
+            return false;
         }
 
         void Field::lairsNear(double x, double z, float reach, std::vector<Lair>& lairs) const {

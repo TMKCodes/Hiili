@@ -825,6 +825,9 @@ namespace Tomulo {
         int32_t noiseMm(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed);
         // 0..1024: how far inside a forest hotspot of the generator the place is (trees grow thick there).
         int32_t forestHotspot(int32_t xMm, int32_t zMm, uint32_t seed);
+        // The generated surface of one column (millimeters; not edited, no dungeon), made alone: reading the ground
+        // anywhere new makes its whole tile (1024 columns), which a quick look at a far place need not.
+        int32_t generatedSurface(int32_t xMm, int32_t zMm, uint32_t seed);
         // 0..1024: how cold the place is: the arctic north (-Z, as the HUD compass has it: the northernmost tenth of the
         // world, biomeWeights) is cold, the tundra steppe cool (about 450); 0 everywhere for a seed without HotspotSeedBit. Snow covers the ground from about 600, and the
         // hotspots turn wintry (snowy massifs, frozen lakes, snowy pine woods, glaciers) from about 600 too.
@@ -1102,6 +1105,11 @@ namespace Tomulo {
                 bool dungeonEntrance(int32_t cellX, int32_t cellZ, double& x, double& z, bool* solo = nullptr) const;
                 // The lairs whose rooms come within reach meters (along the ground) of (x, z).
                 void lairsNear(double x, double z, float reach, std::vector<Lair>& lairs) const;
+                // The same from the dungeons made so far only: one not made yet is asked of the preparing threads (when
+                // there are any, startPreparing) and left out, and the answer is false. Laying a dungeon out takes a few
+                // milliseconds, and a server whose players are far apart looked for the lairs of 25 new cells for each
+                // one that came or walked into new land, on its tick. (Taken in with takePreparedTiles.)
+                bool lairsNearMade(double x, double z, float reach, std::vector<Lair>& lairs) const;
                 // The lair nearest (x, z) (the middle of its room) within maxRadius meters (up to 64 dungeon cells, 16 km), if any.
                 // (kind: 0 either, 1 a solo dungeon's only, 2 a raid's only.)
                 bool nearestLair(double x, double z, float maxRadius, Lair& lair, int kind = 0) const;
@@ -1178,11 +1186,14 @@ namespace Tomulo {
                 // belongs to one thread, as always. (The caches those reads fill are shared, or per thread: see Local.)
                 void beginParallel();
                 void endParallel();
-                void prepareTiles(double x, double z, float radius);
+                // (urgent: ahead of the others asked for, as a newcomer's start waits for it.)
+                void prepareTiles(double x, double z, float radius, bool urgent = false) const;
                 // Are the tiles within radius of a point made (by the preparing threads or a read)? A server about to
                 // build something far from the players asks for them first (prepareTiles), and builds once they are here,
                 // rather than make them on its tick.
                 bool tilesReady(double x, double z, float radius) const;
+                // Whether tiles are made ahead on other threads at all (startPreparing).
+                bool preparing() const;
                 size_t takePreparedTiles();
                 // How many tiles to keep (32 KB each), 4096 by default: a server with players spread out needs a few
                 // for each of them.
@@ -1385,6 +1396,8 @@ namespace Tomulo {
                 std::unordered_map<TileIndex, int> topEditedChunk;
                 // The lair of the dungeon of a 256 m cell, if it has one.
                 bool lairOfCell(int32_t cx, int32_t cz, Lair& lair) const;
+                // The lair of a dungeon (of the cell of key), if it has one.
+                static bool lairOf(const Dungeon& dungeon, uint64_t key, Lair& lair);
                 // And all of them in each column of chunks, lowest first: the loops over a column's or an area's edited chunks
                 // go through these, not up all ChunksY of the column.
                 std::unordered_map<TileIndex, std::vector<int>> editedLevels;
@@ -1397,6 +1410,8 @@ namespace Tomulo {
                 size_t maxTiles = 4096;
                 // The threads making tiles ahead (startPreparing), null when there are none.
                 struct Preparer;
+                // Tiles evictTiles dropped, kept for the preparing threads to make new ones of (some freed if too many).
+                void spareTiles(std::vector<std::unique_ptr<Tile>>& dropped) const;
                 std::unique_ptr<Preparer> preparer;
                 int preparerThreads = 0;
                 mutable uint64_t tileClock = 0;
