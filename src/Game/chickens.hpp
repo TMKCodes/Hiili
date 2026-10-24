@@ -37,6 +37,12 @@ namespace Tomulo {
     // The first boss, Krikkenkakkelkookel, is one of them too (Game/boss.cpp): it sleeps in the lair room of a dungeon
     // (Terrain::Lair) until a player comes in, fights there, and comes back a while after it was killed.
     namespace Chickens {
+        // The key of a square of a grid by its column and row, either of them below zero too (shifted as unsigned: a
+        // negative number shifted left is undefined, and -O3 made of it a crash).
+        inline int64_t squareKey(int64_t cx, int64_t cz) {
+            return static_cast<int64_t>((static_cast<uint64_t>(cx) << 32) ^ static_cast<uint64_t>(static_cast<uint32_t>(cz)));
+        }
+
         struct Chicken {
             uint32_t id = 0;
             // Net::Species.
@@ -94,6 +100,12 @@ namespace Tomulo {
             float flightTime = 0.0f;
             glm::dvec3 landAt = glm::dvec3(0.0);
             float fall = 0.0f;
+            // A wheeling bird's floor (the higher of under it and ahead, Flock::stepBird) as last looked for, and the seconds
+            // until it looks again (a duck's or a sea animal's: until it keeps to the water's top again, Flock::update).
+            float floorSeen = 0.0f;
+            float floorClock = 0.0f;
+            // A bird's seconds until its flock flies off (Flock::BirdStaySeconds).
+            float leaveIn = 0.0f;
             // A predator after another animal: its id, and the seconds until it looks for prey again.
             uint32_t animalTarget = 0;
             float huntClock = 0.0f;
@@ -388,26 +400,60 @@ namespace Tomulo {
                 // Each place with players gets a new animal this often (when some kind is short there), trying this many
                 // kinds before it gives up till the next time.
                 static constexpr float SpawnSeconds = 0.75f;
+                // A place gets new animals only once the terrain's tiles this far round it are made (when the terrain makes
+                // them ahead on other threads, Field::preparing: the server, Server::AnimalTilesRadius): a player new to a
+                // place far from everyone had his animals' spots looked for on the tick, each making a tile there.
+                static constexpr float GroundReadyRadius = 80.0f;
                 static constexpr int SpawnTries = 4;
-                // Only one try in this many for a chicken, a sheep, brings any (they would fill the turns the beasts
-                // get: a player on the move saw several times as many as before SpawnSeconds was each place's).
+                // The animals' share of the time of the thread that updates them (Flock::update, the server's tick) at most
+                // (budget): over it, fewer are wanted everywhere (density, down to MinDensity), under DensityRecover of it
+                // more again, a second at a time. (Many players far apart, each with its own animals, took the whole tick.)
+                static constexpr float DefaultBudget = 0.2f;
+                // An update longer than this (seconds) is told on the log, part by part.
+                static constexpr double SlowUpdateSeconds = 0.15;
+                static constexpr float MinDensity = 0.1f;
+                static constexpr float DensityRecover = 0.7f;
+                // With fewer animals than this to step alone the runner is not called; nor for a room's open floor
+                // (openFloorOf) of fewer squares than this.
+                static constexpr size_t ParallelAnimals = 64;
+                static constexpr int ParallelFloorSquares = 256;
+                // The hunters' prey is looked for by squares of this (meters; a hunter looks 14 m round it at most).
+                static constexpr float PreyCell = 16.0f;
+                // Only one try in this many for a chicken, a sheep, a cow, a pig brings any (they would fill the turns the
+                // beasts get: a player on the move saw several times as many as before SpawnSeconds was each place's).
                 static constexpr int ChickenOdds = 10;
                 static constexpr int SheepOdds = 12;
+                static constexpr int CowOdds = 3;
+                static constexpr int PigOdds = 3;
                 // The forest beasts live where the woods are this thick too (Trees::woodsChance, per mille), not only in
                 // the forest hotspots.
                 static constexpr int32_t WoodsChance = 550;
                 // The highest ground a land animal comes to (the hills of the world's land reach over 100 m: a limit of 90 m
                 // kept a fifth of it empty).
                 static constexpr float HighestGround = 400.0f;
-                // The beasts (Game/beasts.hpp): at most this many of them near one place, and one farther than BeastSleepRadius from
-                // every player (and neither fighting nor fleeing) sleeps: it is not moved until someone comes near again.
+                // The beasts (Game/beasts.hpp): at most this many of them near one place. An animal on the ground (a bird
+                // too, not one in the air, nor a griffin or the boss) farther than SleepRadius from every player, and
+                // neither fighting nor fleeing, sleeps: it is not moved until someone comes near again (only the beasts
+                // did, and the rest looking at the ground round them every tick was most of the animals' time).
                 // (14 left a player walking out to level with a dozen spread over the 90 m round him.) Each kind may be
                 // BeastsWantedFactor times its herd near a player in the middle of its hotspot.
                 static constexpr size_t MaxBeastsNear = 30;
                 static constexpr size_t BeastsWantedFactor = 2;
                 // Over it, room for the first herd of a kind none of which is about (the one of the hotspot a player came to).
                 static constexpr size_t BeastsReserved = 12;
-                static constexpr float BeastSleepRadius = 64.0f;
+                static constexpr float SleepRadius = 64.0f;
+                // A wheeling bird looks for the ground under it again this often (seconds; it scanned down from up there
+                // three times a tick).
+                static constexpr float BirdFloorSeconds = 0.5f;
+                // An animal reacts to the players this close (meters) only: past every sense (35 m), chase (45 m) and leader
+                // (60 m) there is.
+                static constexpr float NearPlayers = 100.0f;
+                // About how long a flock of birds stays round a player before it flies off (0.6 to 1.6 times this).
+                static constexpr float BirdStaySeconds = 60.0f;
+                // After a flock comes to a place, no other comes there for this long (seconds): birds now and then.
+                static constexpr float BirdRestSeconds = 300.0f;
+                // A duck or a sea animal that stays where it is keeps to the water's top (its depth) this often (seconds).
+                static constexpr float WaterKeepSeconds = 1.0f;
                 static constexpr float NearRadius = 90.0f;
                 // Players this close together share the animals around them: only one of them has the new ones come near
                 // it, so a crowd has as many about as one player alone.
@@ -442,6 +488,14 @@ namespace Tomulo {
                 void setIdRange(uint32_t base, uint32_t mask);
                 // Bosses come to their lairs (true by default): in a cluster on one server only, so a lair has one.
                 void setLairs(bool on);
+                // Runs job(i) for every i in [0, count) on several threads at once (the server's movers, the terrain set to be
+                // read from them; each job steps one animal that moves only itself). Unset: one after another, here.
+                using Runner = std::function<void(size_t, const std::function<void(size_t)>&)>;
+                Runner runner;
+                // The share of the time the animals may take (DefaultBudget), and how many of them are wanted now, 0 to 1 of
+                // the full numbers (density: kept so by the budget).
+                float budget = DefaultBudget;
+                float density = 1.0f;
                 const std::vector<Chicken>& all() const;
                 Chicken* find(uint32_t id);
                 // A hit of this much health taken by this player (standing at from; an arrow or not); true if it killed the animal.
@@ -627,6 +681,16 @@ namespace Tomulo {
                 size_t spawnTurn = 0;
                 std::unordered_map<uint32_t, std::array<float, 256>> spawnFailed;
                 bool beastsCrowded = false;
+                // The update's own time this second, and the second's seconds (for budget and density).
+                double spentSeconds = 0.0;
+                float budgetClock = 0.0f;
+                // The animals by squares of PreyCell (indices), made once an update when a hunter first looks for prey.
+                std::unordered_map<int64_t, std::vector<uint32_t>> preyGrid;
+                bool preyGridMade = false;
+                // A wanted number now (density; a beast at least one where it is wanted at all).
+                size_t scaled(size_t wanted, bool beast) const;
+                // A kind that hunts other animals (Flock::huntAnimals): stepped on its own, not with the rest at once.
+                static bool huntsAnimals(uint8_t species);
                 float uniform(float low, float high);
                 bool spawnNear(const glm::dvec3& player, uint8_t species);
                 // Ground an animal can stand on at x, z (reached from height y): false for water, a cliff and so on.
@@ -650,7 +714,8 @@ namespace Tomulo {
                 // A point kept inside the world, margin meters from its edge.
                 glm::dvec2 insideWorld(const glm::dvec2& point, float margin) const;
                 // Moves a bird one step: flying, or (false) it is on the ground and walks as the others do.
-                bool stepBird(Chicken& bird, float deltaTime, const std::vector<Target>& players);
+                // near: a player within SleepRadius (else it does not look at the ground).
+                bool stepBird(Chicken& bird, float deltaTime, const std::vector<Target>& players, bool near);
                 // The bird's whole flock (the living ones with its band) does something together: takes off away from a
                 // point (scared) or anywhere (rested); wheels round a new circle; comes down near a spot.
                 void birdsTakeOff(const Chicken& bird, bool scared, const glm::dvec2& from);
@@ -722,6 +787,7 @@ namespace Tomulo {
                 // a crate). Flooded once per room, radius and obstacle revision. Every raid mob is put down, back home or
                 // after the furnishing only there. ----
                 struct OpenFloor {
+                    // (A fingerprint of the objects in the room when it was looked at, openFloorOf.)
                     uint64_t revision = ~0ull;
                     glm::dvec2 origin = glm::dvec2(0.0);
                     int nx = 0, nz = 0;
@@ -729,6 +795,9 @@ namespace Tomulo {
                 };
                 std::unordered_map<uint64_t, OpenFloor> openFloors;
                 const OpenFloor& openFloorOf(const glm::dvec2& center, const glm::vec2& half, float floor, float radius);
+                // Whether the terrain's tiles of a dungeon's rooms are made (always, where the terrain does not make them
+                // ahead); asks for those that are not (urgent: ahead of the rest).
+                bool roomsReady(uint64_t key, bool urgent);
             public:
                 bool onOpenFloor(const glm::dvec2& center, const glm::vec2& half, float floor, float radius, double x, double z);
                 // A spot of open floor in the room, free of other bodies (false: none found).

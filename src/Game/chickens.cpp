@@ -7,6 +7,7 @@
 #include <chrono>
 #include <iostream>
 #include <cmath>
+#include <thread>
 
 #include "Net/protocol.hpp"
 #include "Terrain/trees.hpp"
@@ -14,11 +15,8 @@
 namespace Tomulo {
     namespace Chickens {
         namespace {
-            // The key of a square of a grid by its column and row, either of them below zero too (shifted as unsigned: a
-            // negative number shifted left is undefined, and -O3 made of it a crash).
-            int64_t squareKey(int64_t cx, int64_t cz) {
-                return static_cast<int64_t>((static_cast<uint64_t>(cx) << 32) ^ static_cast<uint64_t>(static_cast<uint32_t>(cz)));
-            }
+            // The players near the animal being stepped on this thread (Flock::update), for blockedByPlayer.
+            thread_local const std::vector<Target>* nearSolid = nullptr;
             // A number from 0 to 1 for a cell of the hotspot grid (the same for a seed and a species).
             float cellValue(int32_t cx, int32_t cz, uint32_t seed, uint32_t salt) {
                 uint32_t h = static_cast<uint32_t>(cx) * 73856093u ^ static_cast<uint32_t>(cz) * 19349663u ^ seed * 83492791u ^ salt * 2654435761u;
@@ -993,7 +991,25 @@ namespace Tomulo {
         }
 
         float Flock::uniform(float low, float high) {
-            return std::uniform_real_distribution<float>(low, high)(random);
+            // (One engine a thread: the animals are stepped on several at once, runner. Seeded apart: random_device may give
+            // every thread the same.)
+            thread_local std::mt19937 engine{std::random_device{}() ^ static_cast<uint32_t>(std::hash<std::thread::id>{}(std::this_thread::get_id()))
+                                             ^ static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count())};
+            return std::uniform_real_distribution<float>(low, high)(engine);
+        }
+
+        size_t Flock::scaled(size_t wanted, bool beast) const {
+            if (wanted == 0) {
+                return 0;
+            }
+            // (A beast at least one in its hotspot, as wantedNear.)
+            const size_t now = static_cast<size_t>(std::lround(static_cast<float>(wanted) * density));
+            return beast ? std::max<size_t>(1, now) : now;
+        }
+
+        bool Flock::huntsAnimals(uint8_t species) {
+            namespace S = Net::Species;
+            return species == S::Chimera || species == S::Manticore || species == S::Wolf || species == S::Crocodile || species == S::Shark || species == S::Scylla;
         }
 
         const std::vector<Chicken>& Flock::all() const {
@@ -1383,7 +1399,8 @@ namespace Tomulo {
                 }
                 return false;
             }
-            if (species == Net::Species::Chicken && static_cast<int>(uniform(0.0f, static_cast<float>(ChickenOdds))) != 0) {
+            const int odds = species == Net::Species::Chicken ? ChickenOdds : species == Net::Species::Cow ? CowOdds : species == Net::Species::Pig ? PigOdds : 1;
+            if (static_cast<int>(uniform(0.0f, static_cast<float>(odds))) != 0) {
                 return false;
             }
             for (int attempt = 0; attempt < 12; attempt++) {
@@ -1424,11 +1441,13 @@ namespace Tomulo {
         }
 
         bool Flock::blockedByPlayer(const Chicken& chicken, const glm::dvec2& to) const {
-            if (solidPlayers == nullptr) {
+            // (While an animal is stepped, only the players near it: Flock::update.)
+            const std::vector<Target>* solid = nearSolid != nullptr ? nearSolid : solidPlayers;
+            if (solid == nullptr) {
                 return false;
             }
             const float wanted = bodyRadius(chicken.species) + 0.3f;
-            for (const Target& player : *solidPlayers) {
+            for (const Target& player : *solid) {
                 if (player.position.y > chicken.position.y + bodyHeight(chicken.species) || player.position.y + 1.8f < chicken.position.y) {
                     continue;
                 }
@@ -1930,61 +1949,147 @@ namespace Tomulo {
             lairs = on;
         }
         void Flock::update(float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams, const std::vector<Chicken>* others) {
+            // Its own time against the budget: a second at a time, over it fewer animals are wanted everywhere (density),
+            // well under it more again.
+            // (An update that takes long says where its time went: stepping, keeping apart, the lairs and raids, new ones.)
+            struct Spent {
+                Flock& flock;
+                std::chrono::steady_clock::time_point from = std::chrono::steady_clock::now();
+                double marks[3] = {};
+                void mark(int i) { marks[i] = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count(); }
+                ~Spent() {
+                    const double total = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
+                    flock.spentSeconds += total;
+                    if (total > SlowUpdateSeconds) {
+                        std::cout << "[flock] slow update " << static_cast<int>(total * 1000.0) << " ms: stepping " << static_cast<int>(marks[0] * 1000.0) << ", apart "
+                                  << static_cast<int>((marks[1] - marks[0]) * 1000.0) << ", lairs " << static_cast<int>((marks[2] - marks[1]) * 1000.0) << ", new ones "
+                                  << static_cast<int>((total - marks[2]) * 1000.0) << " (" << flock.chickens.size() << " animals, " << flock.raids.size() << " raids)" << std::endl;
+                    }
+                }
+            } spent{*this};
+            budgetClock += deltaTime;
+            if (budgetClock >= 1.0f) {
+                const float share = static_cast<float>(spentSeconds) / budgetClock;
+                if (share > budget) {
+                    density = std::max(MinDensity, density * std::clamp(budget / share, 0.7f, 0.95f));
+                } else if (share < budget * DensityRecover) {
+                    density = std::min(1.0f, density + 0.05f);
+                }
+                spentSeconds = 0.0;
+                budgetClock = 0.0f;
+            }
             solidPlayers = &players;
             clock += deltaTime;
             const size_t ramsBefore = rams.size();
             const float wholeStep = deltaTime;
             raidSearchBudget = RaidSearchesPerUpdate;
-            // A beast far from every player that is not fighting or fleeing sleeps (it is not moved): many of them cost little.
-            auto asleep = [&](const Chicken& chicken) {
-                if ((Tomulo::Beasts::of(chicken.species) == nullptr && !tagged(chicken)) || chicken.rage > 0.0f || chicken.panic > 0.0f) {
-                    return false;
-                }
-                for (const Target& player : players) {
-                    const glm::vec2 apart(player.position.x - chicken.position.x, player.position.z - chicken.position.z);
-                    if (glm::dot(apart, apart) < BeastSleepRadius * BeastSleepRadius) {
-                        return false;
+            // The players by squares of SleepRadius and of DespawnRadius: whether one is near an animal is a look in its square
+            // and the eight round it (going through every player for every animal grew with both).
+            std::unordered_map<int64_t, std::vector<glm::dvec2>> nearSquares, farSquares;
+            auto squareAt = [](const glm::dvec2& at, float size) {
+                return std::make_pair(static_cast<int64_t>(std::floor(at.x / size)), static_cast<int64_t>(std::floor(at.y / size)));
+            };
+            std::unordered_map<int64_t, std::vector<uint32_t>> playerSquares;
+            for (uint32_t i = 0; i < players.size(); i++) {
+                const auto [px, pz] = squareAt(glm::dvec2(players[i].position.x, players[i].position.z), NearPlayers);
+                playerSquares[squareKey(px, pz)].push_back(i);
+            }
+            for (const Target& player : players) {
+                const glm::dvec2 at(player.position.x, player.position.z);
+                const auto [nx, nz] = squareAt(at, SleepRadius);
+                nearSquares[squareKey(nx, nz)].push_back(at);
+                const auto [fx, fz] = squareAt(at, DespawnRadius);
+                farSquares[squareKey(fx, fz)].push_back(at);
+            }
+            auto playerWithin = [&](const std::unordered_map<int64_t, std::vector<glm::dvec2>>& squares, float radius, const glm::dvec3& position) {
+                const glm::dvec2 at(position.x, position.z);
+                const auto [cx, cz] = squareAt(at, radius);
+                for (int64_t dz = -1; dz <= 1; dz++) {
+                    for (int64_t dx = -1; dx <= 1; dx++) {
+                        auto square = squares.find(squareKey(cx + dx, cz + dz));
+                        if (square == squares.end()) {
+                            continue;
+                        }
+                        for (const glm::dvec2& player : square->second) {
+                            const glm::dvec2 apart = player - at;
+                            if (glm::dot(apart, apart) < static_cast<double>(radius) * radius) {
+                                return true;
+                            }
+                        }
                     }
                 }
-                return true;
+                return false;
             };
-            for (Chicken& chicken : chickens) {
+            // One animal's step (dt: the update's, slower for a chilled one); its blows at players go to struck.
+            auto stepOne = [&](Chicken& chicken, std::vector<Ram>& struck) {
+                // The players within NearPlayers of it, all it reacts to (its blows and bumps, a hunt, a scare, a leader):
+                // going through every player for every animal grew with both. (Per thread: stepped on several at once.)
+                thread_local std::vector<Target> around;
+                around.clear();
+                {
+                    const auto [cx, cz] = squareAt(glm::dvec2(chicken.position.x, chicken.position.z), NearPlayers);
+                    for (int64_t dz = -1; dz <= 1; dz++) {
+                        for (int64_t dx = -1; dx <= 1; dx++) {
+                            auto square = playerSquares.find(squareKey(cx + dx, cz + dz));
+                            if (square == playerSquares.end()) {
+                                continue;
+                            }
+                            for (uint32_t index : square->second) {
+                                const Target& player = players[index];
+                                const glm::dvec2 apart(player.position.x - chicken.position.x, player.position.z - chicken.position.z);
+                                if (glm::dot(apart, apart) < static_cast<double>(NearPlayers) * NearPlayers) {
+                                    around.push_back(player);
+                                }
+                            }
+                        }
+                    }
+                }
+                struct Solid {
+                    Solid(const std::vector<Target>& near) { nearSolid = &near; }
+                    ~Solid() { nearSolid = nullptr; }
+                } solid(around);
                 // A tagged one hurt in a fight (Flock::defend) heals up out of it, whole in TagHealSeconds.
                 if (tagged(chicken) && !chicken.dead && chicken.animalTarget == 0) {
                     const float full = Net::maxHealth(chicken.species);
                     chicken.health = std::min(full, chicken.health + full * wholeStep / TagHealSeconds);
                 }
                 // A chilled one lives at its slower pace (a dead one is past it).
-                deltaTime = wholeStep;
+                float dt = wholeStep;
                 if (chicken.chill > 0.0f) {
                     chicken.chill = std::max(0.0f, chicken.chill - wholeStep);
-                    deltaTime = chicken.dead ? wholeStep : wholeStep * chicken.slow;
+                    dt = chicken.dead ? wholeStep : wholeStep * chicken.slow;
                 }
+                // An animal on the ground far from every player (not near) that is not fighting or fleeing sleeps (it is not
+                // moved): many of them cost little. A bird in the air goes on flying, without looking at the ground under it
+                // (stepBird); the griffin and the boss are stepped as before.
+                const bool near = playerWithin(nearSquares, SleepRadius, chicken.position);
+                const glm::dvec2 before(chicken.position.x, chicken.position.z);
                 if (chicken.dead) {
-                    chicken.deadTime -= deltaTime;
+                    chicken.deadTime -= dt;
                     if (bird(chicken.species)) {
-                        fallDead(chicken, deltaTime);
+                        fallDead(chicken, dt);
                     } else if (chicken.species == Net::Species::Griffin) {
                         // Down like a stone.
                         const float ground = terrain.groundHeight(chicken.position.x, chicken.position.z, chicken.position.y + 1.0f);
-                        chicken.position.y = std::max(ground > Tomulo::Terrain::NoGroundBelow ? ground : chicken.position.y, chicken.position.y - 9.0f * deltaTime);
+                        chicken.position.y = std::max(ground > Tomulo::Terrain::NoGroundBelow ? ground : chicken.position.y, chicken.position.y - 9.0f * dt);
                     }
                 } else if (chicken.species == Net::Species::Griffin) {
-                    stepGriffin(chicken, deltaTime, players, rams);
+                    stepGriffin(chicken, dt, around, struck);
                 } else if (chicken.species == Net::Species::Krikkenkakkelkookel) {
-                    stepBoss(chicken, deltaTime, players, rams);
-                } else if (bird(chicken.species) && stepBird(chicken, deltaTime, players)) {
+                    stepBoss(chicken, dt, around, struck);
+                } else if (bird(chicken.species) && stepBird(chicken, dt, around, near)) {
                     // (In the air, or just taking off.)
-                } else if (asleep(chicken)) {
-                    // (Asleep, far from everyone.)
-                } else if (!burnInLava(chicken, deltaTime) && !huntAnimals(chicken, deltaTime, players)) {
-                    step(chicken, deltaTime, players, rams);
+                } else if (!near && chicken.rage <= 0.0f && chicken.panic <= 0.0f) {
+                    // (Asleep, far from everyone: nor kept at the water's top below.)
+                    return;
+                } else if (!burnInLava(chicken, dt) && !huntAnimals(chicken, dt, around)) {
+                    step(chicken, dt, around, struck);
                 }
                 // Going nowhere while it tries to (a chase it cannot make, a goal it cannot reach, a flight it cannot make): it gives
                 // up, rests, and does not take up a hunt again for a while.
                 if (!chicken.dead && !bird(chicken.species) && chicken.species != Net::Species::Griffin && chicken.species != Net::Species::Krikkenkakkelkookel) {
-                    chicken.calm = std::max(0.0f, chicken.calm - deltaTime);
-                    chicken.stuckClock += deltaTime;
+                    chicken.calm = std::max(0.0f, chicken.calm - dt);
+                    chicken.stuckClock += dt;
                     if (chicken.stuckClock >= 1.5f) {
                         const bool trying = chicken.walking || chicken.panic > 0.0f || chicken.rage > 0.0f || chicken.animalTarget != 0;
                         const glm::dvec2 now(chicken.position.x, chicken.position.z);
@@ -2003,12 +2108,53 @@ namespace Tomulo {
                     }
                 }
                 // A duck rides on the water as the lake rises and falls (a dead one floats too), and the sea animals keep their
-                // depth.
-                float height = 0.0f;
-                if (chicken.species == Net::Species::Duck && swimmable(chicken.position.x, chicken.position.z, height)) {
-                    chicken.position.y = height;
-                } else if (seaAnimal(chicken.species) && seaSpot(chicken.species, chicken.position.x, chicken.position.z, height)) {
-                    chicken.position.y = height;
+                // depth: one that moved got its height where it went (move); one that stays is looked at once every
+                // WaterKeepSeconds (the water rises and falls slowly; the sea animals' look at the bottom each tick was the
+                // most of their time). (floorClock: the bird's, which a swimmer does not use.)
+                const bool swimmer = chicken.species == Net::Species::Duck || seaAnimal(chicken.species);
+                if (swimmer && before == glm::dvec2(chicken.position.x, chicken.position.z) && (chicken.floorClock -= dt) <= 0.0f) {
+                    chicken.floorClock = WaterKeepSeconds;
+                    float height = 0.0f;
+                    if (chicken.species == Net::Species::Duck ? swimmable(chicken.position.x, chicken.position.z, height)
+                                                              : seaSpot(chicken.species, chicken.position.x, chicken.position.z, height)) {
+                        chicken.position.y = height;
+                    }
+                }
+            };
+            // The animals that move only themselves (alone: alive on the ground, not a raid's, not tagged, not a hunter of
+            // animals) are stepped on several threads at once when there are many (runner: the server's); the rest after
+            // them, here, in turn (a bird's flock, a hunt's prey, a raid's searches, a pet's leader are others').
+            auto alone = [](const Chicken& chicken) {
+                return !chicken.dead && !bird(chicken.species) && chicken.species != Net::Species::Griffin && chicken.species != Net::Species::Krikkenkakkelkookel
+                       && chicken.raid == 0 && !tagged(chicken) && !huntsAnimals(chicken.species);
+            };
+            std::vector<uint32_t> together;
+            if (runner) {
+                for (uint32_t i = 0; i < chickens.size(); i++) {
+                    if (alone(chickens[i])) {
+                        together.push_back(i);
+                    }
+                }
+            }
+            preyGridMade = false;
+            if (together.size() >= ParallelAnimals) {
+                std::vector<std::vector<Ram>> struck(together.size());
+                runner(together.size(), [&](size_t k) { stepOne(chickens[together[k]], struck[k]); });
+                for (const std::vector<Ram>& blows : struck) {
+                    rams.insert(rams.end(), blows.begin(), blows.end());
+                }
+                std::vector<char> stepped(chickens.size(), 0);
+                for (uint32_t i : together) {
+                    stepped[i] = 1;
+                }
+                for (size_t i = 0; i < chickens.size(); i++) {
+                    if (!stepped[i]) {
+                        stepOne(chickens[i], rams);
+                    }
+                }
+            } else {
+                for (Chicken& chicken : chickens) {
+                    stepOne(chicken, rams);
                 }
             }
             deltaTime = wholeStep;
@@ -2016,7 +2162,9 @@ namespace Tomulo {
             for (size_t i = ramsBefore; i < rams.size(); i++) {
                 attackedBy[rams[i].player] = {rams[i].animal, clock};
             }
+            spent.mark(0);
             separate(deltaTime);
+            spent.mark(1);
             // A tagged one that died is a carcass like any other from now on (its owner is told; when it was born stays, for
             // a young one's smaller share of loot).
             for (Chicken& chicken : chickens) {
@@ -2035,12 +2183,7 @@ namespace Tomulo {
                 if (chicken.raid != 0 || tagged(chicken)) {
                     return false;
                 }
-                for (const Target& player : players) {
-                    if (glm::distance(glm::dvec2(player.position.x, player.position.z), glm::dvec2(chicken.position.x, chicken.position.z)) < DespawnRadius) {
-                        return false;
-                    }
-                }
-                return true;
+                return !playerWithin(farSquares, DespawnRadius, chicken.position);
             }), chickens.end());
             restClock += deltaTime;
             if (restClock >= 1.0f) {
@@ -2056,6 +2199,7 @@ namespace Tomulo {
                 lairClock = 0.0f;
                 visitLairs(players);
             }
+            spent.mark(2);
             // New ones near players that have few around, one at a time (so they do not pop up in a bunch). Players close
             // together (ShareRadius) count as one place: a crowd does not bring more animals than one player there. Every
             // place gets one each SpawnSeconds (one for the whole server, shared by its players, was far too few). The places
@@ -2129,8 +2273,12 @@ namespace Tomulo {
                     addAnimal((*others)[i], OthersFrom + i);
                 }
             }
+            const bool preparing = terrain.preparing();
             for (size_t visit = 0; visit < visits; visit++) {
                 const Target& player = *places[(from + visit) % places.size()];
+                if (preparing && !terrain.tilesReady(player.position.x, player.position.z, GroundReadyRadius)) {
+                    continue;
+                }
                 // When each kind last found no spot here (new ones as long past: spawnTime starts past SpawnRetrySeconds).
                 std::array<float, 256>& failed = spawnFailed.try_emplace(player.id).first->second;
                 size_t near[Net::Species::Count] = {};
@@ -2149,7 +2297,9 @@ namespace Tomulo {
                         }
                     }
                 }
-                // (The beasts together are only so many near one place.)
+                // (The beasts together are only so many near one place; fewer on a busy server, density.)
+                const size_t maxBeasts = std::max<size_t>(1, static_cast<size_t>(std::lround(static_cast<float>(MaxBeastsNear) * density)));
+                const size_t reserved = std::max<size_t>(1, static_cast<size_t>(std::lround(static_cast<float>(BeastsReserved) * density)));
                 size_t beastsNear = 0;
                 for (int species = Tomulo::Beasts::FirstSpecies; species < Net::Species::Count; species++) {
                     beastsNear += near[species];
@@ -2177,7 +2327,7 @@ namespace Tomulo {
                         || (beast && (((kind->biomes >> biome) & 1u) == 0 || fromSpawn < Tomulo::Beasts::nearestFromSpawn(kind->level)))) {
                         continue;
                     }
-                    if ((!beast || beastsNear < MaxBeastsNear || (none && beastsNear < MaxBeastsNear + BeastsReserved)) && near[species] < wantedNear(species, player.position)) {
+                    if ((!beast || beastsNear < maxBeasts || (none && beastsNear < maxBeasts + reserved)) && near[species] < scaled(wantedNear(species, player.position), beast)) {
                         // (One of them at random, so where hotspots overlap each kind gets in.)
                         if (beast) {
                             firstStrength += 1.0f;
@@ -2189,7 +2339,7 @@ namespace Tomulo {
                     }
                 }
                 // (Over MaxBeastsNear, one alone comes: where many hotspots overlap each kind gets its place.)
-                beastsCrowded = beastsNear >= MaxBeastsNear;
+                beastsCrowded = beastsNear >= maxBeasts;
                 for (int tries = 0; tries < SpawnTries && kinds > 0; tries++) {
                     const bool beastFirst = first >= 0;
                     const int pick = beastFirst ? static_cast<int>(std::find(missing, missing + kinds, static_cast<uint8_t>(first)) - missing)
@@ -2201,6 +2351,10 @@ namespace Tomulo {
                         // (Counted for the places after this one.)
                         for (size_t i = before; i < chickens.size(); i++) {
                             addAnimal(chickens[i], i);
+                        }
+                        // A flock of birds came: none again here for BirdRestSeconds (as if each kind failed then).
+                        if (bird(chosen)) {
+                            failed[Net::Species::Crow] = failed[Net::Species::Eagle] = spawnTime + BirdRestSeconds;
                         }
                         break;
                     }
@@ -2215,8 +2369,9 @@ namespace Tomulo {
             // smallest and largest, wary, wheel and ground seconds, land odds.
             // Crows: flocks of a few, wheeling over the fields and often down in them. Eagles: one (seldom two) soaring
             // high in wide slow circles, hardly beating their wings, warier of people and seldom down.
-            static const BirdKind crow{8, 1, 3, 6, 6.0f, 0.6f, 3.0f, 100.0f, 13.0f, 22.0f, 9.0f, 16.0f, 9.0f, 25.0f, 30.0f, 0.45f};
-            static const BirdKind eagle{2, 3, 1, 2, 7.5f, 0.4f, 2.0f, 45.0f, 26.0f, 40.0f, 22.0f, 36.0f, 18.0f, 50.0f, 25.0f, 0.15f};
+            // (Now and then, not always: a flock comes on one try in odds, and goes again after a while, BirdStaySeconds.)
+            static const BirdKind crow{6, 10, 3, 6, 6.0f, 0.6f, 3.0f, 100.0f, 13.0f, 22.0f, 9.0f, 16.0f, 9.0f, 25.0f, 30.0f, 0.45f};
+            static const BirdKind eagle{2, 8, 1, 2, 7.5f, 0.4f, 2.0f, 45.0f, 26.0f, 40.0f, 22.0f, 36.0f, 18.0f, 50.0f, 25.0f, 0.15f};
             return species == Net::Species::Eagle ? eagle : crow;
         }
 
@@ -2266,6 +2421,7 @@ namespace Tomulo {
                 const float way = uniform(0.0f, 1.0f) < 0.5f ? 1.0f : -1.0f;
                 const float start = uniform(0.0f, 6.2831853f);
                 const float wheel = uniform(0.6f, 1.2f) * kind.wheelSeconds;
+                const float stay = uniform(BirdStaySeconds * 0.6f, BirdStaySeconds * 1.6f);
                 const uint32_t band = Net::ChickenIdBase + idBase + (nextId & idMask);
                 for (int member = 0; member < count; member++) {
                     Chicken bird;
@@ -2279,6 +2435,7 @@ namespace Tomulo {
                     bird.circleWay = way;
                     bird.altitude = uniform(kind.lowest, kind.highest);
                     bird.flightTime = wheel;
+                    bird.leaveIn = stay;
                     // (A pair of eagles keeps further apart round its circle than a flock of crows.)
                     const float at = start - way * (species == Net::Species::Eagle ? 1.2f : 0.3f) * static_cast<float>(member);
                     const glm::dvec2 xz = middle + glm::dvec2(glm::vec2(std::cos(at), std::sin(at)) * bird.circleRadius);
@@ -2407,9 +2564,10 @@ namespace Tomulo {
             }
         }
 
-        bool Flock::stepBird(Chicken& bird, float deltaTime, const std::vector<Target>& players) {
+        bool Flock::stepBird(Chicken& bird, float deltaTime, const std::vector<Target>& players, bool near) {
             const BirdKind& kind = birdKind(bird.species);
             const glm::dvec2 here(bird.position.x, bird.position.z);
+            bird.leaveIn -= deltaTime;
             if (bird.flight == Flight::Grounded) {
                 // A player coming near scares the whole flock up. By day it goes up again after a while anyway; at night it
                 // sits it out.
@@ -2453,7 +2611,9 @@ namespace Tomulo {
                 const glm::vec2 way = left > 0.01f ? to / left : glm::vec2(std::cos(glm::radians(bird.yaw)), -std::sin(glm::radians(bird.yaw)));
                 const glm::dvec2 next = here + glm::dvec2(way * std::min(left, speed * deltaTime));
                 const float sink = std::clamp(above / std::max(left / speed, 0.25f), -kind.climbSpeed, 6.0f);
-                const float y = std::max(static_cast<float>(bird.position.y) - sink * deltaTime, birdFloor(next.x, next.y, static_cast<float>(bird.position.y) + 0.5f));
+                // (Far from everyone, down to the spot's height without looking at the ground on the way.)
+                const float y = std::max(static_cast<float>(bird.position.y) - sink * deltaTime,
+                                         near ? birdFloor(next.x, next.y, static_cast<float>(bird.position.y) + 0.5f) : static_cast<float>(bird.landAt.y));
                 if (blockedByObject(bird, glm::dvec3(next.x, y, next.y))) {
                     // An object in the way: up over it, and down again past it.
                     bird.position.y += kind.climbSpeed * deltaTime;
@@ -2479,14 +2639,24 @@ namespace Tomulo {
             const glm::vec2 heading(std::cos(facing), -std::sin(facing));
             const glm::dvec2 next = here + glm::dvec2(heading * kind.flySpeed * deltaTime);
             // Its height over the ground under it and a little ahead (so it rises over a hill before it reaches it),
-            // rising and falling slowly as it soars. Going up after taking off it climbs steeply.
-            const float floor = std::max(birdFloor(next.x, next.y, bird.position.y), birdFloor(next.x + heading.x * 8.0f, next.y + heading.y * 8.0f, bird.position.y));
+            // rising and falling slowly as it soars. Going up after taking off it climbs steeply. The ground is looked for
+            // every BirdFloorSeconds (8 m ahead is past where it gets in that time), going up every tick, and far from every
+            // player not at all (it keeps the height it had).
+            bird.floorClock -= deltaTime;
+            if ((near || bird.floorSeen == 0.0f) && (bird.floorClock <= 0.0f || bird.flight == Flight::Rising)) {
+                bird.floorClock = BirdFloorSeconds;
+                bird.floorSeen = std::max(birdFloor(next.x, next.y, bird.position.y), birdFloor(next.x + heading.x * 8.0f, next.y + heading.y * 8.0f, bird.position.y));
+            }
+            const float floor = bird.floorSeen;
             const float soar = 1.2f * std::sin(static_cast<float>(clock) * 0.35f + static_cast<float>(bird.id % 13u));
             const float climb = bird.flight == Flight::Rising ? kind.climbSpeed * 1.6f : kind.climbSpeed;
             // (Heights are small numbers: float.)
             const float height = static_cast<float>(bird.position.y);
             float y = height + std::clamp(floor + bird.altitude + soar - height, -kind.climbSpeed * 0.7f * deltaTime, climb * deltaTime);
-            y = std::max(y, birdFloor(next.x, next.y, y) + 0.3f);
+            // (Never into the ground: looked at under it each tick only while it is low over the floor last seen.)
+            if (near && y < floor + 3.0f) {
+                y = std::max(y, birdFloor(next.x, next.y, y) + 0.3f);
+            }
             if (blockedByObject(bird, glm::dvec3(next.x, y, next.y))) {
                 // Over an object in the way (it climbs on the spot until it is clear above it).
                 bird.position.y += climb * deltaTime;
@@ -2497,9 +2667,23 @@ namespace Tomulo {
                 bird.flight = Flight::Wheeling;
             }
             if (bird.flight == Flight::Wheeling && bird.flightTime <= 0.0f) {
-                // The flock wheels round somewhere else, or (now and then, and always as night falls) comes down.
+                // The flock wheels round somewhere else, or (now and then, and always as night falls) comes down; its while
+                // here over, it flies off far away (and is gone once out of everyone's way, DespawnRadius).
                 glm::dvec3 spot;
-                if ((night || uniform(0.0f, 1.0f) < kind.landOdds) && birdLanding(kind, bird.circle, bird.circleRadius, bird.position.y, players, spot)) {
+                if (bird.leaveIn <= 0.0f) {
+                    // (Away from the nearest player.)
+                    glm::dvec2 from(1.0, 0.0);
+                    double nearest = 1e18;
+                    for (const Target& player : players) {
+                        const glm::dvec2 apart = bird.circle - glm::dvec2(player.position.x, player.position.z);
+                        if (glm::dot(apart, apart) < nearest) {
+                            nearest = glm::dot(apart, apart);
+                            from = apart;
+                        }
+                    }
+                    const glm::dvec2 away = glm::length(from) > 1.0 ? glm::normalize(from) : glm::dvec2(1.0, 0.0);
+                    birdsWheel(bird, insideWorld(bird.circle + away * 400.0, 60.0f));
+                } else if ((night || uniform(0.0f, 1.0f) < kind.landOdds) && birdLanding(kind, bird.circle, bird.circleRadius, bird.position.y, players, spot)) {
                     birdsLand(bird, spot);
                 } else {
                     const float angle = uniform(0.0f, 6.2831853f);
@@ -2696,7 +2880,7 @@ namespace Tomulo {
         bool Flock::huntAnimals(Chicken& chicken, float deltaTime, const std::vector<Target>& players) {
             const Fighting* fighting = fightingOf(chicken.species);
             if (fighting == nullptr || chicken.rage > 0.0f || chicken.dead || chicken.calm > 0.0f || tagged(chicken) || (chicken.species == Net::Species::Wolf && !night)
-                || !(chicken.species == Net::Species::Chimera || chicken.species == Net::Species::Manticore || chicken.species == Net::Species::Wolf || chicken.species == Net::Species::Crocodile || chicken.species == Net::Species::Shark || chicken.species == Net::Species::Scylla)) {
+                || !huntsAnimals(chicken.species)) {
                 return false;
             }
             const glm::dvec2 here(chicken.position.x, chicken.position.z);
@@ -2725,11 +2909,30 @@ namespace Tomulo {
                 }
                 chicken.huntClock = 0.5f;
                 float nearest = std::min(fighting->sense, 14.0f);
-                for (Chicken& other : chickens) {
-                    const float distance = static_cast<float>(glm::distance(glm::dvec2(other.position.x, other.position.z), here));
-                    if (&other != &chicken && !other.dead && !tagged(other) && preyOf(chicken.species, other.species) && distance < nearest && std::fabs(other.position.y - chicken.position.y) < 3.0f) {
-                        nearest = distance;
-                        prey = &other;
+                // (By squares of PreyCell, made once an update when first wanted: every hunter going through every animal grew
+                // with both. The animals move a little after they are put in: the search reaches past nearest.)
+                if (!preyGridMade) {
+                    preyGrid.clear();
+                    for (uint32_t i = 0; i < chickens.size(); i++) {
+                        preyGrid[squareKey(static_cast<int64_t>(std::floor(chickens[i].position.x / PreyCell)), static_cast<int64_t>(std::floor(chickens[i].position.z / PreyCell)))].push_back(i);
+                    }
+                    preyGridMade = true;
+                }
+                const int64_t cx = static_cast<int64_t>(std::floor(here.x / PreyCell)), cz = static_cast<int64_t>(std::floor(here.y / PreyCell));
+                for (int64_t dz = -1; dz <= 1; dz++) {
+                    for (int64_t dx = -1; dx <= 1; dx++) {
+                        auto square = preyGrid.find(squareKey(cx + dx, cz + dz));
+                        if (square == preyGrid.end()) {
+                            continue;
+                        }
+                        for (uint32_t i : square->second) {
+                            Chicken& other = chickens[i];
+                            const float distance = static_cast<float>(glm::distance(glm::dvec2(other.position.x, other.position.z), here));
+                            if (&other != &chicken && !other.dead && !tagged(other) && preyOf(chicken.species, other.species) && distance < nearest && std::fabs(other.position.y - chicken.position.y) < 3.0f) {
+                                nearest = distance;
+                                prey = &other;
+                            }
+                        }
                     }
                 }
                 if (prey == nullptr) {

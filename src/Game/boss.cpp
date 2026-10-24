@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <iostream>
 #include <cmath>
+#include <unordered_set>
 
 #include "Net/protocol.hpp"
 #include "Game/building.hpp"
@@ -166,7 +167,8 @@ namespace Tomulo {
             }
             std::vector<Tomulo::Terrain::Lair> lairs;
             for (const Target& player : players) {
-                terrain.lairsNear(player.position.x, player.position.z, LairReach, lairs);
+                // (Of the dungeons made so far: the others are made on the terrain's own threads, and come in a moment.)
+                terrain.lairsNearMade(player.position.x, player.position.z, LairReach, lairs);
                 for (const Tomulo::Terrain::Lair& lair : lairs) {
                     // Down on its level, not on the ground far above it.
                     if (player.position.y < lair.floor - 8.0f || player.position.y > lair.floor + lair.height + 8.0f) {
@@ -200,7 +202,7 @@ namespace Tomulo {
             std::vector<uint64_t> occupied;
             std::vector<Tomulo::Terrain::DungeonRoom> rooms;
             for (const Target& player : players) {
-                terrain.lairsNear(player.position.x, player.position.z, 260.0f, lairs);
+                terrain.lairsNearMade(player.position.x, player.position.z, 260.0f, lairs);
                 for (const Tomulo::Terrain::Lair& lair : lairs) {
                     if (std::none_of(activeLairs.begin(), activeLairs.end(), [&](const Tomulo::Terrain::Lair& l) { return l.key == lair.key; })) {
                         activeLairs.push_back(lair);
@@ -218,11 +220,19 @@ namespace Tomulo {
                     }
                 }
             }
+            // (The rooms of a dungeon a player is near are made ready on the terrain's own threads: they reach far past the
+            // ground made round him, and a raid's beasts put down in them made it on the tick, most of a second.)
+            for (const Tomulo::Terrain::Lair& lair : activeLairs) {
+                roomsReady(lair.key, false);
+            }
             for (uint64_t key : occupied) {
                 Raid& raid = raids[key];
                 raid.emptySince = -1.0;
                 if (!raid.spawned) {
-                    spawnRaid(key, raid);
+                    // (Its beasts come once its rooms' ground is made: a moment after he comes down, at worst.)
+                    if (roomsReady(key, true)) {
+                        spawnRaid(key, raid);
+                    }
                 } else {
                     refillRaid(key, raid, players);
                 }
@@ -358,9 +368,31 @@ namespace Tomulo {
             const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(std::lround(center.x * 2.0))) * 0x9E3779B97F4A7C15ull)
                                  ^ (static_cast<uint64_t>(static_cast<uint32_t>(std::lround(center.y * 2.0))) << 20) ^ (static_cast<uint64_t>(static_cast<uint32_t>(std::lround(floor * 2.0))) << 40)
                                  ^ static_cast<uint64_t>(std::lround(radius * 10.0f));
+            // (Kept until an object in the room changes: a fingerprint of the boxes there, not the revision of all of them.
+            // With many players objects come and go somewhere all the time, and every room's floor was looked at again,
+            // ten thousand reads of the ground each.)
+            uint64_t stamp = 1;
+            {
+                const int x0 = static_cast<int>(std::floor((center.x - half.x) / ObstacleCell)), x1 = static_cast<int>(std::floor((center.x + half.x) / ObstacleCell));
+                const int z0 = static_cast<int>(std::floor((center.y - half.y) / ObstacleCell)), z1 = static_cast<int>(std::floor((center.y + half.y) / ObstacleCell));
+                for (int x = x0; x <= x1; x++) {
+                    for (int z = z0; z <= z1; z++) {
+                        auto cell = obstacleGrid.find(squareKey(x, z));
+                        if (cell == obstacleGrid.end()) continue;
+                        for (uint32_t i : cell->second) {
+                            const Tomulo::World::Box& box = obstacles[i];
+                            uint64_t h = static_cast<uint64_t>(std::llround(box.center.x * 100.0)) * 0x9E3779B97F4A7C15ull;
+                            h ^= static_cast<uint64_t>(std::llround(box.center.y * 100.0)) * 0xC2B2AE3D27D4EB4Full;
+                            h ^= static_cast<uint64_t>(std::llround(box.center.z * 100.0)) * 0x165667B19E3779F9ull;
+                            h ^= static_cast<uint64_t>(std::llround((box.half.x + box.half.y * 7.0f + box.half.z * 13.0f) * 100.0f)) * 0x27D4EB2F165667C5ull;
+                            stamp += h;
+                        }
+                    }
+                }
+            }
             OpenFloor& f = openFloors[key];
-            if (f.revision == obstacleRevision && f.nx > 0) return f;
-            f.revision = obstacleRevision;
+            if (f.revision == stamp && f.nx > 0) return f;
+            f.revision = stamp;
             f.origin = center - glm::dvec2(half);
             f.nx = std::max(1, static_cast<int>(std::floor(half.x * 2.0 / Square)));
             f.nz = std::max(1, static_cast<int>(std::floor(half.y * 2.0 / Square)));
@@ -378,8 +410,18 @@ namespace Tomulo {
                 return !inObstacle(glm::dvec3(x, floor, z), static_cast<float>(r), 1.0f, 0.1f);
             };
             std::vector<uint8_t> ok(f.open.size(), 0);
-            for (int i = 0; i < f.nx; i++) {
-                for (int j = 0; j < f.nz; j++) ok[static_cast<size_t>(i * f.nz + j)] = clear(f.origin.x + (i + 0.5) * Square, f.origin.y + (j + 0.5) * Square) ? 1 : 0;
+            // (Each square's reads of the ground are its own: a room's thousand squares are looked at on the server's threads
+            // at once, runner, when there is one. All of a raid's rooms one after another on the tick took most of a second.)
+            const OpenFloor& done = f;
+            auto row = [&](size_t i) {
+                for (int j = 0; j < done.nz; j++) {
+                    ok[i * static_cast<size_t>(done.nz) + static_cast<size_t>(j)] = clear(done.origin.x + (static_cast<double>(i) + 0.5) * Square, done.origin.y + (j + 0.5) * Square) ? 1 : 0;
+                }
+            };
+            if (runner && f.nx * f.nz >= ParallelFloorSquares) {
+                runner(static_cast<size_t>(f.nx), row);
+            } else {
+                for (size_t i = 0; i < static_cast<size_t>(f.nx); i++) row(i);
             }
             // The biggest stretch joined on foot (4-way) is the open floor; smaller ones are pockets.
             std::vector<int> label(f.open.size(), -1);
@@ -501,6 +543,25 @@ namespace Tomulo {
                 return true;
             }
             return false;
+        }
+
+        bool Flock::roomsReady(uint64_t key, bool urgent) {
+            if (!terrain.preparing()) {
+                return true;
+            }
+            std::vector<Tomulo::Terrain::DungeonRoom> rooms;
+            if (!terrain.dungeonRooms(key, rooms)) {
+                return true;
+            }
+            bool ready = true;
+            for (const Tomulo::Terrain::DungeonRoom& room : rooms) {
+                const float reach = std::max(room.half.x, room.half.y) + 2.0f;
+                if (!terrain.tilesReady(room.center.x, room.center.y, reach)) {
+                    terrain.prepareTiles(room.center.x, room.center.y, reach, urgent);
+                    ready = false;
+                }
+            }
+            return ready;
         }
 
         void Flock::spawnRaid(uint64_t key, Raid& raid) {
@@ -684,6 +745,18 @@ namespace Tomulo {
 
         std::vector<Flock::RaidState> Flock::raidStates() {
             std::vector<RaidState> states;
+            if (raids.empty()) {
+                return states;
+            }
+            // (The animals by id and the lairs whose boss fights, once: asked every tick, a search through all the animals
+            // for each raid's every beast grew with both.)
+            std::unordered_map<uint32_t, const Chicken*> byId;
+            std::unordered_set<uint64_t> fighting;
+            byId.reserve(chickens.size());
+            for (const Chicken& c : chickens) {
+                byId.emplace(c.id, &c);
+                if (c.species == Net::Species::Krikkenkakkelkookel && !c.dead && c.move != Net::BossState::Asleep) fighting.insert(c.lair.key);
+            }
             for (auto& entry : raids) {
                 Raid& raid = entry.second;
                 RaidState state;
@@ -692,13 +765,12 @@ namespace Tomulo {
                 state.solo = raid.solo;
                 raid.fresh = false;
                 for (uint32_t id : raid.mobs) {
-                    const Chicken* mob = find(id);
+                    auto found = byId.find(id);
+                    const Chicken* mob = found != byId.end() ? found->second : nullptr;
                     if (mob != nullptr && mob->gatekeeper && !mob->dead) state.gatekeepersLeft++;
                 }
                 state.open = raid.spawned && state.gatekeepersLeft == 0;
-                for (const Chicken& c : chickens) {
-                    if (c.species == Net::Species::Krikkenkakkelkookel && c.lair.key == entry.first && !c.dead && c.move != Net::BossState::Asleep) state.fight = true;
-                }
+                state.fight = fighting.count(entry.first) != 0;
                 states.push_back(state);
             }
             return states;
