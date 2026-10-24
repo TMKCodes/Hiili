@@ -755,6 +755,9 @@ namespace Tomulo {
             // "/follow [name]": the player's tagged animals near it (or the one called name) walk after it; "/stay": they stop
             // there, which is their home from then on (Flock::lead, stay); "/release <name>": that one is wild again (Flock::release).
             void handlePetCommand(Player& player, const std::string& command, const std::string& name);
+            // The admins' "/breed <body kind> [head kind]": a grown animal of that body with that head (a hybrid; the same kind or
+            // none: a plain one), tagged as the admin's, put down in front of them at once.
+            void adminBreed(Player& player, const std::vector<std::string>& args);
             void updatePets(float deltaTime);
             void syncPets();
             void petChat(const Player& player, const std::string& text);

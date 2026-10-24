@@ -228,6 +228,20 @@ namespace Tomulo {
             }
         }
 
+        uint32_t Flock::addPet(const Tomulo::Breeding::Pet& pet) {
+            Chicken animal;
+            animal.id = newId();
+            animal.species = pet.species;
+            animal.position = pet.position;
+            animal.yaw = pet.yaw;
+            animal.health = Net::maxHealth(pet.species);
+            animal.tag = pet.tag;
+            animal.rest = uniform(1.0f, 3.0f);
+            nextPet = std::max(nextPet, pet.tag.pet + 1);
+            chickens.push_back(animal);
+            return animal.id;
+        }
+
         std::vector<Tomulo::Breeding::Pet> Flock::takeLostPets() {
             std::vector<Tomulo::Breeding::Pet> taken;
             taken.swap(lostPets);

@@ -453,6 +453,8 @@ namespace Tomulo {
                 void pets(std::vector<Tomulo::Breeding::Pet>& out) const;
                 // The world file's tagged animals, resting where they were (the flock's are replaced).
                 void adoptPets(const std::vector<Tomulo::Breeding::Pet>& list);
+                // One tagged animal more, awake where it is put (the admins' /breed). Its id.
+                uint32_t addPet(const Tomulo::Breeding::Pet& pet);
                 // The tagged animals that died since the last call.
                 std::vector<Tomulo::Breeding::Pet> takeLostPets();
                 // The night is over: every pair of grown tagged animals of a kind within Breeding::PairDistance of each other

@@ -6263,7 +6263,12 @@ namespace {
         if (request.action == Net::FishMessage::Cast) {
             float surface = 0.0f;
             const glm::vec2 flat(request.point.x - (self != nullptr ? self->transform.position.x : 1.0e9f), request.point.z - (self != nullptr ? self->transform.position.z : 1.0e9f));
-            if (player.inventory.items(Terrain::lootItem(Terrain::FishingRodLoot)) < 1 || self == nullptr
+            // The rod in hand (its tier in kind), if it is in the bag and the Fishing level casts it; else the best one that is.
+            const int level = player.experience.level(Skills::Fishing);
+            const int rod = request.kind < Fishing::RodTiers && level >= Fishing::rodLevel(request.kind) && player.inventory.items(Fishing::rodItem(request.kind)) > 0
+                                ? request.kind
+                                : Fishing::bestRod(player.inventory, level);
+            if (rod < 0 || self == nullptr
                 || glm::length(flat) > Fishing::CastReach + 2.0f || !Fishing::waterAt(terrain, request.point, surface)) {
                 player.fishing = false;
                 reply.action = Net::FishMessage::Missed;
@@ -6275,12 +6280,12 @@ namespace {
             player.hooked = false;
             player.bobber = glm::dvec3(request.point.x, surface, request.point.z);
             // A higher Fishing level gets a bite sooner.
-            const float wait = (Fishing::MinWait + unit(random) * (Fishing::MaxWait - Fishing::MinWait)) * Skills::reductionFactor(player.experience.level(Skills::Fishing));
+            const float wait = (Fishing::MinWait + unit(random) * (Fishing::MaxWait - Fishing::MinWait)) * Skills::reductionFactor(level);
             player.biteAt = now + wait;
-            // What bites depends on the water under the float, the night and the rain.
+            // What bites depends on the water under the float, the night, the rain and the rod.
             const double wallClock = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
             const float depth = surface - terrain.drawnGround(request.point.x, request.point.z);
-            player.fishKind = Fishing::fishFor(unit(random), depth, Fishing::nightAt(wallClock), raining, player.experience.level(Skills::Fishing));
+            player.fishKind = Fishing::fishFor(unit(random), depth, Fishing::nightAt(wallClock), raining, level, rod);
             reply.action = Net::FishMessage::Cast;
             reply.point = player.bobber;
             reply.seconds = wait;
@@ -9042,6 +9047,11 @@ namespace {
             tellPlayer(player, "/maxout [melee|archer|mage]: every skill 99, full health, starforged sword, starforged (or stormstalker, starfall) armour, a sunstone staff, the best food and fighting potions");
             tellPlayer(player, "/autoraid [record|stop] (client): plays the nearest dungeon raid by itself, for showcase videos");
             tellPlayer(player, "/rain [seconds] makes it rain now (5 min by default), /rain off stops it");
+            tellPlayer(player, "/breed <body> [head] puts a grown hybrid of the two (or a plain one) in front of you, tagged yours: /breed cow pig, /breed brown bear elephant");
+            return;
+        }
+        if (command == "breed") {
+            adminBreed(player, args);
             return;
         }
         if (command == "rain") {

@@ -165,6 +165,83 @@ namespace Tomulo {
         std::cout << "[server] " << player.name << (renaming ? " renamed a " : " tagged a ") << species << " " << name << std::endl;
     }
 
+    void Server::adminBreed(Player& player, const std::vector<std::string>& args) {
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        if (self == nullptr) {
+            return;
+        }
+        // A kind by its name, any case, spaces and underscores left out ("brown bear", "brown_bear", "BrownBear"); -1 for none
+        // (or one that takes no tag).
+        auto squash = [](const std::string& text) {
+            std::string out;
+            for (char c : text) {
+                if (c != ' ' && c != '_' && c != '-') out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            return out;
+        };
+        auto kindNamed = [&](const std::string& words) {
+            const std::string wanted = squash(words);
+            for (int species = 0; species < Net::Species::Count; species++) {
+                if (squash(Tomulo::Chickens::speciesName(static_cast<uint8_t>(species))) == wanted && Breeding::tameable(static_cast<uint8_t>(species))) {
+                    return species;
+                }
+            }
+            return -1;
+        };
+        auto join = [&](size_t from, size_t to) {
+            std::string words;
+            for (size_t i = from; i < to; i++) words += (words.empty() ? "" : " ") + args[i];
+            return words;
+        };
+        // The words split in two wherever both halves name a kind (names of two words: "brown bear elephant").
+        int body = -1, head = -1;
+        if (args.size() == 1) {
+            body = kindNamed(args[0]);
+            head = body;
+        }
+        for (size_t split = 1; split < args.size() && body < 0; split++) {
+            const int first = kindNamed(join(0, split)), second = kindNamed(join(split, args.size()));
+            if (first >= 0 && second >= 0) {
+                body = first;
+                head = second;
+            }
+        }
+        if (body < 0 && args.size() > 1) {
+            body = kindNamed(join(0, args.size()));
+            head = body;
+        }
+        if (body < 0) {
+            tellPlayer(player, "/breed <body> [head]: two kinds that take a tag, as /breed cow pig or /breed brown bear elephant");
+            return;
+        }
+        // Grown, the admin's, called after its kind ("Coig"), a few meters in front of them on the ground there.
+        Breeding::Pet pet;
+        pet.species = static_cast<uint8_t>(body);
+        pet.tag.pet = flock.newPetNumber();
+        pet.tag.owner = player.name;
+        pet.tag.head = head == body ? Breeding::NoHead : static_cast<uint8_t>(head);
+        std::string name = Breeding::kindName(pet.species, pet.tag.head);
+        name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+        pet.tag.name = Breeding::cleanName(name);
+        const float yaw = self->transform.rotation.y;
+        const glm::vec3 ahead = Tomulo::World::boatAhead(yaw);
+        const double out = 2.5 + Tomulo::Chickens::bodyRadius(pet.species);
+        glm::dvec3 at = self->transform.position + glm::dvec3(ahead) * out;
+        const float ground = terrain.groundHeight(at.x, at.z, static_cast<float>(self->transform.position.y) + 2.0f);
+        at.y = ground > Terrain::NoGroundBelow ? ground : self->transform.position.y;
+        pet.position = at;
+        // (Facing the admin.)
+        pet.yaw = yaw + 180.0f;
+        pet.tag.home = glm::dvec2(at.x, at.z);
+        flock.addPet(pet);
+        syncPets();
+        const std::string kind = Breeding::hybrid(pet.tag) ? Breeding::kindName(pet.species, pet.tag.head) + " (" + Tomulo::Chickens::speciesName(pet.species) + " with "
+                                                                 + Tomulo::Chickens::speciesName(pet.tag.head) + " head)"
+                                                           : std::string(Tomulo::Chickens::speciesName(pet.species));
+        tellPlayer(player, "Bred a " + kind + ": " + pet.tag.name + ", yours (/release " + pet.tag.name + " lets it go)");
+        std::cout << "[server] admin " << player.name << " bred a " << kind << std::endl;
+    }
+
     void Server::handlePetCommand(Player& player, const std::string& command, const std::string& name) {
         const Tomulo::GameObject* self = scene.findById(player.id);
         if (self == nullptr) {
