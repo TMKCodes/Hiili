@@ -61,6 +61,9 @@ namespace Tomulo {
         // World file with the objects players placed: loaded at start, saved after changes (at most
         // every SaveIntervalSeconds) and at shutdown. "none" = keep the world in memory only.
         std::string worldPath = "world.txt";
+        // How often the terrain is saved (--terrain-save-minutes): the regions changed since the last save (Field::save).
+        // Shutting down and the last player leaving save it at once; a crash loses at most this much of the digging.
+        double terrainSaveMinutes = 30.0;
         size_t maxObjects = Building::DefaultMaxObjects;
         // Seed for the terrain of a new world, 0 = Terrain::DefaultSeed. An existing terrain file
         // keeps its own seed.
@@ -91,8 +94,8 @@ namespace Tomulo {
     // validates world edits and sends snapshots. No Vulkan or window.
     class Server {
         public:
-            // (Shutting down and the last player leaving save at once; this is what a crash can lose. A save writes the whole
-            // terrain, every modified voxel and all the water, so not every couple of seconds.)
+            // The placed objects and the players (Shutting down and the last player leaving save at once; this is what a crash
+            // can lose of them). The terrain goes every ServerConfig::terrainSaveMinutes.
             static constexpr double SaveIntervalSeconds = 30.0;
             // How often the positions of players who moved are stored for saving.
             static constexpr double PositionIntervalSeconds = 5.0;
@@ -141,6 +144,9 @@ namespace Tomulo {
             // The boxes that can matter to a player at this position.
             void nearColliders(const glm::dvec3& at, std::vector<Tomulo::World::Box>& out) const;
             std::atomic<bool> saveRunning{false};
+            // The save thread could not write the terrain: the next save writes all of it.
+            std::atomic<bool> terrainSaveFailed{false};
+            void retryFailedTerrainSave();
 
             // Networking (ENet) runs on its own thread so a tick of game logic is never held up waiting on
             // sockets, and vice versa: a slow tick (many players, a big snapshot) does not delay receiving or
@@ -483,6 +489,7 @@ namespace Tomulo {
             uint32_t slumpEdits = 0;
             uint64_t terrainBytes = 0;
             double lastSaveTime = 0.0;
+            double lastTerrainSaveTime = 0.0;
             double lastPositionTime = 0.0;
             uint64_t lastSnapshotTick = 0;
             uint32_t snapshotsSent = 0;
@@ -834,7 +841,11 @@ namespace Tomulo {
             void reject(Player& player, uint32_t requestId, Building::Result result);
             Net::ObjectAddMessage objectAddMessage(const Building::PlacedObject& object);
             void saveWorld();
-            void startSave();
+            // Everything that changed (world, terrain, parcels), at once: at a stop.
+            void saveAll();
+            // Saves on another thread what changed: the world, and the terrain if withTerrain. False: not started (the
+            // previous one still writes).
+            bool startSave(bool withTerrain);
             void joinSave();
             static bool writeAtomic(const std::string& path, const std::string& bytes, std::string& error);
             // A random place on gentle ground for a new player; false if none was found (then the spawn points are used).

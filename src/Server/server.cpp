@@ -312,6 +312,12 @@ namespace {
         }
         // (A joinable thread left over would end the program.)
         joinSave();
+        // A run that an exception ended: what changed is saved all the same (after a clean stop, nothing is left to).
+        try {
+            saveAll();
+        } catch (const std::exception& e) {
+            std::cout << "[server] saving at the end failed: " << e.what() << std::endl;
+        }
         stopLogins();
         if (host != nullptr) {
             enet_host_destroy(host);
@@ -539,9 +545,12 @@ namespace {
                     rememberPosition(entry.second, true);
                 }
             }
-            if ((world.isDirty() || terrainDirty) && elapsed - lastSaveTime >= SaveIntervalSeconds) {
-                startSave();
-                lastSaveTime = elapsed;
+            if (elapsed - lastSaveTime >= SaveIntervalSeconds) {
+                const bool terrainDue = terrainDirty && elapsed - lastTerrainSaveTime >= config.terrainSaveMinutes * 60.0;
+                if ((world.isDirty() || terrainDue) && startSave(terrainDue)) {
+                    lastSaveTime = elapsed;
+                    if (terrainDue) lastTerrainSaveTime = elapsed;
+                }
             }
             updateParcels();
             const double busy = std::chrono::duration<double>(Clock::now() - woke).count();
@@ -571,7 +580,13 @@ namespace {
             enet_host_flush(host);
         }
         stopLogins();
+        // Saved first, then the clients let go (that waits up to a second): a closed console window gives the program only
+        // a few seconds (main.cpp).
+        saveAll();
         shutdownClients();
+        std::cout << "[server] stopped after " << simulation.getTick() << " ticks" << std::endl;
+    }
+    void Server::saveAll() {
         if (world.isDirty() || terrainDirty) {
             saveWorld();
         }
@@ -581,7 +596,6 @@ namespace {
                 std::cout << "[server] saving the parcels failed: " << parcelError << std::endl;
             }
         }
-        std::cout << "[server] stopped after " << simulation.getTick() << " ticks" << std::endl;
     }
 
     void Server::loginLoop() {
@@ -8319,9 +8333,16 @@ namespace {
             send(peer, Net::encode(message), Net::ReliableChannel, true);
         }
     }
+    void Server::retryFailedTerrainSave() {
+        if (terrainSaveFailed.exchange(false)) {
+            terrain.saveEverything();
+            terrainDirty = true;
+        }
+    }
     void Server::saveWorld() {
         // Not while a save started by startSave still writes the same files.
         joinSave();
+        retryFailedTerrainSave();
         if (maps) {
             std::string mapError;
             if (!maps->save(mapError)) std::cout << "[server] saving the map's explored squares failed: " << mapError << std::endl;
@@ -8357,9 +8378,10 @@ namespace {
             std::cout << "[server] saving the world failed: " << error << std::endl;
         }
     }
-    void Server::startSave() {
-        if (saveRunning.load()) return;                 // previous write still going; stay dirty
+    bool Server::startSave(bool withTerrain) {
+        if (saveRunning.load()) return false;           // previous write still going; stay dirty
         if (saveThread.joinable()) saveThread.join();
+        retryFailedTerrainSave();
 
         for (const auto& entry : players) rememberPosition(entry.second, false);
         syncPets();
@@ -8370,12 +8392,12 @@ namespace {
         if (config.worldPath == "none") {
             world.clearDirty();
             terrainDirty = false;
-            return;
+            return true;
         }
 
-        const bool saveTerrain = terrainDirty;
+        const bool saveTerrain = withTerrain && terrainDirty;
         const bool saveWorld_  = world.isDirty();
-        if (!saveTerrain && !saveWorld_) return;
+        if (!saveTerrain && !saveWorld_) return true;
 
         if (saveTerrain) terrainDirty = false;
         if (saveWorld_)  world.clearDirty();
@@ -8384,26 +8406,24 @@ namespace {
         const std::string wPath = config.worldPath;
         // What to write is taken here, on the simulation's thread (the next step changes the terrain and the objects); only
         // the writing goes on the save thread.
-        std::string terrainBytes, lakesText, worldText;
+        Terrain::Field::SaveParts terrainParts;
+        std::string worldText;
         if (saveTerrain) {
-            terrainBytes = terrain.encode();
-            lakesText = terrain.encodeLakes();
+            terrainParts = terrain.takeSave();
         }
         if (saveWorld_) {
             worldText = world.encode();
         }
 
         saveRunning.store(true);
-        saveThread = std::thread([this, saveTerrain, saveWorld_, tPath, wPath, terrainBytes = std::move(terrainBytes), lakesText = std::move(lakesText),
-                                  worldText = std::move(worldText)]() {
+        saveThread = std::thread([this, saveTerrain, saveWorld_, tPath, wPath, terrainParts = std::move(terrainParts), worldText = std::move(worldText)]() {
             std::string error;
             if (saveTerrain) {
-                if (writeAtomic(tPath, terrainBytes, error)) {
-                    std::cout << "[server] saved the terrain to " << tPath << std::endl;
-                    // The drained lakes beside it (the voxels' file stays as it was).
-                    writeAtomic(tPath + ".lakes", lakesText, error);
+                if (Terrain::Field::writeSave(tPath, terrainParts, error)) {
+                    std::cout << "[server] saved the terrain to " << tPath << " (" << terrainParts.regions.size() << " regions changed)" << std::endl;
                 } else {
                     std::cout << "[server] saving the terrain failed: " << error << std::endl;
+                    terrainSaveFailed.store(true);
                 }
             }
             if (saveWorld_) {
@@ -8414,6 +8434,7 @@ namespace {
             }
             saveRunning.store(false);
         });
+        return true;
     }
     void Server::joinSave() {
         if (saveThread.joinable()) {

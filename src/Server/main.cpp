@@ -1,8 +1,19 @@
+#include <atomic>
 #include <csignal>
 #include <cstdlib>
 #include <iostream>
 #include <stdexcept>
 #include <string>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#endif
 
 #include "server.hpp"
 
@@ -15,6 +26,8 @@
 //          --parcel-config PATH (land parcels sold for HTN, default parcels.cfg next to the world file),
 //          --follow-price 0|1 (parcel prices: fixed htn-per-m2, or following the HTN/USD price; overrides parcels.cfg),
 //          --map-fog 0|1 (the world map's fog of war: 1 shows each player only where they have been, default 0: everything),
+//          --terrain-save-minutes N (how often the terrain's changed regions are saved, default 30; the placed objects and
+//          the players every 30 s),
 //          --cluster HOST:PORT,HOST:PORT,... --node N --cluster-key KEY (several servers playing one world: every server's
 //          address in the same order on each, this one's place in it, and a key they share; see Server/cluster.hpp)
 static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
@@ -71,6 +84,9 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             const std::string value = argv[++i];
             if (value != "0" && value != "1") throw std::invalid_argument("--follow-price must be 0 or 1");
             config.followPrice = value == "1" ? 1 : 0;
+        } else if (arg == "--terrain-save-minutes" && hasValue) {
+            config.terrainSaveMinutes = std::stod(argv[++i]);
+            if (!(config.terrainSaveMinutes > 0.0)) throw std::invalid_argument("--terrain-save-minutes must be more than 0");
         } else if (arg == "--map-fog" && hasValue) {
             const std::string value = argv[++i];
             if (value != "0" && value != "1") throw std::invalid_argument("--map-fog must be 0 or 1");
@@ -100,7 +116,7 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             // New worlds use the hotspot generator (Terrain::HotspotSeedBit).
             config.terrainSeed = static_cast<uint32_t>(seed) | Tomulo::Terrain::HotspotSeedBit;
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --area-rate KB, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --parcel-config PATH, --follow-price 0|1, --map-fog 0|1, --cluster HOST:PORT,..., --node N, --cluster-key KEY)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --area-rate KB, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --parcel-config PATH, --follow-price 0|1, --map-fog 0|1, --terrain-save-minutes N, --cluster HOST:PORT,..., --node N, --cluster-key KEY)");
         }
     }
     if (!config.clusterAddresses.empty() && config.clusterNode < 0) {
@@ -117,20 +133,46 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
     return config;
 }
 
+// The server has stopped and saved (or never started).
+static std::atomic<bool> finished{false};
+
 static void onSignal(int) {
     Tomulo::Server::stop();
 }
 
+#ifdef _WIN32
+// The console window closed, the user logging off or Windows shutting down: the program ends when this returns (after
+// a close, 5 s at the most anyway), so it stops the server and waits until it has saved. Ctrl+C and Ctrl+Break only stop it.
+static BOOL WINAPI onConsoleEvent(DWORD event) {
+    Tomulo::Server::stop();
+    if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT) {
+        while (!finished.load()) {
+            Sleep(20);
+        }
+    }
+    return TRUE;
+}
+#endif
+
 int main(int argc, char* argv[]) {
+    int status = EXIT_SUCCESS;
     try {
         Tomulo::ServerConfig config = parseArguments(argc, argv);
         std::signal(SIGINT, onSignal);
         std::signal(SIGTERM, onSignal);
+#ifdef _WIN32
+        SetConsoleCtrlHandler(onConsoleEvent, TRUE);
+#else
+        // The terminal it ran in closed.
+        std::signal(SIGHUP, onSignal);
+#endif
+        // (An exception out of run saves in ~Server.)
         Tomulo::Server server(config);
         server.run();
     } catch (const std::exception& e) {
         std::cerr << e.what() << std::endl;
-        return EXIT_FAILURE;
+        status = EXIT_FAILURE;
     }
-    return EXIT_SUCCESS;
+    finished = true;
+    return status;
 }

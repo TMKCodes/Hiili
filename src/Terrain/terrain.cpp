@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -2338,6 +2339,7 @@ namespace Tomulo {
             chunks.clear();
             forgetAllModified();
             areaEpoch++;
+            saveEverything();
             topEditedChunk.clear();
             editedLevels.clear();
             chunkEpoch++;
@@ -2383,6 +2385,15 @@ namespace Tomulo {
                 int32_t z = static_cast<int32_t>(static_cast<uint32_t>(key & 0xFFFFFFFFu));
                 return (static_cast<uint64_t>(static_cast<uint32_t>(floorDiv(x, 8000))) << 32) | static_cast<uint32_t>(floorDiv(z, 8000));
             }
+            // The region a tree key (its x and z in millimeters) stands in.
+            uint32_t regionOfKey(uint64_t key) {
+                constexpr int32_t RegionMm = static_cast<int32_t>(RegionVoxels * VoxelSize * 1000.0f);
+                const int64_t x = static_cast<int32_t>(static_cast<uint32_t>(key >> 32)) + static_cast<int64_t>(HalfWidthMm);
+                const int64_t z = static_cast<int32_t>(static_cast<uint32_t>(key & 0xFFFFFFFFu)) + static_cast<int64_t>(HalfWidthMm);
+                const int rx = static_cast<int>(std::clamp<int64_t>(x / RegionMm, 0, RegionsX - 1));
+                const int rz = static_cast<int>(std::clamp<int64_t>(z / RegionMm, 0, RegionsZ - 1));
+                return static_cast<uint32_t>(rz) * static_cast<uint32_t>(RegionsX) + static_cast<uint32_t>(rx);
+            }
         }
         void Field::addFelled(uint64_t key, double at) {
             if (felledTrees.emplace(key, at).second) {
@@ -2390,6 +2401,7 @@ namespace Tomulo {
             } else {
                 felledTrees[key] = at;
             }
+            regionChanged(regionOfKey(key));
         }
         void Field::fellTree(uint64_t key, double secondsAgo) {
             addFelled(key, treeClock - secondsAgo);
@@ -3422,6 +3434,7 @@ namespace Tomulo {
             chunks.clear();
             forgetAllModified();
             areaEpoch++;
+            saveEverything();
             topEditedChunk.clear();
             editedLevels.clear();
             chunkEpoch++;
@@ -4283,14 +4296,6 @@ namespace Tomulo {
             }
             std::atomic_store(&regions, set->empty() ? std::shared_ptr<const std::vector<LakeRegion>>() : std::shared_ptr<const std::vector<LakeRegion>>(set));
             lakeStamp++;
-        }
-        bool Field::saveLakes(const std::string& path) const {
-            std::ofstream out(path, std::ios::trunc);
-            if (!out) {
-                return false;
-            }
-            out << encodeLakes();
-            return static_cast<bool>(out);
         }
         std::string Field::encodeLakes() const {
             // The width of the grid the seeds are columns of (a file without it is from the 16 km world).
@@ -6416,6 +6421,18 @@ namespace Tomulo {
                 }
             }
             counts[(areaZ % AreaPage) * AreaPage + areaX % AreaPage]++;
+            regionChanged(static_cast<uint32_t>(z / RegionVoxels) * static_cast<uint32_t>(RegionsX) + static_cast<uint32_t>(x / RegionVoxels));
+        }
+        void Field::regionChanged(uint32_t region) {
+            std::lock_guard<std::mutex> lock(regionMutex);
+            if (!allRegionsChanged) {
+                changedRegions.insert(region);
+            }
+        }
+        void Field::saveEverything() {
+            std::lock_guard<std::mutex> lock(regionMutex);
+            allRegionsChanged = true;
+            changedRegions.clear();
         }
         uint64_t Field::areaStamp(int areaX, int areaZ) const {
             const uint32_t* counts = areaPages[static_cast<size_t>(areaZ / AreaPage) * (AreasX / AreaPage) + static_cast<size_t>(areaX / AreaPage)].load(std::memory_order_acquire);
@@ -6423,10 +6440,13 @@ namespace Tomulo {
             return (areaEpoch << 32) | own;
         }
         std::vector<VoxelChange> Field::modifiedIn(int areaX, int areaZ) const {
+            return modifiedInChunks(areaX * AreaChunks, areaZ * AreaChunks, AreaChunks);
+        }
+        std::vector<VoxelChange> Field::modifiedInChunks(int cx0, int cz0, int span) const {
             std::vector<VoxelChange> result;
             std::lock_guard<std::mutex> lock(modifiedMutex);
-            for (int cz = areaZ * AreaChunks; cz < (areaZ + 1) * AreaChunks; cz++) {
-                for (int cx = areaX * AreaChunks; cx < (areaX + 1) * AreaChunks; cx++) {
+            for (int cz = cz0; cz < cz0 + span; cz++) {
+                for (int cx = cx0; cx < cx0 + span; cx++) {
                     for (int cy : editedChunkLevels(cx, cz)) {
                         const ChunkIndex chunk = (cy * ChunksZ + cz) * ChunksX + cx;
                         auto found = chunks.find(chunk);
@@ -6441,10 +6461,13 @@ namespace Tomulo {
             return result;
         }
         std::vector<WaterChange> Field::waterIn(int areaX, int areaZ) const {
+            return waterInChunks(areaX * AreaChunks, areaZ * AreaChunks, AreaChunks);
+        }
+        std::vector<WaterChange> Field::waterInChunks(int cx0, int cz0, int span) const {
             std::vector<WaterChange> result;
             // Only the tiles (chunk columns) with any water, and the columns of those.
-            for (int tz = areaZ * AreaChunks; tz < (areaZ + 1) * AreaChunks; tz++) {
-                for (int tx = areaX * AreaChunks; tx < (areaX + 1) * AreaChunks; tx++) {
+            for (int tz = cz0; tz < cz0 + span; tz++) {
+                for (int tx = cx0; tx < cx0 + span; tx++) {
                     if (waterTiles.count(tz * ChunksX + tx) == 0) {
                         continue;
                     }
@@ -6552,8 +6575,12 @@ namespace Tomulo {
         // The eighth format (written now) is the fifth with the poured water as the height of its surface (WaterChange),
         // not its depth: water in a cave lies on the cave's floor, not on the roof over it.
         const char V8Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '8'};
-        // The ninth (written now) is the eighth with a water column in 64 bits: the world got too big for 32.
+        // The ninth is the eighth with a water column in 64 bits: the world got too big for 32.
         const char V9Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '0', '9'};
+        // The tenth (written now): the file is only a header (the seed, the grid's size, RegionChunks), and each region
+        // has a file of its own (RegionMagic, Field::encodeRegion).
+        const char V10Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '1', '0'};
+        const char RegionMagic[8] = {'T', 'F', 'R', 'E', 'G', 'N', '1', '0'};
             void put32(std::string& out, uint32_t value) {
                 for (int i = 0; i < 4; i++) {
                     out += static_cast<char>((value >> (8 * i)) & 0xFF);
@@ -6574,65 +6601,352 @@ namespace Tomulo {
             uint32_t get32(const unsigned char* p) {
                 return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) | (static_cast<uint32_t>(p[2]) << 16) | (static_cast<uint32_t>(p[3]) << 24);
             }
-        }
-        bool Field::save(const std::string& path, std::string& error) const {
-            const std::string data = encode();
-            std::string temporary = path + ".tmp";
-            {
-                std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
-                if (!file) {
-                    error = "cannot write " + temporary;
-                    return false;
+            // Varints: 7 bits a byte, low first, the top bit set on all but the last.
+            void putVarint(std::string& out, uint64_t value) {
+                while (value >= 0x80) {
+                    out += static_cast<char>((value & 0x7F) | 0x80);
+                    value >>= 7;
                 }
-                file.write(data.data(), static_cast<std::streamsize>(data.size()));
-                file.flush();
-                if (!file) {
-                    error = "writing " + temporary + " failed";
-                    return false;
-                }
+                out += static_cast<char>(value);
             }
+            bool getVarint(const unsigned char*& p, const unsigned char* end, uint64_t& value) {
+                value = 0;
+                for (int shift = 0; shift < 64 && p < end; shift += 7) {
+                    const unsigned char byte = *p++;
+                    value |= static_cast<uint64_t>(byte & 0x7F) << shift;
+                    if ((byte & 0x80) == 0) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            std::string regionFileName(uint32_t region) {
+                return std::to_string(region % static_cast<uint32_t>(RegionsX)) + "_" + std::to_string(region / static_cast<uint32_t>(RegionsX)) + ".region";
+            }
+            // Written to path + ".tmp", then put in path's place.
+            bool writeAtomically(const std::string& path, const std::string& data, std::string& error) {
+                const std::string temporary = path + ".tmp";
+                {
+                    std::ofstream file(temporary, std::ios::binary | std::ios::trunc);
+                    if (!file) {
+                        error = "cannot write " + temporary;
+                        return false;
+                    }
+                    file.write(data.data(), static_cast<std::streamsize>(data.size()));
+                    file.flush();
+                    if (!file) {
+                        error = "writing " + temporary + " failed";
+                        return false;
+                    }
+                }
 #ifdef _WIN32
-            if (!MoveFileExA(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-                error = "cannot replace " + path + " (error " + std::to_string(GetLastError()) + ")";
-                return false;
-            }
+                if (!MoveFileExA(temporary.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                    error = "cannot replace " + path + " (error " + std::to_string(GetLastError()) + ")";
+                    return false;
+                }
 #else
-            if (std::rename(temporary.c_str(), path.c_str()) != 0) {
-                error = "cannot replace " + path;
+                if (std::rename(temporary.c_str(), path.c_str()) != 0) {
+                    error = "cannot replace " + path;
+                    return false;
+                }
+#endif
+                return true;
+            }
+        }
+        bool Field::save(const std::string& path, std::string& error) {
+            if (!writeSave(path, takeSave(), error)) {
+                saveEverything();
                 return false;
             }
-#endif
-            // The drained lakes beside it (the voxels' file stays as it was).
-            saveLakes(path + ".lakes");
             return true;
         }
-        std::string Field::encode() const {
-            std::vector<VoxelChange> changes = modified();
-            std::string data(V9Magic, sizeof(V9Magic));
-            put32(data, seed);
-            put32(data, static_cast<uint32_t>(SizeX));
-            put32(data, static_cast<uint32_t>(SizeY));
-            put32(data, static_cast<uint32_t>(SizeZ));
-            put32(data, static_cast<uint32_t>(changes.size()));
-            for (const VoxelChange& change : changes) {
-                put64(data, change.index);
-                data += static_cast<char>(change.fill);
-                data += static_cast<char>(change.material);
+        Field::SaveParts Field::takeSave() {
+            SaveParts parts;
+            parts.header.assign(V10Magic, sizeof(V10Magic));
+            put32(parts.header, seed);
+            put32(parts.header, static_cast<uint32_t>(SizeX));
+            put32(parts.header, static_cast<uint32_t>(SizeY));
+            put32(parts.header, static_cast<uint32_t>(SizeZ));
+            put32(parts.header, static_cast<uint32_t>(RegionChunks));
+            std::vector<uint32_t> keys;
+            {
+                std::lock_guard<std::mutex> lock(regionMutex);
+                parts.everything = allRegionsChanged;
+                if (allRegionsChanged) {
+                    // Every region that has anything: edited chunks, poured water, felled trees.
+                    std::unordered_set<uint32_t> all;
+                    auto ofChunk = [](int64_t cx, int64_t cz) {
+                        return static_cast<uint32_t>(cz / RegionChunks) * static_cast<uint32_t>(RegionsX) + static_cast<uint32_t>(cx / RegionChunks);
+                    };
+                    for (const auto& entry : chunks) {
+                        int cx, cy, cz;
+                        chunkCoords(entry.first, cx, cy, cz);
+                        all.insert(ofChunk(cx, cz));
+                    }
+                    for (const auto& entry : waterTiles) {
+                        all.insert(ofChunk(entry.first % ChunksX, entry.first / ChunksX));
+                    }
+                    for (const auto& entry : felledTrees) {
+                        all.insert(regionOfKey(entry.first));
+                    }
+                    keys.assign(all.begin(), all.end());
+                } else {
+                    keys.assign(changedRegions.begin(), changedRegions.end());
+                }
+                changedRegions.clear();
+                allRegionsChanged = false;
             }
-            std::vector<std::pair<uint64_t, double>> felled(felledTrees.begin(), felledTrees.end());
+            std::sort(keys.begin(), keys.end());
+            std::unordered_map<uint32_t, std::vector<std::pair<uint64_t, double>>> felled;
+            if (!keys.empty() && !felledTrees.empty()) {
+                const std::unordered_set<uint32_t> wanted(keys.begin(), keys.end());
+                for (const auto& entry : felledTrees) {
+                    const uint32_t region = regionOfKey(entry.first);
+                    if (wanted.count(region) != 0) {
+                        felled[region].push_back(entry);
+                    }
+                }
+            }
+            parts.regions.reserve(keys.size());
+            for (uint32_t key : keys) {
+                parts.regions.emplace_back(key, encodeRegion(static_cast<int>(key % RegionsX), static_cast<int>(key / RegionsX), felled[key]));
+            }
+            parts.lakes = encodeLakes();
+            return parts;
+        }
+        std::string Field::encodeRegion(int regionX, int regionZ, std::vector<std::pair<uint64_t, double>>& felled) const {
+            const std::vector<VoxelChange> changes = modifiedInChunks(regionX * RegionChunks, regionZ * RegionChunks, RegionChunks);
+            const std::vector<WaterChange> poured = waterInChunks(regionX * RegionChunks, regionZ * RegionChunks, RegionChunks);
+            if (changes.empty() && poured.empty() && felled.empty()) {
+                return std::string();
+            }
+            const int64_t x0 = static_cast<int64_t>(regionX) * RegionVoxels, z0 = static_cast<int64_t>(regionZ) * RegionVoxels;
+            std::string data(RegionMagic, sizeof(RegionMagic));
+            put32(data, static_cast<uint32_t>(regionX));
+            put32(data, static_cast<uint32_t>(regionZ));
+            // The voxels by their place in the region (x first, then z, then y), in runs of the same voxel: the gap from the
+            // end of the run before, the run's length less one, the fill and the material.
+            std::vector<std::pair<uint64_t, uint16_t>> voxels;
+            voxels.reserve(changes.size());
+            for (const VoxelChange& change : changes) {
+                int x, y, z;
+                coords(change.index, x, y, z);
+                const uint64_t local = (static_cast<uint64_t>(y) * RegionVoxels + static_cast<uint64_t>(z - z0)) * RegionVoxels + static_cast<uint64_t>(x - x0);
+                voxels.push_back({local, static_cast<uint16_t>(change.fill | (change.material << 8))});
+            }
+            std::sort(voxels.begin(), voxels.end());
+            std::string runs;
+            uint64_t runCount = 0, end = 0;
+            for (size_t i = 0; i < voxels.size();) {
+                size_t j = i + 1;
+                while (j < voxels.size() && voxels[j].first == voxels[j - 1].first + 1 && voxels[j].second == voxels[i].second) {
+                    j++;
+                }
+                putVarint(runs, voxels[i].first - end);
+                putVarint(runs, j - i - 1);
+                runs += static_cast<char>(voxels[i].second & 0xFF);
+                runs += static_cast<char>(voxels[i].second >> 8);
+                end = voxels[i].first + (j - i);
+                runCount++;
+                i = j;
+            }
+            putVarint(data, runCount);
+            data += runs;
+            // The poured water by its column in the region (x first): the gap from the one before, the surface.
+            std::vector<std::pair<uint64_t, uint32_t>> water;
+            water.reserve(poured.size());
+            for (const WaterChange& entry : poured) {
+                const int64_t x = static_cast<int64_t>(entry.column % static_cast<ColumnIndex>(SizeX)), z = static_cast<int64_t>(entry.column / static_cast<ColumnIndex>(SizeX));
+                water.push_back({static_cast<uint64_t>((z - z0) * RegionVoxels + (x - x0)), entry.surface});
+            }
+            std::sort(water.begin(), water.end());
+            putVarint(data, water.size());
+            uint64_t previous = 0;
+            for (const auto& entry : water) {
+                putVarint(data, entry.first - previous);
+                putVarint(data, entry.second);
+                previous = entry.first;
+            }
+            // The trees that fell: the key, and the tree clock's second it fell at.
             std::sort(felled.begin(), felled.end());
-            put32(data, static_cast<uint32_t>(felled.size()));
+            putVarint(data, felled.size());
             for (const auto& entry : felled) {
                 put64(data, entry.first);
-                put64(data, static_cast<uint64_t>(std::max(0.0, entry.second)));
-            }
-            const std::vector<WaterChange> poured = allWater();
-            put32(data, static_cast<uint32_t>(poured.size()));
-            for (const WaterChange& entry : poured) {
-                put64(data, entry.column);
-                put32(data, entry.surface);
+                putVarint(data, static_cast<uint64_t>(std::max(0.0, entry.second)));
             }
             return data;
+        }
+        bool Field::writeSave(const std::string& path, const SaveParts& parts, std::string& error) {
+            namespace fs = std::filesystem;
+            const fs::path folder(path + ".regions");
+            std::error_code code;
+            fs::create_directories(folder, code);
+            if (code) {
+                error = "cannot make " + folder.string();
+                return false;
+            }
+            std::unordered_set<std::string> written;
+            for (const auto& region : parts.regions) {
+                const std::string name = regionFileName(region.first);
+                if (region.second.empty()) {
+                    fs::remove(folder / name, code);
+                    continue;
+                }
+                if (!writeAtomically((folder / name).string(), region.second, error)) {
+                    return false;
+                }
+                written.insert(name);
+            }
+            if (parts.everything) {
+                // Regions of before that have nothing now (and what a save cut short left).
+                std::vector<fs::path> stale;
+                for (const fs::directory_entry& entry : fs::directory_iterator(folder, code)) {
+                    const std::string extension = entry.path().extension().string();
+                    if ((extension == ".region" || extension == ".tmp") && written.count(entry.path().filename().string()) == 0) {
+                        stale.push_back(entry.path());
+                    }
+                }
+                for (const fs::path& file : stale) {
+                    fs::remove(file, code);
+                }
+            }
+            // A file of an older format: kept beside, the first time.
+            {
+                std::ifstream old(path, std::ios::binary);
+                char magic[sizeof(V10Magic)] = {};
+                if (old.read(magic, sizeof(magic)) && std::memcmp(magic, V10Magic, sizeof(magic)) != 0 && std::memcmp(magic, V10Magic, 6) == 0) {
+                    old.close();
+                    if (!fs::exists(path + ".before-regions", code)) {
+                        fs::copy_file(path, path + ".before-regions", code);
+                    }
+                }
+            }
+            if (!writeAtomically(path, parts.header, error)) {
+                return false;
+            }
+            // The drained lakes beside it (a failure there does not fail the voxels').
+            std::string lakesError;
+            writeAtomically(path + ".lakes", parts.lakes, lakesError);
+            return true;
+        }
+        bool Field::decodeRegion(const std::string& bytes, size_t& applied) {
+            const unsigned char* p = reinterpret_cast<const unsigned char*>(bytes.data());
+            const unsigned char* const end = p + bytes.size();
+            if (bytes.size() < sizeof(RegionMagic) + 8 || std::memcmp(p, RegionMagic, sizeof(RegionMagic)) != 0) {
+                return false;
+            }
+            const uint32_t regionX = get32(p + 8), regionZ = get32(p + 12);
+            if (regionX >= static_cast<uint32_t>(RegionsX) || regionZ >= static_cast<uint32_t>(RegionsZ)) {
+                return false;
+            }
+            p += sizeof(RegionMagic) + 8;
+            const int64_t x0 = static_cast<int64_t>(regionX) * RegionVoxels, z0 = static_cast<int64_t>(regionZ) * RegionVoxels;
+            constexpr uint64_t RegionCount = static_cast<uint64_t>(RegionVoxels) * RegionVoxels * SizeY;
+            uint64_t runs = 0, at = 0;
+            if (!getVarint(p, end, runs)) {
+                return false;
+            }
+            for (uint64_t n = 0; n < runs; n++) {
+                uint64_t gap = 0, length = 0;
+                if (!getVarint(p, end, gap) || !getVarint(p, end, length) || end - p < 2) {
+                    return false;
+                }
+                const uint8_t fill = p[0], material = p[1];
+                p += 2;
+                at += gap;
+                length++;
+                if (at >= RegionCount || length > RegionCount - at) {
+                    return false;
+                }
+                const bool good = material < MaterialCount && !(fill > 0 && material == Air);
+                for (uint64_t k = 0; k < length && good; k++) {
+                    const uint64_t local = at + k;
+                    const int x = static_cast<int>(x0 + static_cast<int64_t>(local % RegionVoxels));
+                    const int z = static_cast<int>(z0 + static_cast<int64_t>((local / RegionVoxels) % RegionVoxels));
+                    const int y = static_cast<int>(local / (static_cast<uint64_t>(RegionVoxels) * RegionVoxels));
+                    set(index(x, y, z), Voxel{fill, fill == 0 ? static_cast<uint8_t>(Air) : material});
+                    applied++;
+                }
+                at += length;
+            }
+            uint64_t waterCount = 0, column = 0;
+            if (!getVarint(p, end, waterCount)) {
+                return false;
+            }
+            for (uint64_t n = 0; n < waterCount; n++) {
+                uint64_t gap = 0, surface = 0;
+                if (!getVarint(p, end, gap) || !getVarint(p, end, surface)) {
+                    return false;
+                }
+                column += gap;
+                if (column >= static_cast<uint64_t>(RegionVoxels) * RegionVoxels) {
+                    return false;
+                }
+                const ColumnIndex whole = static_cast<ColumnIndex>(z0 + static_cast<int64_t>(column / RegionVoxels)) * static_cast<ColumnIndex>(SizeX)
+                                          + static_cast<ColumnIndex>(x0 + static_cast<int64_t>(column % RegionVoxels));
+                setSurface(whole, static_cast<int>(std::min<uint64_t>(surface, MaxDepth)), nullptr);
+            }
+            uint64_t felledCount = 0;
+            if (!getVarint(p, end, felledCount)) {
+                return false;
+            }
+            for (uint64_t n = 0; n < felledCount; n++) {
+                uint64_t fellAt = 0;
+                if (end - p < 8) {
+                    return false;
+                }
+                const uint64_t key = get64(p);
+                p += 8;
+                if (!getVarint(p, end, fellAt)) {
+                    return false;
+                }
+                addFelled(key, static_cast<double>(fellAt));
+            }
+            return p == end;
+        }
+        bool Field::loadRegions(const std::string& path, const std::string& data, std::string& error, size_t* loaded) {
+            namespace fs = std::filesystem;
+            if (data.size() != sizeof(V10Magic) + 5 * 4) {
+                error = path + " is truncated or has extra data";
+                return false;
+            }
+            const unsigned char* p = reinterpret_cast<const unsigned char*>(data.data()) + sizeof(V10Magic);
+            const uint32_t fileSeed = get32(p);
+            if (get32(p + 4) != static_cast<uint32_t>(SizeX) || get32(p + 8) != static_cast<uint32_t>(SizeY) || get32(p + 12) != static_cast<uint32_t>(SizeZ)
+                || get32(p + 16) != static_cast<uint32_t>(RegionChunks)) {
+                error = path + " was made for a different terrain grid";
+                return false;
+            }
+            if (fileSeed != seed) {
+                generate(fileSeed);
+            }
+            // (In the order of their names: the same load every time.)
+            std::vector<fs::path> files;
+            std::error_code code;
+            for (const fs::directory_entry& entry : fs::directory_iterator(fs::path(path + ".regions"), code)) {
+                if (entry.path().extension() == ".region") {
+                    files.push_back(entry.path());
+                }
+            }
+            std::sort(files.begin(), files.end());
+            size_t applied = 0;
+            for (const fs::path& file : files) {
+                std::ifstream in(file, std::ios::binary);
+                const std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                if (!decodeRegion(bytes, applied)) {
+                    error = file.string() + " is not a whole region file";
+                    return false;
+                }
+            }
+            if (loaded != nullptr) {
+                *loaded = applied;
+            }
+            loadLakes(path + ".lakes");
+            // As saved: nothing to write again.
+            std::lock_guard<std::mutex> lock(regionMutex);
+            changedRegions.clear();
+            allRegionsChanged = false;
+            return true;
         }
         bool Field::load(const std::string& path, std::string& error, size_t* loaded) {
             if (loaded != nullptr) {
@@ -6643,6 +6957,10 @@ namespace Tomulo {
                 return true;
             }
             std::string data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+            if (data.size() >= sizeof(V10Magic) && data.compare(0, sizeof(V10Magic), std::string(V10Magic, sizeof(V10Magic))) == 0) {
+                file.close();
+                return loadRegions(path, data, error, loaded);
+            }
             const size_t header = sizeof(FileMagic) + 5 * 4;
             // Files of the first format hold a smaller world: handled below like any other size.
             const bool oldFormat = data.size() >= header && data.compare(0, sizeof(OldFileMagic), std::string(OldFileMagic, sizeof(OldFileMagic))) == 0;
@@ -6770,6 +7088,8 @@ namespace Tomulo {
                 *loaded = applied;
             }
             loadLakes(path + ".lakes");
+            // The next save writes it as regions.
+            saveEverything();
             return true;
         }
 

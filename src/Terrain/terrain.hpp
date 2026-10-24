@@ -95,6 +95,12 @@ namespace Tomulo {
         inline uint32_t areaOfColumn(int x, int z) {
             return areaKey(x / AreaVoxels, z / AreaVoxels);
         }
+        // Regions: 32 x 32 chunks of columns (512 m square, all the way up), the parts of the terrain file (Field::save): a
+        // save writes only the regions that changed since the one before. A region's key: z * RegionsX + x.
+        constexpr int RegionChunks = 32;
+        constexpr int RegionVoxels = RegionChunks * ChunkVoxels;
+        constexpr int RegionsX = static_cast<int>(ChunksX / RegionChunks);
+        constexpr int RegionsZ = static_cast<int>(ChunksZ / RegionChunks);
         constexpr int FullFill = 255;
         // One full voxel is 0.125 m3 = 125 liters = 255 units.
         constexpr float LitersPerVoxel = 125.0f;
@@ -1303,13 +1309,29 @@ namespace Tomulo {
                 // every edit in it, and takes away the poured water there (edit.water). Returns how many voxels changed.
                 size_t regenerate(const glm::dvec3& at, float radius, Edit& edit);
 
-                // Terrain file: binary, the seed, the modified voxels, the trees that fell and the poured water. Written to path + ".tmp"
-                // first, then replacing the file. A missing file loads nothing and returns true;
-                // a file made from another seed regenerates the terrain from that seed.
-                bool save(const std::string& path, std::string& error) const;
-                // What save writes, in two parts: the terrain file's bytes, and the drained lakes' (path + ".lakes"). A save
-                // on another thread takes these on the simulation's own, so it never reads the field while a step changes it.
-                std::string encode() const;
+                // Terrain files: path holds the seed and the grid's size; path + ".regions/" a file for each region (RegionChunks)
+                // with anything in it that differs from the generated ground: its voxels (runs of the same voxel, their places
+                // as varint gaps), its poured water and the trees that fell in it. A save writes the regions changed since the
+                // one before, then path (each file to file + ".tmp" first, then replacing it: a save cut short leaves every
+                // region whole, as it was or as it is now). The drained lakes go in path + ".lakes".
+                // A missing file loads nothing and returns true; a file made from another seed regenerates the terrain from
+                // that seed. A file of the older formats (everything in one file, up to TFTERR09) loads too, and the next save
+                // writes it as regions, keeping the old file as path + ".before-regions".
+                struct SaveParts {
+                    std::string header;
+                    // A region's key and its file's bytes; empty: nothing is left in it, and its file goes.
+                    std::vector<std::pair<uint32_t, std::string>> regions;
+                    // Every region with anything in it is in regions: the folder's other region files go.
+                    bool everything = false;
+                    std::string lakes;
+                };
+                bool save(const std::string& path, std::string& error);
+                // What save writes: what changed since the last takeSave. A save on another thread takes it on the
+                // simulation's own (so it never reads the field while a step changes it), then writes it with writeSave.
+                SaveParts takeSave();
+                static bool writeSave(const std::string& path, const SaveParts& parts, std::string& error);
+                // The next takeSave has every region (after a write that failed).
+                void saveEverything();
                 std::string encodeLakes() const;
                 bool load(const std::string& path, std::string& error, size_t* loaded = nullptr);
             private:
@@ -1341,6 +1363,18 @@ namespace Tomulo {
                 uint64_t areaEpoch = 0;
                 // The voxel or water column at x, z changed.
                 void touchArea(int x, int z);
+                // The regions changed since the last takeSave (or all of them); regionMutex.
+                std::unordered_set<uint32_t> changedRegions;
+                bool allRegionsChanged = true;
+                std::mutex regionMutex;
+                void regionChanged(uint32_t region);
+                // A region's file (empty: nothing in it), with the trees that fell in it.
+                std::string encodeRegion(int regionX, int regionZ, std::vector<std::pair<uint64_t, double>>& felled) const;
+                bool decodeRegion(const std::string& bytes, size_t& applied);
+                bool loadRegions(const std::string& path, const std::string& data, std::string& error, size_t* loaded);
+                // modifiedIn and waterIn of span x span columns of chunks from (cx0, cz0).
+                std::vector<VoxelChange> modifiedInChunks(int cx0, int cz0, int span) const;
+                std::vector<WaterChange> waterInChunks(int cx0, int cz0, int span) const;
                 // The highest of those in each column of chunks (tile key tileZ * ChunksX + tileX): topVoxel looks for the
                 // top no higher than that and the generated ground (in one lookup, not one per chunk up the column).
                 std::unordered_map<TileIndex, int> topEditedChunk;
@@ -1464,7 +1498,6 @@ namespace Tomulo {
                 Lake* lakeOf(int x, int z);
                 void startFlood(Lake& lake);
                 void publishLakes();
-                bool saveLakes(const std::string& path) const;
                 void loadLakes(const std::string& path);
                 // Poured water: the surface of each wet column (fine units over the bottom of the grid; dry columns are not
                 // in it), and how many wet columns each tile has.

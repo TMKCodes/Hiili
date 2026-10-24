@@ -14,6 +14,9 @@ build-prof/
 world.txt
 world.terrain
 *.terrain
+*.terrain.regions/
+*.before-regions
+*.mapcache/
 *.tmp
 *__pycache__
 # Packaging (package-windows-client.ps1) and the Linux server's data (hiili-server-linux.sh)
