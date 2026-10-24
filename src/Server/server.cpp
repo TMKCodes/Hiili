@@ -7394,64 +7394,58 @@ namespace {
     void Server::furnishDungeon(uint64_t key) {
         // Once a run: torches by the walls of every room, braziers (campfires) in the lair's corners, crates and barrels
         // in some rooms, a chest in about a third of them (and a big one at the far end of the lair). After a restart the
-        // ones already there (saved with the world) are found again instead.
+        // ones already there (saved with the world) are found again instead. (Done over the ticks: updateFurnishing.)
+        Furnishing job;
+        job.key = key;
+        if (!terrain.dungeonRooms(key, job.rooms)) {
+            return;
+        }
+        furnishing.push_back(std::move(job));
+    }
+
+    void Server::furnishRoom(Furnishing& job) {
         static const std::string DungeonOwner = "dungeon";
         static std::mt19937 random{std::random_device{}()};
         auto uniform = [&](float low, float high) { return std::uniform_real_distribution<float>(low, high)(random); };
-        std::vector<Terrain::DungeonRoom> rooms;
-        if (!terrain.dungeonRooms(key, rooms)) {
-            return;
-        }
         const auto started = std::chrono::steady_clock::now();
-        auto since = [&]() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(); };
-        std::vector<uint32_t>& chests = raidChests[key];
-        // Planned here in order (the same random numbers as one piece after another), the rock and the ground at each
-        // piece's spot looked at on the movers at once, then the pieces put down here in order. (Looking at the rock behind
-        // the walls one spot after another, made from the generator there, held the tick a third of a second.)
-        struct Planned {
-            size_t room = 0;
-            Tomulo::Chickens::DungeonDecor decor;
-            const Building::Asset* asset = nullptr;
-            bool fits = false;
-            float ground = 0.0f;
-        };
-        std::vector<Planned> planned;
-        for (size_t r = 0; r < rooms.size(); r++) {
-            const Terrain::DungeonRoom& room = rooms[r];
-            // Already furnished (before a restart)?
-            bool there = false;
-            std::vector<const Building::PlacedObject*> standing;
-            for (int az = Terrain::areaAlongZ(room.center.y - room.half.y); az <= Terrain::areaAlongZ(room.center.y + room.half.y); az++) {
-                for (int ax = Terrain::areaAlongX(room.center.x - room.half.x); ax <= Terrain::areaAlongX(room.center.x + room.half.x); ax++) {
-                    world.objectsIn(Terrain::areaKey(ax, az), standing);
-                    for (const Building::PlacedObject* object : standing) {
-                        if (object->owner == DungeonOwner && std::fabs(object->position.x - room.center.x) < room.half.x && std::fabs(object->position.z - room.center.y) < room.half.y
-                            && std::fabs(object->position.y - room.floor) < 4.0) {
-                            there = true;
-                            if (object->asset == Building::RaidChestAsset) {
-                                raidRewardChest[key] = object->id;
-                            } else if (Storage::isChest(object->asset)) {
-                                chests.push_back(object->id);
-                            }
+        const size_t r = job.nextRoom++;
+        const Terrain::DungeonRoom& room = job.rooms[r];
+        std::vector<uint32_t>& chests = raidChests[job.key];
+        // Already furnished (before a restart)?
+        bool there = false;
+        std::vector<const Building::PlacedObject*> standing;
+        for (int az = Terrain::areaAlongZ(room.center.y - room.half.y); az <= Terrain::areaAlongZ(room.center.y + room.half.y); az++) {
+            for (int ax = Terrain::areaAlongX(room.center.x - room.half.x); ax <= Terrain::areaAlongX(room.center.x + room.half.x); ax++) {
+                world.objectsIn(Terrain::areaKey(ax, az), standing);
+                for (const Building::PlacedObject* object : standing) {
+                    if (object->owner == DungeonOwner && std::fabs(object->position.x - room.center.x) < room.half.x && std::fabs(object->position.z - room.center.y) < room.half.y
+                        && std::fabs(object->position.y - room.floor) < 4.0) {
+                        there = true;
+                        if (object->asset == Building::RaidChestAsset) {
+                            raidRewardChest[job.key] = object->id;
+                        } else if (Storage::isChest(object->asset)) {
+                            chests.push_back(object->id);
                         }
                     }
                 }
             }
-            if (there) continue;
-            // The layout (Chickens::dungeonDecor): everything on the floor flush with the walls, no pocket behind it.
-            std::vector<Tomulo::Chickens::DungeonDecor> decor;
-            Tomulo::Chickens::dungeonDecor(room, uniform, decor);
-            for (const Tomulo::Chickens::DungeonDecor& d : decor) {
-                Planned one;
-                one.room = r;
-                one.decor = d;
-                one.asset = Building::findAsset(d.asset);
-                planned.push_back(one);
-            }
         }
-        auto check = [&](size_t i) {
-            Planned& one = planned[i];
-            const Terrain::DungeonRoom& room = rooms[one.room];
+        if (there) return;
+        // The layout (Chickens::dungeonDecor): everything on the floor flush with the walls, no pocket behind it. Planned
+        // here in order, the rock and the ground at each piece's spot looked at on the movers at once. (Looking at the rock
+        // behind the walls one spot after another, made from the generator there, held the tick a third of a second.)
+        std::vector<Tomulo::Chickens::DungeonDecor> decor;
+        Tomulo::Chickens::dungeonDecor(room, uniform, decor);
+        const size_t first = job.pieces.size();
+        for (const Tomulo::Chickens::DungeonDecor& d : decor) {
+            FurnishPiece one;
+            one.room = r;
+            one.decor = d;
+            one.asset = Building::findAsset(d.asset);
+            job.pieces.push_back(one);
+        }
+        auto check = [&](size_t k) {
+            FurnishPiece& one = job.pieces[first + k];
             const double x = one.decor.x, z = one.decor.z;
             if (one.asset == nullptr) return;
             for (const glm::dvec4& pillar : room.pillars) {
@@ -7476,35 +7470,67 @@ namespace {
             one.ground = ground;
             one.fits = true;
         };
-        if (planned.size() >= 8 && movers->threads() > 0) {
+        const size_t count = job.pieces.size() - first;
+        if (count >= 8 && movers->threads() > 0) {
             terrain.beginParallel();
-            movers->run(planned.size(), check);
+            movers->run(count, check);
             terrain.endParallel();
         } else {
-            for (size_t i = 0; i < planned.size(); i++) check(i);
+            for (size_t k = 0; k < count; k++) check(k);
         }
-        const double checked = since();
-        int placedCount = 0;
-        for (const Planned& one : planned) {
-            if (!one.fits) continue;
-            const Tomulo::Chickens::DungeonDecor& d = one.decor;
-            Building::PlacedObject added;
-            if (world.place(scene, d.asset, glm::dvec3(d.x, one.ground + one.asset->size.y * 0.5f + 0.02f + d.lift, d.z), glm::vec3(0.0f, d.yaw, 0.0f), DungeonOwner, &added)
-                != Building::Result::Ok) {
+        job.lookedMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    }
+
+    void Server::updateFurnishing() {
+        static const std::string DungeonOwner = "dungeon";
+        static std::mt19937 random{std::random_device{}()};
+        const auto started = std::chrono::steady_clock::now();
+        auto spent = [&]() { return std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count(); };
+        bool any = false;
+        while (!furnishing.empty()) {
+            Furnishing& job = furnishing.front();
+            // (Something each tick, however long the first step.)
+            if (any && spent() >= FurnishSeconds) {
+                return;
+            }
+            any = true;
+            if (job.nextPiece < job.pieces.size()) {
+                // The pieces worked out so far put down in order, one at a time.
+                const auto from = std::chrono::steady_clock::now();
+                const FurnishPiece& one = job.pieces[job.nextPiece++];
+                if (!one.fits) continue;
+                const Tomulo::Chickens::DungeonDecor& d = one.decor;
+                Building::PlacedObject added;
+                if (world.place(scene, d.asset, glm::dvec3(d.x, one.ground + one.asset->size.y * 0.5f + 0.02f + d.lift, d.z), glm::vec3(0.0f, d.yaw, 0.0f), DungeonOwner, &added)
+                    == Building::Result::Ok) {
+                    job.placed++;
+                    sendAt(added.position, Net::encode(objectAddMessage(added)));
+                    if (d.role == 1) raidRewardChest[job.key] = added.id;
+                    if (d.role == 2) {
+                        raidChests[job.key].push_back(added.id);
+                        // (Filled now: the raid may have come, and its chests been filled, before this one was down.)
+                        Terrain::Inventory contents;
+                        ChestLoot::roll(contents, 2 + static_cast<int>(random() % 3u), 0.3f, random);
+                        world.setChest(added.uid, contents);
+                    }
+                    terrainDirty = true;
+                }
+                job.putMs += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
                 continue;
             }
-            placedCount++;
-            sendAt(added.position, Net::encode(objectAddMessage(added)));
-            if (d.role == 1) raidRewardChest[key] = added.id;
-            if (d.role == 2) chests.push_back(added.id);
+            if (job.nextRoom < job.rooms.size()) {
+                furnishRoom(job);
+                continue;
+            }
+            // All down: the beasts already down there (the raid fills before it is furnished) step off it onto open floor.
+            const auto from = std::chrono::steady_clock::now();
+            flock.setObstacles(currentColliders(), colliderRevision);
+            flock.resettleRaid(job.key);
+            std::cout << "[server] dungeon furnished (" << raidChests[job.key].size() << " chests, " << job.placed << " pieces): spots looked at in "
+                      << static_cast<int>(job.lookedMs) << " ms, put down in " << static_cast<int>(job.putMs) << ", the beasts' obstacles "
+                      << static_cast<int>(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count()) << " (over the ticks)" << std::endl;
+            furnishing.pop_front();
         }
-        // The beasts already down there (the raid fills before it is furnished) step off what was put down onto open floor.
-        const double furnished = since();
-        flock.setObstacles(currentColliders(), colliderRevision);
-        flock.resettleRaid(key);
-        terrainDirty = true;
-        std::cout << "[server] dungeon furnished (" << chests.size() << " chests, " << placedCount << " pieces): spots looked at in " << static_cast<int>(checked)
-                  << " ms, put down in " << static_cast<int>(furnished - checked) << ", the beasts' obstacles " << static_cast<int>(since() - furnished) << std::endl;
     }
 
     void Server::updateRaids() {
@@ -7615,6 +7641,9 @@ namespace {
                 gates.clear();
                 terrainDirty = true;
             }
+        }
+        if (objects) {
+            updateFurnishing();
         }
         // The boss slain: each who fought it gets the raid's reward, every run (raids may be farmed).
         for (const Tomulo::Chickens::Flock::RaidCleared& cleared : flock.takeRaidClears()) {

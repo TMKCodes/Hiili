@@ -903,7 +903,30 @@ namespace Tomulo {
         // Which dungeon's entrance room each player (by id) was last told of (0: none), and since when it stood outside all.
         std::unordered_map<uint32_t, uint64_t> dungeonToldAt;
             std::map<std::pair<uint32_t, std::string>, Terrain::Inventory> raidRewards;
+            // A dungeon's furnishing is worked out a room at a time and put down a piece at a time, FurnishSeconds of each
+            // tick (furnishing): all at once, the rock behind every wall looked at and three hundred pieces put down, held
+            // the tick a tenth of a second. Its beasts step off what was put down once it is all down.
+            struct FurnishPiece {
+                size_t room = 0;
+                Tomulo::Chickens::DungeonDecor decor;
+                const Building::Asset* asset = nullptr;
+                bool fits = false;
+                float ground = 0.0f;
+            };
+            struct Furnishing {
+                uint64_t key = 0;
+                std::vector<Terrain::DungeonRoom> rooms;
+                size_t nextRoom = 0;
+                std::vector<FurnishPiece> pieces;
+                size_t nextPiece = 0;
+                int placed = 0;
+                double lookedMs = 0.0, putMs = 0.0;
+            };
+            std::deque<Furnishing> furnishing;
+            static constexpr double FurnishSeconds = 0.004;
             void furnishDungeon(uint64_t key);
+            void furnishRoom(Furnishing& job);
+            void updateFurnishing();
             // Villages (Game/town.hpp) turn up near players, on the plots Terrain::townSite picked. One hamlet per plot.
             void updateTowns(float deltaTime);
             std::unordered_set<uint64_t> townsMade;
