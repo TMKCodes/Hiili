@@ -228,12 +228,49 @@ namespace Tomulo {
                 }
             }
 
+            namespace {
+                // The natural tree of each cell (candidate), as the generator makes it: the seed, the cell and the generated
+                // columns alone (not edits; felled and planted trees are laid over it in inRect), so it is kept. Per thread
+                // (no lock; every player's step looks at the trees round it, the same cells tick after tick), in a
+                // direct-mapped table of CandidateSlots cells: working the woods, the cold and the biome of each out again
+                // was a good part of a step.
+                constexpr size_t CandidateSlots = size_t(1) << 16;
+                struct CandidateEntry {
+                    int32_t ix = 0;
+                    int32_t iz = 0;
+                    uint32_t seed = 0;
+                    // 0 empty, 1 no tree, 2 a tree.
+                    uint8_t state = 0;
+                    Tree tree;
+                };
+                bool cachedCandidate(const Field& field, int32_t ix, int32_t iz, Tree& tree) {
+                    thread_local std::vector<CandidateEntry> cache(CandidateSlots);
+                    const uint32_t seed = field.getSeed();
+                    CandidateEntry& entry = cache[(static_cast<uint32_t>(ix) * 73856093u ^ static_cast<uint32_t>(iz) * 19349663u) & (CandidateSlots - 1)];
+                    if (entry.state != 0 && entry.ix == ix && entry.iz == iz && entry.seed == seed) {
+                        if (entry.state == 2) {
+                            tree = entry.tree;
+                        }
+                        return entry.state == 2;
+                    }
+                    const bool has = candidate(field, ix, iz, tree);
+                    entry.ix = ix;
+                    entry.iz = iz;
+                    entry.seed = seed;
+                    entry.state = has ? 2 : 1;
+                    if (has) {
+                        entry.tree = tree;
+                    }
+                    return has;
+                }
+            }
+
             std::vector<Tree> inRect(const Field& field, int32_t minXMm, int32_t minZMm, int32_t maxXMm, int32_t maxZMm) {
                 std::vector<Tree> trees;
                 for (int32_t iz = floorDiv(minZMm, CellMm); iz <= floorDiv(maxZMm - 1, CellMm); iz++) {
                     for (int32_t ix = floorDiv(minXMm, CellMm); ix <= floorDiv(maxXMm - 1, CellMm); ix++) {
                         Tree tree;
-                        if (candidate(field, ix, iz, tree) && !field.isTreeFelled(keyOf(tree.xMm, tree.zMm)) && tree.xMm >= minXMm && tree.xMm < maxXMm && tree.zMm >= minZMm && tree.zMm < maxZMm) {
+                        if (cachedCandidate(field, ix, iz, tree) && !field.isTreeFelled(keyOf(tree.xMm, tree.zMm)) && tree.xMm >= minXMm && tree.xMm < maxXMm && tree.zMm >= minZMm && tree.zMm < maxZMm) {
                             trees.push_back(tree);
                         }
                     }

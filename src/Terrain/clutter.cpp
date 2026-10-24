@@ -102,53 +102,85 @@ namespace Tomulo {
                 return grows;
             }
 
+            namespace {
+                // What a cell would hold, before its ground is looked at: worked out from the seed alone (the hash, the
+                // biomes, the region noise), so kept per thread (no lock) in a direct-mapped table: every player's step
+                // looks at the items round it, the same cells tick after tick, and the biomes and noise again each time
+                // were a good part of the step. The ground (growsAt, which edits change) is still looked at each time.
+                constexpr size_t PlanSlots = size_t(1) << 16;
+                struct CellPlan {
+                    int32_t ix = 0;
+                    int32_t iz = 0;
+                    uint32_t seed = 0;
+                    // 0 not worked out, 1 nothing, 2 a dry item (DryLakeMm), 3 a usual one (ItemLakeMm).
+                    uint8_t state = 0;
+                    uint8_t kind = 0;
+                };
+                const CellPlan& planOf(uint32_t seed, int32_t ix, int32_t iz) {
+                    thread_local std::vector<CellPlan> plans(PlanSlots);
+                    CellPlan& plan = plans[(static_cast<uint32_t>(ix) * 73856093u ^ static_cast<uint32_t>(iz) * 19349663u) & (PlanSlots - 1)];
+                    if (plan.state != 0 && plan.ix == ix && plan.iz == iz && plan.seed == seed) {
+                        return plan;
+                    }
+                    plan.ix = ix;
+                    plan.iz = iz;
+                    plan.seed = seed;
+                    const uint32_t h = cellHash(ix, iz, seed ^ 0x17E5u);
+                    const int32_t x = ix * ItemCellMm + static_cast<int32_t>(h % static_cast<uint32_t>(ItemCellMm));
+                    const int32_t z = iz * ItemCellMm + static_cast<int32_t>((h >> 11) % static_cast<uint32_t>(ItemCellMm));
+                    // Clutter gathers in some areas (where the region noise is high) and is thin elsewhere; hay only lies
+                    // around in a few farm-like spots.
+                    // The dry land: a cactus or a dead bush in some cells (instead of the usual things, which want soil).
+                    if ((seed & HotspotSeedBit) != 0) {
+                        const BiomeWeights mix = biomeWeights(x, z, seed);
+                        const int32_t dry = mix.w[BiomeDesert] + (mix.w[BiomeBadlands] + mix.w[BiomeSavanna]) / 6;
+                        if (dry > 0) {
+                            const uint32_t roll = cellHash(ix, iz, seed ^ 0xCAC7u) % 1024000u;
+                            const uint32_t cactus = static_cast<uint32_t>(dry) * 45u, bush = static_cast<uint32_t>(dry) * 90u;
+                            if (roll < bush) {
+                                plan.state = 2;
+                                plan.kind = roll < cactus ? Cactus : DeadBush;
+                                return plan;
+                            }
+                            if (mix.main == BiomeDesert) {
+                                plan.state = 1;
+                                return plan;
+                            }
+                        }
+                    }
+                    const int32_t region = noiseMm(x, z, 25000, seed + 777);
+                    const bool farm = noiseMm(x, z, 40000, seed + 1313) > 720;
+                    if (static_cast<int32_t>((h >> 22) % 1000u) >= (region > 600 ? 330 : 90)) {
+                        plan.state = 1;
+                        return plan;
+                    }
+                    const uint32_t roll = (h >> 5) % 100u;
+                    uint32_t kind = roll < 22 ? 0 : roll < 36 ? 4 : roll < 46 ? 7 : roll < 54 ? 9 : roll < 61 ? 10 : roll < 63 ? 11 : roll < 77 ? 12 : roll < 87 ? 14 : roll < 91 ? 15 : roll < 95 ? 16 : 0;
+                    if (farm && roll % 4 == 0) {
+                        const uint32_t pick = (h >> 14) % 100u;
+                        kind = pick < 50 ? LooseHay : pick < 85 ? HayBale : HayStack;
+                    }
+                    plan.state = 3;
+                    plan.kind = static_cast<uint8_t>(kind);
+                    return plan;
+                }
+            }
+
             bool itemInCell(const Field& field, int32_t ix, int32_t iz, Item& item, const Grows* grows) {
                 const uint32_t seed = field.getSeed();
+                const CellPlan& plan = planOf(seed, ix, iz);
+                if (plan.state == 1) {
+                    return false;
+                }
                 const uint32_t h = cellHash(ix, iz, seed ^ 0x17E5u);
                 const int32_t x = ix * ItemCellMm + static_cast<int32_t>(h % static_cast<uint32_t>(ItemCellMm));
                 const int32_t z = iz * ItemCellMm + static_cast<int32_t>((h >> 11) % static_cast<uint32_t>(ItemCellMm));
-                // Clutter gathers in some areas (where the region noise is high) and is thin elsewhere; hay only lies
-                // around in a few farm-like spots.
-                // The dry land: a cactus or a dead bush in some cells (instead of the usual things, which want soil).
-                if ((seed & HotspotSeedBit) != 0) {
-                    const BiomeWeights mix = biomeWeights(x, z, seed);
-                    const int32_t dry = mix.w[BiomeDesert] + (mix.w[BiomeBadlands] + mix.w[BiomeSavanna]) / 6;
-                    if (dry > 0) {
-                        const uint32_t roll = cellHash(ix, iz, seed ^ 0xCAC7u) % 1024000u;
-                        const uint32_t cactus = static_cast<uint32_t>(dry) * 45u, bush = static_cast<uint32_t>(dry) * 90u;
-                        if (roll < bush) {
-                            float ground = 0.0f;
-                            if (!(grows != nullptr ? (*grows)(x, z, DryLakeMm, ground) : growsAt(field, x, z, ground, DryLakeMm))) {
-                                return false;
-                            }
-                            item.kind = roll < cactus ? Cactus : DeadBush;
-                            item.hash = h;
-                            item.xMm = x;
-                            item.zMm = z;
-                            item.ground = ground;
-                            return true;
-                        }
-                        if (mix.main == BiomeDesert) {
-                            return false;
-                        }
-                    }
-                }
-                const int32_t region = noiseMm(x, z, 25000, seed + 777);
-                const bool farm = noiseMm(x, z, 40000, seed + 1313) > 720;
-                if (static_cast<int32_t>((h >> 22) % 1000u) >= (region > 600 ? 330 : 90)) {
-                    return false;
-                }
+                const int32_t lake = plan.state == 2 ? DryLakeMm : ItemLakeMm;
                 float ground = 0.0f;
-                if (!(grows != nullptr ? (*grows)(x, z, ItemLakeMm, ground) : growsAt(field, x, z, ground, ItemLakeMm))) {
+                if (!(grows != nullptr ? (*grows)(x, z, lake, ground) : growsAt(field, x, z, ground, lake))) {
                     return false;
                 }
-                const uint32_t roll = (h >> 5) % 100u;
-                uint32_t kind = roll < 22 ? 0 : roll < 36 ? 4 : roll < 46 ? 7 : roll < 54 ? 9 : roll < 61 ? 10 : roll < 63 ? 11 : roll < 77 ? 12 : roll < 87 ? 14 : roll < 91 ? 15 : roll < 95 ? 16 : 0;
-                if (farm && roll % 4 == 0) {
-                    const uint32_t pick = (h >> 14) % 100u;
-                    kind = pick < 50 ? LooseHay : pick < 85 ? HayBale : HayStack;
-                }
-                item.kind = kind;
+                item.kind = plan.kind;
                 item.hash = h;
                 item.xMm = x;
                 item.zMm = z;
