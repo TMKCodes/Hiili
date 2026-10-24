@@ -7392,7 +7392,8 @@ namespace Tomulo {
                     digit->model = resolveModel(model);
                 }
                 const glm::vec3 where = spot + right * (slotSize * 0.5f - slotSize * 0.1f - (2.5f - static_cast<float>(d)) * digitWidth) - up * (slotSize * 0.5f - slotSize * 0.2f);
-                put(digitIds[d], where, 0.002f + lift, digitWidth, digitHeight);
+                // In front of the icon (its centre is half a slot nearer, and it reaches out less than that again).
+                put(digitIds[d], where, slotSize + 0.002f + lift, digitWidth, digitHeight);
             }
         };
         // The armour slots: what is worn, with the share of its hits it still takes (percent).
@@ -7888,7 +7889,8 @@ namespace Tomulo {
                         digit->model = resolveModel(model);
                     }
                     const glm::vec3 where = spot + right * (slotSize * 0.5f - slotSize * 0.1f - (2.5f - static_cast<float>(d)) * digitWidth) - up * (slotSize * 0.5f - slotSize * 0.2f);
-                    put(slot.digitIds[d], where, 0.002f, digitWidth, digitHeight);
+                    // In front of the icon.
+                    put(slot.digitIds[d], where, slotSize + 0.002f, digitWidth, digitHeight);
                 }
                 if (hovered && count > 0) {
                     tooltipText = tradeKindName(kind) + " " + std::to_string(count);
