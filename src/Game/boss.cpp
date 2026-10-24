@@ -798,13 +798,13 @@ namespace Tomulo {
             if (raids.empty()) {
                 return states;
             }
-            // (The animals by id and the lairs whose boss fights, once: asked every tick, a search through all the animals
-            // for each raid's every beast grew with both.)
-            std::unordered_map<uint32_t, const Chicken*> byId;
+            // (One pass over the animals: each raid's living gatekeepers counted, the lairs whose boss fights. Asked every
+            // tick: a search through all the animals for each raid's every beast, or a map of them all made each tick, grew
+            // with them.)
+            std::unordered_map<uint64_t, int> gatekeepers;
             std::unordered_set<uint64_t> fighting;
-            byId.reserve(chickens.size());
             for (const Chicken& c : chickens) {
-                byId.emplace(c.id, &c);
+                if (c.raid != 0 && c.gatekeeper && !c.dead) gatekeepers[c.raid]++;
                 if (c.species == Net::Species::Krikkenkakkelkookel && !c.dead && c.move != Net::BossState::Asleep) fighting.insert(c.lair.key);
             }
             for (auto& entry : raids) {
@@ -814,11 +814,8 @@ namespace Tomulo {
                 state.fresh = raid.fresh;
                 state.solo = raid.solo;
                 raid.fresh = false;
-                for (uint32_t id : raid.mobs) {
-                    auto found = byId.find(id);
-                    const Chicken* mob = found != byId.end() ? found->second : nullptr;
-                    if (mob != nullptr && mob->gatekeeper && !mob->dead) state.gatekeepersLeft++;
-                }
+                auto left = gatekeepers.find(entry.first);
+                state.gatekeepersLeft = left != gatekeepers.end() ? left->second : 0;
                 state.open = raid.spawned && raid.pending.empty() && state.gatekeepersLeft == 0;
                 state.fight = fighting.count(entry.first) != 0;
                 states.push_back(state);
