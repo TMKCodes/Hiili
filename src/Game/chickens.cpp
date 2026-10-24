@@ -1960,6 +1960,14 @@ namespace Tomulo {
                 ~Spent() {
                     const double total = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
                     flock.spentSeconds += total;
+                    // (Each part's (the marks are only set when it got that far; the rest is the last part's).)
+                    const double stepped = marks[0] > 0.0 ? marks[0] : total;
+                    const double apart = marks[1] > 0.0 ? marks[1] : stepped;
+                    const double lairs = marks[2] > 0.0 ? marks[2] : apart;
+                    flock.partSeconds[0] += stepped;
+                    flock.partSeconds[1] += apart - stepped;
+                    flock.partSeconds[2] += lairs - apart;
+                    flock.partSeconds[3] += total - lairs;
                     if (total > SlowUpdateSeconds) {
                         std::cout << "[flock] slow update " << static_cast<int>(total * 1000.0) << " ms: stepping " << static_cast<int>(marks[0] * 1000.0) << ", apart "
                                   << static_cast<int>((marks[1] - marks[0]) * 1000.0) << ", lairs " << static_cast<int>((marks[2] - marks[1]) * 1000.0) << ", new ones "

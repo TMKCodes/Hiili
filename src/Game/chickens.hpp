@@ -517,6 +517,9 @@ namespace Tomulo {
                 // the full numbers (density: kept so by the budget).
                 float budget = DefaultBudget;
                 float density = 1.0f;
+                // The update's time by part since the server last took it (seconds): stepping the animals, keeping them
+                // apart, the despawns, pets and lairs, the new ones.
+                std::array<double, 4> partSeconds{};
                 const std::vector<Chicken>& all() const;
                 Chicken* find(uint32_t id);
                 // A hit of this much health taken by this player (standing at from; an arrow or not); true if it killed the animal.

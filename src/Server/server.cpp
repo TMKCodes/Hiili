@@ -562,6 +562,13 @@ namespace {
                     }
                     // (Density: the share of the full numbers of animals wanted now, kept down by their time budget.)
                     std::cout << "; animals " << flock.all().size() << ", density " << flock.density * 100.0f << "%";
+                    std::cout << "; animals ms/s: players " << animalSplit[0] * 1000.0 / statsSeconds << " obstacles " << animalSplit[1] * 1000.0 / statsSeconds << " lights "
+                              << animalSplit[2] * 1000.0 / statsSeconds << " flock " << animalSplit[3] * 1000.0 / statsSeconds << " raids " << animalSplit[4] * 1000.0 / statsSeconds
+                              << " pets " << animalSplit[5] * 1000.0 / statsSeconds << " (flock: stepping " << flock.partSeconds[0] * 1000.0 / statsSeconds << " apart "
+                              << flock.partSeconds[1] * 1000.0 / statsSeconds << " gone/lairs " << flock.partSeconds[2] * 1000.0 / statsSeconds << " new ones "
+                              << flock.partSeconds[3] * 1000.0 / statsSeconds << ")";
+                    animalSplit.fill(0.0);
+                    flock.partSeconds.fill(0.0);
                     std::cout << "; tiles waiting " << terrain.tilesWaiting() << ", made where read " << static_cast<double>(terrain.takeTilesMadeOnRead()) / statsSeconds << "/s";
                     std::cout << "; longest tick ms:";
                     for (int part = 0; part < PartCount; part++) {
@@ -2189,6 +2196,14 @@ namespace {
         }
         {
             std::optional<PartTimer> animalTimer(std::in_place, *this, PartAnimals);
+            // (The animals' part split for the stats: the players handed to them, their obstacles and lights, the flock's
+            // own update, the raids and the pets.)
+            auto lapFrom = std::chrono::steady_clock::now();
+            auto lap = [&](size_t slot) {
+                const auto now = std::chrono::steady_clock::now();
+                animalSplit[slot] += std::chrono::duration<double>(now - lapFrom).count();
+                lapFrom = now;
+            };
             std::vector<Tomulo::Chickens::Target> targets;
             for (const auto& entry : players) {
                 if (!entry.second.bot) {
@@ -2224,6 +2239,7 @@ namespace {
             std::vector<Tomulo::Chickens::Ram> rams;
             // The animals of the hotspots come by the time of day (as the clients' sky shows it). Those of the other servers
             // of a cluster count too: a place where their players and these meet gets no more.
+            lap(0);
             flock.setNight(Fishing::nightAt(unixSeconds()));
             flock.setTime(static_cast<int64_t>(unixSeconds()));
             std::vector<Tomulo::Chickens::Chicken> others;
@@ -2235,11 +2251,16 @@ namespace {
             // every box and the whole scene each time was a good part of the tick).
             if (simulation.getTick() % 20 == 0) {
                 flock.setObstacles(currentColliders(), colliderRevision);
+                lap(1);
                 flock.setLights(scene, world.getRevision());
+                lap(2);
             }
             flock.update(deltaTime, targets, rams, others.empty() ? nullptr : &others);
+            lap(3);
             updateRaids();
+            lap(4);
             updatePets(deltaTime);
+            lap(5);
             animalTimer.reset();
             if (worldClock()) {
                 {

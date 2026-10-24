@@ -521,6 +521,9 @@ namespace Tomulo {
             // (PartEnetWait: the tick waiting for enetMutex while the network thread has it; also counted in the part.)
             enum Part { PartReceive, PartMove, PartPlayers, PartAnimals, PartLoot, PartTowns, PartGround, PartSnapshots, PartAreas, PartTiles, PartColliders, PartEnetWait, PartCount };
             std::array<double, PartCount> partSeconds{};
+            // The animals' part split (seconds since the last stats line): the players handed to them, their obstacles,
+            // their lights, the flock's update, the raids, the pets.
+            std::array<double, 6> animalSplit{};
             // enetMutex on the tick thread: how long it waited for it is counted (PartEnetWait).
             struct EnetLock {
                 explicit EnetLock(Server& server) : lock(server.enetMutex, std::defer_lock) {
