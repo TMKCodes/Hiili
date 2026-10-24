@@ -190,7 +190,15 @@ namespace {
         // The players move on every thread the machine has: the tick's own and these.
         const int moverThreads = config.threads >= 0 ? config.threads : threads - 1;
         movers = std::make_unique<Workers>(moverThreads);
-        std::cout << "[server] " << threads << " hardware threads: the tick and " << moverThreads << " more move the players and make the snapshots, "
+        // The animals that move only themselves step on them too (Chickens::Flock::runner), the terrain read from every thread.
+        if (moverThreads > 0) {
+            flock.runner = [this](size_t count, const std::function<void(size_t)>& job) {
+                terrain.beginParallel();
+                movers->run(count, job);
+                terrain.endParallel();
+            };
+        }
+        std::cout << "[server] " << threads << " hardware threads: the tick and " << moverThreads << " more move the players and the animals and make the snapshots, "
                   << preparers << " make terrain ahead of them" << (this->config.requireAccounts ? ", " + std::to_string(std::max(1, threads / 8)) + " check logins" : std::string())
                   << std::endl;
         terrain.setGeneratedCache(size_t(1) << 17);
@@ -458,6 +466,9 @@ namespace {
         uint64_t statsDropped = simulation.getDroppedSteps();
         // Time the tick thread spent working (not sleeping) since the last stats line, and the longest wake-up.
         double busySeconds = 0.0, busiestSeconds = 0.0;
+        // The parts' times when the tick woke, and those of the longest wake-up (ms/s says where the time went in all,
+        // these where it went in the worst moment).
+        std::array<double, PartCount> partsAtWake{}, busiestParts{};
         while (!stopRequested) {
             // Sleep until the next step is due; networkLoop() keeps receiving on its own thread meanwhile, so
             // a packet never has to wait for this sleep to end before it is read off the socket (only before
@@ -467,6 +478,7 @@ namespace {
                 preciseSleepFor(untilStep);
             }
             const auto woke = Clock::now();
+            partsAtWake = partSeconds;
             {
                 PartTimer timer(*this, PartReceive);
                 std::vector<QueuedNetEvent> batch;
@@ -543,10 +555,18 @@ namespace {
                     if (udpQueue(config.port, queued, drops)) {
                         std::cout << ", socket queue " << queued / 1024 << " kB (" << drops << " dropped)";
                     }
-                    static const char* const partNames[PartCount] = {"receive", "move", "players", "animals", "loot", "towns", "ground", "snapshots", "areas", "(colliders)", "(enet wait)"};
+                    static const char* const partNames[PartCount] = {"receive", "move", "players", "animals", "loot", "towns", "ground", "snapshots", "areas", "tiles", "(colliders)", "(enet wait)"};
                     std::cout << std::setprecision(0) << "; ms/s:";
                     for (int part = 0; part < PartCount; part++) {
                         std::cout << " " << partNames[part] << " " << partSeconds[static_cast<size_t>(part)] * 1000.0 / statsSeconds;
+                    }
+                    // (Density: the share of the full numbers of animals wanted now, kept down by their time budget.)
+                    std::cout << "; animals " << flock.all().size() << ", density " << flock.density * 100.0f << "%";
+                    std::cout << "; longest tick ms:";
+                    for (int part = 0; part < PartCount; part++) {
+                        if (busiestParts[static_cast<size_t>(part)] >= 0.001) {
+                            std::cout << " " << partNames[part] << " " << busiestParts[static_cast<size_t>(part)] * 1000.0;
+                        }
                     }
                     std::cout << std::endl;
                     std::cout.unsetf(std::ios::floatfield);
@@ -571,6 +591,8 @@ namespace {
                 claimsRefused = 0;
                 claimsWrong = 0;
                 partSeconds.fill(0.0);
+                partsAtWake.fill(0.0);
+                busiestParts.fill(0.0);
             }
             double elapsed = std::chrono::duration<double>(now - start).count();
             if (elapsed - lastPositionTime >= PositionIntervalSeconds) {
@@ -589,7 +611,12 @@ namespace {
             updateParcels();
             const double busy = std::chrono::duration<double>(Clock::now() - woke).count();
             busySeconds += busy;
-            busiestSeconds = std::max(busiestSeconds, busy);
+            if (busy > busiestSeconds) {
+                busiestSeconds = busy;
+                for (size_t part = 0; part < busiestParts.size(); part++) {
+                    busiestParts[part] = partSeconds[part] - partsAtWake[part];
+                }
+            }
             if (config.duration > 0.0 && elapsed >= config.duration) {
                 std::cout << "[server] duration reached" << std::endl;
                 break;
@@ -1779,15 +1806,27 @@ namespace {
         }
         // The tiles the preparing threads made go in; every few ticks the ones around each player are asked for, far
         // enough ahead that a walking (or galloping) player finds them made.
+        std::optional<PartTimer> tilesTimer(std::in_place, *this, PartTiles);
         terrain.takePreparedTiles();
+        // Round a player (not a bot: no animals come to those) as far as its animals are awake and new ones come
+        // (AnimalTilesRadius), so moving them and finding them spots does not make tiles on the tick, and the cache keeps
+        // them all (with many players far apart it was too small, and they were made again and again).
         if (simulation.getTick() % 4 == 0) {
-            terrain.setTileCache(std::max<size_t>(4096, players.size() * 12));
+            size_t wanted = 0;
+            for (const auto& entry : players) {
+                wanted += entry.second.bot ? 12 : AnimalTiles;
+            }
+            terrain.setTileCache(std::max<size_t>(4096, wanted));
+            if (simulation.getTick() % 20 == 0) {
+                prepareStarts();
+            }
             for (const auto& entry : players) {
                 if (const Tomulo::GameObject* body = entry.second.remote() ? nullptr : scene.findById(entry.first)) {
-                    terrain.prepareTiles(body->transform.position.x, body->transform.position.z, 16.0f);
+                    terrain.prepareTiles(body->transform.position.x, body->transform.position.z, entry.second.bot ? 16.0f : AnimalTilesRadius);
                 }
             }
         }
+        tilesTimer.reset();
         // Sculptures woken by a neighbour passing E on.
         chainClock += deltaTime;
         if (!pendingPasses.empty()) {
@@ -7402,25 +7441,39 @@ namespace {
         static std::mt19937 random{std::random_device{}()};
         const bool objects = worldClock();
         const std::vector<Tomulo::Chickens::Flock::RaidState> states = flock.raidStates();
-        // The entrance's word: a player stepping into a dungeon's first room is told which kind it is.
+        // The entrance's word: a player stepping into a dungeon's first room is told which kind it is. (Each raid's first
+        // rooms are found once a tick: every player looking through every raid's rooms, made again each time, grew with both.)
+        struct Entry {
+            uint64_t key;
+            bool solo;
+            Terrain::DungeonRoom room;
+        };
+        std::vector<Entry> entries;
+        {
+            std::vector<Terrain::DungeonRoom> rooms;
+            for (const Tomulo::Chickens::Flock::RaidState& state : states) {
+                if (!terrain.dungeonRooms(state.key, rooms)) continue;
+                for (const Terrain::DungeonRoom& room : rooms) {
+                    if (room.entry) entries.push_back({state.key, state.solo, room});
+                }
+            }
+        }
         for (auto& entry : players) {
             Player& player = entry.second;
+            uint64_t& told = dungeonToldAt[entry.first];
+            if (entries.empty() && told == 0) continue;
             const Tomulo::GameObject* body = scene.findById(entry.first);
             if (body == nullptr) continue;
             const glm::dvec3 at = body->transform.position;
             uint64_t in = 0;
             bool solo = false;
-            std::vector<Terrain::DungeonRoom> rooms;
-            for (const Tomulo::Chickens::Flock::RaidState& state : states) {
-                if (!terrain.dungeonRooms(state.key, rooms)) continue;
-                for (const Terrain::DungeonRoom& room : rooms) {
-                    if (room.entry && std::fabs(at.x - room.center.x) < room.half.x + 1.0 && std::fabs(at.z - room.center.y) < room.half.y + 1.0 && at.y > room.floor - 2.0f && at.y < room.floor + room.height + 1.0f) {
-                        in = state.key;
-                        solo = state.solo;
-                    }
+            for (const Entry& raid : entries) {
+                const Terrain::DungeonRoom& room = raid.room;
+                if (std::fabs(at.x - room.center.x) < room.half.x + 1.0 && std::fabs(at.z - room.center.y) < room.half.y + 1.0 && at.y > room.floor - 2.0f && at.y < room.floor + room.height + 1.0f) {
+                    in = raid.key;
+                    solo = raid.solo;
                 }
             }
-            uint64_t& told = dungeonToldAt[entry.first];
             if (in != 0 && in != told) {
                 tellPlayer(player, solo ? "Solo dungeon: for one player. Packs of lesser beasts and a mini-boss in its lair; slay it for the solo chest's reward."
                                         : "Raid (group): gatekeepers guard the lair of the Krikkenkakkelkookel. Bring friends.");
@@ -7656,8 +7709,12 @@ namespace {
         // The village being put up goes on.
         if (!pendingTowns.empty()) {
             PendingTown& town = pendingTowns.front();
-            const size_t end = std::min(town.pieces.size(), town.next + TownPiecesPerTick);
-            for (; town.next < end; town.next++) {
+            const auto placing = std::chrono::steady_clock::now();
+            // (As many as fit in TownPlaceSeconds of the tick, at least one: a village's pieces go up evenly whatever else
+            // the tick has.)
+            for (bool first = true; town.next < town.pieces.size()
+                                    && (first || std::chrono::duration<double>(std::chrono::steady_clock::now() - placing).count() < TownPlaceSeconds);
+                 town.next++, first = false) {
                 const TownPiece& piece = town.pieces[town.next];
                 Tomulo::Building::PlacedObject added;
                 if (world.place(scene, piece.asset, piece.position, piece.rotation, TownOwner, &added) == Tomulo::Building::Result::Ok) {
@@ -7665,9 +7722,11 @@ namespace {
                     sendAt(added.position, Net::encode(objectAddMessage(added)));
                 }
             }
+            town.placeSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - placing).count();
             if (town.next >= town.pieces.size()) {
                 terrainDirty = true;
-                std::cout << "[server] village at " << town.at.x << ", " << town.at.y << ", " << town.at.z << " (" << town.placed << " pieces";
+                std::cout << "[server] village at " << town.at.x << ", " << town.at.y << ", " << town.at.z << " (" << town.placed << " pieces, laid out in "
+                          << static_cast<int>(town.planSeconds * 1000.0) << " ms and its pieces put up in " << static_cast<int>(town.placeSeconds * 1000.0) << " ms of ticks";
                 if (town.removed > 0) {
                     std::cout << ", " << town.removed << " old";
                 }
@@ -7732,17 +7791,27 @@ namespace {
                     const std::vector<Tomulo::Town::Piece> plan = Tomulo::Town::pieces(terrain.getSeed(), site.cellX, site.cellZ);
                     bool marked = false;
                     std::vector<uint32_t> townIds;
-                    for (const auto& object : world.getObjects()) {
-                        const double dx = object.second.position.x - site.x;
-                        const double dz = object.second.position.z - site.z;
-                        if (object.second.owner != TownOwner || dx * dx + dz * dz >= 42.0f * 42.0f) {
+                    // (The objects of the areas the plot reaches, not all of the world's: with players everywhere villages go
+                    // up all over, and each went through every object there was.)
+                    std::vector<const Building::PlacedObject*> nearPlot, inArea;
+                    for (int az = Terrain::areaAlongZ(site.z - 42.0); az <= Terrain::areaAlongZ(site.z + 42.0); az++) {
+                        for (int ax = Terrain::areaAlongX(site.x - 42.0); ax <= Terrain::areaAlongX(site.x + 42.0); ax++) {
+                            world.objectsIn(Terrain::areaKey(ax, az), inArea);
+                            nearPlot.insert(nearPlot.end(), inArea.begin(), inArea.end());
+                        }
+                    }
+                    std::sort(nearPlot.begin(), nearPlot.end(), [](const Building::PlacedObject* a, const Building::PlacedObject* b) { return a->id < b->id; });
+                    for (const Building::PlacedObject* object : nearPlot) {
+                        const double dx = object->position.x - site.x;
+                        const double dz = object->position.z - site.z;
+                        if (object->owner != TownOwner || dx * dx + dz * dz >= 42.0f * 42.0f) {
                             continue;
                         }
-                        townIds.push_back(object.first);
-                        if (object.second.asset == Tomulo::Town::LayoutMarkerAsset
-                            && std::fabs(object.second.position.x - markerX) < 0.2f
-                            && std::fabs(object.second.position.z - markerZ) < 0.2f
-                            && std::fabs(object.second.position.y - markerY) < 0.4f) {
+                        townIds.push_back(object->id);
+                        if (object->asset == Tomulo::Town::LayoutMarkerAsset
+                            && std::fabs(object->position.x - markerX) < 0.2f
+                            && std::fabs(object->position.z - markerZ) < 0.2f
+                            && std::fabs(object->position.y - markerY) < 0.4f) {
                             marked = true;
                         }
                     }
@@ -7999,8 +8068,13 @@ namespace {
                             const double dz = z < pad.z0 ? pad.z0 - z : (z > pad.z1 ? z - pad.z1 : 0.0);
                             return static_cast<float>(std::sqrt(dx * dx + dz * dz));
                         };
-                        for (int vz = vz0; vz <= vz1 && jobs.size() < 20000; vz++) {
-                            for (int vx = vx0; vx <= vx1 && jobs.size() < 20000; vx++) {
+                        // (A row of columns a job, on the movers at once: reading the ground under twenty thousand of them took most of
+                        // the time a village's layout held the tick. The rows' jobs are then taken in order, as one after another.)
+                        std::vector<std::vector<Job>> rows(static_cast<size_t>(std::max(0, vz1 - vz0 + 1)));
+                        auto scanRow = [&](size_t r) {
+                            const int vz = vz0 + static_cast<int>(r);
+                            std::vector<Job>& row = rows[r];
+                            for (int vx = vx0; vx <= vx1; vx++) {
                                 if (!terrain.columnEditable(vx, vz)) {
                                     continue;
                                 }
@@ -8054,7 +8128,19 @@ namespace {
                                 if (std::fabs(target - natural) < 0.04f || (!hard && natural < target - 5.0f) || natural < target - 12.0f) {
                                     continue;
                                 }
-                                jobs.push_back(Job{vx, vz, target, soil && hard});
+                                row.push_back(Job{vx, vz, target, soil && hard});
+                            }
+                        };
+                        if (rows.size() >= 8 && movers->threads() > 0) {
+                            terrain.beginParallel();
+                            movers->run(rows.size(), scanRow);
+                            terrain.endParallel();
+                        } else {
+                            for (size_t r = 0; r < rows.size(); r++) scanRow(r);
+                        }
+                        for (const std::vector<Job>& row : rows) {
+                            for (const Job& job : row) {
+                                if (jobs.size() < 20000) jobs.push_back(job);
                             }
                         }
                         if (!jobs.empty()) {
@@ -8062,74 +8148,95 @@ namespace {
                             edit.kind = Tomulo::Terrain::EditKind::Place;
                             edit.material = Tomulo::Terrain::Soil;
                             edit.center = glm::dvec3(site.x, site.ground, site.z);
-                            auto put = [&](int x, int y, int z, uint8_t fill, uint8_t material) {
-                                if (y < 0 || y >= Tomulo::Terrain::SizeY || !terrain.columnEditable(x, z)) {
-                                    return;
-                                }
-                                const Tomulo::Terrain::VoxelIndex id = Tomulo::Terrain::Field::index(x, y, z);
-                                if (terrain.voxelBlocked(id)) {
-                                    return;
-                                }
-                                const Tomulo::Terrain::Voxel raw = terrain.at(id);
-                                if (raw.material == Tomulo::Terrain::Water || raw.material == Tomulo::Terrain::Lava || (raw.fill == fill && raw.material == material)) {
-                                    return;
-                                }
-                                edit.previous.push_back(Tomulo::Terrain::VoxelChange{id, raw.fill, raw.material});
-                                edit.changes.push_back(Tomulo::Terrain::VoxelChange{id, fill, material});
-                                terrain.set(id, Tomulo::Terrain::Voxel{fill, material});
+                            // (Each column's changes worked out on the movers at once, reading only: a column's job reads and changes its
+                            // own column, each voxel once. Then made here, in order.)
+                            struct Change {
+                                Tomulo::Terrain::VoxelChange previous;
+                                Tomulo::Terrain::VoxelChange now;
                             };
-                            for (const Job& job : jobs) {
-                                int y = static_cast<int>(std::floor((job.target + 6.0f - Tomulo::Terrain::OriginY) / voxel));
-                                y = std::clamp(y, 0, Tomulo::Terrain::SizeY - 1);
-                                for (int step = 0; step < 40 && y + 1 < Tomulo::Terrain::SizeY; step++) {
-                                    const Tomulo::Terrain::Voxel above = terrain.at(Tomulo::Terrain::Field::index(job.x, y + 1, job.z));
-                                    if (above.fill == 0 || above.material == Tomulo::Terrain::Water || above.material == Tomulo::Terrain::Lava) {
-                                        break;
+                            std::vector<std::vector<Change>> changes(jobs.size());
+                            auto levelColumn = [&](size_t k) {
+                                const Job& job = jobs[k];
+                                std::vector<Change>& out = changes[k];
+                                auto put = [&](int x, int y, int z, uint8_t fill, uint8_t material) {
+                                    if (y < 0 || y >= Tomulo::Terrain::SizeY || !terrain.columnEditable(x, z)) {
+                                        return;
                                     }
-                                    y++;
-                                }
-                                for (int step = 0; step < 40 && y > 0; step++) {
-                                    const Tomulo::Terrain::Voxel here = terrain.at(Tomulo::Terrain::Field::index(job.x, y, job.z));
-                                    if (here.fill > 0 && here.material != Tomulo::Terrain::Water && here.material != Tomulo::Terrain::Lava) {
-                                        break;
+                                    const Tomulo::Terrain::VoxelIndex id = Tomulo::Terrain::Field::index(x, y, z);
+                                    if (terrain.voxelBlocked(id)) {
+                                        return;
                                     }
-                                    y--;
-                                }
-                                const Tomulo::Terrain::Voxel topVoxel = terrain.at(Tomulo::Terrain::Field::index(job.x, y, job.z));
-                                if (topVoxel.fill == 0 || topVoxel.material == Tomulo::Terrain::Water || topVoxel.material == Tomulo::Terrain::Lava) {
-                                    continue;
-                                }
-                                int ySurface = static_cast<int>(std::floor((job.target - Tomulo::Terrain::OriginY) / voxel));
-                                const float frac = (job.target - Tomulo::Terrain::OriginY) / voxel - static_cast<float>(ySurface);
-                                int fill = static_cast<int>(std::lround(frac * static_cast<float>(Tomulo::Terrain::FullFill)));
-                                if (fill <= 0) {
-                                    ySurface -= 1;
-                                    fill = Tomulo::Terrain::FullFill;
-                                }
-                                if (fill > Tomulo::Terrain::FullFill) {
-                                    fill = Tomulo::Terrain::FullFill;
-                                }
-                                if (ySurface < 1 || ySurface >= Tomulo::Terrain::SizeY - 1) {
-                                    continue;
-                                }
-                                // Snow stays snow. Soil is the cap everywhere else. The skirt is rock, which does not slump
-                                // off the edge and pull the sill back down the slope.
-                                const uint8_t loose = topVoxel.material == Tomulo::Terrain::Snow
-                                    ? static_cast<uint8_t>(Tomulo::Terrain::Snow)
-                                    : static_cast<uint8_t>(Tomulo::Terrain::Soil);
-                                const uint8_t cap = job.soil ? loose : static_cast<uint8_t>(Tomulo::Terrain::Rock);
-                                if (y > ySurface) {
-                                    for (int cut = y; cut > ySurface; cut--) {
-                                        put(job.x, cut, job.z, 0, static_cast<uint8_t>(Tomulo::Terrain::Air));
+                                    const Tomulo::Terrain::Voxel raw = terrain.at(id);
+                                    if (raw.material == Tomulo::Terrain::Water || raw.material == Tomulo::Terrain::Lava || (raw.fill == fill && raw.material == material)) {
+                                        return;
                                     }
-                                } else if (y < ySurface) {
-                                    // The old top is often only partly full. Fill it, or the new ground is a sheet over a gap.
-                                    put(job.x, y, job.z, static_cast<uint8_t>(Tomulo::Terrain::FullFill), static_cast<uint8_t>(Tomulo::Terrain::Rock));
-                                    for (int raised = y + 1; raised < ySurface; raised++) {
-                                        put(job.x, raised, job.z, static_cast<uint8_t>(Tomulo::Terrain::FullFill), static_cast<uint8_t>(Tomulo::Terrain::Rock));
+                                    out.push_back(Change{Tomulo::Terrain::VoxelChange{id, raw.fill, raw.material}, Tomulo::Terrain::VoxelChange{id, fill, material}});
+                                };
+                                    int y = static_cast<int>(std::floor((job.target + 6.0f - Tomulo::Terrain::OriginY) / voxel));
+                                    y = std::clamp(y, 0, Tomulo::Terrain::SizeY - 1);
+                                    for (int step = 0; step < 40 && y + 1 < Tomulo::Terrain::SizeY; step++) {
+                                        const Tomulo::Terrain::Voxel above = terrain.at(Tomulo::Terrain::Field::index(job.x, y + 1, job.z));
+                                        if (above.fill == 0 || above.material == Tomulo::Terrain::Water || above.material == Tomulo::Terrain::Lava) {
+                                            break;
+                                        }
+                                        y++;
                                     }
+                                    for (int step = 0; step < 40 && y > 0; step++) {
+                                        const Tomulo::Terrain::Voxel here = terrain.at(Tomulo::Terrain::Field::index(job.x, y, job.z));
+                                        if (here.fill > 0 && here.material != Tomulo::Terrain::Water && here.material != Tomulo::Terrain::Lava) {
+                                            break;
+                                        }
+                                        y--;
+                                    }
+                                    const Tomulo::Terrain::Voxel topVoxel = terrain.at(Tomulo::Terrain::Field::index(job.x, y, job.z));
+                                    if (topVoxel.fill == 0 || topVoxel.material == Tomulo::Terrain::Water || topVoxel.material == Tomulo::Terrain::Lava) {
+                                        return;
+                                    }
+                                    int ySurface = static_cast<int>(std::floor((job.target - Tomulo::Terrain::OriginY) / voxel));
+                                    const float frac = (job.target - Tomulo::Terrain::OriginY) / voxel - static_cast<float>(ySurface);
+                                    int fill = static_cast<int>(std::lround(frac * static_cast<float>(Tomulo::Terrain::FullFill)));
+                                    if (fill <= 0) {
+                                        ySurface -= 1;
+                                        fill = Tomulo::Terrain::FullFill;
+                                    }
+                                    if (fill > Tomulo::Terrain::FullFill) {
+                                        fill = Tomulo::Terrain::FullFill;
+                                    }
+                                    if (ySurface < 1 || ySurface >= Tomulo::Terrain::SizeY - 1) {
+                                        return;
+                                    }
+                                    // Snow stays snow. Soil is the cap everywhere else. The skirt is rock, which does not slump
+                                    // off the edge and pull the sill back down the slope.
+                                    const uint8_t loose = topVoxel.material == Tomulo::Terrain::Snow
+                                        ? static_cast<uint8_t>(Tomulo::Terrain::Snow)
+                                        : static_cast<uint8_t>(Tomulo::Terrain::Soil);
+                                    const uint8_t cap = job.soil ? loose : static_cast<uint8_t>(Tomulo::Terrain::Rock);
+                                    if (y > ySurface) {
+                                        for (int cut = y; cut > ySurface; cut--) {
+                                            put(job.x, cut, job.z, 0, static_cast<uint8_t>(Tomulo::Terrain::Air));
+                                        }
+                                    } else if (y < ySurface) {
+                                        // The old top is often only partly full. Fill it, or the new ground is a sheet over a gap.
+                                        put(job.x, y, job.z, static_cast<uint8_t>(Tomulo::Terrain::FullFill), static_cast<uint8_t>(Tomulo::Terrain::Rock));
+                                        for (int raised = y + 1; raised < ySurface; raised++) {
+                                            put(job.x, raised, job.z, static_cast<uint8_t>(Tomulo::Terrain::FullFill), static_cast<uint8_t>(Tomulo::Terrain::Rock));
+                                        }
+                                    }
+                                    put(job.x, ySurface, job.z, static_cast<uint8_t>(fill), cap);
+                            };
+                            if (jobs.size() >= 64 && movers->threads() > 0) {
+                                terrain.beginParallel();
+                                movers->run(jobs.size(), levelColumn);
+                                terrain.endParallel();
+                            } else {
+                                for (size_t k = 0; k < jobs.size(); k++) levelColumn(k);
+                            }
+                            for (const std::vector<Change>& column : changes) {
+                                for (const Change& change : column) {
+                                    edit.previous.push_back(change.previous);
+                                    edit.changes.push_back(change.now);
+                                    terrain.set(change.now.index, Tomulo::Terrain::Voxel{change.now.fill, change.now.material});
                                 }
-                                put(job.x, ySurface, job.z, static_cast<uint8_t>(fill), cap);
                             }
                             if (!edit.changes.empty()) {
                                 broadcastTerrainEdit(edit, 0, 0);
@@ -8259,6 +8366,7 @@ namespace {
                         later.removed = removed;
                         later.at = glm::dvec3(site.x, ground, site.z);
                         later.started = townStarted;
+                        later.planSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - townStarted).count();
                         pendingTowns.push_back(std::move(later));
                     } else if (placed > 0 || removed > 0) {
                         terrainDirty = true;
@@ -8281,44 +8389,95 @@ namespace {
         message.owner = object.owner;
         return message;
     }
-    bool Server::randomStart(glm::dvec3& start) {
+    bool Server::startCandidate(double& x, double& z) {
         static std::mt19937 random{std::random_device{}()};
-        // Away from the edge of the world, the surface found from high up.
+        // Away from the edge of the world. (Looked at from the generated columns alone: reading the ground makes its whole
+        // tile, and most random spots are water or too high.)
         const double limit = Tomulo::World::PlayerAreaHalfSize - 300.0;
         std::uniform_real_distribution<double> range(-limit, limit);
+        auto natural = [&](double px, double pz) {
+            return static_cast<float>(Terrain::generatedSurface(static_cast<int32_t>(std::floor(px * 1000.0)), static_cast<int32_t>(std::floor(pz * 1000.0)), terrain.getSeed())) * 0.001f;
+        };
+        x = range(random);
+        z = range(random);
+        const float guess = natural(x, z);
+        return guess >= -1.0f && guess <= 90.0f && std::fabs(natural(x + 3.0, z) - guess) <= 1.2f && std::fabs(natural(x - 3.0, z) - guess) <= 1.2f
+               && std::fabs(natural(x, z + 3.0) - guess) <= 1.2f && std::fabs(natural(x, z - 3.0) - guess) <= 1.2f;
+    }
+    bool Server::startFits(double x, double z, glm::dvec3& start) {
+        // The surface found from high up.
+        float y = terrain.groundHeight(x, z, 150.0f);
+        // Gentle ground (not a cliff, not the very top of a mountain), no tree trunk near, no
+        // placed object close.
+        if (y < -1.0f || y > 90.0f) {
+            return false;
+        }
+        bool steep = false;
+        for (const glm::vec2& offset : {glm::vec2(3.0f, 0.0f), glm::vec2(-3.0f, 0.0f), glm::vec2(0.0f, 3.0f), glm::vec2(0.0f, -3.0f)}) {
+            if (std::fabs(terrain.groundHeight(x + offset.x, z + offset.y, y + 6.0f) - y) > 1.2f) {
+                steep = true;
+                break;
+            }
+        }
+        if (steep || !Terrain::Trees::around(terrain, x, z, 3.0f).empty() || parcelMap.crowding(x, z, 4.0f) != nullptr) {
+            return false;
+        }
+        // (The objects of the areas within 5 m only: every object for every newcomer grew with both.)
+        bool built = false;
+        std::vector<const Building::PlacedObject*> inArea;
+        for (int az = Terrain::areaAlongZ(z - 5.0); az <= Terrain::areaAlongZ(z + 5.0) && !built; az++) {
+            for (int ax = Terrain::areaAlongX(x - 5.0); ax <= Terrain::areaAlongX(x + 5.0) && !built; ax++) {
+                world.objectsIn(Terrain::areaKey(ax, az), inArea);
+                for (const Building::PlacedObject* object : inArea) {
+                    const double dx = object->position.x - x;
+                    const double dz = object->position.z - z;
+                    if (dx * dx + dz * dz < 25.0) {
+                        built = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (built) {
+            return false;
+        }
+        start = glm::dvec3(x, y, z);
+        return true;
+    }
+    void Server::prepareStarts() {
+        if (!terrain.preparing()) {
+            return;
+        }
+        for (int attempt = 0; startSpots.size() < StartSpotsAhead && attempt < 400; attempt++) {
+            double x = 0.0, z = 0.0;
+            if (startCandidate(x, z)) {
+                terrain.prepareTiles(x, z, 8.0f, true);
+                startSpots.push_back(glm::dvec2(x, z));
+            }
+        }
+    }
+    bool Server::randomStart(glm::dvec3& start) {
+        // A spot whose ground the preparing threads made ahead (prepareStarts): looking for one here made its tile on the
+        // tick, and with many newcomers that was a third of it.
+        for (auto it = startSpots.begin(); it != startSpots.end();) {
+            if (!terrain.tilesReady(it->x, it->y, 8.0f)) {
+                ++it;
+                continue;
+            }
+            const glm::dvec2 spot = *it;
+            it = startSpots.erase(it);
+            if (startFits(spot.x, spot.y, start)) {
+                prepareStarts();
+                return true;
+            }
+        }
+        prepareStarts();
+        // None made yet (the first comers): one found here.
         for (int attempt = 0; attempt < 200; attempt++) {
-            const double x = range(random);
-            const double z = range(random);
-            float y = terrain.groundHeight(x, z, 150.0f);
-            // Gentle ground (not a cliff, not the very top of a mountain), no tree trunk near, no
-            // placed object close.
-            if (y < -1.0f || y > 90.0f) {
-                continue;
+            double x = 0.0, z = 0.0;
+            if (startCandidate(x, z) && startFits(x, z, start)) {
+                return true;
             }
-            bool steep = false;
-            for (const glm::vec2& offset : {glm::vec2(3.0f, 0.0f), glm::vec2(-3.0f, 0.0f), glm::vec2(0.0f, 3.0f), glm::vec2(0.0f, -3.0f)}) {
-                if (std::fabs(terrain.groundHeight(x + offset.x, z + offset.y, y + 6.0f) - y) > 1.2f) {
-                    steep = true;
-                    break;
-                }
-            }
-            if (steep || !Terrain::Trees::around(terrain, x, z, 3.0f).empty() || parcelMap.crowding(x, z, 4.0f) != nullptr) {
-                continue;
-            }
-            bool built = false;
-            for (const auto& entry : world.getObjects()) {
-                const double dx = entry.second.position.x - x;
-                const double dz = entry.second.position.z - z;
-                if (dx * dx + dz * dz < 25.0) {
-                    built = true;
-                    break;
-                }
-            }
-            if (built) {
-                continue;
-            }
-            start = glm::dvec3(x, y, z);
-            return true;
         }
         return false;
     }

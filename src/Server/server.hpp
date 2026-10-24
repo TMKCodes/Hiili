@@ -107,6 +107,11 @@ namespace Tomulo {
             static constexpr double DigRate = Terrain::RequestsPerSecond;
             // Columns checked for slumping per tick.
             static constexpr size_t SlumpBudget = Terrain::SlumpBudget;
+            // The terrain tiles (16 m, about 32 KB each) made ready round each player (not a bot) by the preparing threads:
+            // out to where its animals are awake and new ones come (Chickens::Flock::SleepRadius, and the spawns 35 to 75 m
+            // out), and as many kept for each (11 x 11 tiles; a bot 12, its own few).
+            static constexpr float AnimalTilesRadius = Tomulo::Chickens::Flock::GroundReadyRadius;
+            static constexpr size_t AnimalTiles = 121;
             // Inputs waiting to be applied. More than CatchUpThreshold: apply two per tick until the
             // queue is short again (e.g. after a network hiccup delivered a burst). Above
             // MaxQueuedInputs the oldest are dropped.
@@ -509,7 +514,7 @@ namespace Tomulo {
             // milliseconds a second (1000: a whole core).
             // (PartColliders: making the collider boxes again after the objects changed; also counted in the part it fell in.)
             // (PartEnetWait: the tick waiting for enetMutex while the network thread has it; also counted in the part.)
-            enum Part { PartReceive, PartMove, PartPlayers, PartAnimals, PartLoot, PartTowns, PartGround, PartSnapshots, PartAreas, PartColliders, PartEnetWait, PartCount };
+            enum Part { PartReceive, PartMove, PartPlayers, PartAnimals, PartLoot, PartTowns, PartGround, PartSnapshots, PartAreas, PartTiles, PartColliders, PartEnetWait, PartCount };
             std::array<double, PartCount> partSeconds{};
             // enetMutex on the tick thread: how long it waited for it is counted (PartEnetWait).
             struct EnetLock {
@@ -853,6 +858,14 @@ namespace Tomulo {
             static bool writeAtomic(const std::string& path, const std::string& bytes, std::string& error);
             // A random place on gentle ground for a new player; false if none was found (then the spawn points are used).
             bool randomStart(glm::dvec3& start);
+            // A random spot that may do for a start, by the generated columns alone (cheap), and whether one does (the ground
+            // read: its tile made). The spots made ready ahead for newcomers (randomStart), kept StartSpotsAhead of them,
+            // their tiles asked of the preparing threads.
+            bool startCandidate(double& x, double& z);
+            bool startFits(double x, double z, glm::dvec3& start);
+            void prepareStarts();
+            static constexpr size_t StartSpotsAhead = 128;
+            std::deque<glm::dvec2> startSpots;
             // An axe hit on a tree: wood for the hit, and the tree falls with the last one.
             void handleChop(Player& player, const Net::ChopRequestMessage& request);
             std::unordered_map<uint64_t, int> chopHits;
@@ -886,7 +899,7 @@ namespace Tomulo {
             // Villages (Game/town.hpp) turn up near players, on the plots Terrain::townSite picked. One hamlet per plot.
             void updateTowns(float deltaTime);
             std::unordered_set<uint64_t> townsMade;
-            // A new village's pieces go up TownPiecesPerTick a tick (two thousand at once held the tick up half a second):
+            // A new village's pieces go up TownPlaceSeconds of each tick (two thousand at once held the tick up half a second):
             // where each goes, worked out when the village was planned.
             struct TownPiece {
                 std::string asset;
@@ -900,8 +913,11 @@ namespace Tomulo {
                 int removed = 0;
                 glm::dvec3 at = glm::dvec3(0.0);
                 std::chrono::steady_clock::time_point started;
+                // The tick's time on it: laying it out (the ground levelled), and putting its pieces up (seconds).
+                double planSeconds = 0.0;
+                double placeSeconds = 0.0;
             };
-            static constexpr size_t TownPiecesPerTick = 50;
+            static constexpr double TownPlaceSeconds = 0.003;
             std::deque<PendingTown> pendingTowns;
             void sendTreesSync(_ENetPeer* peer);
             // Stores where a player stands in the world (saved with it), so they continue there.
