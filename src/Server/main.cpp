@@ -26,7 +26,7 @@
 //          --parcel-config PATH (land parcels sold for HTN, default parcels.cfg next to the world file),
 //          --follow-price 0|1 (parcel prices: fixed htn-per-m2, or following the HTN/USD price; overrides parcels.cfg),
 //          --map-fog 0|1 (the world map's fog of war: 1 shows each player only where they have been, default 0: everything),
-//          --terrain-save-minutes N (how often the terrain's changed regions are saved, default 30; the placed objects and
+//          --terrain-save-minutes N (how often the terrain's changed regions are saved, default 2; the placed objects and
 //          the players every 30 s),
 //          --cluster HOST:PORT,HOST:PORT,... --node N --cluster-key KEY (several servers playing one world: every server's
 //          address in the same order on each, this one's place in it, and a key they share; see Server/cluster.hpp)

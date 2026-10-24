@@ -63,7 +63,7 @@ namespace Tomulo {
         std::string worldPath = "world.txt";
         // How often the terrain is saved (--terrain-save-minutes): the regions changed since the last save (Field::save).
         // Shutting down and the last player leaving save it at once; a crash loses at most this much of the digging.
-        double terrainSaveMinutes = 30.0;
+        double terrainSaveMinutes = 2.0;
         size_t maxObjects = Building::DefaultMaxObjects;
         // Seed for the terrain of a new world, 0 = Terrain::DefaultSeed. An existing terrain file
         // keeps its own seed.
