@@ -395,26 +395,9 @@ namespace Tomulo {
             const double reach = 2.0 + bodyRadius(chicken.species) + static_cast<double>(chicken.id % 3u);
             const glm::dvec2 spot = glm::dvec2(leader->position.x, leader->position.z) + (back * static_cast<double>(std::cos(angle)) + side * static_cast<double>(std::sin(angle))) * reach;
             chicken.tag.home = here;
+            // (Held up behind a cliff or water it keeps trying where it is: the animals do not look for ways round, and none is
+            // ever moved to its leader. Past LeadLost it stays.)
             keepUp(chicken, spot, 1.0f, deltaTime);
-            // Held up far behind (it cannot find its way round a cliff or across water: the animals do not look for ways),
-            // for LeadStuckSeconds: it is put down by the leader, on its kind of ground at its own place there (or one near).
-            const double behind = glm::length(spot - glm::dvec2(chicken.position.x, chicken.position.z));
-            chicken.unreached = behind > LeadStuck ? chicken.unreached + deltaTime : 0.0f;
-            if (chicken.unreached > LeadStuckSeconds) {
-                chicken.unreached = 0.0f;
-                for (int attempt = 0; attempt < 8; attempt++) {
-                    const float turn = static_cast<float>(attempt) * 0.785398f;
-                    const glm::dvec2 offset = spot - glm::dvec2(leader->position.x, leader->position.z);
-                    const glm::dvec2 at = glm::dvec2(leader->position.x, leader->position.z)
-                                          + glm::dvec2(offset.x * std::cos(turn) - offset.y * std::sin(turn), offset.x * std::sin(turn) + offset.y * std::cos(turn));
-                    float ground = 0.0f;
-                    if (fits(chicken.species, at.x, at.y, static_cast<float>(leader->position.y), ground) && spotFree(glm::dvec3(at.x, ground, at.y), bodyRadius(chicken.species), chicken.id)) {
-                        chicken.position = glm::dvec3(at.x, ground, at.y);
-                        chicken.tag.home = at;
-                        break;
-                    }
-                }
-            }
             return true;
         }
 

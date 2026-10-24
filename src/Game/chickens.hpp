@@ -475,9 +475,6 @@ namespace Tomulo {
                 // is gone (left the game) or got farther than LeadLost away stays where it is too.
                 static constexpr float LeadRadius = 30.0f;
                 static constexpr float LeadLost = 60.0f;
-                // One held up farther than LeadStuck behind for LeadStuckSeconds is put down by its leader (followLeader).
-                static constexpr float LeadStuck = 12.0f;
-                static constexpr float LeadStuckSeconds = 4.0f;
                 int lead(uint32_t player, const std::string& owner, const glm::dvec3& at, const std::string& name);
                 int stay(uint32_t player);
                 // A grown hybrid (Breeding::hybrid) a player leads defends it: when an animal or a monster strikes the player (a
