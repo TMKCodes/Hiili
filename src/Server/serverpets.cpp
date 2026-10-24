@@ -98,10 +98,28 @@ namespace Tomulo {
             petChat(player, "A " + species + " will not take a tag");
             return;
         }
-        const bool renaming = Tomulo::Chickens::tagged(*animal);
+        // A new name for one's own, or a young one born to tagged parents and nobody's yet (claimed: the tag makes it the
+        // tagger's), or a wild one.
+        const bool claiming = Breeding::unowned(animal->tag);
+        const bool renaming = Tomulo::Chickens::tagged(*animal) && !claiming;
         if (renaming && animal->tag.owner != player.name) {
             petChat(player, animal->tag.name + " is " + animal->tag.owner + "'s");
             return;
+        }
+        if (claiming) {
+            // Only the owner of its mother or its father may (no taking the young out of someone's pen); anyone once
+            // neither of them is a tagged animal any more.
+            std::vector<std::string> keepers;
+            for (uint64_t parent : {animal->tag.mother, animal->tag.father}) {
+                auto found = parent != 0 ? world.getPets().find(parent) : world.getPets().end();
+                if (found != world.getPets().end() && !found->second.tag.owner.empty()) {
+                    keepers.push_back(found->second.tag.owner);
+                }
+            }
+            if (!keepers.empty() && std::find(keepers.begin(), keepers.end(), player.name) == keepers.end()) {
+                petChat(player, "This young " + species + " is " + keepers.front() + "'s to tag (its parent is theirs)");
+                return;
+            }
         }
         if (player.experience.level(Skills::Breeding) < needed) {
             petChat(player, "You need Breeding level " + std::to_string(needed) + " to tag a " + species);
@@ -124,7 +142,7 @@ namespace Tomulo {
             }
         }
         Breeding::Tag tag;
-        tag.pet = renaming ? animal->tag.pet : flock.newPetNumber();
+        tag.pet = renaming || claiming ? animal->tag.pet : flock.newPetNumber();
         tag.name = name;
         tag.owner = player.name;
         if (!flock.tagAnimal(animal->id, tag)) {
@@ -196,9 +214,15 @@ namespace Tomulo {
         // The night is over: the pairs that spent it together may breed.
         const bool night = Fishing::nightAt(static_cast<double>(now));
         if (petNightKnown && petNight && !night) {
+            // (A young one nobody tagged yet counts for its mother's owner while it grows: a full pen has no more.)
             std::map<std::string, int> owned;
             for (const auto& entry : world.getPets()) {
-                owned[entry.second.tag.owner]++;
+                const Breeding::Tag& tag = entry.second.tag;
+                if (!Breeding::unowned(tag)) {
+                    owned[tag.owner]++;
+                } else if (auto mother = world.getPets().find(tag.mother); mother != world.getPets().end() && !mother->second.tag.owner.empty()) {
+                    owned[mother->second.tag.owner]++;
+                }
             }
             auto levelOf = [&](const std::string& owner) { return world.getExperience(owner).level(Skills::Breeding); };
             auto room = [&](const std::string& owner) {
@@ -223,13 +247,14 @@ namespace Tomulo {
                 }
                 for (const std::string& owner : {birth.mother.tag.owner, birth.father.tag.owner}) {
                     if (const Player* online = findPlayerByName(owner)) {
-                        petChat(*online, birth.mother.tag.name + " and " + birth.father.tag.name + " had a young " + species + " in the night: " + birth.young.tag.name);
+                        petChat(*online, birth.mother.tag.name + " and " + birth.father.tag.name + " had a " + Breeding::youngWord(birth.young.species) + " in the night, a young "
+                                                 + species + ". Tag it (E with a wooden tag) to keep it: untagged it goes wild when grown");
                     }
                     if (birth.father.tag.owner == birth.mother.tag.owner) {
                         break;
                     }
                 }
-                std::cout << "[server] breeding: " << birth.mother.tag.owner << "'s " << species << " " << birth.mother.tag.name << " had " << birth.young.tag.name << std::endl;
+                std::cout << "[server] breeding: " << birth.mother.tag.owner << "'s " << species << " " << birth.mother.tag.name << " had a young one" << std::endl;
             }
         }
         petNight = night;

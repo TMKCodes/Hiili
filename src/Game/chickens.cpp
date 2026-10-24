@@ -154,7 +154,11 @@ namespace Tomulo {
                 return false;
             }
             if (tagged(*chicken)) {
+                // A new name; an unowned young one is the tagger's from now on.
                 chicken->tag.name = tag.name;
+                if (chicken->tag.owner.empty()) {
+                    chicken->tag.owner = tag.owner;
+                }
                 return true;
             }
             // (One let go before keeps when it was born and whose head it has: Flock::release.)
@@ -280,6 +284,25 @@ namespace Tomulo {
                     }
                 }
             }
+            // A young one nobody tagged that has grown up is a wild animal from now on: left behind, it goes as they do (one
+            // still resting, which nobody is near, goes at once). Only when it was born and whose head it has stay with it.
+            for (Chicken& chicken : chickens) {
+                if (Tomulo::Breeding::unowned(chicken.tag) && !chicken.dead && Tomulo::Breeding::grown(chicken.tag, unixNow)) {
+                    Tomulo::Breeding::Tag wild;
+                    wild.born = chicken.tag.born;
+                    wild.head = chicken.tag.head;
+                    chicken.tag = wild;
+                    chicken.follow = 0;
+                    chicken.leader = 0;
+                }
+            }
+            for (auto cell = resting.begin(); cell != resting.end();) {
+                std::vector<Chicken>& sleepers = cell->second;
+                sleepers.erase(std::remove_if(sleepers.begin(), sleepers.end(), [&](const Chicken& chicken) {
+                    return Tomulo::Breeding::unowned(chicken.tag) && Tomulo::Breeding::grown(chicken.tag, unixNow);
+                }), sleepers.end());
+                cell = sleepers.empty() ? resting.erase(cell) : std::next(cell);
+            }
         }
 
         bool Flock::followMother(Chicken& young, float deltaTime) {
@@ -359,6 +382,25 @@ namespace Tomulo {
             const glm::dvec2 spot = glm::dvec2(leader->position.x, leader->position.z) + (back * static_cast<double>(std::cos(angle)) + side * static_cast<double>(std::sin(angle))) * reach;
             chicken.tag.home = here;
             keepUp(chicken, spot, 1.0f, deltaTime);
+            // Held up far behind (it cannot find its way round a cliff or across water: the animals do not look for ways),
+            // for LeadStuckSeconds: it is put down by the leader, on its kind of ground at its own place there (or one near).
+            const double behind = glm::length(spot - glm::dvec2(chicken.position.x, chicken.position.z));
+            chicken.unreached = behind > LeadStuck ? chicken.unreached + deltaTime : 0.0f;
+            if (chicken.unreached > LeadStuckSeconds) {
+                chicken.unreached = 0.0f;
+                for (int attempt = 0; attempt < 8; attempt++) {
+                    const float turn = static_cast<float>(attempt) * 0.785398f;
+                    const glm::dvec2 offset = spot - glm::dvec2(leader->position.x, leader->position.z);
+                    const glm::dvec2 at = glm::dvec2(leader->position.x, leader->position.z)
+                                          + glm::dvec2(offset.x * std::cos(turn) - offset.y * std::sin(turn), offset.x * std::sin(turn) + offset.y * std::cos(turn));
+                    float ground = 0.0f;
+                    if (fits(chicken.species, at.x, at.y, static_cast<float>(leader->position.y), ground) && spotFree(glm::dvec3(at.x, ground, at.y), bodyRadius(chicken.species), chicken.id)) {
+                        chicken.position = glm::dvec3(at.x, ground, at.y);
+                        chicken.tag.home = at;
+                        break;
+                    }
+                }
+            }
             return true;
         }
 
@@ -513,8 +555,10 @@ namespace Tomulo {
                 bool resting;
             };
             std::vector<Candidate> all;
+            // (Nor an unowned one: those go wild when grown, restPets.)
             auto ready = [&](const Chicken& chicken) {
-                return tagged(chicken) && !chicken.dead && !Tomulo::Breeding::hybrid(chicken.tag) && Tomulo::Breeding::grown(chicken.tag, unixNow)
+                return tagged(chicken) && !chicken.dead && !Tomulo::Breeding::hybrid(chicken.tag) && !Tomulo::Breeding::unowned(chicken.tag)
+                       && Tomulo::Breeding::grown(chicken.tag, unixNow)
                        && static_cast<double>(unixNow - chicken.tag.bredAt) >= Tomulo::Breeding::BreedCooldownSeconds;
             };
             for (Chicken& chicken : chickens) {
@@ -611,8 +655,9 @@ namespace Tomulo {
                 young.yaw = m.yaw;
                 young.health = Net::maxHealth(m.species);
                 young.tag.pet = newPetNumber();
-                young.tag.name = Tomulo::Breeding::newbornName(m.species, m.tag.name);
-                young.tag.owner = m.tag.owner;
+                // (Nobody's, and no name, until it is tagged.)
+                young.tag.owner.clear();
+                young.tag.name.clear();
                 young.tag.born = unixNow;
                 young.tag.mother = m.tag.pet;
                 young.tag.father = f.tag.pet;

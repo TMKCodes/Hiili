@@ -2036,7 +2036,8 @@ namespace Tomulo {
             }
             name += "  Lv " + std::to_string(Net::combatLevel(animal.species));
             // A tagged one (Game/breeding.hpp) by its name: "Bessie (cow)  Lv 2", "Calf of Bessie (young cow)".
-            if (const Net::PetTagMessage* pet = animal.pet && net != nullptr ? net->petName(animal.id) : nullptr) {
+            // (A young one nobody tagged yet has no name: it shows as its kind, as a wild one.)
+            if (const Net::PetTagMessage* pet = animal.pet && net != nullptr ? net->petName(animal.id) : nullptr; pet != nullptr && !pet->name.empty()) {
                 name = pet->name + " (" + (animal.size < 1.0f ? "young " : "") + Tomulo::Breeding::kindName(animal.species, animal.head) + ")  Lv "
                        + std::to_string(Net::combatLevel(animal.species));
             }
@@ -3692,7 +3693,8 @@ namespace Tomulo {
                     chatOpen = true;
                     chatInput = "/tag ";
                     cameraController->takeTypedText();
-                    showMessage(known != nullptr ? "Type " + known->name + "'s new name and press Enter" : std::string("Type a name for the ") + Tomulo::Chickens::speciesName(species) + " and press Enter", 4.0);
+                    showMessage(known != nullptr && !known->owner.empty() ? "Type " + known->name + "'s new name and press Enter"
+                                : std::string("Type a name for the ") + Tomulo::Chickens::speciesName(species) + " and press Enter: the tag makes it yours", 4.0);
                     Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
                 }
             } else if (steed != 0) {

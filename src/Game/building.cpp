@@ -1822,12 +1822,16 @@ namespace Tomulo {
                 int species = -1;
                 in >> pet.tag.pet >> species >> pet.position.x >> pet.position.y >> pet.position.z >> pet.yaw >> pet.tag.home.x >> pet.tag.home.y >> pet.tag.born
                     >> pet.tag.mother >> pet.tag.bredAt >> pet.tag.owner;
+                // ("-": an unowned young one, Breeding::unowned.)
+                if (pet.tag.owner == "-") {
+                    pet.tag.owner.clear();
+                }
                 const bool read = !in.fail();
                 std::string name;
                 std::getline(in, name);
                 const size_t start = name.find_first_not_of(" \t");
                 pet.tag.name =start == std::string::npos ? std::string() : name.substr(start);
-                if (read && pet.tag.pet != 0 && species >= 0 && species < 256 && !pet.tag.owner.empty()) {
+                if (read && pet.tag.pet != 0 && species >= 0 && species < 256) {
                     pet.species = static_cast<uint8_t>(species);
                     pets[pet.tag.pet] = pet;
                 }
@@ -2433,7 +2437,7 @@ namespace Tomulo {
                     const Tomulo::Breeding::Pet& pet = entry.second;
                     file << "pet " << pet.tag.pet << " " << static_cast<int>(pet.species) << " " << pet.position.x << " " << pet.position.y << " " << pet.position.z << " "
                          << pet.yaw << " " << pet.tag.home.x << " " << pet.tag.home.y << " " << pet.tag.born << " " << pet.tag.mother << " " << pet.tag.bredAt << " "
-                         << pet.tag.owner << " " << pet.tag.name << "\n";
+                         << (pet.tag.owner.empty() ? std::string("-") : pet.tag.owner) << " " << pet.tag.name << "\n";
                     if (Tomulo::Breeding::hybrid(pet.tag)) {
                         file << "pet-hybrid " << pet.tag.pet << " " << static_cast<int>(pet.tag.head) << "\n";
                     }

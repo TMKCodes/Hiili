@@ -131,11 +131,5 @@ namespace Tomulo {
                 default: return "kit";
             }
         }
-
-        std::string newbornName(uint8_t species, const std::string& mother) {
-            std::string word = youngWord(species);
-            word[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(word[0])));
-            return cleanName(word + " of " + mother);
-        }
     }
 }

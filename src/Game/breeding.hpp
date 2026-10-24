@@ -27,7 +27,10 @@ namespace Tomulo {
             // Its number, the same over restarts (0: a wild animal, untagged).
             uint64_t pet = 0;
             std::string name;
-            // The player who tagged it (or whose animal its mother was).
+            // The player who tagged it. Empty for a young one born to tagged parents and not tagged yet (its name empty too):
+            // kept like a tagged one while it grows (it stays, rests, follows its mother, is saved, cannot be hurt) but nobody's
+            // until a wooden tag goes on it (unowned; the owner of its mother or father may tag it, anyone once neither is
+            // about: Server::handlePetTag). Grown up untagged it is a wild animal (Flock::restPets).
             std::string owner;
             // When it was born (Unix seconds; 0: grown when it was tagged), its mother's number (0: none, or she is gone), and
             // when it last bred.
@@ -42,6 +45,7 @@ namespace Tomulo {
             uint8_t head = NoHead;
         };
         inline bool hybrid(const Tag& tag) { return tag.head != NoHead; }
+        inline bool unowned(const Tag& tag) { return tag.pet != 0 && tag.owner.empty(); }
         // Whether one is the mother or the father of the other (either way round): such a pair never breeds.
         inline bool parentOf(const Tag& a, const Tag& b) {
             return (a.pet != 0 && (b.mother == a.pet || b.father == a.pet)) || (b.pet != 0 && (a.mother == b.pet || a.father == b.pet));
@@ -97,8 +101,7 @@ namespace Tomulo {
         // Names: letters, digits, spaces and a few marks, at most NameLength (Sculpt::cleanName's rules).
         constexpr size_t NameLength = 20;
         std::string cleanName(const std::string& name);
-        // What its young are called ("lamb", "calf", "foal", "cub" ...), and the name a newborn gets: "Lamb of Bessie".
+        // What its young are called ("lamb", "calf", "foal", "cub" ...).
         const char* youngWord(uint8_t species);
-        std::string newbornName(uint8_t species, const std::string& mother);
     }
 }

@@ -456,9 +456,11 @@ namespace Tomulo {
                 // The tagged animals that died since the last call.
                 std::vector<Tomulo::Breeding::Pet> takeLostPets();
                 // The night is over: every pair of grown tagged animals of a kind within Breeding::PairDistance of each other
-                // (neither bred lately) may breed, by Breeding::breedChance of the mother's owner's level (levelOf; the
+                // (neither bred lately, both owned) may breed, by Breeding::breedChance of the mother's owner's level (levelOf; the
                 // father's owner too must have the level). room says whether an owner may have one more (it is asked once
-                // per birth, so it can count them). A newborn lies by its mother, rests if she does, and follows her about.
+                // per birth, so it can count them). A newborn lies by its mother, rests if she does, and follows her about; it is
+                // nobody's and has no name until a wooden tag goes on it (Breeding::unowned), and grown up untagged it is a
+                // wild animal (restPets), dropped as they are when left behind.
                 struct Birth {
                     Tomulo::Breeding::Pet young;
                     Tomulo::Breeding::Pet mother;
@@ -471,6 +473,9 @@ namespace Tomulo {
                 // is gone (left the game) or got farther than LeadLost away stays where it is too.
                 static constexpr float LeadRadius = 30.0f;
                 static constexpr float LeadLost = 60.0f;
+                // One held up farther than LeadStuck behind for LeadStuckSeconds is put down by its leader (followLeader).
+                static constexpr float LeadStuck = 12.0f;
+                static constexpr float LeadStuckSeconds = 4.0f;
                 int lead(uint32_t player, const std::string& owner, const glm::dvec3& at, const std::string& name);
                 int stay(uint32_t player);
                 // A grown hybrid (Breeding::hybrid) a player leads defends it: when an animal or a monster strikes the player (a
