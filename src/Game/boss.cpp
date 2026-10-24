@@ -565,7 +565,8 @@ namespace Tomulo {
         }
 
         bool Flock::roomsReady(uint64_t key, bool urgent) {
-            if (!terrain.preparing()) {
+            // (A dungeon whose rooms were made is not looked at again: hundreds near players far apart, every second.)
+            if (!terrain.preparing() || roomsMade.count(key) != 0) {
                 return true;
             }
             std::vector<Tomulo::Terrain::DungeonRoom> rooms;
@@ -579,6 +580,9 @@ namespace Tomulo {
                     terrain.prepareTiles(room.center.x, room.center.y, reach, urgent);
                     ready = false;
                 }
+            }
+            if (ready) {
+                roomsMade.insert(key);
             }
             return ready;
         }

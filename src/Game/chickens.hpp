@@ -1,11 +1,13 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <deque>
 #include <map>
 #include <random>
 #include <unordered_map>
+#include <unordered_set>
 #include <functional>
 #include <string>
 #include <vector>
@@ -43,6 +45,21 @@ namespace Tomulo {
         inline int64_t squareKey(int64_t cx, int64_t cz) {
             return static_cast<int64_t>((static_cast<uint64_t>(cx) << 32) ^ static_cast<uint64_t>(static_cast<uint32_t>(cz)));
         }
+
+        // Points (by index) in squares, made again each update without allocating (the vector keeps its room): the
+        // (square, index) pairs sorted, a square's found by binary search. (Hash maps of vectors made again each tick were
+        // thousands of allocations a tick.)
+        struct SquareGrid {
+            std::vector<std::pair<int64_t, uint32_t>> entries;
+            void clear() { entries.clear(); }
+            void add(int64_t key, uint32_t index) { entries.emplace_back(key, index); }
+            void sort() { std::sort(entries.begin(), entries.end()); }
+            template <typename Visit> void each(int64_t key, Visit&& visit) const {
+                for (auto it = std::lower_bound(entries.begin(), entries.end(), std::make_pair(key, uint32_t(0))); it != entries.end() && it->first == key; ++it) {
+                    visit(it->second);
+                }
+            }
+        };
 
         struct Chicken {
             uint32_t id = 0;
@@ -105,6 +122,8 @@ namespace Tomulo {
             // until it looks again (a duck's or a sea animal's: until it keeps to the water's top again, Flock::update).
             float floorSeen = 0.0f;
             float floorClock = 0.0f;
+            // Asleep this update (far from every player, Flock::update): it is not stepped, nor pushes others apart.
+            bool asleep = false;
             // A bird's seconds until its flock flies off (Flock::BirdStaySeconds).
             float leaveIn = 0.0f;
             // A predator after another animal: its id, and the seconds until it looks for prey again.
@@ -683,6 +702,13 @@ namespace Tomulo {
                 size_t spawnTurn = 0;
                 std::unordered_map<uint32_t, std::array<float, 256>> spawnFailed;
                 bool beastsCrowded = false;
+                // The players by squares of SleepRadius, DespawnRadius and NearPlayers (indices), made again each update.
+                SquareGrid nearGrid, farGrid, playerGrid;
+                // The animals by squares of NearRadius for the spawn turns, and those come in this pass (kept, not made again).
+                SquareGrid spawnGrid;
+                // The bodies on the ground by 2 m squares (separate), kept from update to update.
+                SquareGrid bodyGrid;
+                std::vector<uint32_t> spawnedThisPass;
                 // The update's own time this second, and the second's seconds (for budget and density).
                 double spentSeconds = 0.0;
                 float budgetClock = 0.0f;
@@ -800,6 +826,7 @@ namespace Tomulo {
                 // Whether the terrain's tiles of a dungeon's rooms are made (always, where the terrain does not make them
                 // ahead); asks for those that are not (urgent: ahead of the rest).
                 bool roomsReady(uint64_t key, bool urgent);
+                std::unordered_set<uint64_t> roomsMade;
             public:
                 bool onOpenFloor(const glm::dvec2& center, const glm::vec2& half, float floor, float radius, double x, double z);
                 // A spot of open floor in the room, free of other bodies (false: none found).
