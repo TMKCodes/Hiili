@@ -1387,30 +1387,14 @@ namespace Tomulo {
             renderer->setViewRange(terrainView->getViewDistance(), terrainView->getViewFloor());
             const glm::dvec3 eye = camera->getPosition();
             bool roofed = false;
-            bool underRoof = false;
             {
-                // Is there ground over the camera? Then it is dark (the light comes in through holes only),
-                // and rain falling outside should not be visible, only heard through the ceiling.
+                // Is there ground over the camera? Then it is dark (the light comes in through holes only).
                 // Any ground straight up within 40 m (also when the camera itself is in the ground, close to a ceiling:
                 // a raycast from there would see the sky).
                 for (float t = 0.0f; t <= 40.0f && !roofed; t += 0.25f) {
                     roofed = terrain.sample(eye + glm::dvec3(0.0, t, 0.0)) >= 0.5f;
                 }
                 const float target = roofed ? 1.0f : 0.0f;
-                // A roof that was built (a placed piece straight up within 40 m) keeps the rain out too, but not the light
-                // (it is not a cave). Past whatever else the ray meets first (a player overhead), a few times.
-                bool sheltered = roofed;
-                glm::dvec3 from = eye;
-                for (int tries = 0; tries < 3 && !sheltered; tries++) {
-                    Tomulo::Building::RayHit over;
-                    const float left = 40.0f - static_cast<float>(from.y - eye.y);
-                    if (left <= 0.0f || !Tomulo::Building::raycast(*scene, from, glm::vec3(0.0f, 1.0f, 0.0f), left, over, rainId)) {
-                        break;
-                    }
-                    sheltered = placed.findBySceneId(over.sceneId) != nullptr;
-                    from = over.point + glm::dvec3(0.0, 0.05, 0.0);
-                }
-                underRoof = sheltered;
                 // Like eyes getting used to the dark (slowly, about 2 s) and to the light (about 1 s).
                 const float step = static_cast<float>(std::min(frameSeconds, 0.1)) * (target > undergroundAmount ? 0.45f : 0.9f);
                 undergroundAmount += std::clamp(target - undergroundAmount, -step, step);
@@ -1421,13 +1405,17 @@ namespace Tomulo {
                 // its surface: not in a cave under a lake's bed) everything is murky.
                 const bool underwater = terrain.waterTopAt(eye.x, static_cast<float>(eye.y), eye.z) > eye.y;
                 rain += (rainTarget - rain) * std::min(1.0f, static_cast<float>(frameSeconds) * 0.8f);
-                // Rain is heard everywhere (even muffled through a roof), but only seen falling where it's actually visible.
+                // Rain is heard everywhere (even muffled through a roof), but only seen falling where nothing shelters it
+                // (updateRainShelter: in a house it goes on falling outside the windows and door, none inside).
                 Tomulo::Audio::setAmbient(rain, underwater);
                 // Birds by day, crickets by night; ground overhead is a cave, with no wind and an echo.
                 Tomulo::Audio::setEnvironment(dayFraction(), undergroundAmount);
                 renderer->setWater(static_cast<float>(std::fmod(glfwGetTime(), 3600.0)), underwater ? 1.0f : 0.0f, rain);
                 if (Tomulo::GameObject* rainObject = scene->findById(rainId)) {
-                    rainObject->visible = rain > 0.01f && !roofed && !underRoof;
+                    rainObject->visible = rain > 0.01f;
+                }
+                if (rain > 0.01f) {
+                    updateRainShelter(eye);
                 }
             }
             updateRecording(frameSeconds);
@@ -3347,6 +3335,68 @@ namespace Tomulo {
         while (chatLines.size() > ChatLineCount) {
             chatLines.pop_front();
         }
+    }
+
+    void Application::updateRainShelter(const glm::dvec3& eye) {
+        constexpr int Cells = Tomulo::UniformBuffers::UniformBufferObject::ShelterCells;
+        // The box the drops fall in (shaders/shader.vert), across.
+        constexpr double Box = 32.0;
+        constexpr double Cell = Box / Cells;
+        // Ground or a piece this far over the camera still shelters (as the dark of a cave counts it, roofed).
+        constexpr double Overhead = 40.0;
+        const glm::dvec2 corner(std::floor((eye.x - Box * 0.5) / Cell) * Cell, std::floor((eye.z - Box * 0.5) / Cell) * Cell);
+        const double now = glfwGetTime();
+        if (corner == shelterCorner && now - shelterTime < 0.5 && shelterTops.size() == static_cast<size_t>(Cells * Cells)) {
+            return;
+        }
+        shelterCorner = corner;
+        shelterTime = now;
+        shelterTops.assign(static_cast<size_t>(Cells * Cells), -1.0e9f);
+        const float above = static_cast<float>(eye.y + Overhead);
+        // The ground: its top under the point Overhead over the camera (the ceiling of a cave, the ground in the open).
+        for (int row = 0; row < Cells; row++) {
+            for (int column = 0; column < Cells; column++) {
+                const double x = corner.x + (column + 0.5) * Cell, z = corner.y + (row + 0.5) * Cell;
+                const float ground = terrain.groundHeight(x, z, above);
+                if (ground > Tomulo::Terrain::NoGroundBelow) {
+                    shelterTops[static_cast<size_t>(row * Cells + column)] = ground;
+                }
+            }
+        }
+        // The placed pieces near: the top of each one's box over the cells whose middles it covers (a roof, a floor above,
+        // the top of a wall).
+        for (const auto& entry : placed.getObjects()) {
+            const Tomulo::Building::PlacedObject& piece = entry.second;
+            if (std::fabs(piece.position.x - eye.x) > Box * 0.5 + 8.0 || std::fabs(piece.position.z - eye.z) > Box * 0.5 + 8.0) {
+                continue;
+            }
+            const Tomulo::GameObject* object = scene->findById(piece.sceneId);
+            if (object == nullptr || !object->solid) {
+                continue;
+            }
+            const glm::mat3& axes = object->rotationAxes();
+            const glm::vec3 half = glm::abs(object->transform.scale) * 0.5f;
+            glm::vec3 reach(0.0f);
+            for (int axis = 0; axis < 3; axis++) {
+                reach += glm::abs(axes[axis]) * half[axis];
+            }
+            const glm::dvec3& middle = object->transform.position;
+            const float top = static_cast<float>(middle.y + reach.y);
+            if (middle.y - reach.y > above) {
+                continue;
+            }
+            const int x0 = std::max(0, static_cast<int>(std::ceil((middle.x - reach.x - corner.x) / Cell - 0.5)));
+            const int x1 = std::min(Cells - 1, static_cast<int>(std::floor((middle.x + reach.x - corner.x) / Cell - 0.5)));
+            const int z0 = std::max(0, static_cast<int>(std::ceil((middle.z - reach.z - corner.y) / Cell - 0.5)));
+            const int z1 = std::min(Cells - 1, static_cast<int>(std::floor((middle.z + reach.z - corner.y) / Cell - 0.5)));
+            for (int row = z0; row <= z1; row++) {
+                for (int column = x0; column <= x1; column++) {
+                    float& shelter = shelterTops[static_cast<size_t>(row * Cells + column)];
+                    shelter = std::max(shelter, top);
+                }
+            }
+        }
+        renderer->setRainShelter(corner, static_cast<float>(Cell), shelterTops);
     }
 
     void Application::handleChatKeys() {

@@ -9041,6 +9041,19 @@ namespace {
             tellPlayer(player, "/level <skill or all> <1 to 99> [player] sets a skill's level: /level sorcery 50, /level mining 99 Ann");
             tellPlayer(player, "/maxout [melee|archer|mage]: every skill 99, full health, starforged sword, starforged (or stormstalker, starfall) armour, a sunstone staff, the best food and fighting potions");
             tellPlayer(player, "/autoraid [record|stop] (client): plays the nearest dungeon raid by itself, for showcase videos");
+            tellPlayer(player, "/rain [seconds] makes it rain now (5 min by default), /rain off stops it");
+            return;
+        }
+        if (command == "rain") {
+            // "/rain [seconds]" makes it rain at once (for 5 minutes, or as long as said), "/rain off" stops it at once.
+            const bool off = !args.empty() && args[0] == "off";
+            const float seconds = !off && !args.empty() ? std::clamp(std::strtof(args[0].c_str(), nullptr), 10.0f, 7200.0f) : 0.0f;
+            raining = !off;
+            weatherTimer = off ? 1800.0f : (seconds > 0.0f ? seconds : 300.0f);
+            rain = off ? 0.0f : 1.0f;
+            sendWeather(nullptr);
+            tellPlayer(player, off ? "The rain stops" : "It rains for " + std::to_string(static_cast<int>(weatherTimer)) + " s");
+            std::cout << "[server] admin " << player.name << (off ? " stopped the rain" : " made it rain") << std::endl;
             return;
         }
         if (command == "autoraid") {

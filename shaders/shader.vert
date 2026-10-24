@@ -18,6 +18,11 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 pointCount;
     vec4 pointPos[16];
     vec4 pointColor[16];
+    // The rain's shelter map (Application::updateRainShelter): xz its corner (from the pattern origin, as camera), y the
+    // size of a cell (meters), w how many cells a side (0: none). rainTops: the top of what shelters each cell (the ground,
+    // a roof, a ceiling), four cells to an entry, row by row: a drop under it is not drawn.
+    vec4 rainShelter;
+    vec4 rainTops[576];
 } ubo;
 
 // Per-object matrices. One draw covers every object that shares a mesh: these come from the
@@ -53,6 +58,17 @@ float waveHeight(vec2 p, float t) {
     return h;
 }
 
+// The top of what shelters a point from the rain (ubo.rainShelter): far below for none, or out of the map.
+float shelterTop(vec2 xz) {
+    int n = int(ubo.rainShelter.w);
+    if (n <= 0) {
+        return -1.0e9;
+    }
+    ivec2 cell = clamp(ivec2(floor((xz - ubo.rainShelter.xz) / ubo.rainShelter.y)), ivec2(0), ivec2(n - 1));
+    int i = cell.y * n + cell.x;
+    return ubo.rainTops[i >> 2][i & 3];
+}
+
 void main() {
     if (inColor.b > 2.5) {
         // A drop of rain: its place is fixed in the world (it only falls) inside a box that wraps around the camera, so
@@ -68,8 +84,9 @@ void main() {
         float drops = inColor.r;
         float dropLength = 0.35 + 0.25 * inColor.g;
         vec3 world = base + right * (inTexCoord.x - 0.5) * 0.03 + vec3(0.0, inTexCoord.y * dropLength, 0.0);
-        // Only as many drops as it rains hard.
-        if (drops > ubo.water.z) {
+        // Only as many drops as it rains hard, and none under a roof, a ceiling or the ground (it keeps raining outside the
+        // window of a house one is in, and none falls inside).
+        if (drops > ubo.water.z || base.y < shelterTop(base.xz)) {
             world = cam + vec3(0.0, -1.0e5, 0.0);
         }
         fragWorld = world;

@@ -18,6 +18,11 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 pointCount;
     vec4 pointPos[16];
     vec4 pointColor[16];
+    // The rain's shelter map (Application::updateRainShelter): xz its corner (from the pattern origin, as camera), y the
+    // size of a cell (meters), w how many cells a side (0: none). rainTops: the top of what shelters each cell (the ground,
+    // a roof, a ceiling), four cells to an entry, row by row: a drop under it is not drawn.
+    vec4 rainShelter;
+    vec4 rainTops[576];
 } ubo;
 
 // The shadow map of the sun or the moon, looked up with a depth to compare to.

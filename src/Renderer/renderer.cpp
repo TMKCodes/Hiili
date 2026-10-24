@@ -399,6 +399,11 @@ namespace Tomulo {
     void Renderer::setCloudDrift(float meters) {
         cloudDrift = meters;
     }
+    void Renderer::setRainShelter(const glm::dvec2& corner, float cell, const std::vector<float>& tops) {
+        shelterCorner = corner;
+        shelterCell = cell;
+        shelterTops = tops;
+    }
     void Renderer::setUnderground(float amount) {
         sun.w = std::clamp(amount, 0.0f, 1.0f);
     }
@@ -437,6 +442,17 @@ namespace Tomulo {
         ubo.sun = sun;
         ubo.camera = glm::vec4(eyeInPattern, viewFloor);
         ubo.water = glm::vec4(glm::vec3(waterState), cloudDrift);
+        {
+            constexpr int Cells = Tomulo::UniformBuffers::UniformBufferObject::ShelterCells;
+            if (shelterCell > 0.0f && shelterTops.size() == static_cast<size_t>(Cells * Cells)) {
+                // (From the pattern origin, as everything the shaders place.)
+                ubo.rainShelter = glm::vec4(static_cast<float>(shelterCorner.x - patternOrigin.x), shelterCell, static_cast<float>(shelterCorner.y - patternOrigin.z),
+                                            static_cast<float>(Cells));
+                for (int i = 0; i < Cells * Cells; i++) {
+                    ubo.rainTops[i / 4][i % 4] = static_cast<float>(shelterTops[static_cast<size_t>(i)] - patternOrigin.y);
+                }
+            }
+        }
         gatherPointLights(scene, camera.getPosition(), patternOrigin, waterState.x, ubo);
         // Spare components of pointCount (shaders/shader.frag reads them the same way): y is whether shadows
         // are on, z the shadow map's texel size (1 / its resolution) for the frag shader's PCF offsets.

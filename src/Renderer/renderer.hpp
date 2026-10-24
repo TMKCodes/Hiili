@@ -52,6 +52,10 @@ namespace Tomulo {
             void setViewRange(float distance, float floor);
             // How far the wind has carried the clouds (meters along it, the same on every client: see Application).
             void setCloudDrift(float meters);
+            // The rain's shelter map (shader.vert hides the drops under it): the corner (world x, z), a cell's size (meters), and
+            // the top of what shelters each of the cells (UniformBufferObject::ShelterCells a side, row by row; world y).
+            // cells 0: none.
+            void setRainShelter(const glm::dvec2& corner, float cell, const std::vector<float>& tops);
             GLFWwindow* getWindow();
             Tomulo::Assets* getAssets();
             void recreateSwapchain();
@@ -134,6 +138,9 @@ namespace Tomulo {
             float viewDistance = 160.0f;
             float viewFloor = 1.0e9f;
             float cloudDrift = 0.0f;
+            glm::dvec2 shelterCorner = glm::dvec2(0.0);
+            float shelterCell = 0.0f;
+            std::vector<float> shelterTops;
             // Where the shaders' world is counted from (shader.frag's fragWorld, the camera, the torches and the shadow map
             // in the frame uniform): a whole number of PatternStep from the world's origin, moved by a step when the camera
             // gets far from it. Every pattern the shaders paint by world position (the clouds every 16384 m, the ground's

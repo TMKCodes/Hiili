@@ -1297,6 +1297,14 @@ namespace Tomulo {
             Tomulo::Model* smokeModels[4] = {nullptr, nullptr, nullptr, nullptr};
             double smokeLookedX = 1.0e18, smokeLookedZ = 1.0e18;
             void updateVolcanoSmoke();
+            // The rain's shelter map around the camera (Renderer::setRainShelter): for each cell of the box the drops fall in
+            // (shader.vert), the top of what keeps the rain off it: the ground, or the ground over it within 40 m of the
+            // camera (a cave), or a placed piece (a roof, a floor above). Made again when the camera crosses a cell, or every
+            // half second (things are built and dug).
+            void updateRainShelter(const glm::dvec3& eye);
+            glm::dvec2 shelterCorner = glm::dvec2(1.0e9);
+            double shelterTime = -1.0;
+            std::vector<float> shelterTops;
             // Map teleport (Sorcery::MapTeleport): Shift+click on the map casts it to that point with the best staff carried
             // that channels it (checked here first, then by the server). The range shows as a ring on the map.
             void castMapTeleport(double x, double z);
