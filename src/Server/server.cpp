@@ -7366,9 +7366,22 @@ namespace {
         if (!terrain.dungeonRooms(key, rooms)) {
             return;
         }
-        auto piece = [](int p, int wood) { return std::string(Terrain::woodPieceName(p)) + "_" + Terrain::woodId(wood); };
+        const auto started = std::chrono::steady_clock::now();
+        auto since = [&]() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count(); };
         std::vector<uint32_t>& chests = raidChests[key];
-        for (const Terrain::DungeonRoom& room : rooms) {
+        // Planned here in order (the same random numbers as one piece after another), the rock and the ground at each
+        // piece's spot looked at on the movers at once, then the pieces put down here in order. (Looking at the rock behind
+        // the walls one spot after another, made from the generator there, held the tick a third of a second.)
+        struct Planned {
+            size_t room = 0;
+            Tomulo::Chickens::DungeonDecor decor;
+            const Building::Asset* asset = nullptr;
+            bool fits = false;
+            float ground = 0.0f;
+        };
+        std::vector<Planned> planned;
+        for (size_t r = 0; r < rooms.size(); r++) {
+            const Terrain::DungeonRoom& room = rooms[r];
             // Already furnished (before a restart)?
             bool there = false;
             std::vector<const Building::PlacedObject*> standing;
@@ -7389,51 +7402,73 @@ namespace {
                 }
             }
             if (there) continue;
-            auto put = [&](const std::string& assetId, double x, double z, float yaw, float lift = 0.0f) -> const Building::PlacedObject* {
-                const Building::Asset* asset = Building::findAsset(assetId);
-                if (asset == nullptr) return nullptr;
-                for (const glm::dvec4& pillar : room.pillars) {
-                    if (x > pillar.x - 1.0 && x < pillar.z + 1.0 && z > pillar.y - 1.0 && z < pillar.w + 1.0) return nullptr;
-                }
-                // Never in a doorway, nor in front of one: by a wall, the rock just behind it is looked at along the wall (an
-                // opening there is a corridor coming in).
-                const float reach = std::max(asset->size.x, asset->size.z) * 0.5f + 1.2f;
-                const float knee = room.floor + 1.0f;
-                for (int axis = 0; axis < 2; axis++) {
-                    const double offset = axis == 0 ? x - room.center.x : z - room.center.y;
-                    const double half = axis == 0 ? room.half.x : room.half.y;
-                    if (half - std::fabs(offset) > 2.5) continue;
-                    const double behind = (axis == 0 ? room.center.x : room.center.y) + (offset < 0.0 ? -1.0 : 1.0) * (half + 0.75);
-                    for (double along = -reach; along <= reach; along += 0.5) {
-                        const glm::dvec3 probe = axis == 0 ? glm::dvec3(behind, knee, z + along) : glm::dvec3(x + along, knee, behind);
-                        if (terrain.sample(probe) < 0.5f) return nullptr;
-                    }
-                }
-                const float ground = terrain.groundHeight(x, z, room.floor + 1.5f);
-                if (ground < Terrain::NoGroundBelow || std::fabs(ground - room.floor) > 0.6f) return nullptr;
-                Building::PlacedObject added;
-                if (world.place(scene, assetId, glm::dvec3(x, ground + asset->size.y * 0.5f + 0.02f + lift, z), glm::vec3(0.0f, yaw, 0.0f), DungeonOwner, &added) != Building::Result::Ok) {
-                    return nullptr;
-                }
-                sendAt(added.position, Net::encode(objectAddMessage(added)));
-                const Building::PlacedObject* placed = world.find(added.id);
-                return placed;
-            };
             // The layout (Chickens::dungeonDecor): everything on the floor flush with the walls, no pocket behind it.
             std::vector<Tomulo::Chickens::DungeonDecor> decor;
             Tomulo::Chickens::dungeonDecor(room, uniform, decor);
             for (const Tomulo::Chickens::DungeonDecor& d : decor) {
-                const Building::PlacedObject* placed = put(d.asset, d.x, d.z, d.yaw, d.lift);
-                if (placed == nullptr) continue;
-                if (d.role == 1) raidRewardChest[key] = placed->id;
-                if (d.role == 2) chests.push_back(placed->id);
+                Planned one;
+                one.room = r;
+                one.decor = d;
+                one.asset = Building::findAsset(d.asset);
+                planned.push_back(one);
             }
         }
+        auto check = [&](size_t i) {
+            Planned& one = planned[i];
+            const Terrain::DungeonRoom& room = rooms[one.room];
+            const double x = one.decor.x, z = one.decor.z;
+            if (one.asset == nullptr) return;
+            for (const glm::dvec4& pillar : room.pillars) {
+                if (x > pillar.x - 1.0 && x < pillar.z + 1.0 && z > pillar.y - 1.0 && z < pillar.w + 1.0) return;
+            }
+            // Never in a doorway, nor in front of one: by a wall, the rock just behind it is looked at along the wall (an
+            // opening there is a corridor coming in).
+            const float reach = std::max(one.asset->size.x, one.asset->size.z) * 0.5f + 1.2f;
+            const float knee = room.floor + 1.0f;
+            for (int axis = 0; axis < 2; axis++) {
+                const double offset = axis == 0 ? x - room.center.x : z - room.center.y;
+                const double half = axis == 0 ? room.half.x : room.half.y;
+                if (half - std::fabs(offset) > 2.5) continue;
+                const double behind = (axis == 0 ? room.center.x : room.center.y) + (offset < 0.0 ? -1.0 : 1.0) * (half + 0.75);
+                for (double along = -reach; along <= reach; along += 0.5) {
+                    const glm::dvec3 probe = axis == 0 ? glm::dvec3(behind, knee, z + along) : glm::dvec3(x + along, knee, behind);
+                    if (terrain.sample(probe) < 0.5f) return;
+                }
+            }
+            const float ground = terrain.groundHeight(x, z, room.floor + 1.5f);
+            if (ground < Terrain::NoGroundBelow || std::fabs(ground - room.floor) > 0.6f) return;
+            one.ground = ground;
+            one.fits = true;
+        };
+        if (planned.size() >= 8 && movers->threads() > 0) {
+            terrain.beginParallel();
+            movers->run(planned.size(), check);
+            terrain.endParallel();
+        } else {
+            for (size_t i = 0; i < planned.size(); i++) check(i);
+        }
+        const double checked = since();
+        int placedCount = 0;
+        for (const Planned& one : planned) {
+            if (!one.fits) continue;
+            const Tomulo::Chickens::DungeonDecor& d = one.decor;
+            Building::PlacedObject added;
+            if (world.place(scene, d.asset, glm::dvec3(d.x, one.ground + one.asset->size.y * 0.5f + 0.02f + d.lift, d.z), glm::vec3(0.0f, d.yaw, 0.0f), DungeonOwner, &added)
+                != Building::Result::Ok) {
+                continue;
+            }
+            placedCount++;
+            sendAt(added.position, Net::encode(objectAddMessage(added)));
+            if (d.role == 1) raidRewardChest[key] = added.id;
+            if (d.role == 2) chests.push_back(added.id);
+        }
         // The beasts already down there (the raid fills before it is furnished) step off what was put down onto open floor.
+        const double furnished = since();
         flock.setObstacles(currentColliders(), colliderRevision);
         flock.resettleRaid(key);
         terrainDirty = true;
-        std::cout << "[server] dungeon furnished (" << chests.size() << " chests)" << std::endl;
+        std::cout << "[server] dungeon furnished (" << chests.size() << " chests, " << placedCount << " pieces): spots looked at in " << static_cast<int>(checked)
+                  << " ms, put down in " << static_cast<int>(furnished - checked) << ", the beasts' obstacles " << static_cast<int>(since() - furnished) << std::endl;
     }
 
     void Server::updateRaids() {
