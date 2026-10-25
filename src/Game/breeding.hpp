@@ -105,8 +105,8 @@ namespace Tomulo {
         // A hybrid's young: the chance its body, head, tail or wings come from any of the eight kinds in its parents instead
         // of the one parent's or the other's, and the chance it is shiny (by how many of its parents are: none, one, both).
         constexpr float StrayChance = 0.125f;
-        constexpr float ShinyChance = 1.0f / 64.0f;
-        constexpr float ShinyParentChance = 0.25f;
+        constexpr float ShinyChance = 1.0f / 2048.0f;
+        constexpr float ShinyParentChance = 1.0f / 64.0f;
         constexpr float ShinyParentsChance = 0.5f;
         inline float shinyChance(int shinyParents) { return shinyParents >= 2 ? ShinyParentsChance : shinyParents == 1 ? ShinyParentChance : ShinyChance; }
         // What a kind is called (Chickens::speciesName), or a hybrid of a body and a head: the front of the one's name and the
