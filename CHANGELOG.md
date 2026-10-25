@@ -10,6 +10,8 @@ Network protocol 166: clients and servers of 0.37.0 do not talk to this one.
 - Shiny hybrids: one hybrid young in 64 is born shiny, and its coat shimmers in colours running over it as it moves, with glints that twinkle and a faint glow at night. A shiny parent's young is shiny one time in four, two shiny parents' one in two. "It shines!" says the birth message, and its name shows "shiny" (the shiny rabhant).
 - The chat says what a hybrid is made of: "pig with chicken head, tail and wings", "rabbit with elephant head and wolf tail".
 - Admins: /breed [shiny] <body> [head] [tail] [wings] (/breed shiny cow pig wolf, /breed pig pig pig chicken).
+- Beast camps: the beasts out in the land (not the cave ones) come at fixed spots, the same in a world every time: one camp at most in each 48 m square, of one of the kinds whose hotspots are there. A camp gets its herd when a player comes within 75 m (not nearer than 20 m), and when the herd is killed, a new one comes on the same spot 2 minutes after the last of it died. Players can learn where a kind lives and come back for it. A camp left by everyone fills again when someone comes back (its herd was left behind, not killed). /tp <beast> takes an admin a little off one of its camps.
+- Animals of different kinds no longer come in a heap: a new one comes no nearer than 22 m to an animal of another kind (10 m in a cave), and the chickens, cows and the rest keep that far from the beasts' camps. Three kinds had come on the same spot.
 - Admins: /give parcel <radius> [player] gives a land parcel for nothing (radius 2 to 128 m), to yourself or to a player (online, or any account). It comes unplaced, like a bought one, and is placed from the parcels window.
 
 ## 0.37.0 (25.10.2026)

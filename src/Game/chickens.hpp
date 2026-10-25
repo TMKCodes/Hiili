@@ -128,6 +128,9 @@ namespace Tomulo {
             bool empty() const { return !built || usedSlots.empty(); }
         };
 
+        // Chicken::camp of one that came of no camp.
+        constexpr int64_t NoCamp = INT64_MIN;
+
         struct Chicken {
             uint32_t id = 0;
             // Net::Species.
@@ -237,6 +240,9 @@ namespace Tomulo {
             uint32_t follow = 0;
             // The player leading it (Flock::lead; 0: nobody): it walks after them until they say stay, leave, or get away.
             uint32_t leader = 0;
+            // The beast camp it came of (Flock::Camp, by the key of its square; NoCamp: none). Cleared once it is dead, when
+            // the camp's wait for its next herd starts.
+            int64_t camp = NoCamp;
         };
         inline bool tagged(const Chicken& chicken) { return chicken.tag.pet != 0; }
 
@@ -492,6 +498,19 @@ namespace Tomulo {
                 // the dark, this much (the spots there are few). Three kinds came on the same spot.
                 static constexpr float KindsApart = 22.0f;
                 static constexpr float CaveKindsApart = 10.0f;
+                // The beasts out in the land (not the cave ones) come at camps (Flock::Camp): one at most in each square of
+                // CampCell meters, at a spot in the middle CampJitter of it, of one of the kinds whose hotspots are there, the
+                // same for a seed. A camp within CampReach of a place with players and no nearer than CampNearest to it gets
+                // its herd when none of it is about, CampRespawnSeconds after the last of the one before was killed. One with
+                // no room for its herd now is not tried again for CampRetrySeconds; one nobody came near for
+                // CampForgetSeconds is forgotten (found again the same).
+                static constexpr float CampCell = 48.0f;
+                static constexpr float CampJitter = 0.5f;
+                static constexpr float CampReach = 75.0f;
+                static constexpr float CampNearest = 20.0f;
+                static constexpr double CampRespawnSeconds = 120.0;
+                static constexpr double CampRetrySeconds = 30.0;
+                static constexpr double CampForgetSeconds = 600.0;
                 // Each place with players gets a new animal this often (when some kind is short there), trying this many
                 // kinds before it gives up till the next time.
                 static constexpr float SpawnSeconds = 0.75f;
@@ -764,6 +783,32 @@ namespace Tomulo {
                 bool beastGround(const Tomulo::Beasts::Beast& beast, double x, double z, float ground) const;
                 // A herd (a pack, a lone one) of a beast comes into its hotspot near a player, out of sight (a cave one: in the dark near him).
                 bool spawnBeasts(const glm::dvec3& player, uint8_t species);
+                // The rest of a beast's herd round the first one put down at x, z (spread out for a pack that fights).
+                void placeBeastHerd(const Tomulo::Beasts::Beast& beast, uint8_t species, double x, double z, float ground);
+                // A beast camp: its spot (on the ground), its kind (none: no beast's hotspot or no ground for one there), its
+                // share in [0, 1) (it is about while under density), till when it waits (killed) and is not tried (no room),
+                // when a place last looked at it, and the spawn pass one of its herd was last seen alive in.
+                struct Camp {
+                    glm::dvec3 at = glm::dvec3(0.0);
+                    uint8_t species = 0;
+                    bool found = false;
+                    float share = 0.0f;
+                    double emptyUntil = 0.0;
+                    double failedUntil = 0.0;
+                    double seen = 0.0;
+                    uint64_t alivePass = 0;
+                };
+                // The key, spot and share of the camp of square cx, cz; and its kind and ground (from the seed and the
+                // terrain, the same each time).
+                glm::dvec2 campSpot(int64_t cx, int64_t cz, float& share) const;
+                void findCamp(int64_t cx, int64_t cz, Camp& camp) const;
+                // One camp near a place (player) with no herd about and due gets its herd. True if one came.
+                bool spawnAtCamp(const glm::dvec3& player);
+                std::unordered_map<int64_t, Camp> camps;
+                // A camp's herd being put down (apartFromKinds).
+                bool campSpawning = false;
+                uint64_t spawnPass = 0;
+                float campForgetClock = 0.0f;
                 // Whether a beast's herd may come at x, z near a player standing at fromY (its hotspot, its land, not far up
                 // or down from him), and the ground there.
                 bool beastSpot(const Tomulo::Beasts::Beast& beast, uint8_t species, double x, double z, float fromY, float& ground) const;
