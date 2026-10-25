@@ -1,11 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.37.0 (25.10.2026)
 
-Network protocol 165: clients and servers of 0.36.0 do not talk to this one.
+Network protocol 165: clients and servers of 0.36.0 do not talk to this one. A server of 0.37.0 copies the world it loads to <file>.before-protocol-165 once before saving over it (the ground changes where dungeons went).
 
 ### Game
-- Stack counts show in front of the item icons in the bag, a chest, the trade window and the hotbar (the icons hid them, and in the bag they were not drawn at all). The faint pictures in the empty armour and jewellery slots are smaller, each inside its slot.
 - Stack counts show in front of the item icons in the bag, a chest, the trade window and the hotbar (the icons hid them, and in the bag they were not drawn at all). The faint pictures in the empty armour and jewellery slots are smaller, each inside its slot.
 - Wanderers: eight new beasts of levels 5 to 50 that live on any dry land in every biome, so every stretch of the world has fights for those levels, not only the biomes with beasts of their own (the swamp had none, the jungle, the flower meadows and the arctic one each). Giant rat (level 5, neutral, packs of 2 to 4), feral dog (10, aggressive, packs), giant spider (15, aggressive; eight jointed legs that walk), wildcat (21, aggressive, alone), Briarhog (27, neutral: a boar with a bramble-bark back grown with moss), dire wolf (33, aggressive, packs), Mossback (40, neutral: a bear under a mossy tortoise shell) and Rockjaw (48, aggressive: a badger with crocodile jaws and stone plates). Like the other beasts they live farther out of spawn the higher their level (a level 48 one from about 1 km). Their hotspots cover nearly all the land, about three kinds at any spot.
 - Many more animals and monsters: every player (players within 60 m of each other count as one) now gets a new one every 0.75 s while some kind is short around them; before, the whole server got one every 1.5 s, shared by all its players, and most of those turns went to ducks, frogs and sea animals that found no water. The cap of 120 animals on the whole server is gone. A kind that finds no spot is not tried there again for 6 s, and up to four kinds are tried each turn.
@@ -20,7 +19,7 @@ Network protocol 165: clients and servers of 0.36.0 do not talk to this one.
 - A budget for the animals: when they take more than a fifth of the tick, fewer are wanted everywhere (down to a tenth of the full numbers), and more again once there is room (a second at a time). `--stats` shows how many there are and the share wanted now (`animals N, density D%`).
 - Birds now and then, not all the time: a flock of crows (or a pair of eagles) comes to a player's place seldom, stays about a minute, then flies off far away; after one came no other comes there for five minutes.
 - Dungeons are rarer: a raid under 10% of the 256 m cells (was 35%) and a solo dungeon under 20% of the rest (was 80%), about a third as many as before. The ground of the world changes where dungeons went: protocol 165.
-- A thousand players spread over the world: on the dev PC (a 6-core Ryzen, the 1000 load-test bots on the same machine, each starting somewhere new anywhere in the 1024 km world) all 1000 are in after about 50 s and the server keeps 20 Hz at 65-75% busy, round trips about 45 ms. Before, the same test never got them all in, at 1-5 Hz with ticks of up to 5 s. What it took:
+- A thousand players spread over the world: on the dev PC (a 6-core Ryzen, the 1000 load-test bots on the same machine, each starting somewhere new anywhere in the 1024 km world) all 1000 are in after about 50 s and the server keeps 20 Hz at about 62-65% busy with some 7,000 animals about them, round trips about 32 ms, the longest gap between snapshots about 120 ms. Before, the same test never got them all in, at 1-5 Hz with ticks of up to 5 s. What it took:
   - Dungeons are laid out on the terrain's own threads, ahead of the players, into one shared cache, and the lairs near a player are looked up among those made (each newcomer and each player walking into new land laid out 25 of them on the tick, about 100 ms; the threads' own dungeon caches are kept too, not dropped at 256).
   - A newcomer's start spot is picked from ones whose ground was made ahead on the terrain's threads (and looked at from the generated columns first, not the ground read tile by tile).
   - Animals come to a place once its ground is made, and each animal minds only the players within 100 m of it (its bumps, a hunt, a scare, a leader), not all of them.
