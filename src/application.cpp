@@ -7334,7 +7334,8 @@ namespace Tomulo {
                     if (!filled) {
                         model = hint;
                         material = PlayerMaterial;
-                        fit = glm::vec3(slotSize * 0.62f / 0.36f);
+                        // (Small enough to stay in its slot: the pieces' models are half a metre and more.)
+                        fit = glm::vec3(slotSize * 0.75f);
                         lower = 0.0f;
                     } else if (cell.type == 1) {
                         glm::vec3 itemScale(1.0f);
@@ -7392,8 +7393,8 @@ namespace Tomulo {
                     digit->model = resolveModel(model);
                 }
                 const glm::vec3 where = spot + right * (slotSize * 0.5f - slotSize * 0.1f - (2.5f - static_cast<float>(d)) * digitWidth) - up * (slotSize * 0.5f - slotSize * 0.2f);
-                // In front of the icon (its centre is half a slot nearer, and it reaches out less than that again).
-                put(digitIds[d], where, slotSize + 0.002f + lift, digitWidth, digitHeight);
+                // In front of the icon (its centre is half a slot nearer). A whole slot nearer they were not drawn at all.
+                put(digitIds[d], where, slotSize * 0.75f + 0.002f + lift, digitWidth, digitHeight);
             }
         };
         // The armour slots: what is worn, with the share of its hits it still takes (percent).
@@ -7889,8 +7890,8 @@ namespace Tomulo {
                         digit->model = resolveModel(model);
                     }
                     const glm::vec3 where = spot + right * (slotSize * 0.5f - slotSize * 0.1f - (2.5f - static_cast<float>(d)) * digitWidth) - up * (slotSize * 0.5f - slotSize * 0.2f);
-                    // In front of the icon.
-                    put(slot.digitIds[d], where, slotSize + 0.002f, digitWidth, digitHeight);
+                    // In front of the icon (as the bag's).
+                    put(slot.digitIds[d], where, slotSize * 0.75f + 0.002f, digitWidth, digitHeight);
                 }
                 if (hovered && count > 0) {
                     tooltipText = tradeKindName(kind) + " " + std::to_string(count);
@@ -9947,7 +9948,8 @@ namespace Tomulo {
                 const std::string text = stack.type >= 2 ? std::to_string(std::min<uint32_t>(stack.count, 999)) : std::string();
                 const float digitWidth = slotSize * 0.2f;
                 const float digitHeight = slotSize * 0.32f;
-                const float nearer = (distance - 0.002f) / distance;
+                // (In front of the icon, whose centre is 0.7 of a slot nearer: just over the frame, the icon covered it.)
+                const float nearer = (distance - slotSize * 0.95f) / distance;
                 for (size_t d = 0; d < hudSlots[i].digitIds.size(); d++) {
                     Tomulo::GameObject* digit = scene->findById(hudSlots[i].digitIds[d]);
                     if (digit == nullptr) {
