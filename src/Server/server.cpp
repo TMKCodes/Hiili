@@ -1816,6 +1816,9 @@ namespace {
         // enough ahead that a walking (or galloping) player finds them made.
         std::optional<PartTimer> tilesTimer(std::in_place, *this, PartTiles);
         terrain.takePreparedTiles();
+        if (simulation.getTick() % 10 == 5) {
+            terrain.trimTiles();
+        }
         // Round a player (not a bot: no animals come to those) as far as its animals are awake and new ones come
         // (AnimalTilesRadius), so moving them and finding them spots does not make tiles on the tick, and the cache keeps
         // them all (with many players far apart it was too small, and they were made again and again).

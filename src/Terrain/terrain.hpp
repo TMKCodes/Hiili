@@ -1206,6 +1206,13 @@ namespace Tomulo {
                 // How many tiles to keep (32 KB each), 4096 by default: a server with players spread out needs a few
                 // for each of them.
                 void setTileCache(size_t tiles);
+                // Back down to the cache's size a little at a time (call every few ticks, on the field's thread, not in a
+                // parallel phase): up to TrimSample of the tiles kept looked at, from where the last look stopped, and the
+                // least recently read of them dropped, at most half of them and no more than the cache is over. Past an
+                // eighth over (newcomers coming in) a quarter of all is dropped at once, as before. (Dropping a quarter of
+                // 121,000 tiles at once held the tick 30-50 ms, every 20 s with a thousand players.)
+                void trimTiles() const;
+                static constexpr size_t TrimSample = 8192;
                 static constexpr int GrowthReach = 4;
                 bool recalledGrowth(int32_t xMm, int32_t zMm, float& ground) const;
                 void rememberGrowth(int32_t xMm, int32_t zMm, float ground) const;
@@ -1421,6 +1428,10 @@ namespace Tomulo {
                 mutable std::unordered_map<TileIndex, std::unique_ptr<Tile>> tiles;
                 mutable std::shared_mutex tileMutex;
                 size_t maxTiles = 4096;
+                // Over this many, a quarter are dropped at once (trimTiles keeps them at maxTiles).
+                size_t hardTiles() const { return maxTiles + maxTiles / 8; }
+                mutable std::vector<std::pair<uint64_t, TileIndex>> trimSeen;
+                mutable size_t trimBucket = 0;
                 // The threads making tiles ahead (startPreparing), null when there are none.
                 struct Preparer;
                 // Tiles evictTiles dropped, kept for the preparing threads to make new ones of (some freed if too many).

@@ -2356,7 +2356,7 @@ namespace Tomulo {
         void Field::endParallel() {
             parallel = false;
             std::unique_lock<std::shared_mutex> lock(tileMutex);
-            if (tiles.size() > maxTiles) {
+            if (tiles.size() > hardTiles()) {
                 evictTiles();
             }
         }
@@ -2700,7 +2700,7 @@ namespace Tomulo {
             buildTile(*made, tileX, tileZ, seed, mine.dungeons);
             std::unique_lock<std::shared_mutex> lock(tileMutex);
             // Keep maxTiles of them at most (32 KB each); not while other threads may hold one.
-            if (!parallel && tiles.size() >= maxTiles) {
+            if (!parallel && tiles.size() >= hardTiles()) {
                 evictTiles();
             }
             auto placed = tiles.emplace(key, std::move(made)).first;
@@ -2938,7 +2938,7 @@ namespace Tomulo {
                     // Made on this thread meanwhile (read before it was ready): the same tile.
                     continue;
                 }
-                if (tiles.size() >= maxTiles) {
+                if (tiles.size() >= hardTiles()) {
                     evictTiles();
                 }
                 entry.second->used.store(++tileClock, std::memory_order_relaxed);
@@ -2949,6 +2949,40 @@ namespace Tomulo {
         }
         void Field::setTileCache(size_t count) {
             maxTiles = std::max<size_t>(64, count);
+        }
+        void Field::trimTiles() const {
+            std::unique_lock<std::shared_mutex> lock(tileMutex);
+            if (tiles.size() <= maxTiles || parallel) {
+                return;
+            }
+            const size_t over = tiles.size() - maxTiles;
+            const size_t buckets = tiles.bucket_count();
+            trimSeen.clear();
+            for (size_t looked = 0; looked < buckets && trimSeen.size() < TrimSample; looked++) {
+                trimBucket = (trimBucket + 1) % buckets;
+                for (auto it = tiles.begin(trimBucket); it != tiles.end(trimBucket); ++it) {
+                    trimSeen.emplace_back(it->second->used.load(std::memory_order_relaxed), it->first);
+                }
+            }
+            const size_t drop = std::min(over, trimSeen.size() / 2);
+            if (drop == 0) {
+                return;
+            }
+            std::nth_element(trimSeen.begin(), trimSeen.begin() + static_cast<std::ptrdiff_t>(drop - 1), trimSeen.end());
+            std::vector<std::unique_ptr<Tile>> dropped;
+            dropped.reserve(drop);
+            for (size_t i = 0; i < drop; i++) {
+                auto found = tiles.find(trimSeen[i].second);
+                if (found == tiles.end()) {
+                    continue;
+                }
+                if (preparer) {
+                    dropped.push_back(std::move(found->second));
+                }
+                tiles.erase(found);
+            }
+            tileEpoch++;
+            spareTiles(dropped);
         }
 
         bool Field::columnAt(int x, int z, int32_t& surfaceMm, int32_t& rockMm) const {
