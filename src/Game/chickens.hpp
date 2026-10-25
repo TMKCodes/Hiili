@@ -508,7 +508,7 @@ namespace Tomulo {
                 static constexpr float CampJitter = 0.5f;
                 static constexpr float CampReach = 75.0f;
                 static constexpr float CampNearest = 20.0f;
-                static constexpr double CampRespawnSeconds = 120.0;
+                static constexpr double CampRespawnSeconds = 30.0;
                 static constexpr double CampRetrySeconds = 30.0;
                 static constexpr double CampForgetSeconds = 600.0;
                 // Each place with players gets a new animal this often (when some kind is short there), trying this many
