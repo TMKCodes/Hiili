@@ -31,10 +31,17 @@ namespace Tomulo {
     namespace Terrain {
         namespace {
             // --- Integer terrain generation (no floating point: identical everywhere) ---
-            uint32_t rotl(uint32_t value, int bits) {
+            // (The noise and its pieces are put inline at every use: each use's cell size is a constant there, so its
+            // divisions become multiplications. Called on their own, the divisions by the cell were most of a column's time.)
+#if defined(__GNUC__)
+#define TERRAIN_INLINE inline __attribute__((always_inline))
+#else
+#define TERRAIN_INLINE inline
+#endif
+            TERRAIN_INLINE uint32_t rotl(uint32_t value, int bits) {
                 return (value << bits) | (value >> (32 - bits));
             }
-            uint32_t hash(int32_t x, int32_t z, uint32_t seed) {
+            TERRAIN_INLINE uint32_t hash(int32_t x, int32_t z, uint32_t seed) {
                 uint32_t h = seed ^ 0x9E3779B9u;
                 h ^= static_cast<uint32_t>(x) * 0x85EBCA6Bu;
                 h = rotl(h, 13) * 0xC2B2AE35u;
@@ -47,7 +54,7 @@ namespace Tomulo {
                 h ^= h >> 16;
                 return h;
             }
-            int32_t floorDiv(int32_t a, int32_t b) {
+            TERRAIN_INLINE int32_t floorDiv(int32_t a, int32_t b) {
                 int32_t q = a / b;
                 if ((a % b != 0) && ((a < 0) != (b < 0))) {
                     q--;
@@ -55,7 +62,7 @@ namespace Tomulo {
                 return q;
             }
             // Smooth value noise in 0..1000 with lattice cells of cellMm millimeters.
-            int32_t valueNoise(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed) {
+            TERRAIN_INLINE int32_t valueNoise(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed) {
                 int32_t cx = floorDiv(xMm, cellMm);
                 int32_t cz = floorDiv(zMm, cellMm);
                 int64_t fx = static_cast<int64_t>(xMm - cx * cellMm) * 1024 / cellMm;
@@ -70,20 +77,25 @@ namespace Tomulo {
                 int64_t bottom = v01 * (1024 - sx) + v11 * sx;
                 return static_cast<int32_t>((top * (1024 - sz) + bottom * sz) / (1024 * 1024));
             }
+            // The whole square root, rounded down. From the floating point root, put right to the exact one (so the same on
+            // every machine, and the same as the integer Newton's steps it replaces: those took some 30 64-bit divisions
+            // on a distance in millimetres, about half of all the time making a column).
             int64_t isqrt(int64_t n) {
                 if (n < 2) {
                     return n;
                 }
-                int64_t x = n;
-                int64_t y = (x + 1) / 2;
-                while (y < x) {
-                    x = y;
-                    y = (x + n / x) / 2;
+                const uint64_t u = static_cast<uint64_t>(n);
+                uint64_t r = static_cast<uint64_t>(std::sqrt(static_cast<double>(n)));
+                while (r * r > u) {
+                    r--;
                 }
-                return x;
+                while ((r + 1) * (r + 1) <= u) {
+                    r++;
+                }
+                return static_cast<int64_t>(r);
             }
             // 0 below lo, 1024 above hi, smooth in between.
-            int64_t smoothRamp(int64_t value, int64_t lo, int64_t hi) {
+            TERRAIN_INLINE int64_t smoothRamp(int64_t value, int64_t lo, int64_t hi) {
                 if (value <= lo) return 0;
                 if (value >= hi) return 1024;
                 int64_t t = (value - lo) * 1024 / (hi - lo);
@@ -96,13 +108,13 @@ namespace Tomulo {
             // it back out, so a shelf becomes the slope it was standing in for.
             constexpr int64_t HeightScale = 64;
             constexpr int64_t HeightUnit = 1024 * HeightScale;
-            int64_t smoothRampFine(int64_t value, int64_t lo, int64_t hi) {
+            TERRAIN_INLINE int64_t smoothRampFine(int64_t value, int64_t lo, int64_t hi) {
                 if (value <= lo) return 0;
                 if (value >= hi) return HeightUnit;
                 int64_t t = (value - lo) * HeightUnit / (hi - lo);
                 return t * t * (3 * HeightUnit - 2 * t) / (HeightUnit * HeightUnit);
             }
-            int64_t valueNoiseFine(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed) {
+            TERRAIN_INLINE int64_t valueNoiseFine(int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed) {
                 int32_t cx = floorDiv(xMm, cellMm);
                 int32_t cz = floorDiv(zMm, cellMm);
                 int64_t fx = static_cast<int64_t>(xMm - cx * cellMm) * HeightUnit / cellMm;
