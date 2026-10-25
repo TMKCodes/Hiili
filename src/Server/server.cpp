@@ -469,6 +469,22 @@ namespace {
         // The parts' times when the tick woke, and those of the longest wake-up (ms/s says where the time went in all,
         // these where it went in the worst moment).
         std::array<double, PartCount> partsAtWake{}, busiestParts{};
+        // A wake-up over SlowTickSeconds is told on the log, where its time went: the parts of the loop here (also those
+        // outside every part: the steps run, the cluster, the stats, the positions, the save, the parcels) and the parts
+        // of the steps.
+        enum Section { SectionReceive, SectionLogins, SectionSteps, SectionSnapshots, SectionAreas, SectionCluster, SectionStats, SectionPositions, SectionSave, SectionParcels, SectionCount };
+        static const char* const sectionNames[SectionCount] = {"receive", "logins", "steps", "snapshots", "areas", "cluster", "stats", "positions", "save", "parcels"};
+        std::array<double, SectionCount> sections{};
+        // The longest time between two snapshots going out since the last stats line (what a client sees as a stutter).
+        Clock::time_point lastSnapshotAt = start;
+        double longestSnapshotGap = 0.0;
+        Clock::time_point sectionFrom;
+        auto section = [&](Section done) {
+            const auto at = Clock::now();
+            sections[done] = std::chrono::duration<double>(at - sectionFrom).count();
+            sectionFrom = at;
+        };
+        static const char* const partNames[PartCount] = {"receive", "move", "players", "animals", "loot", "towns", "ground", "snapshots", "areas", "tiles", "(colliders)", "(enet wait)"};
         while (!stopRequested) {
             // Sleep until the next step is due; networkLoop() keeps receiving on its own thread meanwhile, so
             // a packet never has to wait for this sleep to end before it is read off the socket (only before
@@ -479,6 +495,8 @@ namespace {
             }
             const auto woke = Clock::now();
             partsAtWake = partSeconds;
+            sections.fill(0.0);
+            sectionFrom = woke;
             {
                 PartTimer timer(*this, PartReceive);
                 std::vector<QueuedNetEvent> batch;
@@ -505,27 +523,49 @@ namespace {
                     }
                 }
             }
+            section(SectionReceive);
             {
                 PartTimer timer(*this, PartReceive);
                 finishLogins();
             }
+            section(SectionLogins);
 
             auto now = Clock::now();
             const double passed = std::chrono::duration<double>(now - last).count();
-            simulation.advance(passed);
+            auto snapshotIfDue = [&]() {
+                if (simulation.getTick() >= lastSnapshotTick + config.snapshotInterval) {
+                    PartTimer timer(*this, PartSnapshots);
+                    broadcastSnapshot();
+                    sendClusterStates();
+                    lastSnapshotTick = simulation.getTick();
+                    const auto sentAt = Clock::now();
+                    longestSnapshotGap = std::max(longestSnapshotGap, std::chrono::duration<double>(sentAt - lastSnapshotAt).count());
+                    lastSnapshotAt = sentAt;
+                }
+            };
+            // (Catching up several steps in one wake-up, the snapshots due between them go out between them: sent only
+            // after all of them, the clients had none for 150-200 ms, a stutter.)
+            const int stepsRun = simulation.advance(passed, [&]() {
+                snapshotIfDue();
+                handOutbox();
+            });
             last = now;
-            if (simulation.getTick() >= lastSnapshotTick + config.snapshotInterval) {
-                PartTimer timer(*this, PartSnapshots);
-                broadcastSnapshot();
-                sendClusterStates();
-                lastSnapshotTick = simulation.getTick();
-            }
+            section(SectionSteps);
+            snapshotIfDue();
+            section(SectionSnapshots);
             {
                 PartTimer timer(*this, PartAreas);
                 streamAreas(passed);
             }
+            section(SectionAreas);
             updateCluster(steadySeconds());
             handOutbox();
+            section(SectionCluster);
+            // (This wake-up's parts, taken before the stats line starts them again from nothing.)
+            std::array<double, PartCount> wakeParts{};
+            for (size_t part = 0; part < wakeParts.size(); part++) {
+                wakeParts[part] = partSeconds[part] - partsAtWake[part];
+            }
 
             double statsSeconds = std::chrono::duration<double>(now - statsStart).count();
             if (statsSeconds >= 1.0) {
@@ -544,7 +584,7 @@ namespace {
                               << ", areas " << areasSent / statsSeconds << "/s (" << areaBytes / 1024.0 / statsSeconds << " kB/s, "
                               << std::accumulate(players.begin(), players.end(), size_t(0), [](size_t sum, const auto& entry) { return sum + entry.second.areaQueue.size(); })
                               << " waiting)"
-                              << ", snapshots " << snapshotsSent / statsSeconds << "/s"
+                              << ", snapshots " << snapshotsSent / statsSeconds << "/s (longest gap " << longestSnapshotGap * 1000.0 << " ms)"
                               << ", steps on foot/s " << movesClaimed.load() / statsSeconds << " claimed, " << movesIdle.load() / statsSeconds << " still, "
                               << movesStepped.load() / statsSeconds << " stepped (" << claimsRefused.load() << " claims refused, " << claimsWrong.load() << " wrong)"
                               << ", in " << (host->totalReceivedData - statsIn) / 1024.0 / statsSeconds << " kB/s"
@@ -555,7 +595,6 @@ namespace {
                     if (udpQueue(config.port, queued, drops)) {
                         std::cout << ", socket queue " << queued / 1024 << " kB (" << drops << " dropped)";
                     }
-                    static const char* const partNames[PartCount] = {"receive", "move", "players", "animals", "loot", "towns", "ground", "snapshots", "areas", "tiles", "(colliders)", "(enet wait)"};
                     std::cout << std::setprecision(0) << "; ms/s:";
                     for (int part = 0; part < PartCount; part++) {
                         std::cout << " " << partNames[part] << " " << partSeconds[static_cast<size_t>(part)] * 1000.0 / statsSeconds;
@@ -587,6 +626,7 @@ namespace {
                 statsDropped = simulation.getDroppedSteps();
                 busySeconds = 0.0;
                 busiestSeconds = 0.0;
+                longestSnapshotGap = 0.0;
                 snapshotsSent = 0;
                 terrainEdits = 0;
                 slumpEdits = 0;
@@ -602,6 +642,7 @@ namespace {
                 partsAtWake.fill(0.0);
                 busiestParts.fill(0.0);
             }
+            section(SectionStats);
             double elapsed = std::chrono::duration<double>(now - start).count();
             if (elapsed - lastPositionTime >= PositionIntervalSeconds) {
                 lastPositionTime = elapsed;
@@ -609,6 +650,7 @@ namespace {
                     rememberPosition(entry.second, true);
                 }
             }
+            section(SectionPositions);
             if (elapsed - lastSaveTime >= SaveIntervalSeconds) {
                 const bool terrainDue = terrainDirty && elapsed - lastTerrainSaveTime >= config.terrainSaveMinutes * 60.0;
                 if ((world.isDirty() || terrainDue) && startSave(terrainDue)) {
@@ -616,14 +658,31 @@ namespace {
                     if (terrainDue) lastTerrainSaveTime = elapsed;
                 }
             }
+            section(SectionSave);
             updateParcels();
+            section(SectionParcels);
             const double busy = std::chrono::duration<double>(Clock::now() - woke).count();
             busySeconds += busy;
             if (busy > busiestSeconds) {
                 busiestSeconds = busy;
-                for (size_t part = 0; part < busiestParts.size(); part++) {
-                    busiestParts[part] = partSeconds[part] - partsAtWake[part];
+                busiestParts = wakeParts;
+            }
+            if (busy > SlowTickSeconds) {
+                std::cout << std::fixed << std::setprecision(0) << "[server] slow tick " << simulation.getTick() << ": " << busy * 1000.0 << " ms (" << stepsRun << " steps):";
+                for (int i = 0; i < SectionCount; i++) {
+                    if (sections[static_cast<size_t>(i)] >= 0.001) {
+                        std::cout << " " << sectionNames[i] << " " << sections[static_cast<size_t>(i)] * 1000.0;
+                    }
                 }
+                std::cout << "; the steps' parts:";
+                for (int part = 0; part < PartCount; part++) {
+                    if (wakeParts[static_cast<size_t>(part)] >= 0.001) {
+                        std::cout << " " << partNames[part] << " " << wakeParts[static_cast<size_t>(part)] * 1000.0;
+                    }
+                }
+                std::cout << std::endl;
+                std::cout.unsetf(std::ios::floatfield);
+                std::cout.precision(6);
             }
             if (config.duration > 0.0 && elapsed >= config.duration) {
                 std::cout << "[server] duration reached" << std::endl;
@@ -2258,6 +2317,7 @@ namespace {
                 flock.setLights(scene, world.getRevision());
                 lap(2);
             }
+            flock.hurry = simulation.behind();
             flock.update(deltaTime, targets, rams, others.empty() ? nullptr : &others);
             lap(3);
             updateRaids();
@@ -7645,7 +7705,8 @@ namespace {
                 terrainDirty = true;
             }
         }
-        if (objects) {
+        // (Not while the steps are catching up.)
+        if (objects && !simulation.behind()) {
             updateFurnishing();
         }
         // The boss slain: each who fought it gets the raid's reward, every run (raids may be farmed).
@@ -7809,6 +7870,10 @@ namespace {
         // The same check as a loot chest: the world's clock server only, and not again after a restart if it is already there.
         (void)deltaTime;
         static const std::string TownOwner = "town";
+        // (Not while the steps are catching up: villages wait a step or two, the players' steps do not.)
+        if (simulation.behind()) {
+            return;
+        }
         // The village being put up goes on.
         if (!pendingTowns.empty()) {
             PendingTown& town = pendingTowns.front();

@@ -14,8 +14,13 @@ namespace Tomulo {
             // tickRate: steps per second. maxStepsPerFrame: limit for one advance() call so a slow
             // frame can't snowball into ever more steps (spiral of death); excess time is dropped.
             Simulation(Tomulo::Scene* scene, double tickRate = 60.0, int maxStepsPerFrame = 5);
-            // Adds elapsed real time and runs every step that is due. Returns the number of steps run.
-            int advance(double elapsedSeconds);
+            // Adds elapsed real time and runs every step that is due. Returns the number of steps run. between, if
+            // given, runs after each step that has another due after it (the server sends its snapshots there, so a
+            // catch-up of several steps does not leave the clients without one for all of them).
+            int advance(double elapsedSeconds, const std::function<void()>& between = nullptr);
+            // While a step runs: whether another is already due after it (the simulation is catching up). Work that
+            // can wait (Server: villages going up, furnishing, new animals) waits then.
+            bool behind() const;
             // Runs exactly one fixed step.
             void step();
             // Game logic run at the start of every step, before the scene updates, with the step

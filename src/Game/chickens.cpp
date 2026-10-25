@@ -2223,9 +2223,11 @@ namespace Tomulo {
                 }
             }
             // A boss in the lairs players come near.
-            placePendingRaids();
+            if (!hurry) {
+                placePendingRaids();
+            }
             lairClock += deltaTime;
-            if (lairClock >= 1.0f) {
+            if (lairClock >= 1.0f && !hurry) {
                 lairClock = 0.0f;
                 visitLairs(players);
             }
@@ -2236,6 +2238,9 @@ namespace Tomulo {
             // take their turns a share of them each tick, so their tries are spread over the ticks (all of them in one tick
             // stalled it, a few ms each).
             spawnTime += deltaTime;
+            if (hurry) {
+                return;
+            }
             // (By squares, so many players do not each go through all the others and every animal.)
             auto squareOf = [](const glm::dvec3& at, float size) {
                 return std::make_pair(static_cast<int64_t>(std::floor(at.x / size)), static_cast<int64_t>(std::floor(at.z / size)));

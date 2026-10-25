@@ -11,7 +11,7 @@ namespace Tomulo {
         }
         stepSeconds = 1.0 / tickRate;
     }
-    int Simulation::advance(double elapsedSeconds) {
+    int Simulation::advance(double elapsedSeconds, const std::function<void()>& between) {
         if (elapsedSeconds > 0.0) {
             accumulator += elapsedSeconds;
         }
@@ -20,6 +20,9 @@ namespace Tomulo {
             step();
             accumulator -= stepSeconds;
             steps++;
+            if (between && accumulator >= stepSeconds && steps < maxStepsPerFrame) {
+                between();
+            }
         }
         if (accumulator >= stepSeconds) {
             // Fell behind (slow frame, window drag, debugger break): drop whole steps and let the
@@ -29,6 +32,10 @@ namespace Tomulo {
             accumulator -= behind * stepSeconds;
         }
         return steps;
+    }
+    bool Simulation::behind() const {
+        // (The step running is still in the accumulator.)
+        return accumulator >= 2.0 * stepSeconds;
     }
     void Simulation::setStepCallback(std::function<void(float)> callback) {
         stepCallback = callback;

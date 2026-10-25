@@ -524,6 +524,8 @@ namespace Tomulo {
             // The animals' part split (seconds since the last stats line): the players handed to them, their obstacles,
             // their lights, the flock's update, the raids, the pets.
             std::array<double, 6> animalSplit{};
+            // A wake-up of the tick thread longer than this is told on the log part by part (Server::run).
+            static constexpr double SlowTickSeconds = 0.1;
             // enetMutex on the tick thread: how long it waited for it is counted (PartEnetWait).
             struct EnetLock {
                 explicit EnetLock(Server& server) : lock(server.enetMutex, std::defer_lock) {

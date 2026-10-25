@@ -588,6 +588,9 @@ namespace Tomulo {
                 // the full numbers (density: kept so by the budget).
                 float budget = DefaultBudget;
                 float density = 1.0f;
+                // Set by the server for an update while its steps are catching up: what can wait (a raid's beasts put down,
+                // the lairs looked at, new animals) waits for the next update on time.
+                bool hurry = false;
                 // The update's time by part since the server last took it (seconds): stepping the animals, keeping them
                 // apart, the despawns, pets and lairs, the new ones.
                 std::array<double, 4> partSeconds{};
