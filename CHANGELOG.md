@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.38.0 (25.10.2026)
 
 Network protocol 166: clients and servers of 0.37.0 do not talk to this one.
 
