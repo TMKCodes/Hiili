@@ -977,7 +977,9 @@ namespace Tomulo {
 
         bool Flock::placeAnimal(uint8_t species, double x, double z, float fromY) {
             float ground = 0.0f;
-            if (!fits(species, x, z, fromY, ground)) {
+            const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species);
+            const float apart = beast != nullptr && beast->land == Tomulo::Beasts::Land::Cave ? CaveKindsApart : KindsApart;
+            if (!apartFromKinds(species, glm::dvec3(x, fromY, z), apart) || !fits(species, x, z, fromY, ground)) {
                 return false;
             }
             Chicken animal;
@@ -988,6 +990,32 @@ namespace Tomulo {
             animal.health = Net::maxHealth(species);
             animal.rest = uniform(0.5f, 4.0f);
             return placeFitted(animal);
+        }
+
+        bool Flock::apartFromKinds(uint8_t species, const glm::dvec3& at, float apart) const {
+            // (Those come before this pass in the squares of spawnGrid the circle reaches, at most four; those come since
+            // one by one. The herd being placed is of this kind. Apart in height too: a cave's under a field's.)
+            const double reach = static_cast<double>(apart) * apart;
+            bool clear = true;
+            auto look = [&](uint32_t index) {
+                const Chicken& other = index >= OthersFrom ? (*spawnOthers)[index - OthersFrom] : chickens[index];
+                if (other.species == species || bird(other.species) || other.species == Net::Species::Griffin) {
+                    return;
+                }
+                const glm::dvec3 between = other.position - at;
+                clear = clear && glm::dot(between, between) >= reach;
+            };
+            const int64_t x0 = static_cast<int64_t>(std::floor((at.x - apart) / NearRadius)), x1 = static_cast<int64_t>(std::floor((at.x + apart) / NearRadius));
+            const int64_t z0 = static_cast<int64_t>(std::floor((at.z - apart) / NearRadius)), z1 = static_cast<int64_t>(std::floor((at.z + apart) / NearRadius));
+            for (int64_t cz = z0; cz <= z1 && clear; cz++) {
+                for (int64_t cx = x0; cx <= x1 && clear; cx++) {
+                    spawnGrid.each(squareKey(cx, cz), look);
+                }
+            }
+            for (size_t i = 0; i < spawnedThisPass.size() && clear; i++) {
+                look(spawnedThisPass[i]);
+            }
+            return clear;
         }
 
         bool Flock::fits(uint8_t species, double x, double z, float fromY, float& ground) const {
@@ -1314,7 +1342,7 @@ namespace Tomulo {
                     const float ground = terrain.groundHeight(x, z, player.y + 3.0f);
                     if (ground < Tomulo::Terrain::NoGroundBelow || std::fabs(ground - player.y) > 6.0f || terrain.waterTopAt(x, ground + 0.05f, z) > ground + 0.12f
                         || terrain.lavaAt(glm::dvec3(x, ground, z)) || !(species == Net::Species::Manticore ? inDeep(glm::dvec3(x, ground + 1.0f, z)) : inDark(glm::dvec3(x, ground + 1.0f, z)))
-                        || inLight(glm::dvec3(x, ground + 1.0f, z))
+                        || inLight(glm::dvec3(x, ground + 1.0f, z)) || !apartFromKinds(species, glm::dvec3(x, ground, z), CaveKindsApart)
                         || std::fabs(terrain.groundHeight(x + 1.5f, z, ground + 1.0f) - ground) > 0.7f || std::fabs(terrain.groundHeight(x - 1.5f, z, ground + 1.0f) - ground) > 0.7f) {
                         continue;
                     }
@@ -1380,7 +1408,7 @@ namespace Tomulo {
                     const double z = player.z + std::sin(angle) * distance;
                     if (std::fabs(x) > -Tomulo::Terrain::OriginX - 10.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 10.0f
                         || !groundMade(x, z, 8.0f) || Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), terrain.getSeed()) > 600
-                        || !seaRoom(species, x, z)) {
+                        || !seaRoom(species, x, z) || !apartFromKinds(species, glm::dvec3(x, terrain.waterLevelAt(x, z), z), KindsApart)) {
                         continue;
                     }
                     const int pod = species == Net::Species::Dolphin ? static_cast<int>(uniform(2.0f, 4.99f)) : 1;
@@ -1449,6 +1477,9 @@ namespace Tomulo {
                             continue;
                         }
                     }
+                    if (!apartFromKinds(species, glm::dvec3(x, height, z), KindsApart)) {
+                        continue;
+                    }
                     Chicken animal;
                     animal.id = newId();
                     animal.species = species;
@@ -1474,7 +1505,7 @@ namespace Tomulo {
                     continue;
                 }
                 const float ground = terrain.groundHeight(x, z, player.y + 40.0f);
-                if (ground < -1.0f || ground > HighestGround || std::fabs(ground - player.y) > 25.0f) {
+                if (ground < -1.0f || ground > HighestGround || std::fabs(ground - player.y) > 25.0f || !apartFromKinds(species, glm::dvec3(x, ground, z), KindsApart)) {
                     continue;
                 }
                 // Gentle ground, dry, and no trunk right there (a cow is bigger: more room).
@@ -2327,8 +2358,8 @@ namespace Tomulo {
             // their index and the other servers' over OthersFrom.
             // (A flat grid kept from update to update, SquareGrid: a hash map of vectors made again each tick was thousands
             // of allocations. Those come in this pass are looked at one by one, spawnedNow.)
-            constexpr uint32_t OthersFrom = static_cast<uint32_t>(1) << 31;
             spawnGrid.clear();
+            spawnOthers = others;
             std::vector<uint32_t>& spawnedNow = spawnedThisPass;
             spawnedNow.clear();
             auto counts = [&](const Chicken& chicken) { return !chicken.dead && !tagged(chicken) && chicken.species < Net::Species::Count; };

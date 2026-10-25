@@ -488,6 +488,10 @@ namespace Tomulo {
                 // the beasts that are not skittish. Close together they all went for a player at once.
                 static constexpr float FightersApartLow = 10.0f;
                 static constexpr float FightersApartHigh = 18.0f;
+                // A new one (each of a herd) comes no closer than this (meters) to an animal of another kind; in a cave, in
+                // the dark, this much (the spots there are few). Three kinds came on the same spot.
+                static constexpr float KindsApart = 22.0f;
+                static constexpr float CaveKindsApart = 10.0f;
                 // Each place with players gets a new animal this often (when some kind is short there), trying this many
                 // kinds before it gives up till the next time.
                 static constexpr float SpawnSeconds = 0.75f;
@@ -783,6 +787,13 @@ namespace Tomulo {
                 SquareGrid nearGrid, farGrid, playerGrid;
                 // The animals by squares of NearRadius for the spawn turns, and those come in this pass (kept, not made again).
                 SquareGrid spawnGrid;
+                // (In spawnGrid this flock's animals by their index, the other servers' over OthersFrom: spawnOthers, set for
+                // the spawn turns.)
+                static constexpr uint32_t OthersFrom = static_cast<uint32_t>(1) << 31;
+                const std::vector<Chicken>* spawnOthers = nullptr;
+                // Whether at (a spot spawnNear found for one of species) no animal of another kind is within apart meters
+                // (by spawnGrid and spawnedThisPass; a bird or a griffin in the air does not count).
+                bool apartFromKinds(uint8_t species, const glm::dvec3& at, float apart) const;
                 // The bodies on the ground by 2 m squares (separate), kept from update to update.
                 SquareGrid bodyGrid;
                 std::vector<uint32_t> spawnedThisPass;
