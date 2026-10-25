@@ -77,6 +77,53 @@ namespace Tomulo {
                 int64_t bottom = v01 * (1024 - sx) + v11 * sx;
                 return static_cast<int32_t>((top * (1024 - sz) + bottom * sz) / (1024 * 1024));
             }
+            // The lattice corners of the noises last asked (by seed and cell size: each use of a noise in makeColumn has its
+            // own), kept while the columns of one tile (or of one dungeon's look at the ground) are made: most noises' cells
+            // are 6 m and more, so the 1024 columns of a 16 m tile share a few lattice cells, and hashing the four corners
+            // of every noise for every column was most of the noise's time. The same values as worked out each time.
+            struct NoiseMemo {
+                struct Corners {
+                    int32_t cx = 0, cz = 0, cellMm = 0;
+                    uint32_t seed = 0;
+                    bool set = false;
+                    int32_t v[4] = {};
+                };
+                std::array<Corners, 256> corners;
+            };
+            TERRAIN_INLINE const int32_t* latticeCorners(NoiseMemo* memo, int32_t cx, int32_t cz, int32_t cellMm, uint32_t seed, int32_t* own) {
+                int32_t* v = own;
+                if (memo != nullptr) {
+                    NoiseMemo::Corners& kept = memo->corners[(seed * 0x9E3779B1u + static_cast<uint32_t>(cellMm) * 0x85EBCA77u) >> 24];
+                    if (kept.set && kept.cx == cx && kept.cz == cz && kept.cellMm == cellMm && kept.seed == seed) {
+                        return kept.v;
+                    }
+                    kept.set = true;
+                    kept.cx = cx;
+                    kept.cz = cz;
+                    kept.cellMm = cellMm;
+                    kept.seed = seed;
+                    v = kept.v;
+                }
+                v[0] = static_cast<int32_t>(hash(cx, cz, seed) % 1001);
+                v[1] = static_cast<int32_t>(hash(cx + 1, cz, seed) % 1001);
+                v[2] = static_cast<int32_t>(hash(cx, cz + 1, seed) % 1001);
+                v[3] = static_cast<int32_t>(hash(cx + 1, cz + 1, seed) % 1001);
+                return v;
+            }
+            // valueNoise with its corners kept in memo (or worked out, memo null).
+            TERRAIN_INLINE int32_t valueNoiseM(NoiseMemo* memo, int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed) {
+                int32_t cx = floorDiv(xMm, cellMm);
+                int32_t cz = floorDiv(zMm, cellMm);
+                int64_t fx = static_cast<int64_t>(xMm - cx * cellMm) * 1024 / cellMm;
+                int64_t fz = static_cast<int64_t>(zMm - cz * cellMm) * 1024 / cellMm;
+                int64_t sx = fx * fx * (3 * 1024 - 2 * fx) / (1024 * 1024);
+                int64_t sz = fz * fz * (3 * 1024 - 2 * fz) / (1024 * 1024);
+                int32_t own[4];
+                const int32_t* c = latticeCorners(memo, cx, cz, cellMm, seed, own);
+                int64_t top = static_cast<int64_t>(c[0]) * (1024 - sx) + static_cast<int64_t>(c[1]) * sx;
+                int64_t bottom = static_cast<int64_t>(c[2]) * (1024 - sx) + static_cast<int64_t>(c[3]) * sx;
+                return static_cast<int32_t>((top * (1024 - sz) + bottom * sz) / (1024 * 1024));
+            }
             // The whole square root, rounded down. From the floating point root, put right to the exact one (so the same on
             // every machine, and the same as the integer Newton's steps it replaces: those took some 30 64-bit divisions
             // on a distance in millimetres, about half of all the time making a column).
@@ -129,6 +176,19 @@ namespace Tomulo {
                 int64_t bottom = v01 * (HeightUnit - sx) + v11 * sx;
                 return (top * (HeightUnit - sz) + bottom * sz) / (HeightUnit * HeightUnit);
             }
+            TERRAIN_INLINE int64_t valueNoiseFineM(NoiseMemo* memo, int32_t xMm, int32_t zMm, int32_t cellMm, uint32_t seed) {
+                int32_t cx = floorDiv(xMm, cellMm);
+                int32_t cz = floorDiv(zMm, cellMm);
+                int64_t fx = static_cast<int64_t>(xMm - cx * cellMm) * HeightUnit / cellMm;
+                int64_t fz = static_cast<int64_t>(zMm - cz * cellMm) * HeightUnit / cellMm;
+                int64_t sx = fx * fx * (3 * HeightUnit - 2 * fx) / (HeightUnit * HeightUnit);
+                int64_t sz = fz * fz * (3 * HeightUnit - 2 * fz) / (HeightUnit * HeightUnit);
+                int32_t own[4];
+                const int32_t* c = latticeCorners(memo, cx, cz, cellMm, seed, own);
+                int64_t top = static_cast<int64_t>(c[0]) * HeightScale * (HeightUnit - sx) + static_cast<int64_t>(c[1]) * HeightScale * sx;
+                int64_t bottom = static_cast<int64_t>(c[2]) * HeightScale * (HeightUnit - sx) + static_cast<int64_t>(c[3]) * HeightScale * sx;
+                return (top * (HeightUnit - sz) + bottom * sz) / (HeightUnit * HeightUnit);
+            }
             constexpr int32_t OriginXMm = static_cast<int32_t>(OriginX * 1000.0f);
             constexpr int32_t OriginYMm = static_cast<int32_t>(OriginY * 1000.0f);
             constexpr int32_t OriginZMm = static_cast<int32_t>(OriginZ * 1000.0f);
@@ -145,12 +205,12 @@ namespace Tomulo {
             // (excess^2 / (excess + 40 m) has no kink at the knee), k from 1 everywhere to 9 in the rare high ranges (a
             // 12 km noise, about one place in eight). A massif that reached about 330 m now peaks at about 480 m, and up to
             // about 1.5 km in a high range. Ground under the knee is not touched, so nothing built there moves.
-            int64_t liftOverKnee(int64_t surface, int32_t xMm, int32_t zMm, uint32_t seed) {
+            int64_t liftOverKnee(int64_t surface, int32_t xMm, int32_t zMm, uint32_t seed, NoiseMemo* memo = nullptr) {
                 if (surface <= KneeMm) {
                     return 0;
                 }
                 const int64_t excess = surface - KneeMm;
-                const int64_t high = smoothRamp(valueNoise(xMm, zMm, 12000000, seed + 950), 620, 820);
+                const int64_t high = smoothRamp(valueNoiseM(memo, xMm, zMm, 12000000, seed + 950), 620, 820);
                 const int64_t stretch = 1024 + high * 8;
                 return excess * excess / (excess + 40000) * stretch / 1024;
             }
@@ -257,17 +317,44 @@ namespace Tomulo {
             struct Hotspots {
                 int64_t weight[HotKinds] = {};
             };
-            Hotspots hotspotsAt(int32_t xMm, int32_t zMm, uint32_t seed) {
+            // The hotspots round the cell last asked, kept while a tile's columns are made (one cell of 1.4 km covers them).
+            struct HotspotMemo {
+                struct Spot {
+                    int64_t px = 0, pz = 0, r = 0;
+                    int kind = 0;
+                };
+                int32_t cx = 0, cz = 0;
+                uint32_t seed = 0;
+                bool set = false;
+                Spot spots[9];
+            };
+            Hotspots hotspotsAt(int32_t xMm, int32_t zMm, uint32_t seed, HotspotMemo* memo = nullptr) {
                 Hotspots result;
                 const int32_t cx = floorDiv(xMm, HotspotCellMm);
                 const int32_t cz = floorDiv(zMm, HotspotCellMm);
+                HotspotMemo own;
+                HotspotMemo& kept = memo != nullptr ? *memo : own;
+                if (!kept.set || kept.cx != cx || kept.cz != cz || kept.seed != seed) {
+                    kept.set = true;
+                    kept.cx = cx;
+                    kept.cz = cz;
+                    kept.seed = seed;
+                    for (int32_t dz = -1; dz <= 1; dz++) {
+                        for (int32_t dx = -1; dx <= 1; dx++) {
+                            const uint32_t h = hash(cx + dx, cz + dz, seed ^ 0x40750705u);
+                            HotspotMemo::Spot& spot = kept.spots[(dz + 1) * 3 + dx + 1];
+                            spot.px = static_cast<int64_t>(cx + dx) * HotspotCellMm + 200000 + (h % 1000u) * 1000;
+                            spot.pz = static_cast<int64_t>(cz + dz) * HotspotCellMm + 200000 + ((h >> 10) % 1000u) * 1000;
+                            spot.kind = static_cast<int>((h >> 20) % HotKinds);
+                            spot.r = 380000 + static_cast<int64_t>((h >> 3) % 400u) * 1000;
+                        }
+                    }
+                }
                 for (int32_t dz = -1; dz <= 1; dz++) {
                     for (int32_t dx = -1; dx <= 1; dx++) {
-                        const uint32_t h = hash(cx + dx, cz + dz, seed ^ 0x40750705u);
-                        const int64_t px = static_cast<int64_t>(cx + dx) * HotspotCellMm + 200000 + (h % 1000u) * 1000;
-                        const int64_t pz = static_cast<int64_t>(cz + dz) * HotspotCellMm + 200000 + ((h >> 10) % 1000u) * 1000;
-                        const int kind = static_cast<int>((h >> 20) % HotKinds);
-                        const int64_t r = 380000 + static_cast<int64_t>((h >> 3) % 400u) * 1000;
+                        const HotspotMemo::Spot& spot = kept.spots[(dz + 1) * 3 + dx + 1];
+                        const int64_t px = spot.px, pz = spot.pz, r = spot.r;
+                        const int kind = spot.kind;
                         const int64_t ex = xMm - px, ez = zMm - pz;
                         const int64_t d2 = ex * ex + ez * ez;
                         if (d2 >= r * r) {
@@ -315,10 +402,36 @@ namespace Tomulo {
                 site.biome = biome;
                 return site;
             }
+            // The region sites of the cells last asked (an 8 x 8 window of cells by their low bits, so any 3 x 3 round a cell
+            // never meet), kept while a tile's columns are made: every column asked the nine round its warped cell, and the
+            // nine round its own for the volcanoes.
+            struct SiteMemo {
+                struct Slot {
+                    int32_t cx = 0, cz = 0;
+                    uint32_t seed = 0;
+                    bool set = false;
+                    RegionSite site;
+                };
+                std::array<Slot, 64> slots;
+            };
+            TERRAIN_INLINE RegionSite regionSiteM(SiteMemo* memo, int32_t cx, int32_t cz, uint32_t seed) {
+                if (memo == nullptr) {
+                    return regionSite(cx, cz, seed);
+                }
+                SiteMemo::Slot& slot = memo->slots[static_cast<size_t>((cx & 7) + 8 * (cz & 7))];
+                if (!slot.set || slot.cx != cx || slot.cz != cz || slot.seed != seed) {
+                    slot.set = true;
+                    slot.cx = cx;
+                    slot.cz = cz;
+                    slot.seed = seed;
+                    slot.site = regionSite(cx, cz, seed);
+                }
+                return slot.site;
+            }
             struct Mix {
                 int64_t w[BiomeCount] = {};
             };
-            Mix regionMixMade(int32_t xMm, int32_t zMm, uint32_t seed) {
+            Mix regionMixMade(int32_t xMm, int32_t zMm, uint32_t seed, NoiseMemo* noise = nullptr, SiteMemo* sites = nullptr) {
                 Mix mix;
                 const int64_t radius = isqrt(static_cast<int64_t>(xMm) * xMm + static_cast<int64_t>(zMm) * zMm);
                 const int64_t away = smoothRamp(radius, 4000000, 8000000);
@@ -326,26 +439,47 @@ namespace Tomulo {
                     mix.w[BiomeTemperate] = 1024;
                     return mix;
                 }
-                const int64_t wx = static_cast<int64_t>(xMm) + (valueNoise(xMm, zMm, 16000000, seed + 7101) - 500) * 14000;
-                const int64_t wz = static_cast<int64_t>(zMm) + (valueNoise(xMm, zMm, 16000000, seed + 7102) - 500) * 14000;
+                const int64_t wx = static_cast<int64_t>(xMm) + (valueNoiseM(noise, xMm, zMm, 16000000, seed + 7101) - 500) * 14000;
+                const int64_t wz = static_cast<int64_t>(zMm) + (valueNoiseM(noise, xMm, zMm, 16000000, seed + 7102) - 500) * 14000;
                 const int32_t cx = floorDiv(static_cast<int32_t>(std::clamp<int64_t>(wx, INT32_MIN / 2, INT32_MAX / 2)), RegionCellMm);
                 const int32_t cz = floorDiv(static_cast<int32_t>(std::clamp<int64_t>(wz, INT32_MIN / 2, INT32_MAX / 2)), RegionCellMm);
                 int64_t best = INT64_MAX, second = INT64_MAX;
                 int bestBiome = BiomeTemperate, secondBiome = BiomeTemperate;
+                // (The squared distances first; only the sites whose whole distance can be the nearest or the second are
+                // rooted, the rest are farther than those two. They are gone through in the same order: the same two.)
+                int64_t squared[9];
+                int biomes[9];
                 for (int32_t dz = -1; dz <= 1; dz++) {
                     for (int32_t dx = -1; dx <= 1; dx++) {
-                        const RegionSite site = regionSite(cx + dx, cz + dz, seed);
+                        const RegionSite site = regionSiteM(sites, cx + dx, cz + dz, seed);
                         const int64_t ex = (wx - site.x) / 1000, ez = (wz - site.z) / 1000;
-                        const int64_t d = isqrt(ex * ex + ez * ez);
-                        if (d < best) {
-                            second = best;
-                            secondBiome = bestBiome;
-                            best = d;
-                            bestBiome = site.biome;
-                        } else if (d < second) {
-                            second = d;
-                            secondBiome = site.biome;
-                        }
+                        squared[(dz + 1) * 3 + dx + 1] = ex * ex + ez * ez;
+                        biomes[(dz + 1) * 3 + dx + 1] = site.biome;
+                    }
+                }
+                int64_t least = INT64_MAX, next = INT64_MAX;
+                for (int64_t e : squared) {
+                    if (e < least) {
+                        next = least;
+                        least = e;
+                    } else if (e < next) {
+                        next = e;
+                    }
+                }
+                const int64_t reach = isqrt(next) + 1;
+                for (int k = 0; k < 9; k++) {
+                    if (squared[k] >= reach * reach) {
+                        continue;
+                    }
+                    const int64_t d = isqrt(squared[k]);
+                    if (d < best) {
+                        second = best;
+                        secondBiome = bestBiome;
+                        best = d;
+                        bestBiome = biomes[k];
+                    } else if (d < second) {
+                        second = d;
+                        secondBiome = biomes[k];
                     }
                 }
                 // Half way between two sites both weigh 512; 1 km to either side the nearer one has it all.
@@ -354,8 +488,8 @@ namespace Tomulo {
                 region[bestBiome] += lead;
                 region[secondBiome] += 1024 - lead;
                 // The zones, behind borders that wander (a 40 km noise and a 9 km one), over 4 km.
-                const int64_t wobbleN = (valueNoise(xMm, zMm, 40000000, seed + 7201) - 500) * 36000 + (valueNoise(xMm, zMm, 9000000, seed + 7202) - 500) * 8000;
-                const int64_t wobbleS = (valueNoise(xMm, zMm, 40000000, seed + 7203) - 500) * 36000 + (valueNoise(xMm, zMm, 9000000, seed + 7204) - 500) * 8000;
+                const int64_t wobbleN = (valueNoiseM(noise, xMm, zMm, 40000000, seed + 7201) - 500) * 36000 + (valueNoiseM(noise, xMm, zMm, 9000000, seed + 7202) - 500) * 8000;
+                const int64_t wobbleS = (valueNoiseM(noise, xMm, zMm, 40000000, seed + 7203) - 500) * 36000 + (valueNoiseM(noise, xMm, zMm, 9000000, seed + 7204) - 500) * 8000;
                 const int64_t north = smoothRamp(-static_cast<int64_t>(zMm) + wobbleN, ZoneEdgeMm - 2000000, ZoneEdgeMm + 2000000);
                 const int64_t south = smoothRamp(static_cast<int64_t>(zMm) + wobbleS, ZoneEdgeMm - 2000000, ZoneEdgeMm + 2000000);
                 const int64_t rest = 1024 - north - south;
@@ -414,13 +548,13 @@ namespace Tomulo {
                 return v;
             }
             // The volcano whose cone covers the point (the nearest site within reach), if any.
-            bool volcanoAt(int32_t xMm, int32_t zMm, uint32_t seed, VolcanoShape& found) {
+            bool volcanoAt(int32_t xMm, int32_t zMm, uint32_t seed, VolcanoShape& found, SiteMemo* sites = nullptr) {
                 const int32_t cx = floorDiv(xMm, RegionCellMm);
                 const int32_t cz = floorDiv(zMm, RegionCellMm);
                 for (int32_t dz = -1; dz <= 1; dz++) {
                     for (int32_t dx = -1; dx <= 1; dx++) {
                         // Cheap test first: the site, before the biome is looked up.
-                        const RegionSite site = regionSite(cx + dx, cz + dz, seed);
+                        const RegionSite site = regionSiteM(sites, cx + dx, cz + dz, seed);
                         const int64_t ex = xMm - site.x, ez = zMm - site.z;
                         if (site.biome != BiomeAshFields || ex * ex + ez * ez >= 4300000LL * 4300000LL) continue;
                         VolcanoShape v = volcanoOf(cx + dx, cz + dz, seed);
@@ -442,8 +576,16 @@ namespace Tomulo {
             int64_t coldAt(int32_t xMm, int32_t zMm, uint32_t seed) {
                 return coldOf(regionMix(xMm, zMm, seed));
             }
+            // What makeColumn keeps between the columns of one tile (or of one dungeon's look at the ground): the noises'
+            // lattice corners, the region sites, the hotspots. The same ground as made without.
+            struct ColumnMemo {
+                NoiseMemo noise;
+                SiteMemo sites;
+                HotspotMemo hotspots;
+            };
             // The generated ground of one place, in millimeters.
-            Column makeColumn(int32_t xMm, int32_t zMm, uint32_t fullSeed) {
+            Column makeColumn(int32_t xMm, int32_t zMm, uint32_t fullSeed, ColumnMemo* memo = nullptr) {
+                NoiseMemo* const noise = memo != nullptr ? &memo->noise : nullptr;
                 const bool hot = (fullSeed & HotspotSeedBit) != 0;
                 const uint32_t seed = fullSeed & ~HotspotSeedBit;
                 int64_t radius = isqrt(static_cast<int64_t>(xMm) * xMm + static_cast<int64_t>(zMm) * zMm);
@@ -452,24 +594,25 @@ namespace Tomulo {
                 int64_t hillWeight = smoothRamp(radius, 60000, 110000);
                 // Short hills, a few metres over cells of 30 and 45 m. The open ground can carry them.
                 // A crevice is only about 6 m wide, so the same bumps are waves along its floor.
-                int64_t shortHills = (valueNoise(xMm, zMm, 45000, seed) - 350) * 18 + (valueNoise(xMm, zMm, 30000, seed ^ 0x51EDu) - 500) * 3;
+                int64_t shortHills = (valueNoiseM(noise, xMm, zMm, 45000, seed) - 350) * 18 + (valueNoiseM(noise, xMm, zMm, 30000, seed ^ 0x51EDu) - 500) * 3;
                 // Rolling uplands (cells of 800 m, up to 40 m) and mountain ranges (cells of 3 km,
                 // up to 90 m more), gentle enough to walk up. Measured on the fine ramp: the coarse one
                 // shelves a hillside (see smoothRampFine).
                 int64_t broad = 0;
-                broad += smoothRampFine(valueNoiseFine(xMm, zMm, 800000, seed + 404), 520 * HeightScale, 900 * HeightScale) * 40000 / HeightUnit;
-                broad += smoothRampFine(valueNoiseFine(xMm, zMm, 3000000, seed + 505), 560 * HeightScale, 900 * HeightScale) * 90000 / HeightUnit;
+                broad += smoothRampFine(valueNoiseFineM(noise, xMm, zMm, 800000, seed + 404), 520 * HeightScale, 900 * HeightScale) * 40000 / HeightUnit;
+                broad += smoothRampFine(valueNoiseFineM(noise, xMm, zMm, 3000000, seed + 505), 560 * HeightScale, 900 * HeightScale) * 90000 / HeightUnit;
                 // Mountains: ridged ranges (the ridges follow the lines where a noise crosses its middle, cells of 1.5 km),
                 // up to about 110 m high with steep sides, from 250 m out from spawn, in about half of the area.
                 // `mountain` stays on the coarse ramp. Crevices and how thin the soil is are gates on it, and
                 // moving those would open and close cracks. The height added below is the same shape, finely.
-                int64_t ridgeNoise = valueNoise(xMm, zMm, 1500000, seed + 909);
+                int64_t ridgeNoise = valueNoiseM(noise, xMm, zMm, 1500000, seed + 909);
                 int64_t ridge = 1000 - 2 * std::abs(ridgeNoise - 500);
-                int64_t range = smoothRamp(valueNoise(xMm, zMm, 5000000, seed + 910), 400, 600);
-                const Hotspots spots = hot ? hotspotsAt(xMm, zMm, seed) : Hotspots{};
+                int64_t range = smoothRamp(valueNoiseM(noise, xMm, zMm, 5000000, seed + 910), 400, 600);
+                const Hotspots spots = hot ? hotspotsAt(xMm, zMm, seed, memo != nullptr ? &memo->hotspots : nullptr) : Hotspots{};
                 Mix biomes;
                 if (hot) {
-                    biomes = regionMix(xMm, zMm, seed);
+                    // (With a memo, made here: the points of a tile are each asked once.)
+                    biomes = memo != nullptr ? regionMixMade(xMm, zMm, seed, noise, &memo->sites) : regionMix(xMm, zMm, seed);
                 } else {
                     biomes.w[BiomeTemperate] = 1024;
                 }
@@ -482,11 +625,11 @@ namespace Tomulo {
                 range = std::max(range, spots.weight[HotMountain] * farFromSpawn / 1024);
                 int64_t mountain = smoothRamp(ridge, 450, 950) * range / 1024 * farFromSpawn / 1024;
                 {
-                    int64_t ridgeFine = 1000 * HeightScale - 2 * std::abs(valueNoiseFine(xMm, zMm, 1500000, seed + 909) - 500 * HeightScale);
-                    int64_t rangeFine = smoothRampFine(valueNoiseFine(xMm, zMm, 5000000, seed + 910), 400 * HeightScale, 600 * HeightScale);
+                    int64_t ridgeFine = 1000 * HeightScale - 2 * std::abs(valueNoiseFineM(noise, xMm, zMm, 1500000, seed + 909) - 500 * HeightScale);
+                    int64_t rangeFine = smoothRampFine(valueNoiseFineM(noise, xMm, zMm, 5000000, seed + 910), 400 * HeightScale, 600 * HeightScale);
                     int64_t radiusFine = smoothRampFine(radius, 250000, 450000);
                     int64_t ridgeWeight = smoothRampFine(ridgeFine, 450 * HeightScale, 950 * HeightScale);
-                    int64_t detail = valueNoiseFine(xMm, zMm, 180000, seed + 911);
+                    int64_t detail = valueNoiseFineM(noise, xMm, zMm, 180000, seed + 911);
                     int64_t amplitude = 90000 * HeightScale + (detail - 500 * HeightScale) * 60;
                     rangeFine = std::max(rangeFine, spots.weight[HotMountain] * HeightUnit / 1024 * farFromSpawn / 1024);
                     int64_t mountMm = ridgeWeight * rangeFine / HeightUnit;
@@ -501,22 +644,22 @@ namespace Tomulo {
                 {
                     const int64_t awayFromSpawn = smoothRamp(radius, 150000, 300000);
                     // Mountain cluster: a massif under the ridges, so the cluster stands up even between them.
-                    broad += spots.weight[HotMountain] * awayFromSpawn / 1024 * (45000 + (valueNoise(xMm, zMm, 220000, seed + 4411) - 500) * 40) / 1024;
+                    broad += spots.weight[HotMountain] * awayFromSpawn / 1024 * (45000 + (valueNoiseM(noise, xMm, zMm, 220000, seed + 4411) - 500) * 40) / 1024;
                     broad += spots.weight[HotMountain] * awayFromSpawn / 1024 * winter / 1024 * 25000 / 1024;
                     // Soft hill dome with rolling tops.
-                    broad += spots.weight[HotHills] * awayFromSpawn / 1024 * (22000 + (valueNoise(xMm, zMm, 120000, seed + 4412) - 500) * 24) / 1024;
+                    broad += spots.weight[HotHills] * awayFromSpawn / 1024 * (22000 + (valueNoiseM(noise, xMm, zMm, 120000, seed + 4412) - 500) * 24) / 1024;
                     // A forest patch sits on a low rise.
                     broad += spots.weight[HotForest] * awayFromSpawn / 1024 * 4000 / 1024;
                 }
                 // Desert dunes: ridges along a 140 m noise's middle line, up to about 11 m, rippled by a 55 m one.
                 if (biomes.w[BiomeDesert] > 0) {
-                    const int64_t ridgeD = 1000 - 2 * std::abs(valueNoise(xMm, zMm, 140000, seed + 7301) - 500);
-                    broad += biomes.w[BiomeDesert] * (ridgeD * 8 + valueNoise(xMm, zMm, 55000, seed + 7302) * 3) / 1024;
+                    const int64_t ridgeD = 1000 - 2 * std::abs(valueNoiseM(noise, xMm, zMm, 140000, seed + 7301) - 500);
+                    broad += biomes.w[BiomeDesert] * (ridgeD * 8 + valueNoiseM(noise, xMm, zMm, 55000, seed + 7302) * 3) / 1024;
                 }
                 // Badlands: mesas, plateaus up to 70 m (a 2 km noise) climbing in 8 m steps with steep risers.
                 if (biomes.w[BiomeBadlands] > 0) {
-                    const int64_t mesa = smoothRamp(valueNoise(xMm, zMm, 2000000, seed + 7303), 420, 640) * 70000 / 1024
-                                         + valueNoise(xMm, zMm, 300000, seed + 7304) * 12;
+                    const int64_t mesa = smoothRamp(valueNoiseM(noise, xMm, zMm, 2000000, seed + 7303), 420, 640) * 70000 / 1024
+                                         + valueNoiseM(noise, xMm, zMm, 300000, seed + 7304) * 12;
                     const int64_t stepped = mesa / 8000 * 8000 + smoothRamp(mesa % 8000, 5500, 8000) * 8000 / 1024;
                     broad += biomes.w[BiomeBadlands] * stepped / 1024;
                 }
@@ -539,18 +682,18 @@ namespace Tomulo {
                 // so the bottom and the walls waved along the crack. The depth now changes over cells of 600 m, on the fine
                 // ramp, and the short hills fade out as the crack reaches full depth. The floor still follows the broad mountain.
                 if (mountain > 200) {
-                    int64_t crack = std::abs(valueNoise(xMm, zMm, 140000, seed + 930) - 500);
+                    int64_t crack = std::abs(valueNoiseM(noise, xMm, zMm, 140000, seed + 930) - 500);
                     int64_t shape = smoothRamp(34 - crack, 0, 8);
                     if (shape >= 512) {
-                        int64_t whereFine = smoothRampFine(valueNoiseFine(xMm, zMm, 500000, seed + 931), 420 * HeightScale, 520 * HeightScale);
+                        int64_t whereFine = smoothRampFine(valueNoiseFineM(noise, xMm, zMm, 500000, seed + 931), 420 * HeightScale, 520 * HeightScale);
                         int64_t gate = smoothRamp(mountain, 200, 500);
-                        int64_t depth = 20000 + valueNoiseFine(xMm, zMm, 600000, seed + 932) * 30 / HeightScale;
+                        int64_t depth = 20000 + valueNoiseFineM(noise, xMm, zMm, 600000, seed + 932) * 30 / HeightScale;
                         int64_t chop = shortHills * hillWeight / 1024;
                         surface -= (whereFine * gate / 1024) * (depth + chop) / HeightUnit;
                     }
                 }
                 // Lakes: round basins (cells of 400 m) up to 9 m deep, none near spawn.
-                int64_t basin = smoothRamp(valueNoise(xMm, zMm, 400000, seed + 606), 700, 860) * smoothRamp(radius, 150000, 260000) / 1024;
+                int64_t basin = smoothRamp(valueNoiseM(noise, xMm, zMm, 400000, seed + 606), 700, 860) * smoothRamp(radius, 150000, 260000) / 1024;
                 surface -= basin * 9000 / 1024;
                 // Lake hotspot: a wide basin pulled down to 7 m under the lake level, so it holds open water.
                 {
@@ -563,7 +706,7 @@ namespace Tomulo {
                 // Rivers (first rules): channels about 14 m wide along the lines where a noise crosses its middle (cells of
                 // 260 m), cut down below the lake level in the low country, none near spawn or in the hills.
                 if (!hot) {
-                    int64_t riverDistance = std::abs(valueNoise(xMm, zMm, 260000, seed + 920) - 500);
+                    int64_t riverDistance = std::abs(valueNoiseM(noise, xMm, zMm, 260000, seed + 920) - 500);
                     int64_t river = smoothRamp(36 - riverDistance, 0, 36) * smoothRamp(radius, 150000, 260000) / 1024 * (1024 - smoothRamp(surface, 6000, 20000)) / 1024;
                     if (river > 0 && surface > -4500) {
                         surface -= (surface + 4500) * river / 1024;
@@ -574,9 +717,9 @@ namespace Tomulo {
                 // closing into the short loops the 260 m cells gave. In the low country it is cut below the lake level (the
                 // lake water fills it); through higher ground it cuts a valley up to 14 m deep, so it does not stop in a stub.
                 if (hot) {
-                    const int32_t warpX = (valueNoise(xMm, zMm, 600000, seed + 921) - 500) * 500;
-                    const int32_t warpZ = (valueNoise(xMm, zMm, 600000, seed + 922) - 500) * 500;
-                    int64_t riverDistance = std::abs(valueNoise(xMm + warpX, zMm + warpZ, 1100000, seed + 920) - 500);
+                    const int32_t warpX = (valueNoiseM(noise, xMm, zMm, 600000, seed + 921) - 500) * 500;
+                    const int32_t warpZ = (valueNoiseM(noise, xMm, zMm, 600000, seed + 922) - 500) * 500;
+                    int64_t riverDistance = std::abs(valueNoiseM(noise, xMm + warpX, zMm + warpZ, 1100000, seed + 920) - 500);
                     // The channel is about 9 units of the noise wide at 1.1 km cells (about 14 m).
                     int64_t river = smoothRamp(9 - riverDistance, 0, 9) * smoothRamp(radius, 150000, 260000) / 1024;
                     if (river > 0 && surface > -4500) {
@@ -589,22 +732,22 @@ namespace Tomulo {
                 if (biomes.w[BiomeSwamp] > 0 && surface < WaterLevelMm + 30000) {
                     const int64_t ws = biomes.w[BiomeSwamp] * (1024 - smoothRamp(surface, WaterLevelMm + 15000, WaterLevelMm + 30000)) / 1024;
                     surface -= (surface - (WaterLevelMm + 300)) * ws * 85 / (1024 * 100);
-                    const int64_t pool = smoothRamp(valueNoise(xMm, zMm, 25000, seed + 7305), 600, 680);
+                    const int64_t pool = smoothRamp(valueNoiseM(noise, xMm, zMm, 25000, seed + 7305), 600, 680);
                     if (pool > 0 && surface > WaterLevelMm - 800) {
                         surface -= (surface - (WaterLevelMm - 800)) * pool / 1024 * ws / 1024;
                     }
                 }
-                int64_t soilDepth = 1700 + (valueNoise(xMm, zMm, 6000, seed + 101) - 500) * 2 - rim / 2;
+                int64_t soilDepth = 1700 + (valueNoiseM(noise, xMm, zMm, 6000, seed + 101) - 500) * 2 - rim / 2;
                 // Badlands soil is thin (the rock shows on every riser); desert sand lies deep.
                 soilDepth -= soilDepth * biomes.w[BiomeBadlands] / 2048;
                 soilDepth += 2000 * biomes.w[BiomeDesert] / 1024;
                 // The soil is thin on the mountains: bare rock on the slopes and peaks.
                 // How thin it gets varies in broad swells, so grass gives way to rock over a stretch of the slope, not in specks.
-                soilDepth = soilDepth - mountain * 1500 / 1024 + valueNoise(xMm, zMm, 24000, seed + 111) * 500 / 1000 * mountain / 1024;
+                soilDepth = soilDepth - mountain * 1500 / 1024 + valueNoiseM(noise, xMm, zMm, 24000, seed + 111) * 500 / 1000 * mountain / 1024;
                 soilDepth = std::max<int64_t>(soilDepth, 150);
                 int64_t rock = surface - soilDepth;
                 // Rock outcrops on the hills: few, broad and low, so they swell out of the ground instead of breaking through it.
-                int64_t bump = valueNoise(xMm, zMm, 24000, seed + 202);
+                int64_t bump = valueNoiseM(noise, xMm, zMm, 24000, seed + 202);
                 if (bump > 740) {
                     rock += (bump - 740) * 6 * hillWeight / 1024;
                 }
@@ -612,10 +755,10 @@ namespace Tomulo {
                 // winter north a glacier lies there instead: a sheet of ice up to about 6 m thick, swelling over cells of 90 m.
                 int64_t glacier = 0;
                 if (spots.weight[HotCrags] > 0 && winter > 0) {
-                    glacier = spots.weight[HotCrags] * winter / 1024 * (2500 + valueNoise(xMm, zMm, 90000, seed + 4414) * 4) / 1024 * hillWeight / 1024;
+                    glacier = spots.weight[HotCrags] * winter / 1024 * (2500 + valueNoiseM(noise, xMm, zMm, 90000, seed + 4414) * 4) / 1024 * hillWeight / 1024;
                 }
                 if (spots.weight[HotCrags] > 0 && winter < 1024) {
-                    const int64_t knob = valueNoise(xMm, zMm, 40000, seed + 4413);
+                    const int64_t knob = valueNoiseM(noise, xMm, zMm, 40000, seed + 4413);
                     if (knob > 560) {
                         const int64_t lift = (knob - 560) * 20 * spots.weight[HotCrags] / 1024 * hillWeight / 1024 * (1024 - winter) / 1024;
                         rock = std::max(rock, surface - soilDepth + lift);
@@ -633,7 +776,7 @@ namespace Tomulo {
                 // (a steep face) and the rock lifted with the ground.
                 {
                     const int64_t top = std::max(surface, rock);
-                    const int64_t lift = liftOverKnee(top, xMm, zMm, seed);
+                    const int64_t lift = liftOverKnee(top, xMm, zMm, seed, noise);
                     if (lift > 0) {
                         const int64_t soil = std::max<int64_t>(150, (top - rock) * 20000 / (20000 + lift));
                         surface = top + lift;
@@ -646,12 +789,12 @@ namespace Tomulo {
                 bool volcanic = false;
                 if (hot && volcanoDepth == 0) {
                     VolcanoShape v;
-                    if (volcanoAt(xMm, zMm, seed, v)) {
+                    if (volcanoAt(xMm, zMm, seed, v, memo != nullptr ? &memo->sites : nullptr)) {
                         int64_t baseMid = 0;
                         {
                             ++volcanoDepth;
                             TownDepthGuard natural;
-                            baseMid = makeColumn(static_cast<int32_t>(v.x), static_cast<int32_t>(v.z), fullSeed).surface;
+                            baseMid = makeColumn(static_cast<int32_t>(v.x), static_cast<int32_t>(v.z), fullSeed, memo).surface;
                             --volcanoDepth;
                         }
                         const int64_t ex = xMm - v.x, ez = zMm - v.z;
@@ -663,7 +806,7 @@ namespace Tomulo {
                         const double cs = d > 0 ? static_cast<double>(ex) / dd : 1.0, sn = d > 0 ? static_cast<double>(ez) / dd : 0.0;
                         auto around = [&](double scaleMm, int32_t cellMm, uint32_t salt, double radialMm) {
                             const double r = scaleMm + radialMm;
-                            return (valueNoise(static_cast<int32_t>(v.x + cs * r), static_cast<int32_t>(v.z + sn * r), cellMm, seed + salt) - 500) / 500.0;
+                            return (valueNoiseM(noise, static_cast<int32_t>(v.x + cs * r), static_cast<int32_t>(v.z + sn * r), cellMm, seed + salt) - 500) / 500.0;
                         };
                         const double H = static_cast<double>(v.height), R = static_cast<double>(v.radius);
                         // The footprint: not a circle, its reach swelling and shrinking by up to about a quarter.
@@ -696,8 +839,8 @@ namespace Tomulo {
                             cone += (1.0 - cut) * body * H * 0.012 * around(R * 2.0, static_cast<int32_t>(R * 0.3), 7506, radial);
                             gullyFloor = std::fabs(n) < 0.035 && around(R * 1.3, static_cast<int32_t>(R * 0.7), 7507, 0.0) > 0.0;
                             // Rough rock at a few scales (60 m, 18 m, 6 m).
-                            cone += body * ((valueNoise(xMm, zMm, 60000, seed + 7508) - 500) * 9.0 + (valueNoise(xMm, zMm, 18000, seed + 7509) - 500) * 3.0
-                                            + (valueNoise(xMm, zMm, 6000, seed + 7510) - 500) * 1.0);
+                            cone += body * ((valueNoiseM(noise, xMm, zMm, 60000, seed + 7508) - 500) * 9.0 + (valueNoiseM(noise, xMm, zMm, 18000, seed + 7509) - 500) * 3.0
+                                            + (valueNoiseM(noise, xMm, zMm, 6000, seed + 7510) - 500) * 1.0);
                         } else {
                             const double f = dd / crater;
                             cone = H - depth + (rimTop - (H - depth)) * f * f;
@@ -728,7 +871,7 @@ namespace Tomulo {
                 column.clayBottom = NoClay;
                 column.sandTop = NoClay;
                 column.sandBottom = NoClay;
-                column.beach = column.surface < WaterLevelMm + 1400 && valueNoise(xMm, zMm, 9000, seed + 808) > 380 && cold < 400 && !volcanic;
+                column.beach = column.surface < WaterLevelMm + 1400 && valueNoiseM(noise, xMm, zMm, 9000, seed + 808) > 380 && cold < 400 && !volcanic;
                 {
                     int best = BiomeTemperate;
                     for (int b = 0; b < BiomeCount; b++) {
@@ -761,13 +904,13 @@ namespace Tomulo {
                     }
                 }
                 // Clay beds 0.4 m under the soil in about half of the area.
-                int32_t clay = valueNoise(xMm, zMm, 20000, seed + 303);
+                int32_t clay = valueNoiseM(noise, xMm, zMm, 20000, seed + 303);
                 if (clay > 380) {
                     column.clayTop = static_cast<int32_t>(surface - 400);
                     column.clayBottom = static_cast<int32_t>(surface - 400 - 300 - (clay - 380) * 3);
                 }
                 // Sand beds 0.9 m down (under the clay, where there is some) in about a third of the area.
-                int32_t sand = valueNoise(xMm, zMm, 30000, seed + 707);
+                int32_t sand = valueNoiseM(noise, xMm, zMm, 30000, seed + 707);
                 if (sand > 560) {
                     column.sandTop = static_cast<int32_t>(surface - 900);
                     column.sandBottom = static_cast<int32_t>(surface - 900 - 400 - (sand - 560) * 2);
@@ -945,7 +1088,9 @@ namespace Tomulo {
                 static const int32_t directions[4][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
                 const int32_t dx = directions[rnd(3, 0) % 4][0];
                 const int32_t dz = directions[rnd(3, 0) % 4][1];
-                const int32_t surface = makeColumn(ax, az, seed).surface;
+                // (The ground looked at over the whole layout: makeColumn's memo kept between the looks.)
+                ColumnMemo memo;
+                const int32_t surface = makeColumn(ax, az, seed, &memo).surface;
                 if (surface < WaterLevelMm + 1500) {
                     // The entrance would be in a lake.
                     return nullptr;
@@ -953,11 +1098,21 @@ namespace Tomulo {
                 // Deep enough that the ground stays over every room (3 m of rock over the tallest room), however the
                 // hills lie over the dungeon: a room under a dip would open to the sky. The entrance falls 2 mm per 5 mm
                 // along, so a deeper dungeon has a longer entrance (which moves the rooms further out).
+                // (The rows of the ground looked at are kept from one look to the next: the deeper look's layout covers the
+                // first's, and only its further rows are looked at.)
+                int32_t lowest = surface;
+                int32_t nextRow = 0;
                 auto floorFor = [&](int32_t length) {
-                    int32_t lowest = surface;
-                    for (int32_t u = 0; u <= length + 141000; u += 12000) {
+                    for (; nextRow <= length + 141000; nextRow += 12000) {
+                        const int32_t u = nextRow;
                         for (int32_t v = -72000; v <= 72000; v += 12000) {
-                            lowest = std::min(lowest, makeColumn(ax + u * dx - v * dz, az + u * dz + v * dx, seed).surface);
+                            lowest = std::min(lowest, makeColumn(ax + u * dx - v * dz, az + u * dz + v * dx, seed, &memo).surface);
+#ifdef TERRAIN_VERIFY_MEMO
+                            if (makeColumn(ax + u * dx - v * dz, az + u * dz + v * dx, seed, &memo).surface != makeColumn(ax + u * dx - v * dz, az + u * dz + v * dx, seed).surface) {
+                                std::printf("MEMO MISMATCH in a dungeon's look%c", 10);
+                                std::abort();
+                            }
+#endif
                         }
                     }
                     return floorDiv(std::min(surface - 16000, lowest - 11000), 500) * 500;
@@ -1222,9 +1377,27 @@ namespace Tomulo {
             // Two dungeons of neighbouring cells can reach into each other (a room of one ate the floor of the other's, cutting
             // rooms off). Where they would, only the first of them (by cell: lower z, then lower x) is dug. (Its neighbours are
             // looked at as laid out, before this test, so the answer never depends on cells further off.)
+            // A cell's layout (buildDungeonLayout), kept on this thread: a dungeon is laid out with those of the cells round
+            // it, to give way to them, and each of those again with its own neighbours, so every cell was laid out up to
+            // nine times.
+            std::shared_ptr<const Dungeon> layoutOf(int32_t cellX, int32_t cellZ, uint32_t seed) {
+                thread_local std::unordered_map<uint64_t, std::shared_ptr<const Dungeon>> layouts;
+                thread_local uint32_t layoutsSeed = 0;
+                if (layoutsSeed != seed || layouts.size() >= 16384) {
+                    layouts.clear();
+                    layoutsSeed = seed;
+                }
+                const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ);
+                auto found = layouts.find(key);
+                if (found == layouts.end()) {
+                    found = layouts.emplace(key, std::shared_ptr<const Dungeon>(buildDungeonLayout(cellX, cellZ, seed))).first;
+                }
+                return found->second;
+            }
             std::unique_ptr<Dungeon> buildDungeon(int32_t cellX, int32_t cellZ, uint32_t seed) {
-                std::unique_ptr<Dungeon> dungeon = buildDungeonLayout(cellX, cellZ, seed);
-                if (!dungeon) return dungeon;
+                const std::shared_ptr<const Dungeon> laid = layoutOf(cellX, cellZ, seed);
+                if (!laid) return nullptr;
+                std::unique_ptr<Dungeon> dungeon = std::make_unique<Dungeon>(*laid);
                 auto bounds = [](const Dungeon& d, int32_t& x0, int32_t& x1, int32_t& z0, int32_t& z1, int32_t& y0, int32_t& y1) {
                     x0 = z0 = y0 = INT32_MAX;
                     x1 = z1 = y1 = INT32_MIN;
@@ -1244,14 +1417,14 @@ namespace Tomulo {
                         const bool earlier = dz < 0 || (dz == 0 && dx < 0);
                         if (!earlier && !dungeon->solo) continue;
                         if (!earlier) {
-                            const std::unique_ptr<Dungeon> later = buildDungeonLayout(cellX + dx, cellZ + dz, seed);
+                            const std::shared_ptr<const Dungeon> later = layoutOf(cellX + dx, cellZ + dz, seed);
                             if (!later || later->solo) continue;
                             int32_t bx0, bx1, bz0, bz1, by0, by1;
                             bounds(*later, bx0, bx1, bz0, bz1, by0, by1);
                             if (ax0 < bx1 + Apart && bx0 < ax1 + Apart && az0 < bz1 + Apart && bz0 < az1 + Apart && ay0 < by1 + Apart && by0 < ay1 + Apart) return nullptr;
                             continue;
                         }
-                        const std::unique_ptr<Dungeon> other = buildDungeonLayout(cellX + dx, cellZ + dz, seed);
+                        const std::shared_ptr<const Dungeon> other = layoutOf(cellX + dx, cellZ + dz, seed);
                         if (!other || (other->solo && !dungeon->solo)) continue;
                         int32_t bx0, bx1, bz0, bz1, by0, by1;
                         bounds(*other, bx0, bx1, bz0, bz1, by0, by1);
@@ -2309,7 +2482,8 @@ namespace Tomulo {
             static constexpr size_t Slots = 8;
             std::array<uint64_t, Slots> brickKeys;
             std::array<std::array<Voxel, BrickVoxels * BrickVoxels * BrickVoxels>, Slots> bricks;
-            std::unordered_map<uint64_t, std::unique_ptr<Dungeon>> dungeons;
+            // The dungeons of the cells this thread made tiles in (Field::sharedDungeon).
+            std::unordered_map<uint64_t, std::shared_ptr<const Dungeon>> dungeons;
         };
         Field::Local* Field::currentLocal() {
 #ifdef _WIN32
@@ -2617,19 +2791,32 @@ namespace Tomulo {
         }
 
         namespace {
-            // A tile as the generator makes it: the columns from the seed, and the dungeon parts over it. dungeons keeps
-            // the dungeons of the 256 m cells (null where a cell has none), filled in as they are needed. Touches nothing
-            // else, so the threads preparing tiles can call it with dungeons of their own.
-            template <typename Tile>
-            void buildTile(Tile& tile, int tileX, int tileZ, uint32_t seed, std::unordered_map<uint64_t, std::unique_ptr<Dungeon>>& dungeons) {
+            // A tile as the generator makes it: the columns from the seed, and the dungeon parts over it. dungeonOf(key,
+            // cellX, cellZ) gives the dungeon of a 256 m cell (null where a cell has none). Touches nothing else, so the
+            // threads preparing tiles can call it too.
+            template <typename Tile, typename DungeonOf>
+            void buildTile(Tile& tile, int tileX, int tileZ, uint32_t seed, DungeonOf&& dungeonOf) {
                 tile.minSurface = std::numeric_limits<int32_t>::max();
                 tile.maxSurface = std::numeric_limits<int32_t>::min();
+                // (Kept between its columns: makeColumn's memo. A few kB, on this thread's stack.)
+                ColumnMemo memo;
                 for (int lz = 0; lz < ChunkVoxels; lz++) {
                     for (int lx = 0; lx < ChunkVoxels; lx++) {
                         int32_t xMm = OriginXMm + VoxelMm * (tileX * ChunkVoxels + lx) + VoxelMm / 2;
                         int32_t zMm = OriginZMm + VoxelMm * (tileZ * ChunkVoxels + lz) + VoxelMm / 2;
                         Column& column = tile.columns[static_cast<size_t>(lz) * ChunkVoxels + lx];
-                        column = makeColumn(xMm, zMm, seed);
+                        column = makeColumn(xMm, zMm, seed, &memo);
+#ifdef TERRAIN_VERIFY_MEMO
+                        {
+                            const Column plain = makeColumn(xMm, zMm, seed);
+                            if (plain.surface != column.surface || plain.rock != column.rock || plain.clayTop != column.clayTop || plain.clayBottom != column.clayBottom
+                                || plain.sandTop != column.sandTop || plain.sandBottom != column.sandBottom || plain.beach != column.beach || plain.snowMm != column.snowMm
+                                || plain.iceMm != column.iceMm || plain.sandMm != column.sandMm || plain.ashMm != column.ashMm || plain.lavaMm != column.lavaMm || plain.biome != column.biome) {
+                                std::printf("MEMO MISMATCH at %d, %d%c", xMm, zMm, 10);
+                                std::abort();
+                            }
+                        }
+#endif
                         tile.minSurface = std::min(tile.minSurface, column.surface);
                         tile.maxSurface = std::max(tile.maxSurface, column.surface);
                     }
@@ -2644,14 +2831,11 @@ namespace Tomulo {
                 for (int32_t cz = cellZ - 1; cz <= cellZ + 1; cz++) {
                     for (int32_t cx = cellX - 1; cx <= cellX + 1; cx++) {
                         const uint64_t dungeonKey = (static_cast<uint64_t>(static_cast<uint32_t>(cx)) << 32) | static_cast<uint32_t>(cz);
-                        auto found = dungeons.find(dungeonKey);
-                        if (found == dungeons.end()) {
-                            found = dungeons.emplace(dungeonKey, buildDungeon(cx, cz, seed)).first;
-                        }
-                        if (!found->second) {
+                        const Dungeon* dungeon = dungeonOf(dungeonKey, cx, cz);
+                        if (dungeon == nullptr) {
                             continue;
                         }
-                        for (const Shape& shape : found->second->shapes) {
+                        for (const Shape& shape : dungeon->shapes) {
                             // One voxel around the tile too: the mesh of a chunk reads the voxels next to it, so a dungeon wall
                             // just outside the tile still gives the chunk a surface.
                             if (shape.x1 <= tileX0 - VoxelMm || shape.x0 >= tileX1 + VoxelMm || shape.z1 <= tileZ0 - VoxelMm || shape.z0 >= tileZ1 + VoxelMm) {
@@ -2694,10 +2878,17 @@ namespace Tomulo {
                     return *mine.tile;
                 }
             }
-            // Made here, outside the lock (the other threads go on reading), with this thread's dungeons.
+            // Made here, outside the lock (the other threads go on reading), with the dungeons laid out for every thread
+            // (most often the preparing threads have them already: a tile made where it was read laid them out again).
             tilesMadeOnRead.fetch_add(1, std::memory_order_relaxed);
             auto made = std::make_unique<Tile>();
-            buildTile(*made, tileX, tileZ, seed, mine.dungeons);
+            buildTile(*made, tileX, tileZ, seed, [&](uint64_t key, int32_t cellX, int32_t cellZ) -> const Dungeon* {
+                auto found = mine.dungeons.find(key);
+                if (found == mine.dungeons.end()) {
+                    found = mine.dungeons.emplace(key, sharedDungeon(key, cellX, cellZ)).first;
+                }
+                return found->second.get();
+            });
             std::unique_lock<std::shared_mutex> lock(tileMutex);
             // Keep maxTiles of them at most (32 KB each); not while other threads may hold one.
             if (!parallel && tiles.size() >= hardTiles()) {
@@ -2735,6 +2926,30 @@ namespace Tomulo {
             std::deque<uint64_t> wantedDungeons;
             std::unordered_set<uint64_t> pendingDungeons;
             std::vector<std::pair<uint64_t, std::unique_ptr<Dungeon>>> doneDungeons;
+            // The dungeons laid out, for every thread (each keeps its own of them too): each thread laid out the same
+            // cells again, with players far apart up to one of them a thread, half the time of a tile at a new spot.
+            static constexpr size_t SharedDungeons = 65536;
+            // (A plain mutex: it is only asked when a thread's own have not the cell, and MinGW's shared_mutex let a thread
+            // waiting to write wait for seconds.)
+            std::mutex sharedMutex;
+            std::unordered_map<uint64_t, std::shared_ptr<const Dungeon>> shared;
+            std::shared_ptr<const Dungeon> dungeonOf(uint64_t key, int32_t cellX, int32_t cellZ) {
+                {
+                    std::lock_guard<std::mutex> lock(sharedMutex);
+                    auto found = shared.find(key);
+                    if (found != shared.end()) {
+                        return found->second;
+                    }
+                }
+                // (Laid out outside the lock; one laid out meanwhile by another thread is the same, and kept.)
+                std::shared_ptr<const Dungeon> made(buildDungeon(cellX, cellZ, seed));
+                std::lock_guard<std::mutex> lock(sharedMutex);
+                if (shared.size() >= SharedDungeons) {
+                    // (The threads keep theirs: shared pointers.)
+                    shared.clear();
+                }
+                return shared.emplace(key, std::move(made)).first->second;
+            }
             // Tiles the field dropped (Field::evictTiles), made again into new ones here: a server's cache of tens of
             // thousands, a quarter of it freed at once on its tick, stalled it for seconds.
             std::vector<std::unique_ptr<Tile>> spare;
@@ -2761,7 +2976,14 @@ namespace Tomulo {
                 }
             }
             void run() {
-                std::unordered_map<uint64_t, std::unique_ptr<Dungeon>> dungeons;
+                std::unordered_map<uint64_t, std::shared_ptr<const Dungeon>> dungeons;
+                auto dungeonFor = [&](uint64_t key, int32_t cellX, int32_t cellZ) -> const Dungeon* {
+                    auto found = dungeons.find(key);
+                    if (found == dungeons.end()) {
+                        found = dungeons.emplace(key, dungeonOf(key, cellX, cellZ)).first;
+                    }
+                    return found->second.get();
+                };
                 while (true) {
                     TileIndex key = 0;
                     std::unique_ptr<Tile> tile;
@@ -2775,7 +2997,8 @@ namespace Tomulo {
                             const uint64_t cell = wantedDungeons.front();
                             wantedDungeons.pop_front();
                             lock.unlock();
-                            std::unique_ptr<Dungeon> dungeon = buildDungeon(static_cast<int32_t>(cell >> 32), static_cast<int32_t>(cell & 0xFFFFFFFFu), seed);
+                            const std::shared_ptr<const Dungeon> laid = dungeonOf(cell, static_cast<int32_t>(cell >> 32), static_cast<int32_t>(cell & 0xFFFFFFFFu));
+                            std::unique_ptr<Dungeon> dungeon = laid ? std::make_unique<Dungeon>(*laid) : nullptr;
                             lock.lock();
                             doneDungeons.emplace_back(cell, std::move(dungeon));
                             continue;
@@ -2802,7 +3025,7 @@ namespace Tomulo {
                     } else {
                         tile = std::make_unique<Tile>();
                     }
-                    buildTile(*tile, static_cast<int>(key % ChunksX), static_cast<int>(key / ChunksX), seed, dungeons);
+                    buildTile(*tile, static_cast<int>(key % ChunksX), static_cast<int>(key / ChunksX), seed, dungeonFor);
                     // A tile reads the dungeons of the 3 x 3 cells around it. Kept for many cells (most have none, and one
                     // that has is a few kB): with players far apart a thread makes tiles all over, and 256 had it lay the
                     // same dungeons out again and again.
@@ -2814,6 +3037,12 @@ namespace Tomulo {
                 }
             }
         };
+        std::shared_ptr<const Dungeon> Field::sharedDungeon(uint64_t key, int32_t cellX, int32_t cellZ) const {
+            if (preparer) {
+                return preparer->dungeonOf(key, cellX, cellZ);
+            }
+            return std::shared_ptr<const Dungeon>(buildDungeon(cellX, cellZ, seed));
+        }
         void Field::spareTiles(std::vector<std::unique_ptr<Tile>>& dropped) const {
             if (dropped.empty()) {
                 return;

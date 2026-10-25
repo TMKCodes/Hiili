@@ -1212,6 +1212,9 @@ namespace Tomulo {
                 // eighth over (newcomers coming in) a quarter of all is dropped at once, as before. (Dropping a quarter of
                 // 121,000 tiles at once held the tick 30-50 ms, every 20 s with a thousand players.)
                 void trimTiles() const;
+                // A cell's dungeon (null where it has none) from the one laid out for every thread (the preparing threads'
+                // shared cache; laid out here when none has it yet).
+                std::shared_ptr<const Dungeon> sharedDungeon(uint64_t key, int32_t cellX, int32_t cellZ) const;
                 static constexpr size_t TrimSample = 8192;
                 static constexpr int GrowthReach = 4;
                 bool recalledGrowth(int32_t xMm, int32_t zMm, float& ground) const;
