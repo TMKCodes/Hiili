@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Game
+- Admins: /give parcel <radius> [player] gives a land parcel for nothing (radius 2 to 128 m), to yourself or to a player (online, or any account). It comes unplaced, like a bought one, and is placed from the parcels window.
+
 ## 0.37.0 (25.10.2026)
 
 Network protocol 165: clients and servers of 0.36.0 do not talk to this one. A server of 0.37.0 copies the world it loads to <file>.before-protocol-165 once before saving over it (the ground changes where dungeons went).

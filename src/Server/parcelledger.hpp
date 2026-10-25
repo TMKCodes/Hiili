@@ -265,6 +265,12 @@ namespace Tomulo {
             int64_t usdPerHtnAt = 0;
             Claim* findClaim(uint32_t invoice);
             void grant(const Claim& claim, int64_t now, std::vector<Notice>& notices);
+        public:
+            // A parcel of this radius given to owner by an admin (/give parcel), unplaced like one just bought; its tier is
+            // the size on sale nearest it. Its payment id is a made-up one ("ad", zeros and the parcel's id in hex), so it
+            // never stands for a real payment. The new parcel's id.
+            uint32_t give(const std::string& owner, float radius, int64_t now);
+        private:
             static Notice notice(const Claim& claim, uint8_t state, const std::string& text);
     };
 }

@@ -1001,6 +1001,26 @@ void ParcelLedger::grant(const Claim& claim, int64_t now, std::vector<Notice>& n
     notices.push_back(done);
 }
 
+uint32_t ParcelLedger::give(const std::string& owner, float radius, int64_t now) {
+    Record record;
+    record.id = nextParcel++;
+    for (size_t i = 0; i < config.radii.size(); i++) {
+        if (std::fabs(config.radii[i] - radius) < std::fabs(config.radii[record.tier] - radius)) {
+            record.tier = static_cast<uint8_t>(i);
+        }
+    }
+    record.radius = radius;
+    record.granted = now;
+    char txid[65];
+    std::snprintf(txid, sizeof(txid), "ad%054d%08x", 0, static_cast<unsigned>(record.id));
+    record.txid = txid;
+    record.owner = owner;
+    parcels.push_back(record);
+    spentIds.insert(record.txid);
+    changed = true;
+    return record.id;
+}
+
 void ParcelLedger::expire(int64_t now, std::vector<Notice>& notices) {
     size_t before = invoices.size();
     invoices.erase(std::remove_if(invoices.begin(), invoices.end(), [&](const Invoice& invoice) { return invoice.expires <= now; }), invoices.end());

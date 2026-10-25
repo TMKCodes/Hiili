@@ -9389,6 +9389,7 @@ namespace {
             tellPlayer(player, "/birth <player> <YYYY-MM-DD> corrects an account's date of birth (the HTN wallet is from age 18)");
             tellPlayer(player, "/give <item> [count] puts items in your bag: /give iron pickaxe, /give lava 20");
             tellPlayer(player, "/give <part of a name> lists the items it matches");
+            tellPlayer(player, "/give parcel <radius 2-128> [player] gives a land parcel, placed like a bought one");
             tellPlayer(player, "/level <skill or all> <1 to 99> [player] sets a skill's level: /level sorcery 50, /level mining 99 Ann");
             tellPlayer(player, "/maxout [melee|archer|mage]: every skill 99, full health, starforged sword, starforged (or stormstalker, starfall) armour, a sunstone staff, the best food and fighting potions");
             tellPlayer(player, "/autoraid [record|stop] (client): plays the nearest dungeon raid by itself, for showcase videos");
@@ -9713,6 +9714,53 @@ namespace {
             out << std::fixed << std::setprecision(1) << "Teleported to x " << to.x << ", y " << to.y << ", z " << to.z;
             std::cout << "[server] admin " << player.name << ": " << out.str() << std::endl;
             tellPlayer(player, out.str());
+            return;
+        }
+        if (command == "give" && !args.empty() && (args[0] == "parcel" || args[0] == "Parcel" || args[0] == "PARCEL")) {
+            // /give parcel <radius> [player]: a land parcel for nothing, to this admin or to a player (online, or an account).
+            if (args.size() < 2 || args.size() > 3) {
+                tellPlayer(player, "Usage: /give parcel <radius 2-128> [player], e.g. /give parcel 32 or /give parcel 16 Ann");
+                return;
+            }
+            if (!ledger) {
+                tellPlayer(player, "No parcels on this server: " + parcelsOff);
+                return;
+            }
+            char* end = nullptr;
+            const float radius = std::strtof(args[1].c_str(), &end);
+            if (end == args[1].c_str() || *end != '\0' || !(radius >= Parcels::MinRadius && radius <= Parcels::MaxRadius)) {
+                tellPlayer(player, "The radius must be " + std::to_string(static_cast<int>(Parcels::MinRadius)) + " to " + std::to_string(static_cast<int>(Parcels::MaxRadius))
+                                       + " metres");
+                return;
+            }
+            std::string owner = player.name;
+            if (args.size() == 3) {
+                if (Player* other = findPlayerByName(args[2])) {
+                    owner = other->name;
+                } else if (!config.requireAccounts || !accounts.find(args[2], owner)) {
+                    tellPlayer(player, "No player or account called " + args[2]);
+                    return;
+                }
+            }
+            if (ledger->owned(owner).size() >= Net::MaxOwnedParcels) {
+                tellPlayer(player, owner + " already has " + std::to_string(Net::MaxOwnedParcels) + " parcels, the most there can be");
+                return;
+            }
+            const uint32_t id = ledger->give(owner, radius, static_cast<int64_t>(std::time(nullptr)));
+            std::string error;
+            if (!ledger->save(error)) {
+                std::cout << "[server] saving the parcels failed: " << error << std::endl;
+            }
+            const std::string size = std::to_string(static_cast<int>(std::lround(Parcels::area(radius)))) + " m2";
+            std::cout << "[server] admin " << player.name << " gave " << owner << " parcel " << id << " (radius " << radius << " m, " << size << ")" << std::endl;
+            if (Player* receiver = findPlayerByName(owner)) {
+                sendOwnedParcels(*receiver);
+                tellPlayer(*receiver, "A parcel of " + size + " is yours (" + (receiver == &player ? std::string("given") : "given by " + player.name)
+                                          + "): place it from your parcels");
+            }
+            if (owner != player.name) {
+                tellPlayer(player, "Gave " + owner + " a parcel of " + size);
+            }
             return;
         }
         if (command == "give") {
