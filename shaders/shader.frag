@@ -461,6 +461,13 @@ void main() {
     }
     // The ground (its texture coordinate is marked with an offset in v) is mapped from three sides by where a point is in
     // the world and blended by the way the surface faces: a steep wall keeps the texture's size instead of streaking.
+    // A shiny hybrid's part (u marked between 2048 and 4096, 3072 over the texture's, see Tomulo::beastShapeModel): drawn
+    // with its own texture, and shimmering (below).
+    vec2 texCoord = fragTexCoord;
+    bool shiny = fragTexCoord.x > 2048.0 && fragTexCoord.x < 4096.0 && fragTexCoord.y <= 2048.0;
+    if (shiny) {
+        texCoord.x -= 3072.0;
+    }
     vec4 texel;
     if (fragTexCoord.y > 2048.0) {
         vec3 weights = pow(abs(normalize(fragNormal)), vec3(4.0));
@@ -470,7 +477,7 @@ void main() {
               + texture(texSampler, fragWorld.xz * groundScale) * weights.y
               + texture(texSampler, fragWorld.xy * groundScale) * weights.z;
     } else {
-        texel = texture(texSampler, fragTexCoord);
+        texel = texture(texSampler, texCoord);
     }
     // A torch flame marks itself with red in (1.42, 1.5). Leaves stay at or under 1.4, the sky is above 1.5.
     vec3 tint = fragColor;
@@ -649,6 +656,21 @@ void main() {
             float pulse = 0.88 + 0.12 * sin(t * 1.7 + churn * 9.0);
             albedo.rgb *= mix(1.0, 0.35, crust);
             emission += melt * (1.0 - 0.85 * crust) * pulse * 1.5 * lava;
+        }
+        // A shiny hybrid: its coat takes on colours that run over it as it moves and turns, brightest at its edges, with
+        // glints that twinkle here and there; it glows a little by itself, so it is seen at night too.
+        if (shiny) {
+            vec3 n = normalize(fragNormal);
+            vec3 toCamera = normalize(ubo.camera.xyz - fragWorld);
+            float facing = max(dot(n, toCamera), 0.0);
+            float t = ubo.water.x;
+            float hue = fract(0.35 * dot(fragWorld, vec3(0.7, 1.0, 0.5)) + 0.8 * (1.0 - facing) + 0.07 * t);
+            vec3 sheen = 0.55 + 0.45 * cos(6.2831853 * (hue + vec3(0.0, 0.33, 0.67)));
+            albedo.rgb = mix(albedo.rgb, albedo.rgb * sheen * 1.6, 0.55);
+            float rim = pow(1.0 - facing, 3.0);
+            float seed = hash31(floor(fragWorld * 14.0));
+            float twinkle = pow(max(sin(t * 3.0 + seed * 40.0), 0.0), 12.0) * step(0.9, seed);
+            emission += sheen * (0.06 + 0.5 * rim) + vec3(1.0, 0.97, 0.9) * twinkle * 1.6;
         }
         // (Colours here are linear: the screen shows them much brighter, so the fog of a cave must be nearly black.)
         vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.004, roofed);

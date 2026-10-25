@@ -632,8 +632,8 @@ namespace Tomulo {
                 uint32_t addPet(const Tomulo::Breeding::Pet& pet);
                 // The tagged animals that died since the last call.
                 std::vector<Tomulo::Breeding::Pet> takeLostPets();
-                // The night is over: every pair of grown tagged animals of a kind within Breeding::PairDistance of each other
-                // (neither bred lately, both owned) may breed, by Breeding::breedChance of the mother's owner's level (levelOf; the
+                // The night is over: every pair of grown tagged animals within Breeding::PairDistance of each other (neither
+                // bred lately, both owned; one of its own make-up first, else of another: a hybrid's young, Breeding) may breed, by Breeding::breedChance of the mother's owner's level (levelOf; the
                 // father's owner too must have the level). room says whether an owner may have one more (it is asked once
                 // per birth, so it can count them). A newborn lies by its mother, rests if she does, and follows her about; it is
                 // nobody's and has no name until a wooden tag goes on it (Breeding::unowned), and grown up untagged it is a
@@ -655,8 +655,8 @@ namespace Tomulo {
                 // A grown hybrid (Breeding::hybrid) a player leads defends it: when an animal or a monster strikes the player (a
                 // Ram), the hybrids following it go for that one (within DefendRange of the player, for DefendSeconds after the
                 // last blow, or until it is dead) and strike it, their blows the player's (it keeps fighting the player, a
-                // raid counts the player in). The blow is the stronger of its two kinds' (Fighting::damage, a plain
-                // DefendDamage if neither fights) grown by the higher of their levels as a monster's is
+                // raid counts the player in). The blow is the strongest of its kinds' (Fighting::damage, a plain
+                // DefendDamage if none fights) grown by the highest of their levels as a monster's is
                 // (Skills::monsterDamageFactor), every DefendPause seconds. The foe strikes back at it as it would at a player:
                 // a hybrid can die defending (its owner is told). A hurt tagged one heals whole in TagHealSeconds out of a fight.
                 static constexpr float DefendRange = 25.0f;
@@ -664,8 +664,8 @@ namespace Tomulo {
                 static constexpr float DefendDamage = 0.1f;
                 static constexpr float DefendPause = 1.2f;
                 static constexpr float TagHealSeconds = 120.0f;
-                // A hybrid's blow (for the probes too).
-                static float defendDamage(uint8_t body, uint8_t head);
+                // A hybrid's blow, by the kinds of its body, head and tail (for the probes too).
+                static float defendDamage(uint8_t body, uint8_t head, uint8_t tail);
                 // A player lets its tagged animal of that name (any case, within WakeRadius of at) go: it is wild again, as any
                 // other (it may be left behind and dropped, hurt and killed), but a young one keeps growing and a hybrid stays
                 // one. False if the player has none of that name near it; released is the animal as it was.

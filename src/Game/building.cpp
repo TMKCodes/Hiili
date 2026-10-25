@@ -1484,7 +1484,8 @@ namespace Tomulo {
             for (auto a = now.begin(), b = pets.begin(); !changed && a != now.end(); ++a, ++b) {
                 const Tomulo::Breeding::Tag& x = a->second.tag;
                 const Tomulo::Breeding::Tag& y = b->second.tag;
-                changed = a->first != b->first || x.name != y.name || x.owner != y.owner || x.born != y.born || x.mother != y.mother || x.father != y.father || x.bredAt != y.bredAt || x.head != y.head;
+                changed = a->first != b->first || x.name != y.name || x.owner != y.owner || x.born != y.born || x.mother != y.mother || x.father != y.father || x.bredAt != y.bredAt || x.head != y.head
+                          || x.tail != y.tail || x.wings != y.wings || x.shiny != y.shiny;
             }
             pets.swap(now);
             dirty = dirty || changed;
@@ -1836,14 +1837,23 @@ namespace Tomulo {
                     pets[pet.tag.pet] = pet;
                 }
             } else if (keyword == "pet-hybrid") {
-                // pet-hybrid <number> <head species>: the tagged animal of that number (its pet line came first) is a hybrid
-                // with that kind's head and tail.
+                // pet-hybrid <number> <head species> [<tail species> <wings species> <shiny>]: the tagged animal of that number
+                // (its pet line came first) is a hybrid with that kind's head (255: its own), tail (255, or none written: the
+                // head's kind's) and wings (255 or none written: its own), shiny if 1.
                 uint64_t number = 0;
-                int head = -1;
+                int head = -1, tail = Tomulo::Breeding::NoHead, wings = Tomulo::Breeding::NoHead, shiny = 0;
                 in >> number >> head;
                 auto found = pets.find(number);
-                if (!in.fail() && found != pets.end() && head >= 0 && head < Tomulo::Breeding::NoHead) {
+                const bool read = !in.fail();
+                if (in >> tail) {
+                    in >> wings >> shiny;
+                }
+                auto kind = [](int species) { return species >= 0 && species <= Tomulo::Breeding::NoHead; };
+                if (read && found != pets.end() && kind(head) && kind(tail) && kind(wings)) {
                     found->second.tag.head = static_cast<uint8_t>(head);
+                    found->second.tag.tail = static_cast<uint8_t>(tail);
+                    found->second.tag.wings = static_cast<uint8_t>(wings);
+                    found->second.tag.shiny = shiny == 1;
                 }
             } else if (keyword == "pet-father") {
                 // pet-father <number> <father's number>: the tagged animal of that number (its pet line came first) and its father.
@@ -2439,7 +2449,9 @@ namespace Tomulo {
                          << pet.yaw << " " << pet.tag.home.x << " " << pet.tag.home.y << " " << pet.tag.born << " " << pet.tag.mother << " " << pet.tag.bredAt << " "
                          << (pet.tag.owner.empty() ? std::string("-") : pet.tag.owner) << " " << pet.tag.name << "\n";
                     if (Tomulo::Breeding::hybrid(pet.tag)) {
-                        file << "pet-hybrid " << pet.tag.pet << " " << static_cast<int>(pet.tag.head) << "\n";
+                        file << "pet-hybrid " << pet.tag.pet << " " << static_cast<int>(pet.tag.head) << " " << static_cast<int>(pet.tag.tail) << " " << static_cast<int>(pet.tag.wings) << " "
+                             << (pet.tag.shiny ? 1 : 0)
+                             << "\n";
                     }
                     if (pet.tag.father != 0) {
                         file << "pet-father " << pet.tag.pet << " " << pet.tag.father << "\n";

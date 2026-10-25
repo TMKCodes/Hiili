@@ -14,11 +14,18 @@ namespace Tomulo {
     // night near each other (PairDistance) may breed when the day comes (breedChance, by the owner's Breeding level): a young
     // one is born by the mother, follows her about, and grows to full size over GrowSeconds (three weeks of the game's days).
     // Each kind takes a Breeding level to tag and to breed (levelFor), and both give Breeding xp.
-    // Two of different kinds may breed too, more seldom and at a higher level (hybridLevel, HybridShare): their young is a
+    // Two of different kinds may breed too, more seldom and at a higher level (crossLevel, HybridShare): their young is a
     // hybrid, a chimera of the two. It is its mother's kind (her body and legs: how it moves, what it can carry, how much it
-    // takes to kill) with its father's head and tail (Tag::head: the client puts his kind's on her body, ChickenView), a name
-    // of its own made of the two (kindName: a rabbit with an elephant's head is a "rabhant"), and some of his kind's loot. A
-    // hybrid is sterile, as a mule is. No rendering or networking code.
+    // takes to kill) with its father's head, tail and wings (Tag::head, tail, wings: the client puts his kind's on her body,
+    // ChickenView; a pig with a chicken's wings has them, a chicken with a pig's has none), a name of its own made of the two
+    // (kindName: a rabbit with an elephant's head is a "rabhant"), and some of his kind's loot.
+    // A hybrid breeds too, with its own kind or any other: every animal has four kinds in it, its body's, its head's, its
+    // tail's and its wings' (a plain one its own four times), and the young of a hybrid has the body of the one parent or
+    // the other, and the head, the tail and the wings each of the one or the other, at random; now and then (StrayChance)
+    // one of the four comes from any of the kinds in the two instead. So a rabhant and a pig may have a rabbit with a pig's
+    // head and an elephant's tail, or a pig with a rabbit's tail, and its young others again. One in ShinyChance hybrids is
+    // born shiny: its coat shimmers (the client draws it so), and a shiny parent's young are shiny more often. No rendering
+    // or networking code.
     namespace Breeding {
         // No head of another kind: not a hybrid.
         constexpr uint8_t NoHead = 255;
@@ -41,10 +48,32 @@ namespace Tomulo {
             int64_t bredAt = 0;
             // Where it keeps near (x, z): where it was tagged, let go after a ride, or born.
             glm::dvec2 home = glm::dvec2(0.0);
-            // A hybrid's father's kind (Net::Species), whose head and tail it has; NoHead for any other.
+            // A hybrid's kinds besides its body's (Net::Species, the animal's own): whose head it has (NoHead: its own), whose
+            // tail (NoHead: its head's kind's, as every hybrid had before the tail was kept apart) and whose wings (NoHead: its
+            // own, as before wings were kept), and whether it was born shiny (only a hybrid is). Kept the shortest way:
+            // setMakeup.
             uint8_t head = NoHead;
+            uint8_t tail = NoHead;
+            uint8_t wings = NoHead;
+            bool shiny = false;
         };
-        inline bool hybrid(const Tag& tag) { return tag.head != NoHead; }
+        inline bool hybrid(const Tag& tag) { return tag.head != NoHead || tag.tail != NoHead || tag.wings != NoHead; }
+        // The kinds of its head, its tail and its wings, by its body's kind (species) and its make-up.
+        inline uint8_t headKind(uint8_t species, uint8_t head) { return head == NoHead ? species : head; }
+        inline uint8_t tailKind(uint8_t species, uint8_t head, uint8_t tail) { return tail == NoHead ? headKind(species, head) : tail; }
+        inline uint8_t wingsKind(uint8_t species, uint8_t wings) { return wings == NoHead ? species : wings; }
+        inline uint8_t headKind(uint8_t species, const Tag& tag) { return headKind(species, tag.head); }
+        inline uint8_t tailKind(uint8_t species, const Tag& tag) { return tailKind(species, tag.head, tag.tail); }
+        inline uint8_t wingsKind(uint8_t species, const Tag& tag) { return wingsKind(species, tag.wings); }
+        // Gives it these kinds of head, tail and wings (a head or wings of its own kind NoHead, a tail of its head's kind
+        // NoHead), shiny only when it is a hybrid.
+        void setMakeup(Tag& tag, uint8_t species, uint8_t head, uint8_t tail, uint8_t wings, bool shiny);
+        // The same four kinds: a pair that breeds true (two of a plain kind, or two alike hybrids).
+        inline bool sameMakeup(uint8_t a, const Tag& at, uint8_t b, const Tag& bt) {
+            return a == b && headKind(a, at) == headKind(b, bt) && tailKind(a, at) == tailKind(b, bt) && wingsKind(a, at) == wingsKind(b, bt);
+        }
+        // Whether a kind's look has wings (Client/hybrid.hpp finds them among its parts): for what the chat says a hybrid is.
+        bool winged(uint8_t species);
         inline bool unowned(const Tag& tag) { return tag.pet != 0 && tag.owner.empty(); }
         // Whether one is the mother or the father of the other (either way round): such a pair never breeds.
         inline bool parentOf(const Tag& a, const Tag& b) {
@@ -67,14 +96,29 @@ namespace Tomulo {
         // Breeding xp for tagging one (the first tag only, not a new name) and for a birth (to the owner of each parent).
         float tagXp(uint8_t species);
         float breedXp(uint8_t species);
-        // Two kinds bred together: the Breeding level it takes (ten over the higher of the two's, at most 99), the share of
-        // a same-kind pair's chance it has, and the xp (the two kinds' together).
-        int hybridLevel(uint8_t a, uint8_t b);
+        // Two of different make-ups bred together (one or both a hybrid, or two kinds): the Breeding level it takes (ten over
+        // the highest of all the kinds in the two, at most 99) and the share of a same-kind pair's chance it has. The xp for a
+        // hybrid born: the kinds in it together.
+        int crossLevel(uint8_t a, const Tag& at, uint8_t b, const Tag& bt);
         constexpr float HybridShare = 0.5f;
-        float hybridXp(uint8_t a, uint8_t b);
+        float hybridXp(uint8_t species, const Tag& tag);
+        // A hybrid's young: the chance its body, head, tail or wings come from any of the eight kinds in its parents instead
+        // of the one parent's or the other's, and the chance it is shiny (by how many of its parents are: none, one, both).
+        constexpr float StrayChance = 0.125f;
+        constexpr float ShinyChance = 1.0f / 64.0f;
+        constexpr float ShinyParentChance = 0.25f;
+        constexpr float ShinyParentsChance = 0.5f;
+        inline float shinyChance(int shinyParents) { return shinyParents >= 2 ? ShinyParentsChance : shinyParents == 1 ? ShinyParentChance : ShinyChance; }
         // What a kind is called (Chickens::speciesName), or a hybrid of a body and a head: the front of the one's name and the
-        // end of the other's ("rabbit" and "elephant": "rabhant").
+        // end of the other's ("rabbit" and "elephant": "rabhant"). By a make-up: the body and the head, or the tail when the
+        // head is its own ("rabbit" with a wolf's tail: "rablf"), or the wings when both are, and "shiny " before a shiny one.
         std::string kindName(uint8_t species, uint8_t head = NoHead);
+        std::string kindName(uint8_t species, uint8_t head, uint8_t tail, uint8_t wings, bool shiny);
+        inline std::string kindName(uint8_t species, const Tag& tag) { return kindName(species, tag.head, tag.tail, tag.wings, tag.shiny); }
+        // What it is made of, for the chat, the parts of each other kind together: "pig with chicken head, tail and wings",
+        // "rabbit with elephant head and tail", "rabbit with elephant head and wolf tail", "chicken with pig head and tail, no
+        // wings"; a plain one's kind. (Wings only of a winged kind, or lost.)
+        std::string makeup(uint8_t species, const Tag& tag);
 
         // A young one grows to full size over this many seconds: three weeks of the game's days (Fishing::DayLengthSeconds).
         constexpr double GrowSeconds = 21.0 * 1200.0;

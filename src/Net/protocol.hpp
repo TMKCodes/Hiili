@@ -41,12 +41,14 @@ namespace Tomulo {
     //                                                time: count u8, count x (id - ChickenIdBase var, species u8 (Species::Chicken ...), offset 3 x i16 (cm),
     //                                                yaw angle, state u8 (ChickenState::Walking ..., BossState for the boss; ChickenState::Tagged
     //                                                added for a tagged animal, ChickenState::Shaped for one young or a hybrid, tagged or let
-    //                                                go), health u8 (0 to 255 of its full health), and if Shaped growth u8 (0 newborn to 255
-    //                                                grown, Breeding::growth) and head u8 (a hybrid's father's species, Breeding::NoHead for none)).
+    //                                                go, ChickenState::Shiny for a shiny hybrid), health u8 (0 to 255 of its full health), and if
+    //                                                Shaped growth u8 (0 newborn to 255 grown, Breeding::growth), head u8, tail u8 and wings u8 (a
+    //                                                hybrid's head's, tail's and wings' species, Breeding::Tag: NoHead for its own, the head's,
+    //                                                its own)).
     //                                                body = flags u8 (EntityState::Crouched ...), extras u8 (EntityState::HasArmour ...: which of these follow),
     //                                                [armour u32 (Combat::packWorn)], [shield u8 (Combat::packShield)], [mount u8 (World::packMount: the animal
-    //                                                ridden and its coat)], [held var (as in Held)], [jewellery u16], [mount head u8 (a hybrid
-    //                                                mount's head, Breeding::Tag::head)], boatWood u8 if flags has Boat, yaw, [pitch, roll], [scale vec3]
+    //                                                ridden and its coat)], [held var (as in Held)], [jewellery u16], [mount head u8, mount tail
+    //                                                u8, mount wings u8 and mount shiny u8 (a hybrid mount's, Breeding::Tag)], boatWood u8 if flags has Boat, yaw, [pitch, roll], [scale vec3]
     //                                                (the angles f32 for the own player, angle for the others). What is left out is 0 (scale 1).
     //                                                var = unsigned, 7 bits a byte, low bits first, the top bit set on all but the last;
     //                                                angle = u16, 65536 to the full turn
@@ -217,7 +219,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 165;
+        constexpr uint16_t ProtocolVersion = 166;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -436,7 +438,7 @@ namespace Tomulo {
             static constexpr uint8_t HasTilt = 1 << 4;
             static constexpr uint8_t HasScale = 1 << 5;
             static constexpr uint8_t HasJewellery = 1 << 6;
-            // The animal ridden is a hybrid (Game/breeding.hpp): mountHead follows.
+            // The animal ridden is a hybrid (Game/breeding.hpp): mountHead, mountTail, mountWings and mountShiny follow.
             static constexpr uint8_t HasMountHead = 1 << 7;
             uint32_t id = 0;
             // Players: sequence of the last input the server applied for this player (0 = none).
@@ -453,9 +455,13 @@ namespace Tomulo {
             uint32_t armour = 0;
             // Players: the shield worn (Combat::packShield: its kind + 1, and ShieldRaised while it blocks).
             uint8_t shield = 0;
-            // Players: the animal ridden and its coat (World::packMount), 0 on foot, and a hybrid's head (Breeding::Tag::head).
+            // Players: the animal ridden and its coat (World::packMount), 0 on foot, and a hybrid's head, tail, wings and shine
+            // (Breeding::Tag).
             uint8_t mount = 0;
             uint8_t mountHead = 255;
+            uint8_t mountTail = 255;
+            uint8_t mountWings = 255;
+            bool mountShiny = false;
             // Players rowing (Boat): the boat's kind of wood (Terrain::woodName).
             uint8_t boatWood = 0;
             // Players: what the hand shows (as in HeldMessage).
@@ -934,10 +940,12 @@ namespace Tomulo {
             constexpr uint8_t Dead = 2;
             // A bird in the air (Chickens::flying): no blade reaches it there.
             constexpr uint8_t Flying = 3;
-            // Added to the state on the wire: a tagged animal (ChickenEntry::pet), and one whose growth and head bytes follow
-            // (young or a hybrid, tagged or let go again: Breeding::Tag::born, head).
+            // Added to the state on the wire: a tagged animal (ChickenEntry::pet), one whose growth, head, tail and wings bytes
+            // follow (young or a hybrid, tagged or let go again: Breeding::Tag::born, head, tail, wings), and a shiny one
+            // (Tag::shiny).
             constexpr uint8_t Tagged = 0x80;
             constexpr uint8_t Shaped = 0x40;
+            constexpr uint8_t Shiny = 0x20;
         }
         // What the boss is doing (its ChickenEntry::state; Walking and Dead as for the animals). Each attack has a wind-up
         // the players can see coming, then the strike.
@@ -982,8 +990,12 @@ namespace Tomulo {
             // 255 grown; a young one let go keeps growing).
             bool pet = false;
             uint8_t growth = 255;
-            // A tagged hybrid's father's kind, whose head and tail it has (Breeding::NoHead: none).
+            // A hybrid's head's, tail's and wings' kinds (Breeding::Tag: NoHead for its own, the head's, its own), and whether
+            // it is shiny.
             uint8_t head = 255;
+            uint8_t tail = 255;
+            uint8_t wings = 255;
+            bool shiny = false;
         };
         // entities[0] is the receiver's own player, exact. The others' positions are within a centimeter, their angles
         // within 0.006 degrees, and inputAck, verticalSpeed and push are 0 (only the own player's are sent).

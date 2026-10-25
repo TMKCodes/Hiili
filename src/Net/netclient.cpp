@@ -263,6 +263,9 @@ namespace Tomulo {
                         ownPassengerState = (state.flags & Net::EntityState::Passenger) != 0;
                         ownMountState = state.mount;
                         ownMountHeadState = state.mountHead;
+                        ownMountTailState = state.mountTail;
+                        ownMountWingsState = state.mountWings;
+                        ownMountShinyState = state.mountShiny;
                     }
                     auto it = entities.find(state.id);
                     if (it == entities.end()) {
@@ -293,6 +296,9 @@ namespace Tomulo {
                     it->second.passenger = (state.flags & Net::EntityState::Passenger) != 0;
                     it->second.mount = state.mount;
                     it->second.mountHead = state.mountHead;
+                    it->second.mountTail = state.mountTail;
+                    it->second.mountWings = state.mountWings;
+                    it->second.mountShiny = state.mountShiny;
                     it->second.armour = state.armour;
                     it->second.shield = state.shield;
                     it->second.jewellery = state.jewellery;

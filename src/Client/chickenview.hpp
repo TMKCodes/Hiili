@@ -13,18 +13,21 @@
 #include "Scene/scene.hpp"
 
 namespace Tomulo {
-    // The model of a BeastShapes shape (made once, then shared by every animal's parts).
-    inline Tomulo::Model* beastShapeModel(Tomulo::Assets* assets, int shape) {
-        if (shape == BeastShapes::Box) return assets->loadModel("models/cube.obj");
+    // The model of a BeastShapes shape (made once, then shared by every animal's parts). A shiny one's (a shiny hybrid,
+    // Game/breeding.hpp) marks its texture coordinate u ShinyU over the texture's (between 2048 and 4096, which nothing
+    // else uses): shader.frag takes it off and makes the part shimmer.
+    constexpr float ShinyU = 3072.0f;
+    inline Tomulo::Model* beastShapeModel(Tomulo::Assets* assets, int shape, bool shiny = false) {
+        if (shape == BeastShapes::Box && !shiny) return assets->loadModel("models/cube.obj");
         const BeastShapes::Mesh mesh = BeastShapes::build(shape);
         std::vector<Vertex> vertices(mesh.positions.size());
         for (size_t i = 0; i < vertices.size(); i++) {
             vertices[i].pos = mesh.positions[i];
             vertices[i].color = mesh.colors[i];
-            vertices[i].texCoord = mesh.uvs[i];
+            vertices[i].texCoord = mesh.uvs[i] + glm::vec2(shiny ? ShinyU : 0.0f, 0.0f);
             vertices[i].normal = mesh.normals[i];
         }
-        return assets->createModel(BeastShapes::modelName(shape), vertices, mesh.indices);
+        return assets->createModel(std::string(BeastShapes::modelName(shape)) + (shiny ? ":shiny" : ""), vertices, mesh.indices);
     }
 }
 
@@ -60,7 +63,11 @@ namespace Tomulo {
                 // Tagged (Game/breeding.hpp), and how big it is drawn (a young one smaller: Breeding::sizeFor).
                 bool pet = false;
                 float size = 1.0f;
+                // A hybrid's head, tail and wings kinds (Breeding::Tag) and its shine.
                 uint8_t head = Tomulo::Breeding::NoHead;
+                uint8_t tail = Tomulo::Breeding::NoHead;
+                uint8_t wings = Tomulo::Breeding::NoHead;
+                bool shiny = false;
             };
             std::vector<Living> living() const;
             // The nearest dead chicken within Net::LootReach of the position, 0 if none.
@@ -81,8 +88,11 @@ namespace Tomulo {
                 int coat = 0;
                 glm::dvec3 position = glm::dvec3(0.0);
                 float yaw = 0.0f;
-                // A hybrid's head kind (Breeding::NoHead: none).
+                // A hybrid's head, tail and wings kinds (Breeding::NoHead: its own, the head's, its own) and its shine.
                 uint8_t head = Tomulo::Breeding::NoHead;
+                uint8_t tail = Tomulo::Breeding::NoHead;
+                uint8_t wings = Tomulo::Breeding::NoHead;
+                bool shiny = false;
             };
             void updateRidden(const std::vector<Ridden>& ridden, float deltaTime);
             // A noise an animal makes: now and then on its own, when it is hurt (a chicken squawks, a cow bellows). The boss
@@ -144,11 +154,15 @@ namespace Tomulo {
                 // The boss's pose, eased toward what its move wants (bossview.cpp), and how far its tentacles have whirled.
                 std::vector<float> pose;
                 float spin = 0.0f;
-                // Tagged, how big it is drawn (a young one is smaller, Breeding::sizeFor its growth), and a hybrid's head kind
-                // (Breeding::NoHead: none; its look is made of the two kinds', hybridLookOf).
+                // Tagged, how big it is drawn (a young one is smaller, Breeding::sizeFor its growth), a hybrid's head, tail
+                // and wings kinds (Breeding::NoHead: its own, the head's, its own; its look is made of the kinds', hybridLookOf),
+                // and shiny (its parts shimmer: beastShapeModel).
                 bool pet = false;
                 float size = 1.0f;
                 uint8_t head = Tomulo::Breeding::NoHead;
+                uint8_t tail = Tomulo::Breeding::NoHead;
+                uint8_t wings = Tomulo::Breeding::NoHead;
+                bool shiny = false;
                 // Its coat (Chickens::coatOf), a black sheep, and a saddle on its back (ridden).
                 int coat = 0;
                 bool black = false;

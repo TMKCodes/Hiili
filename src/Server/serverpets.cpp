@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <functional>
 #include <iostream>
 #include <map>
 
@@ -92,7 +93,7 @@ namespace Tomulo {
             petChat(player, "A tag needs a name: letters, digits and spaces (/tag <name>)");
             return;
         }
-        const std::string species = Breeding::kindName(animal->species, animal->tag.head);
+        const std::string species = Breeding::kindName(animal->species, animal->tag);
         const int needed = Breeding::levelFor(animal->species);
         if (needed <= 0 || animal->raid != 0) {
             petChat(player, "A " + species + " will not take a tag");
@@ -193,34 +194,44 @@ namespace Tomulo {
             for (size_t i = from; i < to; i++) words += (words.empty() ? "" : " ") + args[i];
             return words;
         };
-        // The words split in two wherever both halves name a kind (names of two words: "brown bear elephant").
-        int body = -1, head = -1;
-        if (args.size() == 1) {
-            body = kindNamed(args[0]);
-            head = body;
-        }
-        for (size_t split = 1; split < args.size() && body < 0; split++) {
-            const int first = kindNamed(join(0, split)), second = kindNamed(join(split, args.size()));
-            if (first >= 0 && second >= 0) {
-                body = first;
-                head = second;
+        // "shiny" first makes it shiny (a hybrid only). The words split into two kinds wherever each part names one (names of
+        // two words: "brown bear elephant"), else three (a tail too: "cow pig wolf"), else four (wings too: "pig cow cow
+        // chicken"), else all one kind. The head's kind gives what is not named.
+        const bool shiny = !args.empty() && squash(args[0]) == "shiny";
+        const size_t first = shiny ? 1 : 0;
+        std::vector<int> kinds;
+        // (The words from `from` on, as `parts` kinds more: the first way that works, into kinds.)
+        std::function<bool(size_t, size_t)> split = [&](size_t from, size_t parts) {
+            if (parts == 1) {
+                const int kind = from < args.size() ? kindNamed(join(from, args.size())) : -1;
+                if (kind >= 0) kinds.push_back(kind);
+                return kind >= 0;
             }
+            for (size_t to = from + 1; to < args.size(); to++) {
+                const int kind = kindNamed(join(from, to));
+                if (kind < 0) continue;
+                kinds.push_back(kind);
+                if (split(to, parts - 1)) return true;
+                kinds.pop_back();
+            }
+            return false;
+        };
+        for (size_t parts : {2, 3, 4, 1}) {
+            if (kinds.empty()) split(first, parts);
         }
-        if (body < 0 && args.size() > 1) {
-            body = kindNamed(join(0, args.size()));
-            head = body;
-        }
-        if (body < 0) {
-            tellPlayer(player, "/breed <body> [head]: two kinds that take a tag, as /breed cow pig or /breed brown bear elephant");
+        if (kinds.empty()) {
+            tellPlayer(player, "/breed [shiny] <body> [head] [tail] [wings]: kinds that take a tag, as /breed cow pig, /breed brown bear elephant, /breed shiny cow pig wolf, /breed pig pig pig chicken");
             return;
         }
+        const int body = kinds[0], head = kinds.size() > 1 ? kinds[1] : body;
+        const int tail = kinds.size() > 2 ? kinds[2] : head, wings = kinds.size() > 3 ? kinds[3] : head;
         // Grown, the admin's, called after its kind ("Coig"), a few meters in front of them on the ground there.
         Breeding::Pet pet;
         pet.species = static_cast<uint8_t>(body);
         pet.tag.pet = flock.newPetNumber();
         pet.tag.owner = player.name;
-        pet.tag.head = head == body ? Breeding::NoHead : static_cast<uint8_t>(head);
-        std::string name = Breeding::kindName(pet.species, pet.tag.head);
+        Breeding::setMakeup(pet.tag, pet.species, static_cast<uint8_t>(head), static_cast<uint8_t>(tail), static_cast<uint8_t>(wings), shiny);
+        std::string name = Breeding::kindName(pet.species, pet.tag.head, pet.tag.tail, pet.tag.wings, false);
         name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
         pet.tag.name = Breeding::cleanName(name);
         const float yaw = self->transform.rotation.y;
@@ -235,8 +246,7 @@ namespace Tomulo {
         pet.tag.home = glm::dvec2(at.x, at.z);
         flock.addPet(pet);
         syncPets();
-        const std::string kind = Breeding::hybrid(pet.tag) ? Breeding::kindName(pet.species, pet.tag.head) + " (" + Tomulo::Chickens::speciesName(pet.species) + " with "
-                                                                 + Tomulo::Chickens::speciesName(pet.tag.head) + " head)"
+        const std::string kind = Breeding::hybrid(pet.tag) ? Breeding::kindName(pet.species, pet.tag) + " (" + Breeding::makeup(pet.species, pet.tag) + ")"
                                                            : std::string(Tomulo::Chickens::speciesName(pet.species));
         tellPlayer(player, "Bred a " + kind + ": " + pet.tag.name + ", yours (/release " + pet.tag.name + " lets it go)");
         std::cout << "[server] admin " << player.name << " bred a " << kind << std::endl;
@@ -255,7 +265,7 @@ namespace Tomulo {
                 petChat(player, "You have no tagged animal called " + name + " near you");
             } else {
                 syncPets();
-                petChat(player, released.tag.name + " the " + Breeding::kindName(released.species, released.tag.head) + " is wild again");
+                petChat(player, released.tag.name + " the " + Breeding::kindName(released.species, released.tag) + " is wild again");
                 std::cout << "[server] breeding: " << player.name << " let " << released.tag.name << " go" << std::endl;
             }
             return;
@@ -284,7 +294,7 @@ namespace Tomulo {
         for (const Breeding::Pet& lost : flock.takeLostPets()) {
             changed = true;
             if (const Player* owner = findPlayerByName(lost.tag.owner)) {
-                petChat(*owner, lost.tag.name + " the " + Breeding::kindName(lost.species, lost.tag.head) + " has died");
+                petChat(*owner, lost.tag.name + " the " + Breeding::kindName(lost.species, lost.tag) + " has died");
             }
             std::cout << "[server] breeding: " << lost.tag.owner << "'s " << Tomulo::Chickens::speciesName(lost.species) << " " << lost.tag.name << " died" << std::endl;
         }
@@ -313,11 +323,10 @@ namespace Tomulo {
             for (const Tomulo::Chickens::Flock::Birth& birth : flock.breed(levelOf, room)) {
                 changed = true;
                 const bool hybrid = Breeding::hybrid(birth.young.tag);
-                // (A hybrid: "rabhant (rabbit with elephant head)".)
-                const std::string species = hybrid ? Breeding::kindName(birth.young.species, birth.young.tag.head) + " (" + Tomulo::Chickens::speciesName(birth.young.species)
-                                                         + " with " + Tomulo::Chickens::speciesName(birth.young.tag.head) + " head)"
+                // (A hybrid: "rabhant (rabbit with elephant head)", "shiny rabhant (rabbit with elephant head and wolf tail)".)
+                const std::string species = hybrid ? Breeding::kindName(birth.young.species, birth.young.tag) + " (" + Breeding::makeup(birth.young.species, birth.young.tag) + ")"
                                                    : std::string(Tomulo::Chickens::speciesName(birth.young.species));
-                const float xp = hybrid ? Breeding::hybridXp(birth.young.species, birth.young.tag.head) : Breeding::breedXp(birth.young.species);
+                const float xp = hybrid ? Breeding::hybridXp(birth.young.species, birth.young.tag) : Breeding::breedXp(birth.young.species);
                 grantXpByName(birth.mother.tag.owner, Skills::Breeding, xp);
                 if (birth.father.tag.owner != birth.mother.tag.owner) {
                     grantXpByName(birth.father.tag.owner, Skills::Breeding, xp);
@@ -325,7 +334,7 @@ namespace Tomulo {
                 for (const std::string& owner : {birth.mother.tag.owner, birth.father.tag.owner}) {
                     if (const Player* online = findPlayerByName(owner)) {
                         petChat(*online, birth.mother.tag.name + " and " + birth.father.tag.name + " had a " + Breeding::youngWord(birth.young.species) + " in the night, a young "
-                                                 + species + ". Tag it (E with a wooden tag) to keep it: untagged it goes wild when grown");
+                                                 + species + (birth.young.tag.shiny ? ". It shines!" : ".") + " Tag it (E with a wooden tag) to keep it: untagged it goes wild when grown");
                     }
                     if (birth.father.tag.owner == birth.mother.tag.owner) {
                         break;

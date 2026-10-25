@@ -2036,7 +2036,7 @@ namespace Tomulo {
             MobLabel& label = mobLabels[animal.id];
             // "Wolf  Lv 12", and the hit points left of all it has ("64/80").
             // (A hybrid let go: its own kind's name, Breeding::kindName.)
-            std::string name = Tomulo::Breeding::kindName(animal.species, animal.head);
+            std::string name = Tomulo::Breeding::kindName(animal.species, animal.head, animal.tail, animal.wings, animal.shiny);
             if (!name.empty()) {
                 name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
             }
@@ -2044,7 +2044,7 @@ namespace Tomulo {
             // A tagged one (Game/breeding.hpp) by its name: "Bessie (cow)  Lv 2", "Calf of Bessie (young cow)".
             // (A young one nobody tagged yet has no name: it shows as its kind, as a wild one.)
             if (const Net::PetTagMessage* pet = animal.pet && net != nullptr ? net->petName(animal.id) : nullptr; pet != nullptr && !pet->name.empty()) {
-                name = pet->name + " (" + (animal.size < 1.0f ? "young " : "") + Tomulo::Breeding::kindName(animal.species, animal.head) + ")  Lv "
+                name = pet->name + " (" + (animal.size < 1.0f ? "young " : "") + Tomulo::Breeding::kindName(animal.species, animal.head, animal.tail, animal.wings, animal.shiny) + ")  Lv "
                        + std::to_string(Net::combatLevel(animal.species));
             }
             const float full = Net::maxHealth(animal.species);
@@ -2507,16 +2507,23 @@ namespace Tomulo {
             // On an animal's back: the body faces the way the animal does (it turns on its own, World::ride), and the animal is drawn
             // under it.
             uint8_t mount = 0;
-            uint8_t mountHead = Tomulo::Breeding::NoHead;
+            uint8_t mountHead = Tomulo::Breeding::NoHead, mountTail = Tomulo::Breeding::NoHead, mountWings = Tomulo::Breeding::NoHead;
+            bool mountShiny = false;
             {
                 if (own) {
                     mount = net->ownMount();
                     mountHead = net->ownMountHead();
+                    mountTail = net->ownMountTail();
+                    mountWings = net->ownMountWings();
+                    mountShiny = net->ownMountShiny();
                 } else {
                     auto ent = net->getEntities().find(entry.first);
                     if (ent != net->getEntities().end()) {
                         mount = ent->second.mount;
                         mountHead = ent->second.mountHead;
+                        mountTail = ent->second.mountTail;
+                        mountWings = ent->second.mountWings;
+                        mountShiny = ent->second.mountShiny;
                     }
                 }
                 const Tomulo::World::Mount kind = Tomulo::World::mountOf(mount);
@@ -2524,7 +2531,7 @@ namespace Tomulo {
                     const float from = root->previous.rotation.y;
                     const float diff = std::fmod(root->transform.rotation.y - from + 540.0f, 360.0f) - 180.0f;
                     yaw = from + diff * simulation->interpolationAlpha();
-                    riddenThisFrame.push_back({entry.first, Tomulo::Chickens::mountSpecies(kind), Tomulo::World::coatOf(mount), position, yaw, mountHead});
+                    riddenThisFrame.push_back({entry.first, Tomulo::Chickens::mountSpecies(kind), Tomulo::World::coatOf(mount), position, yaw, mountHead, mountTail, mountWings, mountShiny});
                 }
                 if ((mount != 0) != (rig.ride > 0.5f)) {
                     // Getting on or off moves the body at once: no run to get there.

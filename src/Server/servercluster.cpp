@@ -248,6 +248,9 @@ namespace Tomulo {
         shown.pet = Tomulo::Chickens::tagged(chicken);
         shown.growth = static_cast<uint8_t>(std::lround(Tomulo::Breeding::growth(chicken.tag, flock.time()) * 255.0f));
         shown.head = chicken.tag.head;
+        shown.tail = chicken.tag.tail;
+        shown.wings = chicken.tag.wings;
+        shown.shiny = chicken.tag.shiny;
         shown.id = chicken.id;
         shown.species = chicken.species;
         shown.position = chicken.position;

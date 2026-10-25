@@ -415,7 +415,7 @@ namespace Tomulo {
                                    | (state.mount != 0 ? EntityState::HasMount : 0) | (state.held != 0 ? EntityState::HasHeld : 0)
                                    | (tilted ? EntityState::HasTilt : 0) | (scaled ? EntityState::HasScale : 0)
                                    | (state.jewellery != 0 ? EntityState::HasJewellery : 0)
-                                   | (state.mount != 0 && state.mountHead != 255 ? EntityState::HasMountHead : 0);
+                                   | (state.mount != 0 && (state.mountHead != 255 || state.mountTail != 255 || state.mountWings != 255 || state.mountShiny) ? EntityState::HasMountHead : 0);
             w.u8(state.flags);
             w.u8(extras);
             if ((extras & EntityState::HasArmour) != 0) w.u32(state.armour);
@@ -423,7 +423,12 @@ namespace Tomulo {
             if ((extras & EntityState::HasMount) != 0) w.u8(state.mount);
             if ((extras & EntityState::HasHeld) != 0) w.var(state.held);
             if ((extras & EntityState::HasJewellery) != 0) w.u16(state.jewellery);
-            if ((extras & EntityState::HasMountHead) != 0) w.u8(state.mountHead);
+            if ((extras & EntityState::HasMountHead) != 0) {
+                w.u8(state.mountHead);
+                w.u8(state.mountTail);
+                w.u8(state.mountWings);
+                w.u8(state.mountShiny ? 1 : 0);
+            }
             if ((state.flags & EntityState::Boat) != 0) w.u8(state.boatWood);
             auto angle = [&](float degrees) {
                 if (exact) {
@@ -449,7 +454,11 @@ namespace Tomulo {
             state.mount = (extras & EntityState::HasMount) != 0 ? r.u8() : 0;
             state.held = (extras & EntityState::HasHeld) != 0 ? static_cast<uint16_t>(r.var()) : 0;
             state.jewellery = (extras & EntityState::HasJewellery) != 0 ? r.u16() : 0;
-            state.mountHead = (extras & EntityState::HasMountHead) != 0 ? r.u8() : 255;
+            const bool hybrid = (extras & EntityState::HasMountHead) != 0;
+            state.mountHead = hybrid ? r.u8() : 255;
+            state.mountTail = hybrid ? r.u8() : 255;
+            state.mountWings = hybrid ? r.u8() : 255;
+            state.mountShiny = hybrid && r.u8() != 0;
             state.boatWood = (state.flags & EntityState::Boat) != 0 ? r.u8() : 0;
             auto angle = [&]() {
                 return exact ? r.f32() : unpackAngle(r.u16());
@@ -502,12 +511,15 @@ namespace Tomulo {
                 w.u8(chicken.species);
                 writeOffset(w, glm::vec3(chicken.position - base));
                 w.u16(packAngle(chicken.yaw));
-                const bool shaped = chicken.growth != 255 || chicken.head != 255;
-                w.u8(static_cast<uint8_t>(chicken.state | (chicken.pet ? ChickenState::Tagged : 0) | (shaped ? ChickenState::Shaped : 0)));
+                const bool shaped = chicken.growth != 255 || chicken.head != 255 || chicken.tail != 255 || chicken.wings != 255;
+                w.u8(static_cast<uint8_t>(chicken.state | (chicken.pet ? ChickenState::Tagged : 0) | (shaped ? ChickenState::Shaped : 0)
+                                          | (chicken.shiny ? ChickenState::Shiny : 0)));
                 w.u8(chicken.health);
                 if (shaped) {
                     w.u8(chicken.growth);
                     w.u8(chicken.head);
+                    w.u8(chicken.tail);
+                    w.u8(chicken.wings);
                 }
             }
             return w.data();
@@ -561,13 +573,16 @@ namespace Tomulo {
                 chicken.health = r.u8();
                 chicken.pet = (chicken.state & ChickenState::Tagged) != 0;
                 const bool shaped = (chicken.state & ChickenState::Shaped) != 0;
-                chicken.state = static_cast<uint8_t>(chicken.state & ~(ChickenState::Tagged | ChickenState::Shaped));
+                chicken.shiny = (chicken.state & ChickenState::Shiny) != 0;
+                chicken.state = static_cast<uint8_t>(chicken.state & ~(ChickenState::Tagged | ChickenState::Shaped | ChickenState::Shiny));
                 if (shaped) {
                     chicken.growth = r.u8();
                     chicken.head = r.u8();
+                    chicken.tail = r.u8();
+                    chicken.wings = r.u8();
                 }
                 const bool boss = chicken.species == Species::Krikkenkakkelkookel;
-                if (number >= ChickenIdBase || chicken.species >= Species::Count || (chicken.head != 255 && chicken.head >= Species::Count) || chicken.state > (boss ? BossState::Last : (chicken.species == Species::Crow || chicken.species == Species::Eagle) ? ChickenState::Flying : ChickenState::Dead)) return false;
+                if (number >= ChickenIdBase || chicken.species >= Species::Count || (chicken.head != 255 && chicken.head >= Species::Count) || (chicken.tail != 255 && chicken.tail >= Species::Count) || (chicken.wings != 255 && chicken.wings >= Species::Count) || chicken.state > (boss ? BossState::Last : (chicken.species == Species::Crow || chicken.species == Species::Eagle) ? ChickenState::Flying : ChickenState::Dead)) return false;
                 message.chickens.push_back(chicken);
             }
             return finish(r);

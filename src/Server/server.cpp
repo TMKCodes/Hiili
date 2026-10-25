@@ -9062,6 +9062,9 @@ namespace {
         if (player.riding) {
             state.mount = Tomulo::World::packMount(mountKind(player), Tomulo::Chickens::coatOf(player.mount.id));
             state.mountHead = player.mount.tag.head;
+            state.mountTail = player.mount.tag.tail;
+            state.mountWings = player.mount.tag.wings;
+            state.mountShiny = player.mount.tag.shiny;
         }
         if (player.boatWood >= 0) {
             state.flags |= Net::EntityState::Seated | Net::EntityState::Boat;
@@ -9394,7 +9397,7 @@ namespace {
             tellPlayer(player, "/maxout [melee|archer|mage]: every skill 99, full health, starforged sword, starforged (or stormstalker, starfall) armour, a sunstone staff, the best food and fighting potions");
             tellPlayer(player, "/autoraid [record|stop] (client): plays the nearest dungeon raid by itself, for showcase videos");
             tellPlayer(player, "/rain [seconds] makes it rain now (5 min by default), /rain off stops it");
-            tellPlayer(player, "/breed <body> [head] puts a grown hybrid of the two (or a plain one) in front of you, tagged yours: /breed cow pig, /breed brown bear elephant");
+            tellPlayer(player, "/breed [shiny] <body> [head] [tail] [wings] puts a grown hybrid of them (or a plain one) in front of you, tagged yours: /breed cow pig, /breed brown bear elephant, /breed shiny cow pig wolf, /breed pig pig pig chicken");
             return;
         }
         if (command == "breed") {

@@ -162,12 +162,14 @@ namespace Tomulo {
                 }
                 return true;
             }
-            // (One let go before keeps when it was born and whose head it has: Flock::release.)
-            const int64_t born = chicken->tag.born;
-            const uint8_t head = chicken->tag.head;
+            // (One let go before keeps when it was born, its make-up (head, tail, wings, shine): Flock::release.)
+            const Tomulo::Breeding::Tag was = chicken->tag;
             chicken->tag = tag;
-            chicken->tag.born = born;
-            chicken->tag.head = head;
+            chicken->tag.born = was.born;
+            chicken->tag.head = was.head;
+            chicken->tag.tail = was.tail;
+            chicken->tag.wings = was.wings;
+            chicken->tag.shiny = was.shiny;
             chicken->tag.home = glm::dvec2(chicken->position.x, chicken->position.z);
             // Calm from now on: whatever it was fighting or fleeing is over.
             chicken->rage = 0.0f;
@@ -300,12 +302,16 @@ namespace Tomulo {
                 }
             }
             // A young one nobody tagged that has grown up is a wild animal from now on: left behind, it goes as they do (one
-            // still resting, which nobody is near, goes at once). Only when it was born and whose head it has stay with it.
+            // still resting, which nobody is near, goes at once). Only when it was born, its make-up (head, tail, wings and
+            // shine) stay with it.
             for (Chicken& chicken : chickens) {
                 if (Tomulo::Breeding::unowned(chicken.tag) && !chicken.dead && Tomulo::Breeding::grown(chicken.tag, unixNow)) {
                     Tomulo::Breeding::Tag wild;
                     wild.born = chicken.tag.born;
                     wild.head = chicken.tag.head;
+                    wild.tail = chicken.tag.tail;
+                    wild.wings = chicken.tag.wings;
+                    wild.shiny = chicken.tag.shiny;
                     chicken.tag = wild;
                     chicken.follow = 0;
                     chicken.leader = 0;
@@ -402,14 +408,15 @@ namespace Tomulo {
             return true;
         }
 
-        float Flock::defendDamage(uint8_t body, uint8_t head) {
+        float Flock::defendDamage(uint8_t body, uint8_t head, uint8_t tail) {
             float base = 0.0f;
-            for (uint8_t kind : {body, head}) {
+            int level = 1;
+            for (uint8_t kind : {body, head, tail}) {
                 if (const Fighting* fighting = kind < Net::Species::Count ? fightingOf(kind) : nullptr) {
                     base = std::max(base, fighting->damage);
                 }
+                level = std::max(level, kind < Net::Species::Count ? Net::combatLevel(kind) : 1);
             }
-            const int level = std::max(Net::combatLevel(body), head < Net::Species::Count ? Net::combatLevel(head) : 1);
             return (base > 0.0f ? base : DefendDamage) * Tomulo::Skills::monsterDamageFactor(level);
         }
 
@@ -448,7 +455,8 @@ namespace Tomulo {
                     // (The blow is the leader's: the foe keeps after the player, a raid counts the player as one who fought.)
                     Target by = *leader;
                     by.position = chicken.position;
-                    hit(*foe, defendDamage(chicken.species, chicken.tag.head), by, false);
+                    hit(*foe, defendDamage(chicken.species, Tomulo::Breeding::headKind(chicken.species, chicken.tag), Tomulo::Breeding::tailKind(chicken.species, chicken.tag)), by,
+                        false);
                     chicken.ramCooldown = DefendPause;
                 }
                 // The foe strikes back at it as it would at a player (its own blow, on its own pause: chicken.cooldown counts it
@@ -509,10 +517,13 @@ namespace Tomulo {
                     continue;
                 }
                 released = petOf(chicken);
-                // Only when it was born and whose head it has stay with it.
+                // Only when it was born, its make-up (head, tail, wings, shine) stay with it.
                 Tomulo::Breeding::Tag wild;
                 wild.born = chicken.tag.born;
                 wild.head = chicken.tag.head;
+                wild.tail = chicken.tag.tail;
+                wild.wings = chicken.tag.wings;
+                wild.shiny = chicken.tag.shiny;
                 chicken.tag = wild;
                 chicken.leader = 0;
                 chicken.follow = 0;
@@ -546,8 +557,7 @@ namespace Tomulo {
 
         std::vector<Flock::Birth> Flock::breed(const std::function<int(const std::string&)>& levelOf, const std::function<bool(const std::string&)>& room) {
             std::vector<Birth> births;
-            // Every grown tagged one, awake (resting false) or resting, that has not bred lately (and is no hybrid: those are
-            // sterile).
+            // Every grown tagged one, awake (resting false) or resting, that has not bred lately (a hybrid too).
             struct Candidate {
                 Chicken* animal;
                 bool resting;
@@ -555,7 +565,7 @@ namespace Tomulo {
             std::vector<Candidate> all;
             // (Nor an unowned one: those go wild when grown, restPets.)
             auto ready = [&](const Chicken& chicken) {
-                return tagged(chicken) && !chicken.dead && !Tomulo::Breeding::hybrid(chicken.tag) && !Tomulo::Breeding::unowned(chicken.tag)
+                return tagged(chicken) && !chicken.dead && !Tomulo::Breeding::unowned(chicken.tag)
                        && Tomulo::Breeding::grown(chicken.tag, unixNow)
                        && static_cast<double>(unixNow - chicken.tag.bredAt) >= Tomulo::Breeding::BreedCooldownSeconds;
             };
@@ -599,7 +609,8 @@ namespace Tomulo {
                 if (Tomulo::Breeding::levelFor(a.species) <= 0) {
                     continue;
                 }
-                // Its own kind near it first; else one of another kind (a hybrid then). Never its own parent or young.
+                // One of its own make-up near it first (its own kind, or a hybrid alike); else any other (a hybrid then).
+                // Never its own parent or young.
                 size_t mate = all.size(), other = all.size();
                 const auto [ax, az] = cellOf(a);
                 for (int64_t dz = -1; dz <= 1 && mate == all.size(); dz++) {
@@ -614,7 +625,7 @@ namespace Tomulo {
                                 || glm::length(glm::dvec2(b.position.x - a.position.x, b.position.z - a.position.z)) > Tomulo::Breeding::PairDistance) {
                                 continue;
                             }
-                            if (b.species == a.species) {
+                            if (Tomulo::Breeding::sameMakeup(a.species, a.tag, b.species, b.tag)) {
                                 mate = j;
                                 break;
                             }
@@ -624,14 +635,16 @@ namespace Tomulo {
                         }
                     }
                 }
-                const bool cross = mate == all.size();
-                if (cross) {
+                if (mate == all.size()) {
                     mate = other;
                 }
                 if (mate == all.size()) {
                     continue;
                 }
-                const int needed = cross ? Tomulo::Breeding::hybridLevel(a.species, all[mate].animal->species) : Tomulo::Breeding::levelFor(a.species);
+                // (Two alike hybrids breed true, but it takes what a cross does.)
+                const Chicken& b = *all[mate].animal;
+                const bool cross = !Tomulo::Breeding::sameMakeup(a.species, a.tag, b.species, b.tag) || Tomulo::Breeding::hybrid(a.tag);
+                const int needed = cross ? Tomulo::Breeding::crossLevel(a.species, a.tag, b.species, b.tag) : Tomulo::Breeding::levelFor(a.species);
                 // (Each tries once a night, with whoever it was near.)
                 paired[i] = paired[mate] = true;
                 const bool aMother = uniform(0.0f, 1.0f) < 0.5f;
@@ -647,11 +660,32 @@ namespace Tomulo {
                 f.tag.bredAt = unixNow;
                 Chicken young;
                 young.id = newId();
-                young.species = m.species;
+                // Two plain ones of different kinds: her body, his head, tail and wings. A hybrid parent: the body, the head, the
+                // tail and the wings each of the one or the other (now and then of any kind in the two), and shiny by chance.
+                uint8_t body = m.species, head = f.species, tail = f.species, wings = f.species;
+                bool shiny = false;
+                if (Tomulo::Breeding::hybrid(m.tag) || Tomulo::Breeding::hybrid(f.tag)) {
+                    namespace B = Tomulo::Breeding;
+                    const uint8_t kinds[8] = {m.species, B::headKind(m.species, m.tag), B::tailKind(m.species, m.tag), B::wingsKind(m.species, m.tag),
+                                              f.species, B::headKind(f.species, f.tag), B::tailKind(f.species, f.tag), B::wingsKind(f.species, f.tag)};
+                    // (part 0 the body, 1 the head, 2 the tail, 3 the wings.)
+                    auto pick = [&](int part) {
+                        if (uniform(0.0f, 1.0f) < B::StrayChance) {
+                            return kinds[std::uniform_int_distribution<int>(0, 7)(random)];
+                        }
+                        return kinds[(uniform(0.0f, 1.0f) < 0.5f ? 0 : 4) + part];
+                    };
+                    body = pick(0);
+                    head = pick(1);
+                    tail = pick(2);
+                    wings = pick(3);
+                    shiny = uniform(0.0f, 1.0f) < B::shinyChance((m.tag.shiny ? 1 : 0) + (f.tag.shiny ? 1 : 0));
+                }
+                young.species = body;
                 const float yaw = glm::radians(m.yaw);
                 young.position = m.position - glm::dvec3(std::cos(yaw), 0.0, -std::sin(yaw)) * static_cast<double>(bodyRadius(m.species));
                 young.yaw = m.yaw;
-                young.health = Net::maxHealth(m.species);
+                young.health = Net::maxHealth(body);
                 young.tag.pet = newPetNumber();
                 // (Nobody's, and no name, until it is tagged.)
                 young.tag.owner.clear();
@@ -660,8 +694,7 @@ namespace Tomulo {
                 young.tag.mother = m.tag.pet;
                 young.tag.father = f.tag.pet;
                 young.tag.home = m.tag.home;
-                // A hybrid: her body, his head and tail.
-                young.tag.head = cross ? f.species : Tomulo::Breeding::NoHead;
+                Tomulo::Breeding::setMakeup(young.tag, body, head, tail, wings, shiny);
                 young.follow = mother.resting ? 0 : m.id;
                 young.rest = uniform(1.0f, 4.0f);
                 births.push_back({petOf(young), petOf(m), petOf(f)});
@@ -3356,10 +3389,13 @@ namespace Tomulo {
                 dropped.pieces[1] = 0;
                 dropped.pieces[Tomulo::Terrain::WoolLoot] = 0;
             }
-            // A hybrid (Game/breeding.hpp) gives half of what one of its father's kind would too (rounded up).
+            // A hybrid (Game/breeding.hpp) gives half of what one of its head's kind would too (rounded up; of its tail's
+            // kind when the head is its own, its wings' when both are).
             if (Tomulo::Breeding::hybrid(chicken.tag)) {
                 Chicken father = chicken;
-                father.species = chicken.tag.head;
+                const uint8_t head = Tomulo::Breeding::headKind(chicken.species, chicken.tag);
+                const uint8_t tail = Tomulo::Breeding::tailKind(chicken.species, chicken.tag);
+                father.species = head != chicken.species ? head : tail != chicken.species ? tail : Tomulo::Breeding::wingsKind(chicken.species, chicken.tag);
                 // (Grown: the young one's smaller share is taken of the whole, below.)
                 father.tag = Tomulo::Breeding::Tag();
                 father.deadTime = 1.0f;

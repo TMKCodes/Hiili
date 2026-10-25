@@ -50,8 +50,11 @@ namespace Tomulo {
                 bool passenger = false;
                 // The animal it rides and its coat (World::packMount), 0 on foot.
                 uint8_t mount = 0;
-                // A hybrid mount's head kind (Breeding::NoHead: none).
+                // A hybrid mount's head, tail and wings kinds (Breeding::NoHead: its own, the head's, its own) and its shine.
                 uint8_t mountHead = 255;
+                uint8_t mountTail = 255;
+                uint8_t mountWings = 255;
+                bool mountShiny = false;
                 // The armour it wears (Combat::packWorn).
                 uint32_t armour = 0;
                 // The shield it wears and whether it is up (Combat::packShield).
@@ -234,8 +237,11 @@ namespace Tomulo {
             bool ownPassenger() const;
             // What we ride in the newest snapshot (World::packMount), 0 on foot.
             uint8_t ownMount() const;
-            // The head kind of the hybrid we ride (Breeding::NoHead: none, or on foot).
+            // The head, tail and wings kinds of the hybrid we ride (Breeding::NoHead: none, or on foot), and its shine.
             uint8_t ownMountHead() const { return ownMountHeadState; }
+            uint8_t ownMountTail() const { return ownMountTailState; }
+            uint8_t ownMountWings() const { return ownMountWingsState; }
+            bool ownMountShiny() const { return ownMountShinyState; }
             // Gets on a living horse or unicorn (Net::SeatMessage::MountBit); sendSeat(0) gets off again.
             void sendMount(uint32_t animal);
             const Tomulo::Transform& ownServerTransform() const;
@@ -321,6 +327,9 @@ namespace Tomulo {
             bool ownPassengerState = false;
             uint8_t ownMountState = 0;
             uint8_t ownMountHeadState = 255;
+            uint8_t ownMountTailState = 255;
+            uint8_t ownMountWingsState = 255;
+            bool ownMountShinyState = false;
             Tomulo::Transform ownTransform;
             struct DelayedPacket {
                 double due = 0.0;
