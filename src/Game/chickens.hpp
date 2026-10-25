@@ -501,8 +501,8 @@ namespace Tomulo {
                 // The beasts out in the land (not the cave ones) come at camps (Flock::Camp): one at most in each square of
                 // CampCell meters, at a spot in the middle CampJitter of it, of one of the kinds whose hotspots are there, the
                 // same for a seed. A camp within CampReach of a place with players and no nearer than CampNearest to it gets
-                // its herd when none of it is about, CampRespawnSeconds after the last of the one before was killed. One with
-                // no room for its herd now is not tried again for CampRetrySeconds; one nobody came near for
+                // its herd when none of it is about, and each one of it killed again there CampRespawnSeconds after it died.
+                // One with no room for its herd now is not tried again for CampRetrySeconds; one nobody came near for
                 // CampForgetSeconds is forgotten (found again the same).
                 static constexpr float CampCell = 48.0f;
                 static constexpr float CampJitter = 0.5f;
@@ -786,17 +786,21 @@ namespace Tomulo {
                 // The rest of a beast's herd round the first one put down at x, z (spread out for a pack that fights).
                 void placeBeastHerd(const Tomulo::Beasts::Beast& beast, uint8_t species, double x, double z, float ground);
                 // A beast camp: its spot (on the ground), its kind (none: no beast's hotspot or no ground for one there), its
-                // share in [0, 1) (it is about while under density), till when it waits (killed) and is not tried (no room),
-                // when a place last looked at it, and the spawn pass one of its herd was last seen alive in.
+                // share in [0, 1) (it is about while under density), till when it is not tried (no room), when a place last
+                // looked at it, how big its herd came and how many of it are alive (counted in the spawn pass alivePass), and
+                // when each of the killed ones is due again (CampRespawnSeconds after it died; a herd is never bigger).
                 struct Camp {
                     glm::dvec3 at = glm::dvec3(0.0);
                     uint8_t species = 0;
                     bool found = false;
                     float share = 0.0f;
-                    double emptyUntil = 0.0;
                     double failedUntil = 0.0;
                     double seen = 0.0;
+                    uint8_t herd = 0;
+                    uint8_t alive = 0;
                     uint64_t alivePass = 0;
+                    std::array<double, 8> due{};
+                    uint8_t dues = 0;
                 };
                 // The key, spot and share of the camp of square cx, cz; and its kind and ground (from the seed and the
                 // terrain, the same each time).

@@ -1061,13 +1061,22 @@ namespace Tomulo {
                     if (!camp.found) {
                         findCamp(cx, cz, camp);
                     }
-                    if (camp.species == 0 || apart < CampNearest || std::fabs(camp.at.y - player.y) > 40.0 || camp.alivePass == spawnPass || clock < camp.emptyUntil
-                        || clock < camp.failedUntil) {
+                    if (camp.species == 0 || apart < CampNearest || std::fabs(camp.at.y - player.y) > 40.0 || clock < camp.failedUntil) {
+                        continue;
+                    }
+                    // A whole herd when none of it is about and none killed waits; else one of those killed, once it is due.
+                    const uint8_t alive = camp.alivePass == spawnPass ? camp.alive : 0;
+                    bool someDue = false, waits = false;
+                    for (uint8_t i = 0; i < camp.dues; i++) {
+                        someDue = someDue || clock >= camp.due[i];
+                        waits = waits || clock < camp.due[i];
+                    }
+                    if (alive == 0 ? waits : (alive >= camp.herd || !someDue)) {
                         continue;
                     }
                     // (Another server's animals have no camp: a herd of its kind of theirs about the spot is taken for its own.)
                     bool theirs = false;
-                    if (spawnOthers != nullptr) {
+                    if (alive == 0 && spawnOthers != nullptr) {
                         auto look = [&](uint32_t index) {
                             if (index >= OthersFrom) {
                                 const Chicken& other = (*spawnOthers)[index - OthersFrom];
@@ -1094,23 +1103,39 @@ namespace Tomulo {
             if (chosen == nullptr) {
                 return false;
             }
-            // On the spot, else a little round it (a tree grew there, a player built on it).
+            // A whole herd on the spot, else a little round it (a tree grew there, a player built on it); one alone anywhere
+            // in the herd's spread round it.
             const Tomulo::Beasts::Beast& beast = *Tomulo::Beasts::of(chosen->species);
+            const bool whole = chosen->alivePass != spawnPass || chosen->alive == 0;
+            const float spread = beast.temper != Tomulo::Beasts::Temper::Skittish ? FightersApartHigh + beast.radius * 3.0f : 4.0f + beast.radius * 3.0f;
             const size_t before = chickens.size();
             campSpawning = true;
             for (int attempt = 0; attempt < 6; attempt++) {
                 const float angle = uniform(0.0f, 6.2831853f);
-                const float off = attempt == 0 ? 0.0f : uniform(1.5f, 6.0f);
+                const float off = whole ? (attempt == 0 ? 0.0f : uniform(1.5f, 6.0f)) : uniform(0.0f, spread);
                 const double x = chosen->at.x + std::cos(angle) * off, z = chosen->at.z + std::sin(angle) * off;
                 float ground = 0.0f;
                 if (!beastSpot(beast, chosen->species, x, z, static_cast<float>(chosen->at.y), ground) || !placeAnimal(chosen->species, x, z, ground)) {
                     continue;
                 }
-                placeBeastHerd(beast, chosen->species, x, z, ground);
+                if (whole) {
+                    placeBeastHerd(beast, chosen->species, x, z, ground);
+                    chosen->herd = static_cast<uint8_t>(chickens.size() - before);
+                    chosen->alive = 0;
+                    chosen->dues = 0;
+                } else {
+                    // (The one due soonest.)
+                    uint8_t soonest = 0;
+                    for (uint8_t i = 1; i < chosen->dues; i++) {
+                        soonest = chosen->due[i] < chosen->due[soonest] ? i : soonest;
+                    }
+                    chosen->due[soonest] = chosen->due[--chosen->dues];
+                }
                 for (size_t i = before; i < chickens.size(); i++) {
                     chickens[i].camp = chosenKey;
                 }
                 chosen->alivePass = spawnPass;
+                chosen->alive = static_cast<uint8_t>(chosen->alive + (chickens.size() - before));
                 campSpawning = false;
                 return true;
             }
@@ -2439,7 +2464,7 @@ namespace Tomulo {
             spent.mark(1);
             // A tagged one that died is a carcass like any other from now on (its owner is told; when it was born stays, for
             // a young one's smaller share of loot).
-            // One of a camp's herd that died (by whatever) puts its camp's next herd off (the last one's death counts).
+            // One of a camp's herd that died (by whatever) comes again there CampRespawnSeconds later.
             for (Chicken& chicken : chickens) {
                 if (chicken.dead && tagged(chicken)) {
                     lostPets.push_back(petOf(chicken));
@@ -2447,16 +2472,19 @@ namespace Tomulo {
                     chicken.follow = 0;
                 }
                 if (chicken.dead && chicken.camp != NoCamp) {
-                    camps[chicken.camp].emptyUntil = clock + CampRespawnSeconds;
+                    Camp& camp = camps[chicken.camp];
+                    if (camp.dues < camp.due.size()) {
+                        camp.due[camp.dues++] = clock + CampRespawnSeconds;
+                    }
                     chicken.camp = NoCamp;
                 }
             }
-            // (Every minute, the camps nobody came near for long and that wait for nothing.)
+            // (Every minute, the camps nobody came near for long: any of their herd alive keeps them seen.)
             campForgetClock += deltaTime;
             if (campForgetClock >= 60.0f) {
                 campForgetClock = 0.0f;
                 for (auto it = camps.begin(); it != camps.end();) {
-                    it = clock - it->second.seen > CampForgetSeconds && clock >= it->second.emptyUntil ? camps.erase(it) : std::next(it);
+                    it = clock - it->second.seen > CampForgetSeconds ? camps.erase(it) : std::next(it);
                 }
             }
             // Gone: eaten by time, looted, or left behind by everyone.
@@ -2555,7 +2583,7 @@ namespace Tomulo {
             std::vector<uint32_t>& spawnedNow = spawnedThisPass;
             spawnedNow.clear();
             auto counts = [&](const Chicken& chicken) { return !chicken.dead && !tagged(chicken) && chicken.species < Net::Species::Count; };
-            // (The camps with some of their herd alive are marked so, by this pass.)
+            // (The camps' herds alive are counted in this pass; a camp not counted in it has none.)
             spawnPass++;
             for (uint32_t i = 0; i < chickens.size(); i++) {
                 if (counts(chickens[i])) {
@@ -2563,7 +2591,11 @@ namespace Tomulo {
                     spawnGrid.add(squareKey(ax, az), i);
                     if (chickens[i].camp != NoCamp) {
                         Camp& camp = camps[chickens[i].camp];
-                        camp.alivePass = spawnPass;
+                        if (camp.alivePass != spawnPass) {
+                            camp.alivePass = spawnPass;
+                            camp.alive = 0;
+                        }
+                        camp.alive++;
                         camp.seen = clock;
                     }
                 }

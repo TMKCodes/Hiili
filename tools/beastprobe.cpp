@@ -2,8 +2,8 @@
 // (Flock::beastHome), then the animals' spawning run there for a while with that player standing still: whether its
 // herd comes. No game, no network: the terrain of a world file (a copy is enough), or of a seed.
 //
-// With --respawn, the herds of its camps that came are killed after that, and the run goes on till they come again: when,
-// and how far from where the first of them came.
+// With --respawn, one of each of its camps' herds that came is killed after that, and the run goes on till a new one comes
+// there: when, and how far from where the first of the herd came.
 //
 //   hiili_beastprobe [--world PATH.terrain | --seed N] [--seconds S] [--night] [--from X Z] [--min-level N] [--only NAME] [--respawn]
 #include "Game/beasts.hpp"
@@ -87,20 +87,31 @@ int main(int argc, char** argv) {
             most = std::max(most, here);
         }
         if (respawn && !came.empty()) {
-            // Killed, all of those camps' herds; then till each comes again.
+            // One of each of those camps' herds killed (the rest left alive); then till a new one comes there.
+            std::vector<uint32_t> before;
+            std::vector<size_t> killed(came.size(), 0);
             for (const Chickens::Chicken& c : flock.all()) {
-                if (c.species == species && !c.dead && c.camp != Chickens::NoCamp) {
-                    flock.hit(*flock.find(c.id), 1.0e9f, players[0]);
+                if (c.species != species || c.dead || c.camp == Chickens::NoCamp) continue;
+                before.push_back(c.id);
+                for (size_t k = 0; k < came.size(); k++) {
+                    if (c.camp == came[k].first && killed[k] == 0) {
+                        killed[k] = 1;
+                        flock.hit(*flock.find(c.id), 1.0e9f, players[0]);
+                    }
                 }
             }
             std::vector<float> again(came.size(), -1.0f);
             std::vector<double> off(came.size(), 0.0);
+            std::vector<size_t> alive(came.size(), 0);
             for (float t = 0.0f; t < 200.0f; t += dt) {
                 flock.update(dt, players, rams);
                 rams.clear();
+                std::fill(alive.begin(), alive.end(), 0);
                 for (const Chickens::Chicken& c : flock.all()) {
                     for (size_t k = 0; k < came.size(); k++) {
-                        if (again[k] < 0.0f && !c.dead && c.camp == came[k].first) {
+                        if (c.dead || c.camp != came[k].first) continue;
+                        alive[k]++;
+                        if (again[k] < 0.0f && std::find(before.begin(), before.end(), c.id) == before.end()) {
                             again[k] = t;
                             off[k] = glm::distance(glm::dvec2(c.position.x, c.position.z), glm::dvec2(came[k].second.x, came[k].second.z));
                         }
@@ -108,7 +119,8 @@ int main(int argc, char** argv) {
                 }
             }
             for (size_t k = 0; k < came.size(); k++) {
-                std::printf("    camp at %.1f %.1f: %s %.1f s after, %.1f m from the first\n", came[k].second.x, came[k].second.z, again[k] < 0.0f ? "NOT again" : "again", again[k], off[k]);
+                std::printf("    camp at %.1f %.1f: one killed, %s %.1f s after, %.1f m from the first; %zu of it alive at the end\n", came[k].second.x, came[k].second.z,
+                            again[k] < 0.0f ? "NONE new" : "a new one", again[k], off[k], alive[k]);
             }
         }
         if (first < 0.0f) {
