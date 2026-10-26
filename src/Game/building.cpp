@@ -2291,7 +2291,7 @@ namespace Tomulo {
                     experience[name].xp[i] = values[i - first];
                 }
             } else if (keyword == "quest") {
-                // quest <bits> <player name>: which of Aino's jobs are done (Game/npc.hpp). A world from before has none.
+                // quest <bits> <player name>: the player's quest bits (getQuests). A world from before has none.
                 uint32_t bits = 0;
                 in >> bits;
                 std::string name;

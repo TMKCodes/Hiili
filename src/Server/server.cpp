@@ -3006,7 +3006,10 @@ namespace {
         player.combatStyle = request.style;
         bool killed = false;
         const float took = strikeAnimal(*chicken, meleeBlow(player, weapon), player.effectiveLevel(Skills::Attack), {player.id, self->transform.position}, false, &killed);
-        if (killed) {
+        if (killed && Tomulo::Npc::person(chicken->species)) {
+            std::cout << "[server] " << player.name << " killed " << Tomulo::Npc::name(terrain.getSeed(), chicken->species, chicken->person) << " the "
+                      << Tomulo::Chickens::speciesName(chicken->species) << std::endl;
+        } else if (killed) {
             std::cout << "[server] " << player.name << " killed a " << Tomulo::Chickens::speciesName(chicken->species) << std::endl;
         }
         grantMeleeXp(player, took * Skills::MeleeXpPerDamage);
@@ -4810,67 +4813,39 @@ namespace {
         if (player.peer == nullptr || request.action == Net::NpcRequestMessage::Close) {
             return;
         }
-        // Offer from Town::TradeOfferBase up is someone in a village. Under it is Aino, unchanged below.
-        if (request.offer >= Tomulo::Town::TradeOfferBase) {
-            Net::NpcMessage reply;
-            reply.offer = request.offer;
-            reply.quests = static_cast<uint8_t>(world.getQuests(player.name) & 0xFFu);
-            int resident = -1;
-            int slot = 0;
-            const bool opening = request.action == Net::NpcRequestMessage::Open;
-            const bool trading = request.action == Net::NpcRequestMessage::Trade && Tomulo::Town::tradeSlot(request.offer, resident, slot);
-            if (opening) {
-                if (!Tomulo::Town::tradeOpenIndex(request.offer, resident)) {
-                    reply.event = Net::NpcMessage::NeedItems;
-                    send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
-                    return;
-                }
-            } else if (!trading) {
-                reply.event = Net::NpcMessage::NeedItems;
-                send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
-                return;
-            }
-            const Tomulo::GameObject* body = scene.findById(player.id);
-            Tomulo::Terrain::TownSite plot;
-            glm::dvec3 feet;
-            const bool standing = body != nullptr
-                                  && Tomulo::Town::residentWithin(terrain.getSeed(), resident, body->transform.position.x, static_cast<float>(body->transform.position.y), body->transform.position.z,
-                                                                  unixSeconds(), terrain, Tomulo::Npc::Reach + 1.5f, 4.0f, plot, feet);
-            if (!standing) {
-                reply.event = Net::NpcMessage::TooFar;
-                send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
-                return;
-            }
-            if (opening) {
-                reply.event = Net::NpcMessage::Opened;
-                send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
-                return;
-            }
-            const Tomulo::Npc::Deal deal = Tomulo::Town::residentTrade(terrain.getSeed(), plot.cellX, plot.cellZ, resident, slot);
-            const Tomulo::Npc::Result result = Tomulo::Npc::exchange(player.inventory, deal);
-            if (result == Tomulo::Npc::Result::Ok) {
-                world.setInventory(player.name, player.inventory);
-                sendInventory(player);
-                reply.event = Net::NpcMessage::Traded;
-                std::cout << "[server] " << player.name << " trades with " << Tomulo::Town::resident(resident).name << std::endl;
-            } else if (result == Tomulo::Npc::Result::BagFull) {
-                reply.event = Net::NpcMessage::BagFull;
-            } else {
-                reply.event = Net::NpcMessage::NeedItems;
-            }
+        Net::NpcMessage reply;
+        reply.person = request.person;
+        reply.offer = request.offer;
+        // One of the people (Game/npc.hpp), here or of another server of a cluster (its deals are the seed's: the trade is
+        // made here, with this player's bag).
+        uint8_t species = 0;
+        Tomulo::Npc::Person person;
+        glm::dvec3 where(0.0);
+        bool alive = false;
+        bool afraid = false;
+        if (const Tomulo::Chickens::Chicken* local = flock.find(request.person)) {
+            species = local->species;
+            person = local->person;
+            where = local->position;
+            alive = !local->dead;
+            afraid = local->rage > 0.0f || local->panic > 0.0f;
+        } else if (const Net::ChickenEntry* remote = remoteAnimal(request.person)) {
+            species = remote->species;
+            person = remote->person;
+            where = remote->position;
+            alive = remote->state != Net::ChickenState::Dead;
+            afraid = remote->state == Net::ChickenState::Running;
+        }
+        const Tomulo::GameObject* body = scene.findById(player.id);
+        if (!Tomulo::Npc::person(species) || !alive || body == nullptr
+            || glm::distance(glm::dvec2(body->transform.position.x, body->transform.position.z), glm::dvec2(where.x, where.z)) > Tomulo::Npc::Reach + 1.5f
+            || std::fabs(body->transform.position.y - where.y) > 4.0f) {
+            reply.event = Net::NpcMessage::TooFar;
             send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
             return;
         }
-        Net::NpcMessage reply;
-        reply.offer = request.offer;
-        reply.quests = static_cast<uint8_t>(world.getQuests(player.name) & 0xFFu);
-        const Tomulo::GameObject* body = scene.findById(player.id);
-        const glm::dvec3 spot = Tomulo::Npc::feet(terrain);
-        const bool tooFar = body == nullptr
-                            || glm::distance(glm::dvec2(body->transform.position.x, body->transform.position.z), glm::dvec2(spot.x, spot.z)) > Tomulo::Npc::Reach + 1.5f
-                            || std::fabs(body->transform.position.y - spot.y) > 4.0f;
-        if (tooFar) {
-            reply.event = Net::NpcMessage::TooFar;
+        if (afraid) {
+            reply.event = Net::NpcMessage::Afraid;
             send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
             return;
         }
@@ -4879,22 +4854,16 @@ namespace {
             send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
             return;
         }
-        uint32_t bits = world.getQuests(player.name);
-        const bool job = request.action == Net::NpcRequestMessage::Quest;
-        const Tomulo::Npc::Result result = job ? Tomulo::Npc::turnIn(player.inventory, request.offer, bits) : Tomulo::Npc::tradeFor(player.inventory, request.offer);
+        const Tomulo::Npc::Deal deal = Tomulo::Npc::deal(terrain.getSeed(), species, person, request.offer);
+        const Tomulo::Npc::Result result = Tomulo::Npc::exchange(player.inventory, deal);
         if (result == Tomulo::Npc::Result::Ok) {
             world.setInventory(player.name, player.inventory);
-            if (job) {
-                world.setQuests(player.name, bits);
-            }
             sendInventory(player);
-            reply.event = job ? Net::NpcMessage::QuestDone : Net::NpcMessage::Traded;
-            reply.quests = static_cast<uint8_t>(bits & 0xFFu);
-            std::cout << "[server] " << player.name << (job ? " finishes a job for Aino" : " trades with Aino") << std::endl;
+            reply.event = Net::NpcMessage::Traded;
+            std::cout << "[server] " << player.name << " trades with " << Tomulo::Npc::name(terrain.getSeed(), species, person) << " the "
+                      << Tomulo::Chickens::speciesName(species) << std::endl;
         } else if (result == Tomulo::Npc::Result::BagFull) {
             reply.event = Net::NpcMessage::BagFull;
-        } else if (result == Tomulo::Npc::Result::Already) {
-            reply.event = Net::NpcMessage::Already;
         } else {
             reply.event = Net::NpcMessage::NeedItems;
         }
@@ -9384,6 +9353,7 @@ namespace {
             tellPlayer(player, "/tp <animal or monster> [max radius] goes to the nearest one, else to its nearest hotspot: /tp polar bear, /tp wild_turkey, /tp behemoroth 9000");
             tellPlayer(player, "/tp beasts lists the animals and monsters /tp knows");
             tellPlayer(player, "/tp volcano [max radius] goes to the crater rim of the nearest volcano (ash fields)");
+            tellPlayer(player, "/tp trader [max radius] goes to the nearest wandering trader (one walks every 3 km square of land)");
             tellPlayer(player, "/regen [radius] puts the ground around you back to generated terrain, caves too, and drains poured water");
             tellPlayer(player, "/unicorn [max radius] teleports to the nearest unicorn glade");
             tellPlayer(player, "/town [max radius] teleports to the village nearest the spawn");
@@ -9573,6 +9543,27 @@ namespace {
                 std::string wanted;
                 for (size_t i = 0; i < words; i++) {
                     wanted += squash(args[i]);
+                }
+                // A wandering trader (Game/npc.hpp): beside the nearest one, where its walk has it now (it comes when a player
+                // is near).
+                if (wanted == "trader" || wanted == "traders") {
+                    const glm::dvec3 at = body->transform.position;
+                    Tomulo::Npc::Person person;
+                    glm::dvec3 spot;
+                    if (!flock.nearestTrader(at, maxRadius, person, spot)) {
+                        tellPlayer(player, "No trader within " + std::to_string(static_cast<int>(maxRadius)) + " m");
+                        return;
+                    }
+                    const double sx = std::clamp(spot.x + 3.0, -edge, edge), sz = std::clamp(spot.z, -edge, edge);
+                    to = glm::dvec3(sx, terrain.groundHeight(sx, sz, top), sz);
+                    teleport(player, *body, to);
+                    std::ostringstream out;
+                    out << std::fixed << std::setprecision(1) << "Teleported to " << Tomulo::Npc::name(terrain.getSeed(), Net::Species::Trader, person) << " the trader (square "
+                        << person.cellX << ", " << person.cellZ << (flock.personGone(Net::Species::Trader, person) ? ", dead for now" : "") << ") at x " << to.x << ", y " << to.y
+                        << ", z " << to.z;
+                    std::cout << "[server] admin " << player.name << ": " << out.str() << std::endl;
+                    tellPlayer(player, out.str());
+                    return;
                 }
                 // Krikkenkakkelkookel (or the start of its name, "krikken"): the nearest one awake, else the lair of the nearest
                 // dungeon. It is in every dungeon, in its deepest room, and comes when a player is in that room (Flock::visitLairs).

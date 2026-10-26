@@ -717,7 +717,7 @@ namespace Tomulo {
             // Notice boards (Game/notices.hpp): the requests, and the notices of a board to everyone who has it open.
             void handleNotice(Player& player, const Net::NoticeRequestMessage& request);
             void sendNotices(uint32_t boardId);
-            // Aino, the trader by the spawn (Game/npc.hpp): open, a repeatable trade, or handing in a job.
+            // The people (Game/npc.hpp): a trader's or a villager's trades opened, or one of them made.
             void handleNpc(Player& player, const Net::NpcRequestMessage& request);
             // Opens or closes a door for a player (within reach; it does not close onto anyone) and tells everyone.
             void handleDoor(Player& player, const Net::DoorMessage& request);

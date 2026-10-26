@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+Network protocol 167: clients and servers of 0.38.0 do not talk to this one (nor the servers of a cluster). Worlds saved by 0.38.0 load as they are.
+
+### Game
+- Aino is gone from the spawn, with her trades and her three jobs.
+- Wandering traders: one walks every 3 km square of land (a square that is all water or cliff has none). Each keeps a camp somewhere in the middle of its square and goes round a few stops about it, 120 to 500 m out, along legs that keep to dry land, resting a minute or two at the camp and a little at each stop; a round takes about a quarter of an hour. The walk is worked out from the world's seed and the clock, so a trader is always where the clock says, whether anyone was near or not, and the same trader is there every time.
+- Each trader has a name, a look and a few words of their own, and E next to one opens their trades: two things they sell for coins (arrows, a copper sword, an iron pickaxe, cooked chicken, a fishing rod, a bed, torches, a wooden shield, glass, ingots, a wooden tag) and two they buy for coins (feathers, wool, leather, ore, bones, roach, meat, coal, oak, a unicorn's horn), different for every trader. Standing, a trader turns to face whoever is near.
+- Traders and villagers can be struck and killed, with any weapon, arrow or spell that strikes an animal, and show their name, level and health over their heads. A trader (level 20) fights back with a short blade until you get away; a villager (level 3) runs, and so does the rest of the village close by. A dead one lies there to be looted (a trader: 20 to 50 coins and some arrows; a villager: a few coins) and comes back where the clock has it 20 minutes later (a villager 10 minutes). Neither trades while it is fighting or running.
+- The villagers are the server's now, as the animals are (they were drawn on each client from the clock): they walk the same paths in their village, and a struck one runs off it and walks back.
+- Admins: /tp trader [max radius] goes to the nearest trader.
+
+### Tools
+- hiili_peopleprobe: how many squares of a stretch of land have a trader, then at the nearest trader and the nearest village, whether they come to a player, keep to their walks, fight back or run, die, give loot and come back after their wait.
+
 ## 0.38.0 (25.10.2026)
 
 Network protocol 166: clients and servers of 0.37.0 do not talk to this one.

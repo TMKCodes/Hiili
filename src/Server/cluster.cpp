@@ -340,6 +340,11 @@ namespace Tomulo {
                 w.f32(animal.yaw);
                 w.u8(animal.state);
                 w.u8(animal.health);
+                if (Tomulo::Npc::person(animal.species)) {
+                    w.u32(static_cast<uint32_t>(animal.person.cellX));
+                    w.u32(static_cast<uint32_t>(animal.person.cellZ));
+                    w.u8(animal.person.who);
+                }
             }
             return w.data();
         }
@@ -357,6 +362,11 @@ namespace Tomulo {
                 animal.yaw = r.f32();
                 animal.state = r.u8();
                 animal.health = r.u8();
+                if (Tomulo::Npc::person(animal.species)) {
+                    animal.person.cellX = static_cast<int32_t>(r.u32());
+                    animal.person.cellZ = static_cast<int32_t>(r.u32());
+                    animal.person.who = r.u8();
+                }
                 message.animals.push_back(animal);
             }
             return finish(r);

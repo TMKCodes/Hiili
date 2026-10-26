@@ -90,7 +90,7 @@ namespace Tomulo {
                 Net::FishMessage fish;
                 // The notices on the board we have open (board 0: it closed).
                 Net::NoticesMessage notices;
-                // Aino: a trade, a finished job, or why it was refused (Game/npc.hpp).
+                // A trader or a villager (Game/npc.hpp): its trades opened, a trade made, or why it was refused.
                 Net::NpcMessage npc;
                 // Someone used a sword skill.
                 Net::SkillMessage skill;
@@ -197,7 +197,7 @@ namespace Tomulo {
             void sendFish(uint8_t action, const glm::dvec3& point, uint8_t kind = 0);
             // Opens, closes or uses a notice board (Net::NoticeRequestMessage); answered with Notices events, or Rejected.
             void sendNotice(const Net::NoticeRequestMessage& message);
-            // Talks to Aino (Net::NpcRequestMessage); answered with an Npc event, and an Inventory event when goods move.
+            // Talks to a trader or a villager (Net::NpcRequestMessage); answered with an Npc event, and an Inventory event when goods move.
             void sendNpc(const Net::NpcRequestMessage& message);
             // Uses a sword skill (Net::SkillRequestMessage); answered with a Skill event when it was used.
             void sendSkill(const Net::SkillRequestMessage& message);

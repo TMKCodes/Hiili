@@ -521,6 +521,11 @@ namespace Tomulo {
                     w.u8(chicken.tail);
                     w.u8(chicken.wings);
                 }
+                if (Tomulo::Npc::person(chicken.species)) {
+                    w.u16(static_cast<uint16_t>(static_cast<int16_t>(std::clamp(chicken.person.cellX, -32768, 32767))));
+                    w.u16(static_cast<uint16_t>(static_cast<int16_t>(std::clamp(chicken.person.cellZ, -32768, 32767))));
+                    w.u8(chicken.person.who);
+                }
             }
             return w.data();
         }
@@ -580,6 +585,11 @@ namespace Tomulo {
                     chicken.head = r.u8();
                     chicken.tail = r.u8();
                     chicken.wings = r.u8();
+                }
+                if (Tomulo::Npc::person(chicken.species)) {
+                    chicken.person.cellX = static_cast<int16_t>(r.u16());
+                    chicken.person.cellZ = static_cast<int16_t>(r.u16());
+                    chicken.person.who = r.u8();
                 }
                 const bool boss = chicken.species == Species::Krikkenkakkelkookel;
                 if (number >= ChickenIdBase || chicken.species >= Species::Count || (chicken.head != 255 && chicken.head >= Species::Count) || (chicken.tail != 255 && chicken.tail >= Species::Count) || (chicken.wings != 255 && chicken.wings >= Species::Count) || chicken.state > (boss ? BossState::Last : (chicken.species == Species::Crow || chicken.species == Species::Eagle) ? ChickenState::Flying : ChickenState::Dead)) return false;
@@ -1748,6 +1758,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const NpcRequestMessage& message) {
             Writer w = begin(MessageType::NpcRequest);
             w.u8(message.action);
+            w.u32(message.person);
             w.u8(message.offer);
             return w.data();
         }
@@ -1755,23 +1766,24 @@ namespace Tomulo {
             Reader r(data, size);
             if (!expect(r, MessageType::NpcRequest)) return false;
             message.action = r.u8();
+            message.person = r.u32();
             message.offer = r.u8();
-            return finish(r) && message.action <= NpcRequestMessage::Quest;
+            return finish(r) && message.action <= NpcRequestMessage::Trade;
         }
         std::vector<uint8_t> encode(const NpcMessage& message) {
             Writer w = begin(MessageType::Npc);
             w.u8(message.event);
+            w.u32(message.person);
             w.u8(message.offer);
-            w.u8(message.quests);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, NpcMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Npc)) return false;
             message.event = r.u8();
+            message.person = r.u32();
             message.offer = r.u8();
-            message.quests = r.u8();
-            return finish(r) && message.event <= NpcMessage::TooFar;
+            return finish(r) && message.event <= NpcMessage::Afraid;
         }
         std::vector<uint8_t> encode(const ExperienceMessage& message) {
             Writer w = begin(MessageType::Experience);

@@ -11,6 +11,7 @@
 #include "Game/crafting.hpp"
 #include "Game/combat.hpp"
 #include "Game/notices.hpp"
+#include "Game/npc.hpp"
 #include "Game/world.hpp"
 #include "Terrain/terrain.hpp"
 #include "Game/sculpt.hpp"
@@ -44,7 +45,8 @@ namespace Tomulo {
     //                                                go, ChickenState::Shiny for a shiny hybrid), health u8 (0 to 255 of its full health), and if
     //                                                Shaped growth u8 (0 newborn to 255 grown, Breeding::growth), head u8, tail u8 and wings u8 (a
     //                                                hybrid's head's, tail's and wings' species, Breeding::Tag: NoHead for its own, the head's,
-    //                                                its own)).
+    //                                                its own), and for one of the people (Species::Trader, Villager) cellX i16, cellZ i16 and
+    //                                                who u8 (Npc::Person)).
     //                                                body = flags u8 (EntityState::Crouched ...), extras u8 (EntityState::HasArmour ...: which of these follow),
     //                                                [armour u32 (Combat::packWorn)], [shield u8 (Combat::packShield)], [mount u8 (World::packMount: the animal
     //                                                ridden and its coat)], [held var (as in Held)], [jewellery u16], [mount head u8, mount tail
@@ -174,10 +176,9 @@ namespace Tomulo {
     //   FarmPlant      client -> server  reliable    kind u16 (a seed's item kind), x mm i32, z mm i32: plant one seed from the bag on the soil
     //                                                there (Game/farming.hpp; within reach, not in someone else's parcel, the Farming level
     //                                                it takes); answered with Inventory and Experience and a Farm to everyone, or Rejected
-    //   NpcRequest     client -> server  reliable    action u8 (NpcRequestMessage::Open ...), offer u8. Offer under 16 talks to Aino, the
-    //                                                trader by the spawn (Game/npc.hpp): which trade or which job. From 16 it is someone in a
-    //                                                village (Game/town.hpp): Open is 16 + resident, Trade is 16 + resident * 3 + slot
-    //   Npc            server -> client  reliable    event u8 (NpcMessage::Opened ...), offer u8, quests u8 (bit i set: Aino's job i is done)
+    //   NpcRequest     client -> server  reliable    action u8 (NpcRequestMessage::Open ...), person u32 (the animal id of a trader or a
+    //                                                villager, Game/npc.hpp), offer u8 (which of its deals, Npc::deal)
+    //   Npc            server -> client  reliable    event u8 (NpcMessage::Opened ...), person u32, offer u8
     //   Farm           server -> client  reliable    count u16, count x (what u8, seed u8, x mm i32, z mm i32, ground mm i32, water liters u16,
     //                                                seconds u32): planted seeds (what Seed: seconds until it grows, 0 while it waits for
     //                                                water), what they grew into (Tree, its age in seconds; Herb) and seeds gone without
@@ -219,7 +220,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 166;
+        constexpr uint16_t ProtocolVersion = 167;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -817,6 +818,10 @@ namespace Tomulo {
         // The griffin, the fourth chimera, which flies.
         constexpr float GriffinHealth = 3.5f;
         constexpr float GriffinClawDamage = 0.22f;
+        // The people (Game/npc.hpp): a trader has walked the wilds and fights back with a short blade; a villager does not.
+        constexpr float TraderHealth = 2.5f;
+        constexpr float TraderStabDamage = 0.12f;
+        constexpr float VillagerHealth = 1.0f;
         namespace Species {
             constexpr uint8_t Chicken = 0;
             constexpr uint8_t Cow = 1;
@@ -867,8 +872,11 @@ namespace Tomulo {
             constexpr uint8_t Griffin = 20;
             // Then the beasts of the land (Game/beasts.hpp), from Beasts::FirstSpecies (21) on: real animals and chimeras of
             // every level, each in hotspots of its own.
-            constexpr uint8_t Count = Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count;
-            static_assert(Tomulo::Beasts::FirstSpecies == 21 && Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count < 256, "the beasts follow the griffin");
+            // Then the people (Game/npc.hpp): a wandering trader (it fights back) and a villager (it runs).
+            constexpr uint8_t Trader = Tomulo::Npc::TraderSpecies;
+            constexpr uint8_t Villager = Tomulo::Npc::VillagerSpecies;
+            constexpr uint8_t Count = Villager + 1;
+            static_assert(Tomulo::Beasts::FirstSpecies == 21 && Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count + 2 < 256, "the beasts follow the griffin, the people the beasts");
         }
         inline int combatLevel(uint8_t species);
         // An animal's health as it was tuned before Hitpoints (baseHealth), and as it is: more by its level (Skills::combatScale
@@ -895,6 +903,8 @@ namespace Tomulo {
                 case Species::Manticore: return ManticoreHealth;
                 case Species::Scylla: return ScyllaHealth;
                 case Species::Griffin: return GriffinHealth;
+                case Species::Trader: return TraderHealth;
+                case Species::Villager: return VillagerHealth;
                 default: {
                     const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species);
                     return beast != nullptr ? beast->health : ChickenHealth;
@@ -924,6 +934,8 @@ namespace Tomulo {
                 case Species::Griffin: return 50;
                 case Species::Scylla: return 55;
                 case Species::Manticore: return 65;
+                case Species::Villager: return 3;
+                case Species::Trader: return 20;
                 // The boss is far past any player (Skills::monsterDamageFactor softens its blows past 100, and boss.cpp's
                 // KrikkenStrikeShare): a fight for a group of the highest levels.
                 case Species::Krikkenkakkelkookel: return 1000;
@@ -996,6 +1008,8 @@ namespace Tomulo {
             uint8_t tail = 255;
             uint8_t wings = 255;
             bool shiny = false;
+            // One of the people (Species::Trader, Villager): who it is.
+            Tomulo::Npc::Person person;
         };
         // entities[0] is the receiver's own player, exact. The others' positions are within a centimeter, their angles
         // within 0.006 degrees, and inputAck, verticalSpeed and push are 0 (only the own player's are sent).
@@ -1222,30 +1236,27 @@ namespace Tomulo {
             };
             std::vector<Entry> entries;
         };
-        // Aino, the trader by the spawn (Game/npc.hpp), and the people of a village (Game/town.hpp). Offer under
-        // Town::TradeOfferBase is hers. From there, Open is that base plus the resident, and Trade is the base plus
-        // resident * Town::TradeSlots plus the slot.
+        // Talking to one of the people (Game/npc.hpp): a wandering trader or a villager, by its animal id.
         struct NpcRequestMessage {
             static constexpr uint8_t Open = 0;
             static constexpr uint8_t Close = 1;
             static constexpr uint8_t Trade = 2;
-            static constexpr uint8_t Quest = 3;
             uint8_t action = Open;
-            // Which trade (Trade) or which job (Quest).
+            uint32_t person = 0;
+            // Which of its deals (Trade; Npc::deal's slot).
             uint8_t offer = 0;
         };
+        // Its answer. Afraid: it is fighting or running from someone, and trades with nobody now.
         struct NpcMessage {
             static constexpr uint8_t Opened = 0;
             static constexpr uint8_t Traded = 1;
-            static constexpr uint8_t QuestDone = 2;
-            static constexpr uint8_t NeedItems = 3;
-            static constexpr uint8_t BagFull = 4;
-            static constexpr uint8_t Already = 5;
-            static constexpr uint8_t TooFar = 6;
+            static constexpr uint8_t NeedItems = 2;
+            static constexpr uint8_t BagFull = 3;
+            static constexpr uint8_t TooFar = 4;
+            static constexpr uint8_t Afraid = 5;
             uint8_t event = Opened;
+            uint32_t person = 0;
             uint8_t offer = 0;
-            // Bit i set: that job is done for this player.
-            uint8_t quests = 0;
         };
         struct ExperienceMessage {
             uint8_t skill = 0;

@@ -1383,6 +1383,8 @@ namespace Tomulo {
             static const Fighting shark{14.0f, 30.0f, 3.51f, 2.1f, 1.3f, 1.4f, 0.4f, Net::SharkBiteDamage, 4.0f, 1.0f};
             static const Fighting whale{18.0f, 35.0f, 3.15f, 3.8f, 3.0f, 5.0f, 1.2f, Net::WhaleSlapDamage, 9.0f, 4.0f};
             static const Fighting octopus{6.0f, 9.0f, 2.25f, 2.4f, 1.0f, 1.1f, 0.2f, Net::OctopusGripDamage, -6.0f, 0.0f};
+            // A trader only fights whoever struck it, with a short blade, and lets them go sooner than a cow (its walk waits).
+            static const Fighting trader{0.0f, 30.0f, 5.2f, 1.7f, 1.1f, 1.3f, 0.4f, Net::TraderStabDamage, 5.0f, 1.5f};
             switch (species) {
                 case Net::Species::Cow: return &cow;
                 case Net::Species::Wolf: return &wolf;
@@ -1394,6 +1396,7 @@ namespace Tomulo {
                 case Net::Species::Scylla: return &scylla;
                 case Net::Species::Griffin: return &griffin;
                 case Net::Species::Octopus: return &octopus;
+                case Net::Species::Trader: return &trader;
                 default: return nullptr;
             }
         }
@@ -1983,6 +1986,10 @@ namespace Tomulo {
         }
 
         void Flock::step(Chicken& chicken, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams) {
+            // One of the people on its walk (a fight or a flight is the animals' below).
+            if (Tomulo::Npc::person(chicken.species) && stepPerson(chicken, deltaTime, players)) {
+                return;
+            }
             const glm::dvec2 here(chicken.position.x, chicken.position.z);
             const bool cow = chicken.species == Net::Species::Cow;
             const bool wolf = chicken.species == Net::Species::Wolf;
@@ -2281,6 +2288,8 @@ namespace Tomulo {
             }
             solidPlayers = &players;
             clock += deltaTime;
+            // (The people walk by the wall clock: Game/people.cpp.)
+            wallSeconds = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
             const size_t ramsBefore = rams.size();
             const float wholeStep = deltaTime;
             raidSearchBudget = RaidSearchesPerUpdate;
@@ -2375,8 +2384,9 @@ namespace Tomulo {
                     stepBoss(chicken, dt, around, struck);
                 } else if (bird(chicken.species) && stepBird(chicken, dt, around, near)) {
                     // (In the air, or just taking off.)
-                } else if ((!near && chicken.rage <= 0.0f && chicken.panic <= 0.0f) || !groundAround(chicken)) {
-                    // (Asleep, far from everyone: nor kept at the water's top below. Or waiting for its ground.)
+                } else if ((!near && chicken.rage <= 0.0f && chicken.panic <= 0.0f && !Tomulo::Npc::person(chicken.species)) || !groundAround(chicken)) {
+                    // (Asleep, far from everyone: nor kept at the water's top below. Or waiting for its ground. The people keep
+                    // to their walks: one woken far behind would be seen hurrying after it.)
                     chicken.asleep = true;
                     return;
                 } else if (!burnInLava(chicken, dt) && !huntAnimals(chicken, dt, around)) {
@@ -2421,9 +2431,10 @@ namespace Tomulo {
             // The animals that move only themselves (alone: alive on the ground, not a raid's, not tagged, not a hunter of
             // animals) are stepped on several threads at once when there are many (runner: the server's); the rest after
             // them, here, in turn (a bird's flock, a hunt's prey, a raid's searches, a pet's leader are others').
+            // (The people read the traders' walks, which visitPeople adds to: stepped here.)
             auto alone = [](const Chicken& chicken) {
                 return !chicken.dead && !bird(chicken.species) && chicken.species != Net::Species::Griffin && chicken.species != Net::Species::Krikkenkakkelkookel
-                       && chicken.raid == 0 && !tagged(chicken) && !huntsAnimals(chicken.species);
+                       && chicken.raid == 0 && !tagged(chicken) && !huntsAnimals(chicken.species) && !Tomulo::Npc::person(chicken.species);
             };
             std::vector<uint32_t> together;
             if (runner) {
@@ -2478,6 +2489,12 @@ namespace Tomulo {
                     }
                     chicken.camp = NoCamp;
                 }
+                // One of the people who died comes again a while later (not before its body is gone).
+                if (chicken.dead && !chicken.mourned && Tomulo::Npc::person(chicken.species)) {
+                    chicken.mourned = true;
+                    const double wait = Tomulo::Npc::trader(chicken.species) ? traderRespawn : villagerRespawn;
+                    peopleStates[Tomulo::Npc::key(chicken.species, chicken.person)].back = clock + std::max(wait, static_cast<double>(CorpseSeconds));
+                }
             }
             // (Every minute, the camps nobody came near for long: any of their herd alive keeps them seen.)
             campForgetClock += deltaTime;
@@ -2514,6 +2531,12 @@ namespace Tomulo {
             if (lairClock >= 1.0f && !hurry) {
                 lairClock = 0.0f;
                 visitLairs(players);
+            }
+            // The people due near the players.
+            peopleClock += deltaTime;
+            if (peopleClock >= PeopleSeconds && !hurry) {
+                peopleClock = 0.0f;
+                visitPeople(players, others);
             }
             spent.mark(2);
             // New ones near players that have few around, one at a time (so they do not pop up in a bunch). Players close
@@ -2651,7 +2674,7 @@ namespace Tomulo {
                 const size_t maxBeasts = std::max<size_t>(1, static_cast<size_t>(std::lround(static_cast<float>(MaxBeastsNear) * density)));
                 const size_t reserved = std::max<size_t>(1, static_cast<size_t>(std::lround(static_cast<float>(BeastsReserved) * density)));
                 size_t beastsNear = 0;
-                for (int species = Tomulo::Beasts::FirstSpecies; species < Net::Species::Count; species++) {
+                for (int species = Tomulo::Beasts::FirstSpecies; species < Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count; species++) {
                     beastsNear += near[species];
                 }
                 // One of the kinds that are short here, picked at random. The animals of the hotspots are wanted only in
@@ -3111,7 +3134,7 @@ namespace Tomulo {
                 // The chimera eats anything that walks (not the sea, the air, the boss or its own kind).
                 case S::Manticore:
                 case S::Chimera: return other != S::Chimera && other != S::Manticore && other != S::Krikkenkakkelkookel && !bird(other) && other != S::Dolphin && other != S::Shark
-                                        && other != S::Whale && other != S::Octopus;
+                                        && other != S::Whale && other != S::Octopus && !Tomulo::Npc::person(other);
                 case S::Wolf: return other == S::Chicken || other == S::Sheep || other == S::Pig || other == S::Duck || other == S::Frog;
                 case S::Crocodile: return other == S::Chicken || other == S::Duck || other == S::Frog || other == S::Pig || other == S::Sheep || other == S::Cow;
                 case S::Shark: return other == S::Dolphin;
@@ -3457,6 +3480,17 @@ namespace Tomulo {
             } else {
                 chicken.panic = 3.0f;
                 chicken.awayFrom = glm::dvec2(by.position.x, by.position.z);
+                if (Tomulo::Npc::villager(chicken.species)) {
+                    // The rest of the village close by runs too, a little longer.
+                    chicken.panic = 5.0f;
+                    for (Chicken& other : chickens) {
+                        if (Tomulo::Npc::villager(other.species) && !other.dead && other.panic <= 0.0f
+                            && glm::distance(glm::dvec2(other.position.x, other.position.z), glm::dvec2(chicken.position.x, chicken.position.z)) < PackDistance) {
+                            other.panic = 5.0f;
+                            other.awayFrom = chicken.awayFrom;
+                        }
+                    }
+                }
                 if (Tomulo::Beasts::of(chicken.species) != nullptr) {
                     // A skittish beast's herd bolts with it.
                     for (Chicken& other : chickens) {
@@ -3475,7 +3509,8 @@ namespace Tomulo {
             // Coins by the combat level L: an animal from L / 8 to L / 4 (at least 1; under level 10 only half the time), a
             // chimera or a monster three times that. Level 1 (chickens, frogs, ...) drops none.
             const int level = Net::combatLevel(species);
-            if (level < 2) {
+            // (The people's purses are their loot's: Flock::loot.)
+            if (level < 2 || Tomulo::Npc::person(species)) {
                 return 0;
             }
             const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species);
@@ -3639,6 +3674,13 @@ namespace Tomulo {
                 dropped.pieces[Tomulo::Terrain::RawMeatLoot] = 2 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
                 dropped.pieces[Tomulo::Terrain::BoneLoot] = 1 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
                 dropped.pieces[3] = 1 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
+            } else if (Tomulo::Npc::trader(chicken.species)) {
+                // A trader's purse, and the arrows in its pack.
+                dropped.pieces[Tomulo::Terrain::CoinLoot] = 20 + static_cast<uint32_t>(uniform(0.0f, 31.0f));
+                dropped.pieces[Tomulo::Terrain::ArrowLoot] = 4 + static_cast<uint32_t>(uniform(0.0f, 7.0f));
+            } else if (Tomulo::Npc::villager(chicken.species)) {
+                // A few coins.
+                dropped.pieces[Tomulo::Terrain::CoinLoot] = 3 + static_cast<uint32_t>(uniform(0.0f, 8.0f));
             } else if (chicken.species == Net::Species::Crocodile) {
                 // Its hide makes leather.
                 dropped.pieces[Tomulo::Terrain::RawMeatLoot] = 1 + static_cast<uint32_t>(uniform(0.0f, 3.0f));

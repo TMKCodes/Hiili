@@ -3,57 +3,93 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <vector>
+
+#include <glm/glm.hpp>
 
 #include "Game/appearance.hpp"
+#include "Game/beasts.hpp"
 #include "Terrain/terrain.hpp"
 
 namespace Tomulo {
-    // The first NPC: Aino, a trader who stands a few steps east of the spawn pads. She swaps goods for items a player
-    // carries, and she pays once for a job done (bring her what she asks). The server checks every exchange with these
-    // rules and keeps which jobs each player has finished (a "quest" line in the world file). No rendering or networking.
+    // The people of the world besides the players: a wandering trader in every TraderCell square of the land, and the
+    // villagers of each village (Game/town.hpp). The server keeps them in the flock as it keeps the animals
+    // (Game/people.cpp), near the players only, so they can be struck and killed and their bodies looted. One that is
+    // neither fighting nor fleeing is where the wall clock puts it (traderAt, Town::placeResident): whenever a player
+    // comes, the same one is at the same place. A killed one comes back a while later. Each trades a few deals, the same
+    // ones every time, worked out from the seed and who it is. The server checks every exchange with these rules. No
+    // rendering or networking.
     namespace Npc {
-        // How close (meters) a player must stand to talk to her. The server allows a little more, for the walk between packets.
+        // How close (meters) a player must stand to talk to one. The server allows a little more, for the walk between packets.
         constexpr float Reach = 4.0f;
-        // Where she stands, meters from the middle of the world: east of the pads new players appear on (World::spawnPlayer).
-        constexpr float SpotX = 8.0f;
-        constexpr float SpotZ = 7.0f;
-        // Faces west, toward those pads, until a player comes near (then she turns to them).
-        constexpr float FacingYaw = 180.0f;
-        constexpr const char* Name = "Aino";
+        // Their Net::Species, after the beasts (Net::Species::Trader and Villager are these).
+        constexpr uint8_t TraderSpecies = Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count;
+        constexpr uint8_t VillagerSpecies = TraderSpecies + 1;
+        inline bool trader(uint8_t species) { return species == TraderSpecies; }
+        inline bool villager(uint8_t species) { return species == VillagerSpecies; }
+        inline bool person(uint8_t species) { return trader(species) || villager(species); }
 
-        // One exchange: this many of pay, out of the bag, for this many of reward. A trade can be made again and again.
-        // A job is the same exchange, once (the bit of its index in the player's quest bits).
+        // Who one of them is: a trader by the TraderCell square it walks (who 0), a villager by its village's plot
+        // (Terrain::townSite's cell) and which of the Town::ResidentCount it is (who).
+        struct Person {
+            int32_t cellX = 0;
+            int32_t cellZ = 0;
+            uint8_t who = 0;
+            bool operator==(const Person& other) const { return cellX == other.cellX && cellZ == other.cellZ && who == other.who; }
+            bool operator!=(const Person& other) const { return !(*this == other); }
+        };
+        // One number for one person (of either kind), for the server's maps.
+        inline uint64_t key(uint8_t species, const Person& person) {
+            return (static_cast<uint64_t>(static_cast<uint16_t>(person.cellX)) << 40) | (static_cast<uint64_t>(static_cast<uint16_t>(person.cellZ)) << 24)
+                   | (static_cast<uint64_t>(person.who) << 8) | (villager(species) ? 1u : 0u);
+        }
+
+        // One exchange: this many of pay, out of the bag, for this many of reward. It can be made again and again.
         struct Deal {
             Tomulo::Terrain::ItemKind pay = 0;
             uint32_t payCount = 0;
             Tomulo::Terrain::ItemKind reward = 0;
             uint32_t rewardCount = 0;
-            // What she says when it goes through (the HUD shows it in capitals).
+            // What is said when it goes through.
             const char* thanks = "";
         };
-        struct Quest {
-            // Short name, already in capitals (it is a line of the panel).
-            const char* title = "";
-            Deal deal;
-        };
-        constexpr size_t TradeCount = 3;
-        constexpr size_t QuestCount = 3;
-        const Deal& trade(size_t index);
-        const Quest& quest(size_t index);
         // "8 feather for 4 arrow", the same shape as a notice (Game/notices.hpp).
         std::string describe(const Deal& deal);
-
-        // Her character. The same on every client, so nobody has to be told it.
-        Tomulo::Appearance::Look look();
-        // Her feet on the ground as it is now (digging the spot lowers her; client and server read the same terrain).
-        glm::dvec3 feet(const Tomulo::Terrain::Field& terrain);
-
-        enum class Result { Ok, NeedItems, BagFull, Already };
+        enum class Result { Ok, NeedItems, BagFull };
         // Takes the payment and gives the reward, all of it or none (the bag is unchanged on failure).
         Result exchange(Tomulo::Terrain::Inventory& bag, const Deal& deal);
-        // A repeatable trade (index into trade). 
-        Result tradeFor(Tomulo::Terrain::Inventory& bag, size_t index);
-        // A job (index into quest). doneBits gains a bit when it is finished; Already when that bit was set.
-        Result turnIn(Tomulo::Terrain::Inventory& bag, size_t index, uint32_t& doneBits);
+
+        // ---- Who they are: the same on every client and the server, so nobody has to be told it. ----
+        std::string name(uint32_t seed, uint8_t species, const Person& person);
+        // What they say when a player opens their trades.
+        std::string line(uint32_t seed, uint8_t species, const Person& person);
+        Tomulo::Appearance::Look look(uint32_t seed, uint8_t species, const Person& person);
+        // A trader sells two things for coins and buys two (TraderSlots); a villager barters Town::TradeSlots.
+        constexpr int TraderSlots = 4;
+        int dealCount(uint8_t species);
+        // One of them (slot under dealCount). Empty (nothing paid) when the numbers are out of range.
+        Deal deal(uint32_t seed, uint8_t species, const Person& person, int slot);
+
+        // ---- The traders' walks. Each square keeps a camp somewhere in its middle (on dry, gentle ground of the seed's
+        // generated land) and a round of stops about it: the trader walks from stop to stop and back to its camp, rests at
+        // each, and goes round again, along legs that keep to dry land. A square with no such ground (a sea, a mountain)
+        // has no trader. ----
+        constexpr float TraderCell = 3000.0f;
+        constexpr float TraderWalkSpeed = 1.1f;
+        inline int traderCellOf(double meters) { return static_cast<int>(std::floor(meters / TraderCell)); }
+        struct Route {
+            bool found = false;
+            // The camp first, then the stops; and how long it rests at each (seconds).
+            std::vector<glm::dvec2> stops;
+            std::vector<float> rests;
+            // The seconds of one round, and where in it the wall clock's zero falls (so they do not all set out together).
+            double period = 0.0;
+            double offset = 0.0;
+        };
+        // Worked out from the seed alone (Terrain::generatedSurface: no tile made, the same on any machine). Slow-ish: a few
+        // thousand columns looked at, so the server keeps each it makes.
+        Route traderRoute(uint32_t seed, int cellX, int cellZ);
+        // Where the trader is at that time of the wall clock (x, z), the way it faces (Transform's yaw), and whether it walks.
+        void traderAt(const Route& route, double seconds, glm::dvec2& at, float& yaw, bool& walking);
     }
 }

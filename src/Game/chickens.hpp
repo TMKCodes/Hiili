@@ -16,6 +16,7 @@
 
 #include "Game/beasts.hpp"
 #include "Game/breeding.hpp"
+#include "Game/npc.hpp"
 #include "Game/world.hpp"
 #include "Terrain/terrain.hpp"
 
@@ -39,6 +40,8 @@ namespace Tomulo {
     // comes near or one of them is hit. One shot dead in the air falls to the ground, where it can be looted.
     // The first boss, Krikkenkakkelkookel, is one of them too (Game/boss.cpp): it sleeps in the lair room of a dungeon
     // (Terrain::Lair) until a player comes in, fights there, and comes back a while after it was killed.
+    // So are the people (Game/npc.hpp, Game/people.cpp): the wandering traders and the villagers, near the players only, on
+    // their walks of the wall clock; a struck trader fights back, a villager runs.
     namespace Chickens {
         // The key of a square of a grid by its column and row, either of them below zero too (shifted as unsigned: a
         // negative number shifted left is undefined, and -O3 made of it a crash).
@@ -243,6 +246,10 @@ namespace Tomulo {
             // The beast camp it came of (Flock::Camp, by the key of its square; NoCamp: none). Cleared once it is dead, when
             // the camp's wait for its next herd starts.
             int64_t camp = NoCamp;
+            // One of the people (Npc::person of its species): who it is, and whether its death was counted (its wait to come
+            // back started, Flock::peopleStates).
+            Tomulo::Npc::Person person;
+            bool mourned = false;
         };
         inline bool tagged(const Chicken& chicken) { return chicken.tag.pet != 0; }
 
@@ -261,6 +268,9 @@ namespace Tomulo {
             if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species)) {
                 return beast->radius;
             }
+            if (Tomulo::Npc::person(species)) {
+                return 0.3f;
+            }
             return species < 21 ? radii[species] : 0.22f;
         }
         inline float bodyHeight(uint8_t species) {
@@ -268,6 +278,9 @@ namespace Tomulo {
             static const float heights[] = {0.65f, 1.45f, 0.35f, 0.12f, 2.6f, 1.0f, 0.85f, 1.75f, 1.9f, 0.85f, 0.45f, 0.5f, 0.6f, 1.6f, 0.7f, 0.4f, 0.85f, 1.3f, 1.4f, 0.8f, 1.2f};
             if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species)) {
                 return beast->height;
+            }
+            if (Tomulo::Npc::person(species)) {
+                return 1.8f;
             }
             return species < 21 ? heights[species] : 0.65f;
         }
@@ -277,6 +290,9 @@ namespace Tomulo {
                                                 "dolphin", "shark", "whale", "octopus", "crow", "eagle", "chimera", "manticore", "Scylla", "griffin"};
             if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species)) {
                 return beast->name;
+            }
+            if (Tomulo::Npc::person(species)) {
+                return Tomulo::Npc::trader(species) ? "trader" : "villager";
             }
             return species < 21 ? names[species] : "animal";
         }
@@ -704,6 +720,24 @@ namespace Tomulo {
                 // maxRadius meters; found is on the ground there. (A cave beast's: the ground over the hotspot, its caves are
                 // under it.) False if there is none that near, or it is no beast. For the admins' /tp.
                 bool beastHome(uint8_t species, const glm::dvec3& from, float maxRadius, glm::dvec3& found) const;
+                // ---- The people (people.cpp, Game/npc.hpp). Each comes into the flock when a player is within PeopleReach of
+                // where the clock puts it (and goes as the animals go, farther than DespawnRadius from every player), and one
+                // that dies comes again traderRespawn (villagerRespawn) seconds after it died. The other servers' (others) are
+                // not put here too. ----
+                static constexpr float PeopleReach = 120.0f;
+                static constexpr double TraderRespawnSeconds = 1200.0;
+                static constexpr double VillagerRespawnSeconds = 600.0;
+                // Looked at this often (seconds).
+                static constexpr float PeopleSeconds = 0.5f;
+                double traderRespawn = TraderRespawnSeconds;
+                double villagerRespawn = VillagerRespawnSeconds;
+                // The walk of the trader of a square (made once, kept: Npc::traderRoute).
+                const Tomulo::Npc::Route& traderRoute(int cellX, int cellZ);
+                // The nearest trader's square within maxRadius of a point, and where its walk has it now (on the ground of the
+                // seed: the land may have been dug there). False if none.
+                bool nearestTrader(const glm::dvec3& from, float maxRadius, Tomulo::Npc::Person& person, glm::dvec3& at);
+                // Whether that one is dead (and not come back yet).
+                bool personGone(uint8_t species, const Tomulo::Npc::Person& person) const;
                 // ---- The dungeon raid (Game/boss.cpp): a dungeon a player is down in fills with packs of its beasts (the
                 // dungeon chimeras, Beasts::Land::Dungeon, stronger the deeper) in its rooms, never in the boss's, and one
                 // gatekeeper on each level. The lair stays shut (the server walls its doorways) until every gatekeeper is
@@ -742,6 +776,25 @@ namespace Tomulo {
                 };
                 std::vector<RaidCleared> takeRaidClears();
             private:
+                // The people: when each that died comes again (by Npc::key), the traders' walks by square, and the clock they
+                // walk by (the wall clock's seconds).
+                struct PersonState {
+                    double back = 0.0;
+                };
+                std::unordered_map<uint64_t, PersonState> peopleStates;
+                std::unordered_map<int64_t, Tomulo::Npc::Route> traderRoutes;
+                // (Who is about, here or on another server: made again each visit, its room kept.)
+                std::unordered_set<uint64_t> peopleAbout;
+                float peopleClock = 0.0f;
+                double wallSeconds = 0.0;
+                // Puts the people due near the players in the flock.
+                void visitPeople(const std::vector<Target>& players, const std::vector<Chicken>* others);
+                // Where the clock has one of the people now (x z, its ground found from fromY), the way it faces and whether it
+                // walks. False if it has no place (a square with no walk, a plot with no village).
+                bool personPlace(uint8_t species, const Tomulo::Npc::Person& person, float fromY, glm::dvec3& at, float& yaw, bool& walking);
+                // One of the people not fighting or running walks where the clock has it (back to it first, after a fight or a
+                // flight). True if that took its step.
+                bool stepPerson(Chicken& chicken, float deltaTime, const std::vector<Target>& players);
                 bool night = false;
                 int64_t unixNow = 0;
                 uint64_t nextPet = 1;

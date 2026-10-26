@@ -40,6 +40,8 @@ namespace Tomulo {
     // tentacles that hang and lash, a swishing tail, a jaw and a tongue, and eyes that light the dark room it lives in.
     // The birds, a crow and an eagle, fly (placeBird): their wings spread and beat, they bank into their turns, and fold
     // them when they come down.
+    // The people (Game/npc.hpp: the traders and the villagers) are followed here too (aimed at, struck, looted, labelled),
+    // but drawn by the application as the players are (people()).
     class ChickenView {
         public:
             ChickenView(Tomulo::Assets* assets, Tomulo::Scene* scene);
@@ -68,8 +70,27 @@ namespace Tomulo {
                 uint8_t tail = Tomulo::Breeding::NoHead;
                 uint8_t wings = Tomulo::Breeding::NoHead;
                 bool shiny = false;
+                // One of the people: who it is.
+                Tomulo::Npc::Person person;
             };
             std::vector<Living> living() const;
+            // The people as they are this frame, dead ones too (lying: 0 standing to 1 down), to draw.
+            struct Figure {
+                uint32_t id = 0;
+                uint8_t species = Net::Species::Trader;
+                Tomulo::Npc::Person person;
+                glm::dvec3 position = glm::dvec3(0.0);
+                float yaw = 0.0f;
+                // m/s, smoothed; running away or after someone.
+                float speed = 0.0f;
+                bool running = false;
+                float lying = 0.0f;
+            };
+            void people(std::vector<Figure>& out) const;
+            // The living one of the people nearest a point, within reach across and vertical up or down (0 if none).
+            uint32_t personNear(const glm::dvec3& from, float reach, float vertical) const;
+            // Who a living one of the people is (false if there is none by that id, or it is no person).
+            bool personOf(uint32_t id, uint8_t& species, Tomulo::Npc::Person& person, glm::dvec3& position) const;
             // The nearest dead chicken within Net::LootReach of the position, 0 if none.
             uint32_t deadNear(const glm::dvec3& position) const;
             // Where chickens that were seen alive and are dead now lay down since the last call.
@@ -167,6 +188,8 @@ namespace Tomulo {
                 int coat = 0;
                 bool black = false;
                 bool saddled = false;
+                // One of the people: who it is.
+                Tomulo::Npc::Person person;
                 // A bird: how far its wings are spread (0 folded on the ground, 1 in the air), how fast it climbs (m/s) and
                 // turns (degrees a second), both smoothed, and how much it glides rather than beats its wings.
                 float air = 0.0f;

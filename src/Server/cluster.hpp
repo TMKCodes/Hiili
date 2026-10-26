@@ -36,7 +36,7 @@
 namespace Tomulo {
     namespace Cluster {
         // Bumped when these messages change (Net::ProtocolVersion must match too).
-        constexpr uint32_t Version = 3;
+        constexpr uint32_t Version = 4;
         constexpr int MaxNodes = 64;
         // The objects each server makes: uids in its own range (Building::PlacedObjects::setUidRange).
         constexpr uint64_t UidBits = 40;

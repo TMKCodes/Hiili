@@ -415,8 +415,9 @@ namespace Tomulo {
                 // player not seen before has none of it (Skills::Experience's default: 0 xp everywhere).
                 Tomulo::Skills::Experience getExperience(const std::string& name) const;
                 void setExperience(const std::string& name, const Tomulo::Skills::Experience& experience);
-                // Which of Aino's jobs this player has finished (Game/npc.hpp): bit i set means job i. Saved as
-                // "quest <bits> <player name>". A player not seen before has none.
+                // A player's quest bits (bit i: quest i done), saved as "quest <bits> <player name>". A player not seen before
+                // has none. They were Aino's three jobs; she is gone and nothing sets them now (kept for the quests to come).
+                // A world saved with her jobs done loads with those bits.
                 uint32_t getQuests(const std::string& name) const;
                 void setQuests(const std::string& name, uint32_t bits);
                 bool isDirty() const;
@@ -425,7 +426,7 @@ namespace Tomulo {
                 // ---- The servers of a cluster (Server/servercluster.cpp) each keep the whole world and send each other what
                 // changed: one object's record (everything kept by its uid: the object, open or not, a chest's contents, a
                 // sculpture, the notices of a board) or one player's (the bag, the gear, the look, the sculptures carried,
-                // where they were, their xp, which of Aino's jobs they have done), in the lines of the world file. ----
+                // where they were, their xp, their quest bits), in the lines of the world file. ----
                 // Remembers the uids and the names whose records change (off by default), until taken.
                 void setJournal(bool on);
                 void takeJournal(std::vector<uint64_t>& uids, std::vector<std::string>& names);
@@ -549,7 +550,7 @@ namespace Tomulo {
                 std::map<std::string, glm::dvec3> positions;
                 std::map<std::string, uint64_t> spawnBeds;
                 std::map<std::string, Tomulo::Skills::Experience> experience;
-                // Aino's jobs done, by player name (bit i: job i). See getQuests.
+                // The quest bits, by player name. See getQuests.
                 std::map<std::string, uint32_t> quests;
                 std::map<uint64_t, int64_t> herbPicked;
                 std::map<uint64_t, Tomulo::Farming::Seed> farmSeedMap;

@@ -493,8 +493,14 @@ namespace Tomulo {
         };
         // The beasts' parts and looks (BeastLooks, by species from Beasts::FirstSpecies).
 #include "beastlooks.inl"
+        // The people are drawn as the players are (the application: ChickenView::people); this is their stride and where they
+        // are struck.
+        const SpeciesLook PersonLook = {nullptr, 0, 0.9f, 0.25f, 0.0f, 0.0f, 0.0f, 0.8f, 1.1f, 1.0f, 0.45f};
         const SpeciesLook& baseLookOf(uint8_t species) {
-            if (species >= Tomulo::Beasts::FirstSpecies && species < Net::Species::Count) {
+            if (Tomulo::Npc::person(species)) {
+                return PersonLook;
+            }
+            if (species >= Tomulo::Beasts::FirstSpecies && species < Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count) {
                 return BeastLooks[species - Tomulo::Beasts::FirstSpecies];
             }
             return Looks[species < Tomulo::Beasts::FirstSpecies ? species : 0];
@@ -928,6 +934,7 @@ namespace Tomulo {
                 view.tail = entry.tail;
                 view.wings = entry.wings;
                 view.shiny = entry.shiny;
+                view.person = entry.person;
                 createParts(view);
                 found = chickens.emplace(entry.id, view).first;
             }
@@ -978,6 +985,7 @@ namespace Tomulo {
             view.health = entry.health;
             view.state = entry.state;
             view.pet = entry.pet;
+            view.person = entry.person;
             view.size = Tomulo::Breeding::sizeFor(static_cast<float>(entry.growth) / 255.0f);
             view.target = entry.position;
             view.targetYaw = entry.yaw;
@@ -1026,7 +1034,8 @@ namespace Tomulo {
                 // (A wolf howls seldom, a whale sings seldom, and an eagle seldom cries.)
                 const bool wolf = view.species == Net::Species::Wolf || view.species == Net::Species::Whale || view.species == Net::Species::Eagle;
                 view.callIn = (wolf ? 25.0f : cow ? 9.0f : 4.0f) + std::fmod(view.time * 7.31f, 1.0f) * (wolf ? 40.0f : cow ? 18.0f : 11.0f);
-                if (view.state != Net::ChickenState::Dead) {
+                // (The people say nothing on their own.)
+                if (view.state != Net::ChickenState::Dead && !Tomulo::Npc::person(view.species)) {
                     calls.push_back({Call::Kind::Idle, view.species, view.position, 0.88f + 0.26f * static_cast<float>((entry.first * 31u) % 10u) / 9.0f});
                 }
             }
@@ -1111,10 +1120,45 @@ namespace Tomulo {
         for (const auto& entry : chickens) {
             if (entry.second.state != Net::ChickenState::Dead) {
                 found.push_back({entry.first, entry.second.species, entry.second.position, entry.second.health, entry.second.pet, entry.second.size, entry.second.head,
-                                 entry.second.tail, entry.second.wings, entry.second.shiny});
+                                 entry.second.tail, entry.second.wings, entry.second.shiny, entry.second.person});
             }
         }
         return found;
+    }
+
+    void ChickenView::people(std::vector<Figure>& out) const {
+        out.clear();
+        for (const auto& entry : chickens) {
+            const View& view = entry.second;
+            if (Tomulo::Npc::person(view.species)) {
+                out.push_back({entry.first, view.species, view.person, view.position, view.yaw, view.speed, view.state == Net::ChickenState::Running, view.lying});
+            }
+        }
+    }
+
+    uint32_t ChickenView::personNear(const glm::dvec3& from, float reach, float vertical) const {
+        uint32_t best = 0;
+        double bestDistance = reach;
+        for (const auto& entry : chickens) {
+            const View& view = entry.second;
+            const double across = glm::length(glm::dvec2(view.position.x - from.x, view.position.z - from.z));
+            if (Tomulo::Npc::person(view.species) && view.state != Net::ChickenState::Dead && across <= bestDistance && std::fabs(view.position.y - from.y) <= vertical) {
+                bestDistance = across;
+                best = entry.first;
+            }
+        }
+        return best;
+    }
+
+    bool ChickenView::personOf(uint32_t id, uint8_t& species, Tomulo::Npc::Person& person, glm::dvec3& position) const {
+        auto found = chickens.find(id);
+        if (found == chickens.end() || found->second.state == Net::ChickenState::Dead || !Tomulo::Npc::person(found->second.species)) {
+            return false;
+        }
+        species = found->second.species;
+        person = found->second.person;
+        position = found->second.position;
+        return true;
     }
 
     std::vector<ChickenView::Burning> ChickenView::burning(const Tomulo::Terrain::Field& terrain) const {
@@ -1163,7 +1207,7 @@ namespace Tomulo {
             const View& view = entry.second;
             const bool fights = view.species == Net::Species::Cow || view.species == Net::Species::Wolf || view.species == Net::Species::Griffin || view.species == Net::Species::Scylla || view.species == Net::Species::Chimera || view.species == Net::Species::Manticore || view.species == Net::Species::Krikkenkakkelkookel
                                 || view.species == Net::Species::Crocodile || view.species == Net::Species::Shark || view.species == Net::Species::Whale
-                                || view.species == Net::Species::Octopus
+                                || view.species == Net::Species::Octopus || view.species == Net::Species::Trader
                                 || (Tomulo::Beasts::of(view.species) != nullptr && Tomulo::Beasts::of(view.species)->temper != Tomulo::Beasts::Temper::Skittish);
             const float distance = glm::distance(view.position, position) - Tomulo::Chickens::bodyRadius(view.species);
             if (fights && view.state != Net::ChickenState::Dead && distance <= bestDistance) {

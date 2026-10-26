@@ -193,6 +193,11 @@ endif()
 add_executable(hiili_beastprobe tools/beastprobe.cpp)
 target_link_libraries(hiili_beastprobe HiiliShared)
 
+# People probe: the wandering traders and the villagers in the flock (they come, keep to their walks, fight or run, die and
+# come again). See tools/peopleprobe.cpp.
+add_executable(hiili_peopleprobe tools/peopleprobe.cpp)
+target_link_libraries(hiili_peopleprobe HiiliShared)
+
 # Cluster test: two players on two servers of a cluster checking that they play one world. See tools/clustertest.cpp.
 add_executable(hiili_clustertest tools/clustertest.cpp)
 target_link_libraries(hiili_clustertest HiiliShared)

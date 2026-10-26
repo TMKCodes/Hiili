@@ -816,7 +816,7 @@ namespace Tomulo {
                 {"Toivo", "Toivo keeps the fire. It has not gone out.", person(Tomulo::Appearance::Male, 7, 3, 8, 10, 6)},
             };
 
-            // Barter, each a little worse than making the thing. None of these is one of Aino's three trades.
+            // Barter, each a little worse than making the thing.
             const Tomulo::Npc::Deal TradePool[] = {
                 {Tomulo::Terrain::lootItem(2), 3, Tomulo::Terrain::lootItem(Tomulo::Terrain::CookedBeefLoot), 1,
                  "The beef goes on the fire. One cooked piece comes back."},
@@ -1010,58 +1010,6 @@ namespace Tomulo {
                 }
             }
             return TradePool[chosen[slot]];
-        }
-
-        bool residentWithin(uint32_t seed, int index, double x, float y, double z, double seconds, const Tomulo::Terrain::Field& terrain, float reach, float vertical, Tomulo::Terrain::TownSite& site, glm::dvec3& feet) {
-            if (reach <= 0.0f) {
-                return false;
-            }
-            const int who = ((index % ResidentCount) + ResidentCount) % ResidentCount;
-            const int cx = static_cast<int>(std::floor(x / Tomulo::Terrain::TownCellSize));
-            const int cz = static_cast<int>(std::floor(z / Tomulo::Terrain::TownCellSize));
-            bool found = false;
-            float best = reach;
-            for (int dz = -1; dz <= 1; dz++) {
-                for (int dx = -1; dx <= 1; dx++) {
-                    Tomulo::Terrain::TownSite plot;
-                    if (!Tomulo::Terrain::townSite(cx + dx, cz + dz, seed, plot)) {
-                        continue;
-                    }
-                    glm::dvec3 at;
-                    float yaw = 0.0f;
-                    bool walking = false;
-                    placeResident(plot, who, seconds, terrain, at, yaw, walking);
-                    const float across = static_cast<float>(glm::length(glm::dvec2(x - at.x, z - at.z)));
-                    if (across <= best && std::fabs(y - at.y) <= vertical) {
-                        best = across;
-                        site = plot;
-                        feet = at;
-                        found = true;
-                    }
-                }
-            }
-            return found;
-        }
-
-        bool nearestResident(uint32_t seed, double x, float y, double z, double seconds, const Tomulo::Terrain::Field& terrain, float reach, float vertical, int& index, Tomulo::Terrain::TownSite& site, glm::dvec3& feet) {
-            bool found = false;
-            float best = reach;
-            for (int who = 0; who < ResidentCount; who++) {
-                Tomulo::Terrain::TownSite plot;
-                glm::dvec3 at;
-                if (!residentWithin(seed, who, x, y, z, seconds, terrain, best, vertical, plot, at)) {
-                    continue;
-                }
-                const float across = static_cast<float>(glm::length(glm::dvec2(x - at.x, z - at.z)));
-                if (across <= best) {
-                    best = across;
-                    index = who;
-                    site = plot;
-                    feet = at;
-                    found = true;
-                }
-            }
-            return found;
         }
 
         bool nearestSite(uint32_t seed, double x, double z, float within, Tomulo::Terrain::TownSite& site) {
