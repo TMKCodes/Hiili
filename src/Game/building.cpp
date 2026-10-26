@@ -1316,6 +1316,23 @@ namespace Tomulo {
             auto found = quests.find(name);
             return found != quests.end() ? found->second : 0;
         }
+        std::string PlacedObjects::getQuestLog(const std::string& name) const {
+            auto found = questLogs.find(name);
+            return found != questLogs.end() ? found->second : std::string();
+        }
+        void PlacedObjects::setQuestLog(const std::string& name, const std::string& log) {
+            const auto found = questLogs.find(name);
+            if ((found != questLogs.end() ? found->second : std::string()) == log) {
+                return;
+            }
+            if (log.empty()) {
+                questLogs.erase(name);
+            } else {
+                questLogs[name] = log;
+            }
+            dirty = true;
+            touchPlayer(name);
+        }
         void PlacedObjects::setQuests(const std::string& name, uint32_t bits) {
             const auto found = quests.find(name);
             const uint32_t old = found != quests.end() ? found->second : 0;
@@ -2305,6 +2322,21 @@ namespace Tomulo {
                     return;
                 }
                 quests[name] = bits;
+            } else if (keyword == "questlog") {
+                // questlog <log> <player name>: the player's quests (getQuestLog). A world from before has none.
+                std::string log;
+                in >> log;
+                std::string name;
+                std::getline(in, name);
+                size_t start = name.find_first_not_of(" \t");
+                name = start == std::string::npos ? std::string() : name.substr(start);
+                if (in.fail() || name.empty() || log.empty()) {
+                    if (reading.warnings != nullptr) {
+                        reading.warnings->push_back("line " + std::to_string(reading.lineNumber) + " skipped: bad questlog line");
+                    }
+                    return;
+                }
+                questLogs[name] = log;
             } else if (reading.warnings != nullptr) {
                 reading.warnings->push_back("line " + std::to_string(reading.lineNumber) + " skipped: unknown keyword " + keyword);
             }
@@ -2339,6 +2371,34 @@ namespace Tomulo {
 #endif
             return true;
         }
+        PlacedObjects PlacedObjects::saveCopy() const {
+            PlacedObjects copy(maxObjects);
+            copy.nextUid = nextUid;
+            copy.objects = objects;
+            copy.inventories = inventories;
+            copy.geared = geared;
+            copy.looks = looks;
+            copy.shortfalls = shortfalls;
+            copy.coinDeliveries = coinDeliveries;
+            copy.sculpts = sculpts;
+            copy.carried = carried;
+            copy.chestStatues = chestStatues;
+            copy.statueNames = statueNames;
+            copy.sculptStates = sculptStates;
+            copy.chests = chests;
+            copy.notices = notices;
+            copy.positions = positions;
+            copy.spawnBeds = spawnBeds;
+            copy.experience = experience;
+            copy.quests = quests;
+            copy.questLogs = questLogs;
+            copy.herbPicked = herbPicked;
+            copy.farmSeedMap = farmSeedMap;
+            copy.farmGrownMap = farmGrownMap;
+            copy.pets = pets;
+            return copy;
+        }
+
         std::string PlacedObjects::encode() const {
             std::ostringstream file;
             {
@@ -2429,6 +2489,9 @@ namespace Tomulo {
                     if (entry.second != 0) {
                         file << "quest " << entry.second << " " << entry.first << "\n";
                     }
+                }
+                for (const auto& entry : questLogs) {
+                    file << "questlog " << entry.second << " " << entry.first << "\n";
                 }
                 for (const auto& entry : herbPicked) {
                     file << "herb-picked " << static_cast<int32_t>(static_cast<uint32_t>(entry.first >> 32)) << " "
@@ -2705,6 +2768,9 @@ namespace Tomulo {
             if (auto jobs = quests.find(name); jobs != quests.end() && jobs->second != 0) {
                 out << "quest " << jobs->second << " " << name << "\n";
             }
+            if (auto log = questLogs.find(name); log != questLogs.end()) {
+                out << "questlog " << log->second << " " << name << "\n";
+            }
             return out.str();
         }
         PlacedObjects::RecordChange PlacedObjects::applyObjectRecord(Tomulo::Scene& scene, uint64_t uid, const std::string& text) {
@@ -2779,6 +2845,7 @@ namespace Tomulo {
             spawnBeds.erase(name);
             experience.erase(name);
             quests.erase(name);
+            questLogs.erase(name);
             Reading reading;
             reading.record = true;
             std::istringstream lines(text);
@@ -2823,6 +2890,7 @@ namespace Tomulo {
             for (const auto& entry : positions) names.insert(entry.first);
             for (const auto& entry : experience) names.insert(entry.first);
             for (const auto& entry : quests) names.insert(entry.first);
+            for (const auto& entry : questLogs) names.insert(entry.first);
             for (const auto& entry : carried) names.insert(entry.first);
             return std::vector<std::string>(names.begin(), names.end());
         }

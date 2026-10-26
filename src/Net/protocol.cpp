@@ -1777,6 +1777,98 @@ namespace Tomulo {
             w.u8(message.offer);
             return w.data();
         }
+        namespace {
+            void writeQuest(Writer& w, const Tomulo::Quests::Quest& q) {
+                w.u32(q.id);
+                w.u8(static_cast<uint8_t>(q.kind));
+                w.u8(q.skill);
+                w.u32(q.xp);
+                w.f64(q.x);
+                w.f64(q.z);
+                w.f32(q.radius);
+                w.u16(q.target);
+                w.u64(q.key);
+                w.u16(q.count);
+                w.u16(q.progress);
+                w.u32(static_cast<uint32_t>(q.giver.cellX));
+                w.u32(static_cast<uint32_t>(q.giver.cellZ));
+            }
+            bool readQuest(Reader& r, Tomulo::Quests::Quest& q) {
+                q.id = r.u32();
+                const uint8_t kind = r.u8();
+                q.skill = r.u8();
+                q.xp = r.u32();
+                q.x = r.f64();
+                q.z = r.f64();
+                q.radius = r.f32();
+                q.target = r.u16();
+                q.key = r.u64();
+                q.count = r.u16();
+                q.progress = r.u16();
+                q.giver.cellX = static_cast<int32_t>(r.u32());
+                q.giver.cellZ = static_cast<int32_t>(r.u32());
+                q.kind = static_cast<Tomulo::Quests::Kind>(kind);
+                return kind < static_cast<uint8_t>(Tomulo::Quests::Kind::Count) && q.skill < Tomulo::Skills::Count && std::isfinite(q.x) && std::isfinite(q.z)
+                       && std::isfinite(q.radius) && q.count > 0;
+            }
+        }
+        std::vector<uint8_t> encode(const QuestRequestMessage& message) {
+            Writer w = begin(MessageType::QuestRequest);
+            w.u8(message.action);
+            w.u32(message.person);
+            w.u32(message.quest);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, QuestRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::QuestRequest)) return false;
+            message.action = r.u8();
+            message.person = r.u32();
+            message.quest = r.u32();
+            return finish(r) && message.action <= QuestRequestMessage::Track;
+        }
+        std::vector<uint8_t> encode(const QuestsMessage& message) {
+            Writer w = begin(MessageType::Quests);
+            w.u32(message.tracked);
+            const size_t count = std::min<size_t>(message.quests.size(), 255);
+            w.u8(static_cast<uint8_t>(count));
+            for (size_t i = 0; i < count; i++) {
+                writeQuest(w, message.quests[i]);
+            }
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, QuestsMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Quests)) return false;
+            message.tracked = r.u32();
+            const uint8_t count = r.u8();
+            message.quests.clear();
+            for (uint8_t i = 0; i < count && r.ok(); i++) {
+                Tomulo::Quests::Quest quest;
+                if (!readQuest(r, quest)) return false;
+                message.quests.push_back(quest);
+            }
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const QuestOfferMessage& message) {
+            Writer w = begin(MessageType::QuestOffer);
+            w.u32(message.person);
+            w.u8(message.has ? 1 : 0);
+            w.u8(message.skips);
+            if (message.has) {
+                writeQuest(w, message.quest);
+            }
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, QuestOfferMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::QuestOffer)) return false;
+            message.person = r.u32();
+            message.has = r.u8() != 0;
+            message.skips = r.u8();
+            if (message.has && !readQuest(r, message.quest)) return false;
+            return finish(r);
+        }
         bool decode(const uint8_t* data, size_t size, NpcMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Npc)) return false;

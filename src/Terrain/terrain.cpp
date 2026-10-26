@@ -6988,10 +6988,30 @@ namespace Tomulo {
         void Field::forgetModified(ChunkIndex chunk) {
             std::lock_guard<std::mutex> lock(modifiedMutex);
             modifiedChunks.erase(chunk);
+            staleModified.insert(chunk);
         }
         void Field::forgetAllModified() {
             std::lock_guard<std::mutex> lock(modifiedMutex);
             modifiedChunks.clear();
+            for (const auto& entry : chunks) {
+                staleModified.insert(entry.first);
+            }
+        }
+        size_t Field::warmModified(double budgetMs) {
+            std::lock_guard<std::mutex> lock(modifiedMutex);
+            const auto started = std::chrono::steady_clock::now();
+            while (!staleModified.empty()) {
+                const ChunkIndex chunk = *staleModified.begin();
+                staleModified.erase(staleModified.begin());
+                auto found = chunks.find(chunk);
+                if (found != chunks.end()) {
+                    chunkModified(chunk, *found->second);
+                }
+                if (std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count() >= budgetMs) {
+                    break;
+                }
+            }
+            return staleModified.size();
         }
         const std::vector<VoxelChange>& Field::chunkModified(ChunkIndex chunk, const Chunk& data) const {
             auto cached = modifiedChunks.find(chunk);
@@ -7280,6 +7300,8 @@ namespace Tomulo {
             return true;
         }
         Field::SaveParts Field::takeSave() {
+            const auto started = std::chrono::steady_clock::now();
+            auto since = [](std::chrono::steady_clock::time_point from) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count(); };
             SaveParts parts;
             parts.header.assign(V10Magic, sizeof(V10Magic));
             put32(parts.header, seed);
@@ -7326,11 +7348,16 @@ namespace Tomulo {
                     }
                 }
             }
+            parts.findMs = since(started);
+            const auto regionsStarted = std::chrono::steady_clock::now();
             parts.regions.reserve(keys.size());
             for (uint32_t key : keys) {
                 parts.regions.emplace_back(key, encodeRegion(static_cast<int>(key % RegionsX), static_cast<int>(key / RegionsX), felled[key]));
             }
+            parts.regionsMs = since(regionsStarted);
+            const auto lakesStarted = std::chrono::steady_clock::now();
             parts.lakes = encodeLakes();
+            parts.lakesMs = since(lakesStarted);
             return parts;
         }
         std::string Field::encodeRegion(int regionX, int regionZ, std::vector<std::pair<uint64_t, double>>& felled) const {

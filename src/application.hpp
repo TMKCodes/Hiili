@@ -1006,6 +1006,33 @@ namespace Tomulo {
             std::unordered_map<uint32_t, PersonFigure> personFigures;
             std::vector<Tomulo::ChickenView::Figure> peopleThisFrame;
             void updatePeople(double frameSeconds);
+            // The nearest wanderer to a point (the top right corner's "WANDERER 340 M W"): where we see it, else where its walk
+            // has it now (Npc::traderAt; the walks by square, made once). False if none of the squares round it has one.
+            std::unordered_map<int64_t, Tomulo::Npc::Route> wandererRoutes;
+            bool nearestWanderer(const glm::dvec3& from, glm::dvec2& found);
+            // Quests (Game/quests.hpp): ours as the server last told them and the one tracked (the map's waypoint is put on it:
+            // waypointQuest), and the quest the open trader offers (questOfferHas false while it is asked for, or it has none).
+            // O opens the list of ours (questsOpen): Up and Down choose, Enter tracks, X drops one.
+            std::vector<Tomulo::Quests::Quest> quests;
+            uint32_t trackedQuest = 0;
+            uint32_t waypointQuest = 0;
+            bool questOfferHas = false;
+            Tomulo::Quests::Quest questOffer;
+            // How many more times the open wanderer's offer may be skipped now (Quests::Skips).
+            int questOfferSkips = 0;
+            bool questsOpen = false;
+            int questSelected = 0;
+            uint32_t questPanelId = 0;
+            std::vector<uint32_t> questGlyphIds;
+            void handleQuestKeys();
+            void updateQuestPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth);
+            // The waypoint put on the tracked quest's place (or taken off it when none is tracked).
+            void trackQuestWaypoint();
+            // "1.2 KM NORTHEAST" from us to a place.
+            std::string directionTo(double x, double z);
+            // A panel of lines of text over the middle of the view (the NPC's, the quests'): made the first time, then kept.
+            void layoutTextPanel(uint32_t& panelId, std::vector<uint32_t>& glyphIds, const std::string& name, const std::vector<std::string>& lines, size_t columns, size_t rows,
+                                 const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth);
             // A village near: told once where the nearest lies, and when one is come to.
             bool townWasNear = false;
             bool townHinted = false;

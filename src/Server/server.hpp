@@ -103,6 +103,8 @@ namespace Tomulo {
             static constexpr double BuildBurst = 8.0;
             static constexpr double BuildRate = 4.0;
             // Terrain requests (dig or place) per player: see the digging tuning in terrain.hpp.
+            // Milliseconds a step may spend finding again what the latest edits changed (Field::warmModified).
+            static constexpr double TerrainWarmMs = 2.0;
             static constexpr double DigBurst = Terrain::RequestBurst;
             static constexpr double DigRate = Terrain::RequestsPerSecond;
             // Columns checked for slumping per tick.
@@ -437,6 +439,9 @@ namespace Tomulo {
                 bool admin = false;
                 // Experience in every skill (Game/skills.hpp), loaded with the rest of the player's saved state.
                 Tomulo::Skills::Experience experience;
+                // The quests taken (Game/quests.hpp; saved as the world's quest log) and the one tracked (0: none).
+                std::vector<Tomulo::Quests::Quest> quests;
+                uint32_t trackedQuest = 0;
                 // Steady clock seconds Sailing xp was last granted (it comes once a second while actually rowing).
                 double lastSailXp = -1.0e9;
                 // Riding a horse or a unicorn (Server::mountAnimal): the animal, taken out of the flock while it carries the
@@ -719,6 +724,39 @@ namespace Tomulo {
             void sendNotices(uint32_t boardId);
             // The people (Game/npc.hpp): a trader's or a villager's trades opened, or one of them made.
             void handleNpc(Player& player, const Net::NpcRequestMessage& request);
+            // ---- Quests (Server/serverquests.cpp, Game/quests.hpp): a trader offers a player one quest about one of the sights
+            // of its square (traderSights), taken or skipped; what the player does counts toward the taken ones where they
+            // are, and a done one pays its xp. ----
+            void handleQuest(Player& player, const Net::QuestRequestMessage& request);
+            // The player's quests to its client, and into the world file.
+            void sendQuests(const Player& player);
+            void saveQuests(Player& player);
+            // What a player did, there (amount of it: a kill, a tree, units of ore, ...; target: the beast or the ore), toward
+            // its quests of that kind.
+            void questDeed(Player& player, Tomulo::Quests::Kind kind, const glm::dvec3& at, uint16_t target, uint32_t amount);
+            void questKilled(uint32_t playerId, uint8_t species, const glm::dvec3& at);
+            void questCleared(Player& player, uint64_t key);
+            // The quests that are going somewhere (Visit, Dungeon), looked at once a second.
+            void updateQuests(float deltaTime);
+            // What a trader knows of its square: worked out from the seed once, kept.
+            const std::vector<Tomulo::Quests::Sight>& traderSights(int cellX, int cellZ);
+            // A new quest from that trader for that player (avoid: a kind not to give again now, Kind::Count for none). False
+            // if its square has nothing to give.
+            bool rollQuest(const Player& player, const Tomulo::Npc::Person& trader, Tomulo::Quests::Kind avoid, Tomulo::Quests::Quest& quest);
+            // The trader by that animal id near enough to the player to talk to (here or another server's).
+            bool traderInReach(const Player& player, uint32_t person, Tomulo::Npc::Person& trader);
+            void finishQuest(Player& player, size_t index);
+            std::unordered_map<uint64_t, std::vector<Tomulo::Quests::Sight>> questSights;
+            // What each trader offers each player now (by the player's name and the trader's Npc::key), and how often the player
+            // skipped its offers since when (Quests::Skips).
+            struct QuestOffer {
+                bool has = false;
+                Tomulo::Quests::Quest quest;
+                int skips = 0;
+                double skipsFrom = 0.0;
+            };
+            std::map<std::pair<std::string, uint64_t>, QuestOffer> questOffers;
+            float questClock = 0.0f;
             // Opens or closes a door for a player (within reach; it does not close onto anyone) and tells everyone.
             void handleDoor(Player& player, const Net::DoorMessage& request);
             // Sits down on (or lies down in) the piece asked for, or gets up (object 0).

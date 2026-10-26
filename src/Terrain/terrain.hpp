@@ -1363,6 +1363,10 @@ namespace Tomulo {
                     // Every region with anything in it is in regions: the folder's other region files go.
                     bool everything = false;
                     std::string lakes;
+                    // How long takeSave took on the simulation's thread (ms): finding what changed, the regions' bytes, the lakes'.
+                    double findMs = 0.0;
+                    double regionsMs = 0.0;
+                    double lakesMs = 0.0;
                 };
                 bool save(const std::string& path, std::string& error);
                 // What save writes: what changed since the last takeSave. A save on another thread takes it on the
@@ -1373,6 +1377,10 @@ namespace Tomulo {
                 void saveEverything();
                 std::string encodeLakes() const;
                 bool load(const std::string& path, std::string& error, size_t* loaded = nullptr);
+                // Finds again what changed in the chunks edited since (each against the generated ground: a chunk's worth of it),
+                // for at most about budgetMs: the next save and a join's terrain sync then find it kept. A save that found them
+                // all at once took the tick half a second after many edits. How many are left to do.
+                size_t warmModified(double budgetMs);
             private:
                 uint32_t seed = DefaultSeed;
                 struct Chunk;
@@ -1387,6 +1395,8 @@ namespace Tomulo {
                 // thread asks too.)
                 mutable std::unordered_map<ChunkIndex, std::vector<VoxelChange>> modifiedChunks;
                 mutable std::mutex modifiedMutex;
+                // The edited chunks whose diff was forgotten since (warmModified finds them again, a few a tick).
+                std::unordered_set<ChunkIndex> staleModified;
                 void forgetModified(ChunkIndex chunk);
                 void forgetAllModified();
                 // What modified() finds in one edited chunk (modifiedMutex held), kept in modifiedChunks.

@@ -250,6 +250,9 @@ namespace Tomulo {
             // back started, Flock::peopleStates).
             Tomulo::Npc::Person person;
             bool mourned = false;
+            // Talked to (Flock::holdPerson): it stands still, facing that player, for this many more seconds.
+            float hold = 0.0f;
+            uint32_t heldBy = 0;
         };
         inline bool tagged(const Chicken& chicken) { return chicken.tag.pet != 0; }
 
@@ -292,7 +295,7 @@ namespace Tomulo {
                 return beast->name;
             }
             if (Tomulo::Npc::person(species)) {
-                return Tomulo::Npc::trader(species) ? "trader" : "villager";
+                return Tomulo::Npc::name(species);
             }
             return species < 21 ? names[species] : "animal";
         }
@@ -738,6 +741,16 @@ namespace Tomulo {
                 bool nearestTrader(const glm::dvec3& from, float maxRadius, Tomulo::Npc::Person& person, glm::dvec3& at);
                 // Whether that one is dead (and not come back yet).
                 bool personGone(uint8_t species, const Tomulo::Npc::Person& person) const;
+                // A player opened one of the people's trades (or traded, or asked for a quest): it stands still facing them for
+                // HoldSeconds more (until let go, or the player is farther than HoldReach), then hurries back onto its walk.
+                // let go: the player closed its trades.
+                static constexpr float HoldSeconds = 90.0f;
+                static constexpr float HoldReach = 7.0f;
+                void holdPerson(uint32_t id, uint32_t player);
+                void letPersonGo(uint32_t id, uint32_t player);
+                // The beast camp of a CampCell square (by its column and row): where its spot is, on the ground of the seed, and
+                // its kind. False if it has none there (no beast's hotspot, water). For the quests (Server/serverquests.cpp).
+                bool campAt(int64_t cx, int64_t cz, glm::dvec3& at, uint8_t& species) const;
                 // ---- The dungeon raid (Game/boss.cpp): a dungeon a player is down in fills with packs of its beasts (the
                 // dungeon chimeras, Beasts::Land::Dungeon, stronger the deeper) in its rooms, never in the boss's, and one
                 // gatekeeper on each level. The lair stays shut (the server walls its doorways) until every gatekeeper is
@@ -859,6 +872,8 @@ namespace Tomulo {
                 // terrain, the same each time).
                 glm::dvec2 campSpot(int64_t cx, int64_t cz, float& share) const;
                 void findCamp(int64_t cx, int64_t cz, Camp& camp) const;
+                // Which kind a camp of square cx, cz at that spot with its ground there is (0: none).
+                uint8_t campKind(int64_t cx, int64_t cz, const glm::dvec2& spot, float ground) const;
                 // One camp near a place (player) with no herd about and due gets its herd. True if one came.
                 bool spawnAtCamp(const glm::dvec3& player);
                 std::unordered_map<int64_t, Camp> camps;

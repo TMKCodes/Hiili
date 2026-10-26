@@ -100,7 +100,7 @@ int main(int argc, char** argv) {
         if (!flock.nearestTrader(glm::dvec3(fromX, 0.0, fromZ), 9000.0f, person, spot)) {
             check(false, "a trader within 9 km");
         } else {
-            std::printf("  %s the trader of square %d, %d at x %.0f z %.0f\n", Npc::name(terrain->getSeed(), Net::Species::Trader, person).c_str(), person.cellX, person.cellZ,
+            std::printf("  the %s of square %d, %d at x %.0f z %.0f\n", Npc::name(Net::Species::Trader), person.cellX, person.cellZ,
                         spot.x, spot.z);
             for (int slot = 0; slot < Npc::dealCount(Net::Species::Trader); slot++) {
                 std::printf("    deal %d: %s\n", slot, Npc::describe(Npc::deal(terrain->getSeed(), Net::Species::Trader, person, slot)).c_str());
@@ -129,6 +129,35 @@ int main(int argc, char** argv) {
                 }
                 std::printf("  off its walk by %.2f m at most over 20 s\n", worst);
                 check(trader != nullptr && worst < 1.5, "it keeps to its walk of the wall clock");
+            }
+            if (trader != nullptr) {
+                // Talked to (E: its trades open), it stands still facing the player; let go, it hurries back onto its walk.
+                const uint32_t id = trader->id;
+                players[0].position = trader->position + glm::dvec3(2.0, 0.0, 0.0);
+                flock.holdPerson(id, players[0].id);
+                const glm::dvec3 stood = flock.find(id)->position;
+                run(flock, players, 8.0f);
+                const Chickens::Chicken* held = flock.find(id);
+                const double moved = held != nullptr ? glm::distance(glm::dvec2(held->position.x, held->position.z), glm::dvec2(stood.x, stood.z)) : 99.0;
+                const float facing = held != nullptr ? held->yaw : 0.0f;
+                std::printf("  talked to: moved %.2f m in 8 s, facing %.0f degrees (the player is at 0)\n", moved, facing);
+                check(moved < 0.05 && std::fabs(facing) < 2.0f, "talked to, it stops and faces the player");
+                flock.letPersonGo(id, players[0].id);
+                glm::dvec2 at;
+                float yaw = 0.0f;
+                bool walking = false;
+                double behind = 0.0;
+                for (int i = 0; i < 30; i++) {
+                    run(flock, players, 1.0f);
+                    held = flock.find(id);
+                    Npc::traderAt(flock.traderRoute(person.cellX, person.cellZ), wall(), at, yaw, walking);
+                    behind = held != nullptr ? glm::distance(glm::dvec2(held->position.x, held->position.z), at) : 99.0;
+                    players[0].position = held != nullptr ? held->position + glm::dvec3(6.0, 0.0, 0.0) : players[0].position;
+                    if (behind < 0.8) break;
+                }
+                check(behind < 0.8, "let go, it catches up with its walk");
+                // (Struck below by the same id.)
+                trader = flock.find(id);
             }
             if (trader != nullptr) {
                 // Struck, it turns on the player and strikes back. (By its id: the flock's list moves as animals come.)
@@ -163,6 +192,41 @@ int main(int argc, char** argv) {
                 }
                 check(back, "it comes again after its wait");
             }
+        }
+    }
+
+    // ---- The wanderer of the spawn: always in sight of 0, 0, and back soon after it is killed.
+    {
+        Chickens::Flock flock(*terrain);
+        std::printf("the spawn's wanderer:\n");
+        std::vector<Chickens::Target> players(1);
+        players[0].id = 1;
+        players[0].position = glm::dvec3(0.0, terrain->groundHeight(0.0, 0.0, 60.0f), 0.0);
+        const Npc::Person spawn{0, 0, Npc::SpawnWho};
+        double farthest = 0.0;
+        bool always = true;
+        for (int i = 0; i < 40; i++) {
+            run(flock, players, 1.0f);
+            const Chickens::Chicken* one = findPerson(flock, Net::Species::Trader, spawn);
+            always = always && one != nullptr;
+            if (one != nullptr) farthest = std::max(farthest, glm::length(glm::dvec2(one->position.x, one->position.z)));
+        }
+        std::printf("  at most %.1f m from 0, 0 over 40 s\n", farthest);
+        check(always && farthest < 15.0, "it is always there, near the spawn");
+        const Chickens::Chicken* one = findPerson(flock, Net::Species::Trader, spawn);
+        if (one != nullptr) {
+            const uint32_t id = one->id;
+            check(flock.hit(*flock.find(id), 100.0f, players[0]), "it can be killed");
+            if (Chickens::Chicken* body = flock.find(id)) flock.loot(*body, players[0].id);
+            bool back = false;
+            int seconds = 0;
+            for (; seconds < 120 && !back; seconds++) {
+                run(flock, players, 1.0f);
+                const Chickens::Chicken* again = findPerson(flock, Net::Species::Trader, spawn);
+                back = again != nullptr && !again->dead;
+            }
+            std::printf("  back %d s after it died\n", seconds);
+            check(back && seconds <= 95, "it comes back within about a minute and a half");
         }
     }
 

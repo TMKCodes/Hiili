@@ -69,7 +69,7 @@ namespace Tomulo {
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
                                   ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
-                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect };
+                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect, Quests, QuestOffer };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -92,6 +92,9 @@ namespace Tomulo {
                 Net::NoticesMessage notices;
                 // A trader or a villager (Game/npc.hpp): its trades opened, a trade made, or why it was refused.
                 Net::NpcMessage npc;
+                // Our quests (Game/quests.hpp), and the quest a trader offers us.
+                Net::QuestsMessage quests;
+                Net::QuestOfferMessage questOffer;
                 // Someone used a sword skill.
                 Net::SkillMessage skill;
                 // An arrow shot, stuck, striking or gone.
@@ -199,6 +202,9 @@ namespace Tomulo {
             void sendNotice(const Net::NoticeRequestMessage& message);
             // Talks to a trader or a villager (Net::NpcRequestMessage); answered with an Npc event, and an Inventory event when goods move.
             void sendNpc(const Net::NpcRequestMessage& message);
+            // Asks a trader for its quest, takes or skips it, lets a quest go or tracks one (Net::QuestRequestMessage);
+            // answered with a QuestOffer or a Quests event.
+            void sendQuest(const Net::QuestRequestMessage& message);
             // Uses a sword skill (Net::SkillRequestMessage); answered with a Skill event when it was used.
             void sendSkill(const Net::SkillRequestMessage& message);
             // Looses an arrow (Net::ShootRequestMessage); every client near gets an Arrow event when it flies.

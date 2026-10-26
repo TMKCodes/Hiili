@@ -551,6 +551,22 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Quests: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.quests)) {
+                    event.type = WorldEvent::Type::Quests;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::QuestOffer: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.questOffer)) {
+                    event.type = WorldEvent::Type::QuestOffer;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Fish: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.fish)) {
@@ -871,6 +887,9 @@ namespace Tomulo {
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendNpc(const Net::NpcRequestMessage& message) {
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendQuest(const Net::QuestRequestMessage& message) {
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendFish(uint8_t action, const glm::dvec3& point, uint8_t kind) {

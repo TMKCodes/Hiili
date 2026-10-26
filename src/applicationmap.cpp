@@ -191,6 +191,8 @@ void Application::handleMapKeys() {
                 waypointOn = true;
                 waypointX = mapCenterX + u * mapHalf;
                 waypointZ = mapCenterZ - v * mapHalf;
+                // (One's own: no longer the tracked quest's.)
+                waypointQuest = 0;
                 mapDirty = true;
                 Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
             }
@@ -198,6 +200,7 @@ void Application::handleMapKeys() {
     }
     if (cameraController->mousePressed(GLFW_MOUSE_BUTTON_RIGHT) && waypointOn) {
         waypointOn = false;
+        waypointQuest = 0;
         mapDirty = true;
         Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.2f);
     }
@@ -442,6 +445,31 @@ void Application::updateWorldMap() {
                     const bool solo = mapSoloDungeons.count(entry.first) != 0;
                     diamond(sx, sy, 0.012f, solo ? glm::vec3(0.15f, 0.75f, 0.25f) : glm::vec3(0.75f, 0.08f, 0.08f), 0.0005f);
                 }
+            }
+            // Our quests (Game/quests.hpp): a yellow square at each one's place, and round the tracked one the ring of where
+            // its deeds count (or where it must be come to).
+            for (const Tomulo::Quests::Quest& quest : quests) {
+                const bool tracked = quest.id == trackedQuest;
+                if (tracked) {
+                    const float inner = static_cast<float>(quest.radius / mapHalf);
+                    const float outer = inner + 0.005f;
+                    const float qx = static_cast<float>((quest.x - mapCenterX) / mapHalf), qy = static_cast<float>(-(quest.z - mapCenterZ) / mapHalf);
+                    const glm::vec3 ring(1.0f, 0.85f, 0.2f);
+                    constexpr int Segments = 64;
+                    for (int k = 0; k < Segments && inner > 0.01f; k++) {
+                        const float a0 = 6.2831853f * k / Segments, a1 = 6.2831853f * (k + 1) / Segments;
+                        const uint32_t a = vertex(qx + std::cos(a0) * inner, qy + std::sin(a0) * inner, 0.0005f, ring);
+                        const uint32_t b = vertex(qx + std::cos(a1) * inner, qy + std::sin(a1) * inner, 0.0005f, ring);
+                        const uint32_t c = vertex(qx + std::cos(a1) * outer, qy + std::sin(a1) * outer, 0.0005f, ring);
+                        const uint32_t d = vertex(qx + std::cos(a0) * outer, qy + std::sin(a0) * outer, 0.0005f, ring);
+                        triangle(a, b, c);
+                        triangle(a, c, d);
+                    }
+                }
+                if (!toScreen(quest.x, quest.z, sx, sy)) continue;
+                const float size = tracked ? 0.017f : 0.012f;
+                square(sx, sy, size * 1.35f, glm::vec3(0.12f, 0.08f, 0.0f), 0.0006f);
+                square(sx, sy, size, tracked ? glm::vec3(1.0f, 0.85f, 0.2f) : glm::vec3(0.85f, 0.7f, 0.25f), 0.0007f);
             }
             if (waypointOn && toScreen(waypointX, waypointZ, sx, sy)) {
                 diamond(sx, sy, 0.026f, glm::vec3(0.1f, 0.0f, 0.1f), 0.0006f);
@@ -731,7 +759,8 @@ void Application::updateWaypointHud() {
     const glm::dvec3 me = body != nullptr ? body->transform.position : camera->getPosition();
     const double dx = waypointX - me.x, dz = waypointZ - me.z;
     const double distance = std::sqrt(dx * dx + dz * dz);
-    if (waypointOn && distance < 6.0) {
+    // (A quest's waypoint stays while the quest does: its place may be to be gone round, or worked at.)
+    if (waypointOn && distance < 6.0 && waypointQuest == 0) {
         waypointOn = false;
         showMessage("Waypoint reached");
     }
@@ -763,7 +792,7 @@ void Application::updateWaypointHud() {
     if (std::fabs(turn) < 12.0) where = "AHEAD";
     else if (std::fabs(turn) > 160.0) where = "BEHIND YOU";
     else where = (turn > 0.0 ? "> RIGHT " : "< LEFT ") + std::to_string(static_cast<int>(std::lround(std::fabs(turn))));
-    const std::string text = "WAYPOINT " + distanceText(distance) + "  " + where;
+    const std::string text = (waypointQuest != 0 ? "QUEST " : "WAYPOINT ") + distanceText(distance) + "  " + where;
     const float distanceToHud = 0.15f;
     const float halfHeight = distanceToHud * std::tan(glm::radians(camera->getFov()) * 0.5f);
     const glm::vec3 right = camera->getRight();

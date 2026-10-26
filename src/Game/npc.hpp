@@ -59,8 +59,9 @@ namespace Tomulo {
         // Takes the payment and gives the reward, all of it or none (the bag is unchanged on failure).
         Result exchange(Tomulo::Terrain::Inventory& bag, const Deal& deal);
 
-        // ---- Who they are: the same on every client and the server, so nobody has to be told it. ----
-        std::string name(uint32_t seed, uint8_t species, const Person& person);
+        // ---- What they are and how they look: the same on every client and the server, so nobody has to be told it. They have
+        // no names: "wanderer" (a trader) or "villager". ----
+        const char* name(uint8_t species);
         // What they say when a player opens their trades.
         std::string line(uint32_t seed, uint8_t species, const Person& person);
         Tomulo::Appearance::Look look(uint32_t seed, uint8_t species, const Person& person);
@@ -91,5 +92,12 @@ namespace Tomulo {
         Route traderRoute(uint32_t seed, int cellX, int cellZ);
         // Where the trader is at that time of the wall clock (x, z), the way it faces (Transform's yaw), and whether it walks.
         void traderAt(const Route& route, double seconds, glm::dvec2& at, float& yaw, bool& walking);
+        // The wanderer of the spawn: one more, always in sight of the spawn (0, 0), on a short round of its own (spawnRoute)
+        // within some 12 m of it. It is square 0, 0's with who SpawnWho; it trades (deals of its own) and gives that square's
+        // quests like the rest, and a killed one is back SpawnRespawnSeconds later.
+        constexpr uint8_t SpawnWho = 1;
+        constexpr double SpawnRespawnSeconds = 60.0;
+        inline bool spawnWanderer(uint8_t species, const Person& person) { return trader(species) && person.who == SpawnWho && person.cellX == 0 && person.cellZ == 0; }
+        const Route& spawnRoute();
     }
 }

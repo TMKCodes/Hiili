@@ -734,7 +734,7 @@ namespace Tomulo {
 
             // Open ground, local meters, one rectangle per plan. A mirrored plan flips x. The rectangles stay off the
             // walls, the well, the shrine and the yew beam, and the hall's chest and crafting table stay more than 4 m
-            // away, so E still reaches a person. Order is Saimi, Onni, Helmi, Taavi, Aune, Eero, Lilja, Toivo.
+            // away, so E still reaches a person. Order is the cottages' keeper, the angler, the west cottage's, the hall's keeper, the stall's, the woodworker, the east cottages' and the fire's keeper.
             struct Yard {
                 float x0, z0, x1, z1;
             };
@@ -806,14 +806,14 @@ namespace Tomulo {
                 return static_cast<float>(h & 0xFFFFFFu) / static_cast<float>(0x1000000);
             }
             const Resident people[ResidentCount] = {
-                {"Saimi", "Saimi keeps the cottages. The street is swept every morning.", person(Tomulo::Appearance::Female, 1, 1, 4, 4, 5)},
-                {"Onni", "Onni says the lake is full of roach, if you have the patience.", person(Tomulo::Appearance::Male, 4, 2, 0, 6, 0)},
-                {"Helmi", "Helmi minds the west cottage. The bed is hers.", person(Tomulo::Appearance::Female, 2, 4, 3, 2, 4)},
-                {"Taavi", "Taavi keeps the hall. The table is for anyone.", person(Tomulo::Appearance::Male, 5, 0, 7, 1, 2)},
-                {"Aune", "Aune keeps the stall. What is on the table is for the village.", person(Tomulo::Appearance::Female, 6, 5, 0, 8, 3)},
-                {"Eero", "Eero works the wood. The plinth is there for a chisel.", person(Tomulo::Appearance::Male, 3, 0, 6, 5, 4)},
-                {"Lilja", "Lilja keeps the east cottages. Both beds are made.", person(Tomulo::Appearance::Female, 0, 1, 5, 9, 1)},
-                {"Toivo", "Toivo keeps the fire. It has not gone out.", person(Tomulo::Appearance::Male, 7, 3, 8, 10, 6)},
+                {"I keep the cottages. The street is swept every morning.", person(Tomulo::Appearance::Female, 1, 1, 4, 4, 5)},
+                {"The lake is full of roach, if you have the patience.", person(Tomulo::Appearance::Male, 4, 2, 0, 6, 0)},
+                {"I mind the west cottage. The bed is mine.", person(Tomulo::Appearance::Female, 2, 4, 3, 2, 4)},
+                {"I keep the hall. The table is for anyone.", person(Tomulo::Appearance::Male, 5, 0, 7, 1, 2)},
+                {"I keep the stall. What is on the table is for the village.", person(Tomulo::Appearance::Female, 6, 5, 0, 8, 3)},
+                {"I work the wood. The plinth is there for a chisel.", person(Tomulo::Appearance::Male, 3, 0, 6, 5, 4)},
+                {"I keep the east cottages. Both beds are made.", person(Tomulo::Appearance::Female, 0, 1, 5, 9, 1)},
+                {"I keep the fire. It has not gone out.", person(Tomulo::Appearance::Male, 7, 3, 8, 10, 6)},
             };
 
             // Barter, each a little worse than making the thing.

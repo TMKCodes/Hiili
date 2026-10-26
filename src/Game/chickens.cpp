@@ -997,7 +997,6 @@ namespace Tomulo {
         }
 
         void Flock::findCamp(int64_t cx, int64_t cz, Camp& camp) const {
-            const uint32_t seed = terrain.getSeed();
             const glm::dvec2 spot = campSpot(cx, cz, camp.share);
             camp.at = glm::dvec3(spot.x, 0.0, spot.y);
             camp.species = 0;
@@ -1012,6 +1011,12 @@ namespace Tomulo {
                 return;
             }
             camp.at.y = ground;
+            camp.species = campKind(cx, cz, spot, ground);
+        }
+
+        uint8_t Flock::campKind(int64_t cx, int64_t cz, const glm::dvec2& spot, float ground) const {
+            const uint32_t seed = terrain.getSeed();
+            uint8_t chosen = 0;
             // Of the kinds whose hotspots and land these are (each as likely as deep in its hotspot it is here), one by the seed.
             const uint8_t biome = Tomulo::Terrain::biomeWeights(static_cast<int32_t>(spot.x * 1000.0), static_cast<int32_t>(spot.y * 1000.0), seed).main;
             float strengths[Tomulo::Beasts::Count] = {};
@@ -1031,13 +1036,32 @@ namespace Tomulo {
             float pick = cellValue(static_cast<int32_t>(cx), static_cast<int32_t>(cz), seed, 7004u) * total;
             for (int i = 0; i < Tomulo::Beasts::Count && total > 0.0f; i++) {
                 if (strengths[i] > 0.0f) {
-                    camp.species = static_cast<uint8_t>(Tomulo::Beasts::FirstSpecies + i);
+                    chosen = static_cast<uint8_t>(Tomulo::Beasts::FirstSpecies + i);
                     pick -= strengths[i];
                     if (pick < 0.0f) {
                         break;
                     }
                 }
             }
+            return chosen;
+        }
+
+        bool Flock::campAt(int64_t cx, int64_t cz, glm::dvec3& at, uint8_t& species) const {
+            float share = 0.0f;
+            const glm::dvec2 spot = campSpot(cx, cz, share);
+            if (std::fabs(spot.x) > -Tomulo::Terrain::OriginX - 10.0f || std::fabs(spot.y) > -Tomulo::Terrain::OriginZ - 10.0f) {
+                return false;
+            }
+            // (The generated ground: none of it made for this, the quests look at many camps at once.)
+            const float ground = static_cast<float>(Tomulo::Terrain::generatedSurface(static_cast<int32_t>(std::lround(spot.x * 1000.0)), static_cast<int32_t>(std::lround(spot.y * 1000.0)),
+                                                                                    terrain.getSeed()))
+                                 / 1000.0f;
+            if (ground < terrain.lakeLevel() + 0.3f) {
+                return false;
+            }
+            species = campKind(cx, cz, spot, ground);
+            at = glm::dvec3(spot.x, ground, spot.y);
+            return species != 0;
         }
 
         bool Flock::spawnAtCamp(const glm::dvec3& player) {
@@ -2492,7 +2516,9 @@ namespace Tomulo {
                 // One of the people who died comes again a while later (not before its body is gone).
                 if (chicken.dead && !chicken.mourned && Tomulo::Npc::person(chicken.species)) {
                     chicken.mourned = true;
-                    const double wait = Tomulo::Npc::trader(chicken.species) ? traderRespawn : villagerRespawn;
+                    const double wait = Tomulo::Npc::spawnWanderer(chicken.species, chicken.person) ? std::min(traderRespawn, Tomulo::Npc::SpawnRespawnSeconds)
+                                        : Tomulo::Npc::trader(chicken.species)                  ? traderRespawn
+                                                                                                : villagerRespawn;
                     peopleStates[Tomulo::Npc::key(chicken.species, chicken.person)].back = clock + std::max(wait, static_cast<double>(CorpseSeconds));
                 }
             }

@@ -44,8 +44,8 @@ namespace Tomulo {
         void localToWorld(float yawDegrees, float lx, float lz, float& x, float& z);
 
         constexpr int ResidentCount = 8;
+        // (They have no names: each is "villager", Game/npc.hpp.)
         struct Resident {
-            const char* name = "";
             // What they say. The HUD shows it in capitals.
             const char* line = "";
             Tomulo::Appearance::Look look;

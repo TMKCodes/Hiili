@@ -592,7 +592,7 @@ namespace Tomulo {
     static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>abcdefghijklmnopqrstuvwxyz;\"#$%&+<=@[\\]^`{|}~" "\xC5\xC4\xD6\xE5\xE4\xF6";
     static const size_t HudMessageGlyphs = 64;
     static const size_t HudBagGlyphs = 64;
-    static const size_t HudCoordGlyphs = 48;
+    static const size_t HudCoordGlyphs = 56;
     static const size_t HudBossGlyphs = 64;
     static const size_t HudHtnGlyphs = 32;
     static const size_t HudFpsGlyphs = 16;
@@ -1290,6 +1290,9 @@ namespace Tomulo {
             if (npcOpen && !chatOpen && !menuOpen) {
                 handleNpcKeys();
             }
+            if (questsOpen && !chatOpen && !menuOpen && !npcOpen) {
+                handleQuestKeys();
+            }
             if (noticeOpen && !chatOpen && !menuOpen) {
                 handleNoticeKeys();
             }
@@ -1308,7 +1311,7 @@ namespace Tomulo {
             }
             if (!chatOpen && !menuOpen) {
                 handleHotbarKeys();
-                if (!npcOpen) {
+                if (!npcOpen && !questsOpen) {
                     useSkills();
                 }
             }
@@ -1775,12 +1778,26 @@ namespace Tomulo {
                         noticeSelected = std::clamp(noticeSelected, 0, std::max(0, static_cast<int>(boardNotices.size()) - 1));
                     }
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::Quests: {
+                    quests = event.quests.quests;
+                    trackedQuest = event.quests.tracked;
+                    questSelected = std::clamp(questSelected, 0, std::max(0, static_cast<int>(quests.size()) - 1));
+                    trackQuestWaypoint();
+                    break;
+                }
+                case Tomulo::NetClient::WorldEvent::Type::QuestOffer:
+                    if (npcOpen && event.questOffer.person == npcPerson) {
+                        questOfferHas = event.questOffer.has;
+                        questOffer = event.questOffer.quest;
+                        questOfferSkips = event.questOffer.skips;
+                    }
+                    break;
                 case Tomulo::NetClient::WorldEvent::Type::Npc: {
                     // (An answer about someone whose trades are not open any more says nothing.)
                     if (event.npc.person != npcPerson) {
                         break;
                     }
-                    const std::string person = Tomulo::Npc::name(terrain.getSeed(), npcSpecies, npcWho);
+                    const std::string person = std::string("the ") + Tomulo::Npc::name(npcSpecies);
                     std::string text;
                     bool well = false;
                     switch (event.npc.event) {
@@ -1798,7 +1815,8 @@ namespace Tomulo {
                             break;
                         case Net::NpcMessage::TooFar:
                         case Net::NpcMessage::Afraid:
-                            text = event.npc.event == Net::NpcMessage::TooFar ? person + " is too far away" : person + " won't trade with you now";
+                            text = event.npc.event == Net::NpcMessage::TooFar ? "The " + std::string(Tomulo::Npc::name(npcSpecies)) + " is too far away"
+                                                                              : "The " + std::string(Tomulo::Npc::name(npcSpecies)) + " won't trade with you now";
                             npcOpen = false;
                             npcPerson = 0;
                             break;
@@ -2027,8 +2045,8 @@ namespace Tomulo {
             // A tagged one (Game/breeding.hpp) by its name: "Bessie (cow)  Lv 2", "Calf of Bessie (young cow)".
             // (A young one nobody tagged yet has no name: it shows as its kind, as a wild one.)
             if (Tomulo::Npc::person(animal.species)) {
-                name = Tomulo::Npc::name(terrain.getSeed(), animal.species, animal.person) + (Tomulo::Npc::trader(animal.species) ? " the trader" : "") + "  Lv "
-                       + std::to_string(Net::combatLevel(animal.species));
+                name = std::string(Tomulo::Npc::name(animal.species)) + "  Lv " + std::to_string(Net::combatLevel(animal.species));
+                name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
             }
             if (const Net::PetTagMessage* pet = animal.pet && net != nullptr ? net->petName(animal.id) : nullptr; pet != nullptr && !pet->name.empty()) {
                 name = pet->name + " (" + (animal.size < 1.0f ? "young " : "") + Tomulo::Breeding::kindName(animal.species, animal.head, animal.tail, animal.wings, animal.shiny) + ")  Lv "
@@ -3552,6 +3570,25 @@ namespace Tomulo {
             }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
+        // O opens and closes the list of our quests (Game/quests.hpp).
+        if (cameraController->keyPressed(GLFW_KEY_O) && !tradeOpen) {
+            if (npcOpen) {
+                closeNpc();
+            }
+            questsOpen = !questsOpen;
+            if (questsOpen) {
+                inventoryOpen = false;
+                craftOpen = false;
+                skillsOpen = false;
+                spellbookOpen = false;
+                // (The tracked one chosen first.)
+                questSelected = 0;
+                for (size_t i = 0; i < quests.size(); i++) {
+                    if (quests[i].id == trackedQuest) questSelected = static_cast<int>(i);
+                }
+            }
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+        }
         // E works on the nearest chest, crafting table or door under the crosshair (an open door's leaf too); aiming at none of
         // them, the nearest chest or the crafting table within reach, or a trader or a villager next to us. E again closes
         // the window.
@@ -3813,7 +3850,7 @@ namespace Tomulo {
     }
 
     void Application::updateInteraction() {
-        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping || npcOpen || spellbookOpen || skillsOpen || mapOpen) {
+        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping || npcOpen || questsOpen || spellbookOpen || skillsOpen || mapOpen) {
             // The mouse works the inventory (updateInventory), or the spell book (updateSpellbook).
             if (bowDrawStart >= 0.0) {
                 bowDrawStart = -1.0;
@@ -8764,6 +8801,8 @@ namespace Tomulo {
             skillGuide = -1;
         } else if (skillsOpen) {
             skillsOpen = false;
+        } else if (questsOpen) {
+            questsOpen = false;
         } else if (spellbookOpen) {
             spellbookOpen = false;
         } else {
@@ -9731,6 +9770,7 @@ namespace Tomulo {
             }
             updateNoticeBoard(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
             updateNpcPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
+            updateQuestPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
             updateSkillsPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth, halfHeight);
             updateSpellbook(front * distance + up * (halfHeight * 0.33f), right, up, front, glyphWidth, halfHeight);
         }
@@ -9747,13 +9787,13 @@ namespace Tomulo {
             }
             std::ostringstream text;
             text << "X " << std::lround(std::floor(position.x)) << "  Y " << std::lround(std::floor(position.y)) << "  Z " << std::lround(std::floor(position.z));
-            // The way to the nearest dungeon entrance (X is east, Z south).
-            double entranceX = 0.0, entranceZ = 0.0;
-            if (terrain.nearestDungeon(position.x, position.z, entranceX, entranceZ)) {
-                const double east = entranceX - position.x, south = entranceZ - position.z;
+            // The way to the nearest wanderer (X is east, Z south): they know where the dungeons and the rest are.
+            glm::dvec2 wanderer(0.0);
+            if (nearestWanderer(position, wanderer)) {
+                const double east = wanderer.x - position.x, south = wanderer.y - position.z;
                 static const char* const names[8] = {"E", "SE", "S", "SW", "W", "NW", "N", "NE"};
                 int sector = static_cast<int>(std::lround(std::atan2(south, east) / (3.14159265 / 4.0))) & 7;
-                text << "  DUNGEON " << std::lround(std::sqrt(east * east + south * south)) << " M " << names[sector];
+                text << "  WANDERER " << std::lround(std::sqrt(east * east + south * south)) << " M " << names[sector];
             }
             std::string line = text.str();
             size_t length = std::min(line.size(), coordGlyphIds.size());
@@ -11273,6 +11313,15 @@ namespace Tomulo {
         request.action = Net::NpcRequestMessage::Open;
         request.person = id;
         net->sendNpc(request);
+        // A trader has a quest to give too (Game/quests.hpp).
+        questOfferHas = false;
+        questsOpen = false;
+        if (Tomulo::Npc::trader(species)) {
+            Net::QuestRequestMessage ask;
+            ask.action = Net::QuestRequestMessage::Offer;
+            ask.person = id;
+            net->sendQuest(ask);
+        }
         Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
     }
 
@@ -11304,7 +11353,9 @@ namespace Tomulo {
             closeNpc();
             return;
         }
-        const int count = std::max(1, Tomulo::Npc::dealCount(npcSpecies));
+        // A trader's two rows after its deals: take the quest it offers, or ask for another (skip it).
+        const int deals = Tomulo::Npc::dealCount(npcSpecies);
+        const int count = std::max(1, deals + (Tomulo::Npc::trader(npcSpecies) ? 2 : 0));
         if (cameraController->keyPressed(GLFW_KEY_DOWN)) {
             npcSelected = (npcSelected + 1) % count;
         }
@@ -11317,9 +11368,23 @@ namespace Tomulo {
         if (!enter || net == nullptr) {
             return;
         }
+        if (npcSelected >= deals) {
+            if (!questOfferHas) {
+                showMessage(std::string("The ") + Tomulo::Npc::name(npcSpecies) + " has no quest for you now");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
+                return;
+            }
+            Net::QuestRequestMessage request;
+            request.action = npcSelected == deals ? Net::QuestRequestMessage::Accept : Net::QuestRequestMessage::Skip;
+            request.person = npcPerson;
+            net->sendQuest(request);
+            questOfferHas = false;
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+            return;
+        }
         const Tomulo::Npc::Deal deal = Tomulo::Npc::deal(terrain.getSeed(), npcSpecies, npcWho, npcSelected);
         if (carried().items(deal.pay) < deal.payCount) {
-            showMessage("You don't have what " + Tomulo::Npc::name(terrain.getSeed(), npcSpecies, npcWho) + " asks for");
+            showMessage(std::string("You don't have what the ") + Tomulo::Npc::name(npcSpecies) + " asks for");
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
             return;
         }
@@ -11328,6 +11393,55 @@ namespace Tomulo {
         request.person = npcPerson;
         request.offer = static_cast<uint8_t>(npcSelected);
         net->sendNpc(request);
+    }
+
+    bool Application::nearestWanderer(const glm::dvec3& from, glm::dvec2& found) {
+        // The squares round us: where the clock has each one's wanderer (its walk worked out once, kept), or where we see it.
+        const int cx = Tomulo::Npc::traderCellOf(from.x), cz = Tomulo::Npc::traderCellOf(from.z);
+        double best = 1.0e18;
+        bool any = false;
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                const int64_t key = (static_cast<int64_t>(cx + dx) << 32) ^ static_cast<uint32_t>(cz + dz);
+                auto route = wandererRoutes.find(key);
+                if (route == wandererRoutes.end()) {
+                    route = wandererRoutes.emplace(key, Tomulo::Npc::traderRoute(terrain.getSeed(), cx + dx, cz + dz)).first;
+                }
+                if (!route->second.found) {
+                    continue;
+                }
+                glm::dvec2 at;
+                float yaw = 0.0f;
+                bool walking = false;
+                Tomulo::Npc::traderAt(route->second, unixSeconds(), at, yaw, walking);
+                for (const Tomulo::ChickenView::Figure& seen : peopleThisFrame) {
+                    if (Tomulo::Npc::trader(seen.species) && seen.person.who == 0 && seen.person.cellX == cx + dx && seen.person.cellZ == cz + dz) {
+                        at = glm::dvec2(seen.position.x, seen.position.z);
+                    }
+                }
+                const double distance = glm::distance(glm::dvec2(from.x, from.z), at);
+                if (distance < best) {
+                    best = distance;
+                    found = at;
+                    any = true;
+                }
+            }
+        }
+        // And the spawn's.
+        glm::dvec2 at;
+        float yaw = 0.0f;
+        bool walking = false;
+        Tomulo::Npc::traderAt(Tomulo::Npc::spawnRoute(), unixSeconds(), at, yaw, walking);
+        for (const Tomulo::ChickenView::Figure& seen : peopleThisFrame) {
+            if (Tomulo::Npc::spawnWanderer(seen.species, seen.person)) {
+                at = glm::dvec2(seen.position.x, seen.position.z);
+            }
+        }
+        if (glm::distance(glm::dvec2(from.x, from.z), at) < best) {
+            found = at;
+            any = true;
+        }
+        return any;
     }
 
     void Application::updatePeople(double frameSeconds) {
@@ -11351,7 +11465,7 @@ namespace Tomulo {
             Tomulo::GameObject* head = drawn.parts[0] != 0 ? scene->findById(drawn.parts[0]) : nullptr;
             if (head == nullptr) {
                 for (int part = 0; part < 6; part++) {
-                    Tomulo::GameObject& body = scene->addObject("person:" + Tomulo::Npc::name(seed, figure.species, figure.person), nullptr, nullptr);
+                    Tomulo::GameObject& body = scene->addObject(std::string("person:") + Tomulo::Npc::name(figure.species), nullptr, nullptr);
                     body.modelName = std::string(PlayerPartModels[part]) + "#" + look;
                     body.materialName = PlayerMaterial;
                     body.solid = false;
@@ -11463,7 +11577,7 @@ namespace Tomulo {
         const bool close = nearest <= 40.0f;
         const bool around = nearest <= 60.0f;
         if (close && !townWasNear) {
-            showMessage("Saimi's village. Press E to trade with someone.", 3.5);
+            showMessage("A village. Press E to trade with a villager.", 3.5);
         }
         if (!around) {
             townWasNear = false;
@@ -11472,75 +11586,42 @@ namespace Tomulo {
         }
     }
 
-    void Application::updateNpcPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
-        constexpr size_t Columns = 72;
-        constexpr size_t Rows = 16;
-        if (npcPanelId == 0) {
-            Tomulo::GameObject& panel = scene->addObject("hud:npc panel", nullptr, nullptr);
+    void Application::layoutTextPanel(uint32_t& panelId, std::vector<uint32_t>& glyphIds, const std::string& name, const std::vector<std::string>& lines, size_t columns,
+                                      size_t rows, const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
+        if (panelId == 0) {
+            Tomulo::GameObject& panel = scene->addObject("hud:" + name + " panel", nullptr, nullptr);
             panel.modelName = HudQuadModel;
             panel.materialName = "textures/ui_panel.png";
             panel.solid = false;
             panel.visible = false;
             bindRenderResources(panel);
-            npcPanelId = panel.id;
-            for (size_t i = 0; i < Columns * Rows; i++) {
-                Tomulo::GameObject& glyph = scene->addObject("hud:npc glyph", nullptr, nullptr);
+            panelId = panel.id;
+            for (size_t i = 0; i < columns * rows; i++) {
+                Tomulo::GameObject& glyph = scene->addObject("hud:" + name + " glyph", nullptr, nullptr);
                 glyph.modelName = "primitive:glyph_0";
                 glyph.materialName = FontMaterial;
                 glyph.solid = false;
                 glyph.visible = false;
                 bindRenderResources(glyph);
-                npcGlyphIds.push_back(glyph.id);
+                glyphIds.push_back(glyph.id);
             }
-        }
-        auto shout = [](std::string text) {
-            std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-            return text;
-        };
-        std::vector<std::string> lines;
-        if (npcOpen && !menuOpen) {
-            const Tomulo::Terrain::Inventory bag = carried();
-            auto offer = [&](int row, const Tomulo::Npc::Deal& deal, const std::string& lead) {
-                std::string text = (npcSelected == row ? "> " : "  ") + lead;
-                if (bag.items(deal.pay) < deal.payCount) {
-                    text += "  (HAVE " + std::to_string(bag.items(deal.pay)) + ")";
-                }
-                lines.push_back(text);
-            };
-            const uint32_t seed = terrain.getSeed();
-            const bool trader = Tomulo::Npc::trader(npcSpecies);
-            lines.push_back(shout(Tomulo::Npc::name(seed, npcSpecies, npcWho)) + (trader ? ", THE TRADER" : ""));
-            lines.push_back(shout(Tomulo::Npc::line(seed, npcSpecies, npcWho)));
-            lines.push_back(trader ? "EVERY TRADER HAS GOODS OF THEIR OWN." : "THE GOODS CHANGE WITH THE VILLAGE.");
-            lines.push_back("");
-            for (int slot = 0; slot < Tomulo::Npc::dealCount(npcSpecies); slot++) {
-                if (trader && (slot == 0 || slot == Tomulo::Npc::TraderSlots / 2)) {
-                    lines.push_back(slot == 0 ? "SELLS" : "BUYS");
-                } else if (!trader && slot == 0) {
-                    lines.push_back("TRADES");
-                }
-                const Tomulo::Npc::Deal deal = Tomulo::Npc::deal(seed, npcSpecies, npcWho, slot);
-                offer(slot, deal, shout(Tomulo::Npc::describe(deal)));
-            }
-            lines.push_back("");
-            lines.push_back("UP DOWN: CHOOSE    ENTER: TRADE    E OR ESC: CLOSE");
         }
         const float glyphHeight = glyphWidth * (32.0f / 24.0f);
         const float lineHeight = glyphHeight * 1.3f;
         const glm::mat3 facing(right, up, -front);
-        if (Tomulo::GameObject* panel = scene->findById(npcPanelId)) {
+        if (Tomulo::GameObject* panel = scene->findById(panelId)) {
             panel->visible = !lines.empty();
             if (panel->visible) {
                 panel->transform = Tomulo::Transform(center + front * 0.0005f, eulerYXZ(facing),
-                                                     glm::vec3(glyphWidth * (Columns + 4), lineHeight * (Rows + 2.0f), 1.0f));
+                                                     glm::vec3(glyphWidth * static_cast<float>(columns + 4), lineHeight * (static_cast<float>(rows) + 2.0f), 1.0f));
                 panel->snap();
             }
         }
-        const glm::vec3 topLeft = center - right * (glyphWidth * Columns * 0.5f) + up * (lineHeight * (Rows - 1) * 0.5f);
-        for (size_t row = 0; row < Rows; row++) {
-            const std::string text = row < lines.size() ? lines[row].substr(0, Columns) : std::string();
-            for (size_t column = 0; column < Columns; column++) {
-                Tomulo::GameObject* glyph = scene->findById(npcGlyphIds[row * Columns + column]);
+        const glm::vec3 topLeft = center - right * (glyphWidth * static_cast<float>(columns) * 0.5f) + up * (lineHeight * static_cast<float>(rows - 1) * 0.5f);
+        for (size_t row = 0; row < rows; row++) {
+            const std::string text = row < lines.size() ? lines[row].substr(0, columns) : std::string();
+            for (size_t column = 0; column < columns; column++) {
+                Tomulo::GameObject* glyph = row * columns + column < glyphIds.size() ? scene->findById(glyphIds[row * columns + column]) : nullptr;
                 if (glyph == nullptr) {
                     continue;
                 }
@@ -11559,6 +11640,165 @@ namespace Tomulo {
                 glyph->snap();
             }
         }
+    }
+
+    void Application::updateNpcPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
+        auto shout = [](std::string text) {
+            std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+            return text;
+        };
+        std::vector<std::string> lines;
+        if (npcOpen && !menuOpen) {
+            const Tomulo::Terrain::Inventory bag = carried();
+            auto offer = [&](int row, const Tomulo::Npc::Deal& deal, const std::string& lead) {
+                std::string text = (npcSelected == row ? "> " : "  ") + lead;
+                if (bag.items(deal.pay) < deal.payCount) {
+                    text += "  (HAVE " + std::to_string(bag.items(deal.pay)) + ")";
+                }
+                lines.push_back(text);
+            };
+            const uint32_t seed = terrain.getSeed();
+            const bool trader = Tomulo::Npc::trader(npcSpecies);
+            lines.push_back(shout(Tomulo::Npc::name(npcSpecies)));
+            lines.push_back(shout(Tomulo::Npc::line(seed, npcSpecies, npcWho)));
+            lines.push_back(trader ? "EVERY WANDERER HAS GOODS OF THEIR OWN." : "THE GOODS CHANGE WITH THE VILLAGE.");
+            lines.push_back("");
+            for (int slot = 0; slot < Tomulo::Npc::dealCount(npcSpecies); slot++) {
+                if (trader && (slot == 0 || slot == Tomulo::Npc::TraderSlots / 2)) {
+                    lines.push_back(slot == 0 ? "SELLS" : "BUYS");
+                } else if (!trader && slot == 0) {
+                    lines.push_back("TRADES");
+                }
+                const Tomulo::Npc::Deal deal = Tomulo::Npc::deal(seed, npcSpecies, npcWho, slot);
+                offer(slot, deal, shout(Tomulo::Npc::describe(deal)));
+            }
+            if (trader) {
+                // The quest it offers (Game/quests.hpp): what, where, and the xp.
+                const int row = Tomulo::Npc::dealCount(npcSpecies);
+                lines.push_back("");
+                if (questOfferHas) {
+                    lines.push_back("QUEST: " + shout(Tomulo::Quests::describe(questOffer, seed)));
+                    lines.push_back("  +" + std::to_string(questOffer.xp) + " " + shout(Tomulo::Skills::name(static_cast<Tomulo::Skills::Skill>(questOffer.skill))) + " XP, "
+                                    + directionTo(questOffer.x, questOffer.z));
+                } else {
+                    lines.push_back("QUEST: ...");
+                    lines.push_back("");
+                }
+                lines.push_back(std::string(npcSelected == row ? "> " : "  ") + "TAKE THE QUEST (" + std::to_string(quests.size()) + "/"
+                                + std::to_string(Tomulo::Quests::MaxTaken) + " TAKEN)");
+                lines.push_back(std::string(npcSelected == row + 1 ? "> " : "  ") + "SKIP: ASK FOR ANOTHER ("
+                                + (questOfferSkips > 0 ? std::to_string(questOfferSkips) + " LEFT)" : "NONE LEFT FOR NOW)"));
+            }
+            lines.push_back("");
+            lines.push_back("UP DOWN: CHOOSE    ENTER: TRADE    E OR ESC: CLOSE    O: QUESTS");
+        }
+        layoutTextPanel(npcPanelId, npcGlyphIds, "npc", lines, 72, 18, center, right, up, front, glyphWidth);
+    }
+
+    std::string Application::directionTo(double x, double z) {
+        const Tomulo::GameObject* self = ownPlayerObject();
+        const glm::dvec3 at = self != nullptr ? self->transform.position : camera->getPosition();
+        const double dx = x - at.x, dz = z - at.z;
+        const double distance = std::sqrt(dx * dx + dz * dz);
+        double degrees = glm::degrees(std::atan2(dx, -dz));
+        if (degrees < 0.0) {
+            degrees += 360.0;
+        }
+        static const char* compass[8] = {"NORTH", "NORTHEAST", "EAST", "SOUTHEAST", "SOUTH", "SOUTHWEST", "WEST", "NORTHWEST"};
+        char text[48];
+        if (distance >= 1000.0) {
+            std::snprintf(text, sizeof(text), "%.1f KM %s", distance / 1000.0, compass[static_cast<int>(std::floor((degrees + 22.5) / 45.0)) & 7]);
+        } else {
+            std::snprintf(text, sizeof(text), "%d M %s", static_cast<int>(std::lround(distance)), compass[static_cast<int>(std::floor((degrees + 22.5) / 45.0)) & 7]);
+        }
+        return text;
+    }
+
+    void Application::trackQuestWaypoint() {
+        const Tomulo::Quests::Quest* tracked = nullptr;
+        for (const Tomulo::Quests::Quest& quest : quests) {
+            if (quest.id == trackedQuest) tracked = &quest;
+        }
+        if (tracked != nullptr) {
+            // On the quest's place (the map shows it too), unless it is there already.
+            if (waypointQuest != tracked->id || !waypointOn || waypointX != tracked->x || waypointZ != tracked->z) {
+                waypointOn = true;
+                waypointX = tracked->x;
+                waypointZ = tracked->z;
+                waypointQuest = tracked->id;
+            }
+        } else if (waypointQuest != 0) {
+            // The tracked quest is done or dropped: its waypoint goes with it (one the player put down stays).
+            waypointOn = false;
+            waypointQuest = 0;
+        }
+    }
+
+    void Application::handleQuestKeys() {
+        if (cameraController->keyPressed(GLFW_KEY_ESCAPE)) {
+            questsOpen = false;
+            return;
+        }
+        const int count = static_cast<int>(quests.size());
+        if (count == 0) {
+            return;
+        }
+        if (cameraController->keyPressed(GLFW_KEY_DOWN)) {
+            questSelected = (questSelected + 1) % count;
+        }
+        if (cameraController->keyPressed(GLFW_KEY_UP)) {
+            questSelected = (questSelected + count - 1) % count;
+        }
+        questSelected = std::clamp(questSelected, 0, count - 1);
+        if (net == nullptr) {
+            return;
+        }
+        const Tomulo::Quests::Quest& chosen = quests[static_cast<size_t>(questSelected)];
+        // Enter: track it (again: track none); X or Delete: drop it.
+        if (cameraController->keyPressed(GLFW_KEY_ENTER) || cameraController->keyPressed(GLFW_KEY_KP_ENTER)) {
+            Net::QuestRequestMessage request;
+            request.action = Net::QuestRequestMessage::Track;
+            request.quest = chosen.id == trackedQuest ? 0 : chosen.id;
+            net->sendQuest(request);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+        } else if (cameraController->keyPressed(GLFW_KEY_X) || cameraController->keyPressed(GLFW_KEY_DELETE)) {
+            Net::QuestRequestMessage request;
+            request.action = Net::QuestRequestMessage::Abandon;
+            request.quest = chosen.id;
+            net->sendQuest(request);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
+        }
+    }
+
+    void Application::updateQuestPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
+        auto shout = [](std::string text) {
+            std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+            return text;
+        };
+        std::vector<std::string> lines;
+        const bool shown = questsOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !npcOpen && !menuOpen && !skillsOpen && !spellbookOpen;
+        if (shown) {
+            const uint32_t seed = terrain.getSeed();
+            lines.push_back("YOUR QUESTS (" + std::to_string(quests.size()) + "/" + std::to_string(Tomulo::Quests::MaxTaken) + ")");
+            lines.push_back("");
+            if (quests.empty()) {
+                lines.push_back("NONE TAKEN. THE WANDERERS GIVE QUESTS: E NEXT TO ONE.");
+            }
+            for (size_t i = 0; i < quests.size(); i++) {
+                const Tomulo::Quests::Quest& quest = quests[i];
+                const bool chosen = static_cast<int>(i) == questSelected;
+                const std::string progress = Tomulo::Quests::progressText(quest);
+                lines.push_back(std::string(chosen ? "> " : "  ") + (quest.id == trackedQuest ? "* " : "  ") + shout(Tomulo::Quests::describe(quest, seed))
+                                + (progress.empty() ? "" : "  " + progress));
+                lines.push_back("      +" + std::to_string(quest.xp) + " " + shout(Tomulo::Skills::name(static_cast<Tomulo::Skills::Skill>(quest.skill))) + " XP, "
+                                + directionTo(quest.x, quest.z));
+            }
+            lines.push_back("");
+            lines.push_back("* TRACKED (THE MAP'S WAYPOINT)   UP DOWN: CHOOSE   ENTER: TRACK");
+            lines.push_back("X: DROP THE QUEST   O OR ESC: CLOSE");
+        }
+        // (Smaller than the rest of the HUD's text, as the skills panel's: ten quests of two lines fit.)
+        layoutTextPanel(questPanelId, questGlyphIds, "quest", lines, 72, 26, center, right, up, front, glyphWidth * 0.8f);
     }
 
     void Application::updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth, float halfHeight) {

@@ -323,8 +323,11 @@ namespace Tomulo {
                 // Writes to path + ".tmp" first, then replaces the file, so a crash never leaves a
                 // half written world.
                 bool save(const std::string& path, std::string& error) const;
-                // The text save writes (taken on the simulation's thread by a save that writes it on another).
+                // The text save writes.
                 std::string encode() const;
+                // A copy of what encode writes, and nothing else (no scene ids, grid or areas): taken on the simulation's thread,
+                // it is encoded on the save thread (encoding a big world with many players took the tick 300 ms and more).
+                PlacedObjects saveCopy() const;
                 // Material each player carries, by player name (saved in the world file).
                 Tomulo::Terrain::Inventory getInventory(const std::string& name) const;
                 void setInventory(const std::string& name, const Tomulo::Terrain::Inventory& inventory);
@@ -416,17 +419,21 @@ namespace Tomulo {
                 Tomulo::Skills::Experience getExperience(const std::string& name) const;
                 void setExperience(const std::string& name, const Tomulo::Skills::Experience& experience);
                 // A player's quest bits (bit i: quest i done), saved as "quest <bits> <player name>". A player not seen before
-                // has none. They were Aino's three jobs; she is gone and nothing sets them now (kept for the quests to come).
+                // has none. They were Aino's three jobs; she is gone and nothing sets them now (the quests are the quest log's).
                 // A world saved with her jobs done loads with those bits.
                 uint32_t getQuests(const std::string& name) const;
                 void setQuests(const std::string& name, uint32_t bits);
+                // A player's quest log (Game/quests.hpp: Quests::encode, one word), saved as "questlog <log> <player name>". Empty
+                // for a player not seen before (or with no quests taken and none tracked).
+                std::string getQuestLog(const std::string& name) const;
+                void setQuestLog(const std::string& name, const std::string& log);
                 bool isDirty() const;
                 void clearDirty();
 
                 // ---- The servers of a cluster (Server/servercluster.cpp) each keep the whole world and send each other what
                 // changed: one object's record (everything kept by its uid: the object, open or not, a chest's contents, a
                 // sculpture, the notices of a board) or one player's (the bag, the gear, the look, the sculptures carried,
-                // where they were, their xp, their quest bits), in the lines of the world file. ----
+                // where they were, their xp, their quest bits and quest log), in the lines of the world file. ----
                 // Remembers the uids and the names whose records change (off by default), until taken.
                 void setJournal(bool on);
                 void takeJournal(std::vector<uint64_t>& uids, std::vector<std::string>& names);
@@ -552,6 +559,8 @@ namespace Tomulo {
                 std::map<std::string, Tomulo::Skills::Experience> experience;
                 // The quest bits, by player name. See getQuests.
                 std::map<std::string, uint32_t> quests;
+                // The quest logs, by player name. See getQuestLog.
+                std::map<std::string, std::string> questLogs;
                 std::map<uint64_t, int64_t> herbPicked;
                 std::map<uint64_t, Tomulo::Farming::Seed> farmSeedMap;
                 std::map<uint64_t, Tomulo::Farming::Grown> farmGrownMap;

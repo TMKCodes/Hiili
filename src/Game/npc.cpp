@@ -26,21 +26,6 @@ namespace Tomulo {
                 return static_cast<float>(h & 0xFFFFFFu) / static_cast<float>(0x1000000);
             }
 
-            struct TraderName {
-                const char* name;
-                uint8_t body;
-            };
-            const TraderName TraderNames[] = {
-                {"Aino", Tomulo::Appearance::Female},   {"Ilmari", Tomulo::Appearance::Male}, {"Kerttu", Tomulo::Appearance::Female}, {"Lauri", Tomulo::Appearance::Male},
-                {"Maija", Tomulo::Appearance::Female},  {"Niilo", Tomulo::Appearance::Male},  {"Oona", Tomulo::Appearance::Female},   {"Pekka", Tomulo::Appearance::Male},
-                {"Riikka", Tomulo::Appearance::Female}, {"Sulo", Tomulo::Appearance::Male},   {"Tyyne", Tomulo::Appearance::Female},  {"Urho", Tomulo::Appearance::Male},
-                {"Vieno", Tomulo::Appearance::Female},  {"Aarne", Tomulo::Appearance::Male},  {"Elina", Tomulo::Appearance::Female},  {"Ismo", Tomulo::Appearance::Male},
-                {"Hilja", Tomulo::Appearance::Female},  {"Jaakko", Tomulo::Appearance::Male}, {"Kaisa", Tomulo::Appearance::Female},  {"Martti", Tomulo::Appearance::Male},
-                {"Nelli", Tomulo::Appearance::Female},  {"Otto", Tomulo::Appearance::Male},   {"Rauha", Tomulo::Appearance::Female},  {"Seppo", Tomulo::Appearance::Male},
-                {"Tuulikki", Tomulo::Appearance::Female}, {"Unto", Tomulo::Appearance::Male}, {"Alma", Tomulo::Appearance::Female},   {"Vilho", Tomulo::Appearance::Male},
-                {"Iida", Tomulo::Appearance::Female},   {"Eino", Tomulo::Appearance::Male},   {"Kielo", Tomulo::Appearance::Female},  {"Jussi", Tomulo::Appearance::Male},
-            };
-            constexpr int TraderNameCount = static_cast<int>(sizeof(TraderNames) / sizeof(TraderNames[0]));
             const char* const TraderLines[] = {
                 "I walk between the villages. Coin or goods, it is all the same to me.",
                 "The roads are long and the wolves are hungry. Buy something, it lightens my pack.",
@@ -49,7 +34,7 @@ namespace Tomulo {
                 "I have walked this land since the first snow. Have a look.",
                 "Fair prices, more or less. The walking is not free.",
                 "Mind the lakes. I never cross one, I go round.",
-                "If you meet another trader, tell them my prices are better.",
+                "If you meet another wanderer, tell them my prices are better.",
             };
             constexpr int TraderLineCount = static_cast<int>(sizeof(TraderLines) / sizeof(TraderLines[0]));
 
@@ -153,26 +138,24 @@ namespace Tomulo {
             return Result::Ok;
         }
 
-        std::string name(uint32_t seed, uint8_t species, const Person& person) {
-            if (villager(species)) {
-                return Tomulo::Town::resident(person.who).name;
-            }
-            return TraderNames[mix(seed, person.cellX, person.cellZ, 1) % TraderNameCount].name;
+        const char* name(uint8_t species) {
+            return villager(species) ? "villager" : "wanderer";
         }
 
         std::string line(uint32_t seed, uint8_t species, const Person& person) {
             if (villager(species)) {
                 return Tomulo::Town::resident(person.who).line;
             }
-            return TraderLines[mix(seed, person.cellX, person.cellZ, 2) % TraderLineCount];
+            // (The spawn's wanderer is told from its square's by who.)
+            return TraderLines[mix(seed, person.cellX, person.cellZ, 2 + person.who * 1000) % TraderLineCount];
         }
 
         Tomulo::Appearance::Look look(uint32_t seed, uint8_t species, const Person& person) {
             if (villager(species)) {
                 return Tomulo::Town::resident(person.who).look;
             }
-            Tomulo::Appearance::Look theirs = Tomulo::Appearance::randomLook(mix(seed, person.cellX, person.cellZ, 3));
-            theirs.body = TraderNames[mix(seed, person.cellX, person.cellZ, 1) % TraderNameCount].body;
+            Tomulo::Appearance::Look theirs = Tomulo::Appearance::randomLook(mix(seed, person.cellX, person.cellZ, 3 + person.who * 1000));
+            theirs.body = (mix(seed, person.cellX, person.cellZ, 1 + person.who * 1000) & 1u) != 0 ? Tomulo::Appearance::Female : Tomulo::Appearance::Male;
             return theirs;
         }
 
@@ -190,8 +173,9 @@ namespace Tomulo {
             // Two different ones of each pool.
             const bool selling = slot < TraderSlots / 2;
             const int count = selling ? SellCount : BuyCount;
-            const int first = static_cast<int>(mix(seed, person.cellX, person.cellZ, selling ? 10 : 20) % static_cast<uint32_t>(count));
-            const int second = (first + 1 + static_cast<int>(mix(seed, person.cellX, person.cellZ, selling ? 11 : 21) % static_cast<uint32_t>(count - 1))) % count;
+            const int salt = person.who * 1000;
+            const int first = static_cast<int>(mix(seed, person.cellX, person.cellZ, salt + (selling ? 10 : 20)) % static_cast<uint32_t>(count));
+            const int second = (first + 1 + static_cast<int>(mix(seed, person.cellX, person.cellZ, salt + (selling ? 11 : 21)) % static_cast<uint32_t>(count - 1))) % count;
             const int pick = slot % (TraderSlots / 2) == 0 ? first : second;
             return selling ? Sells[pick] : Buys[pick];
         }
@@ -242,6 +226,21 @@ namespace Tomulo {
                 route.period += route.rests[i] + (route.stops.size() > 1 ? glm::distance(route.stops[i], next) / TraderWalkSpeed : 0.0);
             }
             route.offset = route.period * unit(mix(seed, cellX, cellZ, 600));
+            return route;
+        }
+
+        const Route& spawnRoute() {
+            // East of the pads, where Aino stood, then round them: a long rest by the pads, short ones at the corners.
+            static const Route route = [] {
+                Route made;
+                made.found = true;
+                made.stops = {glm::dvec2(8.0, 7.0), glm::dvec2(11.0, -6.0), glm::dvec2(-7.0, -10.0), glm::dvec2(-10.0, 6.0)};
+                made.rests = {60.0f, 20.0f, 20.0f, 20.0f};
+                for (size_t i = 0; i < made.stops.size(); i++) {
+                    made.period += made.rests[i] + glm::distance(made.stops[i], made.stops[(i + 1) % made.stops.size()]) / TraderWalkSpeed;
+                }
+                return made;
+            }();
             return route;
         }
 

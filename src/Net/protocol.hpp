@@ -12,6 +12,7 @@
 #include "Game/combat.hpp"
 #include "Game/notices.hpp"
 #include "Game/npc.hpp"
+#include "Game/quests.hpp"
 #include "Game/world.hpp"
 #include "Terrain/terrain.hpp"
 #include "Game/sculpt.hpp"
@@ -179,6 +180,14 @@ namespace Tomulo {
     //   NpcRequest     client -> server  reliable    action u8 (NpcRequestMessage::Open ...), person u32 (the animal id of a trader or a
     //                                                villager, Game/npc.hpp), offer u8 (which of its deals, Npc::deal)
     //   Npc            server -> client  reliable    event u8 (NpcMessage::Opened ...), person u32, offer u8
+    //   QuestRequest   client -> server  reliable    action u8 (QuestRequestMessage::Offer ...), person u32 (the trader, for Offer, Accept
+    //                                                and Skip), quest u32 (the quest's id, for Abandon and Track; Track 0: none)
+    //   Quests         server -> client  reliable    tracked u32, count u8, count x quest: the player's taken quests (Game/quests.hpp),
+    //                                                after Welcome and after each change. quest = id u32, kind u8, skill u8, xp u32,
+    //                                                x f64, z f64, radius f32, target u16, key u64, count u16, progress u16, giver cellX
+    //                                                i32 and cellZ i32
+    //   QuestOffer     server -> client  reliable    person u32, has u8, skips u8 (how many more times it may be skipped now, Quests::Skips),
+    //                                                [quest]: the quest that trader offers the player now
     //   Farm           server -> client  reliable    count u16, count x (what u8, seed u8, x mm i32, z mm i32, ground mm i32, water liters u16,
     //                                                seconds u32): planted seeds (what Seed: seconds until it grows, 0 while it waits for
     //                                                water), what they grew into (Tree, its age in seconds; Herb) and seeds gone without
@@ -220,7 +229,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 167;
+        constexpr uint16_t ProtocolVersion = 169;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -355,7 +364,11 @@ namespace Tomulo {
             PetName = 84,
             // Items dropped on the ground (Game/drops.hpp).
             Drop = 85,
-            PickUp = 86
+            PickUp = 86,
+            // Quests (Game/quests.hpp).
+            QuestRequest = 87,
+            Quests = 88,
+            QuestOffer = 89
         };
 
         // Sent as ENet disconnect data.
@@ -1262,6 +1275,28 @@ namespace Tomulo {
             uint8_t skill = 0;
             uint32_t xp = 0;
         };
+        // Quests (Game/quests.hpp): the trader's offer asked for (Offer: answered with a QuestOffer), taken, or skipped (a new
+        // one is offered); a taken quest let go, or the one tracked.
+        struct QuestRequestMessage {
+            static constexpr uint8_t Offer = 0;
+            static constexpr uint8_t Accept = 1;
+            static constexpr uint8_t Skip = 2;
+            static constexpr uint8_t Abandon = 3;
+            static constexpr uint8_t Track = 4;
+            uint8_t action = Offer;
+            uint32_t person = 0;
+            uint32_t quest = 0;
+        };
+        struct QuestsMessage {
+            uint32_t tracked = 0;
+            std::vector<Tomulo::Quests::Quest> quests;
+        };
+        struct QuestOfferMessage {
+            uint32_t person = 0;
+            bool has = false;
+            uint8_t skips = 0;
+            Tomulo::Quests::Quest quest;
+        };
         struct SeatMessage {
             // With this bit, object is a player rowing a boat: get in as its passenger.
             static constexpr uint32_t RowerBit = 1u << 31;
@@ -1422,6 +1457,9 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const FarmMessage& message);
         std::vector<uint8_t> encode(const NpcRequestMessage& message);
         std::vector<uint8_t> encode(const NpcMessage& message);
+        std::vector<uint8_t> encode(const QuestRequestMessage& message);
+        std::vector<uint8_t> encode(const QuestsMessage& message);
+        std::vector<uint8_t> encode(const QuestOfferMessage& message);
         std::vector<uint8_t> encode(const FishMessage& message);
         std::vector<uint8_t> encode(const NoticeRequestMessage& message);
         std::vector<uint8_t> encode(const NoticesMessage& message);
@@ -1498,6 +1536,9 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, FarmMessage& message);
         bool decode(const uint8_t* data, size_t size, NpcRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, NpcMessage& message);
+        bool decode(const uint8_t* data, size_t size, QuestRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, QuestsMessage& message);
+        bool decode(const uint8_t* data, size_t size, QuestOfferMessage& message);
         bool decode(const uint8_t* data, size_t size, FishMessage& message);
         bool decode(const uint8_t* data, size_t size, NoticeRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, NoticesMessage& message);

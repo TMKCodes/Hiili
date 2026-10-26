@@ -21,6 +21,22 @@ namespace Tomulo {
             return found->second;
         }
 
+        void Flock::holdPerson(uint32_t id, uint32_t player) {
+            Chicken* person = find(id);
+            if (person != nullptr && Tomulo::Npc::person(person->species) && !person->dead) {
+                person->hold = HoldSeconds;
+                person->heldBy = player;
+            }
+        }
+
+        void Flock::letPersonGo(uint32_t id, uint32_t player) {
+            Chicken* person = find(id);
+            if (person != nullptr && person->heldBy == player) {
+                person->hold = 0.0f;
+                person->heldBy = 0;
+            }
+        }
+
         bool Flock::personGone(uint8_t species, const Tomulo::Npc::Person& person) const {
             const auto found = peopleStates.find(Tomulo::Npc::key(species, person));
             return found != peopleStates.end() && found->second.back > clock;
@@ -59,7 +75,7 @@ namespace Tomulo {
 
         bool Flock::personPlace(uint8_t species, const Tomulo::Npc::Person& person, float fromY, glm::dvec3& at, float& yaw, bool& walking) {
             if (Tomulo::Npc::trader(species)) {
-                const Tomulo::Npc::Route& route = traderRoute(person.cellX, person.cellZ);
+                const Tomulo::Npc::Route& route = Tomulo::Npc::spawnWanderer(species, person) ? Tomulo::Npc::spawnRoute() : traderRoute(person.cellX, person.cellZ);
                 if (!route.found) {
                     return false;
                 }
@@ -148,6 +164,24 @@ namespace Tomulo {
                         bring(Net::Species::Trader, person, glm::dvec3(spot.x, ground, spot.y), yaw);
                     }
                 }
+                // The wanderer of the spawn.
+                {
+                    const Tomulo::Npc::Person person{0, 0, Tomulo::Npc::SpawnWho};
+                    glm::dvec2 spot;
+                    float yaw = 0.0f;
+                    bool walking = false;
+                    Tomulo::Npc::traderAt(Tomulo::Npc::spawnRoute(), wallSeconds, spot, yaw, walking);
+                    if (peopleAbout.count(Tomulo::Npc::key(Net::Species::Trader, person)) == 0 && !personGone(Net::Species::Trader, person)
+                        && glm::distance(at, spot) <= PeopleReach && ready(spot.x, spot.y, 2.0f)) {
+                        const float generated = static_cast<float>(Tomulo::Terrain::generatedSurface(static_cast<int32_t>(std::lround(spot.x * 1000.0)),
+                                                                                                   static_cast<int32_t>(std::lround(spot.y * 1000.0)), terrain.getSeed()))
+                                                / 1000.0f;
+                        const float ground = terrain.groundHeight(spot.x, spot.y, generated + 3.0f);
+                        if (ground > Tomulo::Terrain::NoGroundBelow) {
+                            bring(Net::Species::Trader, person, glm::dvec3(spot.x, ground, spot.y), yaw);
+                        }
+                    }
+                }
                 // The villagers of the villages within reach.
                 const int tx = static_cast<int>(std::floor(at.x / Tomulo::Terrain::TownCellSize));
                 const int tz = static_cast<int>(std::floor(at.y / Tomulo::Terrain::TownCellSize));
@@ -183,6 +217,27 @@ namespace Tomulo {
             // Fighting or running: the animals' ways (Flock::step).
             if (chicken.rage > 0.0f || chicken.panic > 0.0f) {
                 return false;
+            }
+            // Talked to: it stands where it is, facing the one it talks to, while they stay near.
+            if (chicken.hold > 0.0f) {
+                chicken.hold -= deltaTime;
+                const Target* talker = nullptr;
+                for (const Target& player : players) {
+                    if (player.id == chicken.heldBy) talker = &player;
+                }
+                const glm::dvec2 to = talker != nullptr ? glm::dvec2(talker->position.x - chicken.position.x, talker->position.z - chicken.position.z) : glm::dvec2(0.0);
+                if (talker == nullptr || glm::length(to) > HoldReach) {
+                    chicken.hold = 0.0f;
+                } else {
+                    chicken.walking = false;
+                    if (glm::length(to) > 0.3) {
+                        chicken.yaw = static_cast<float>(-glm::degrees(std::atan2(to.y, to.x)));
+                    }
+                    return true;
+                }
+            }
+            if (chicken.hold <= 0.0f) {
+                chicken.heldBy = 0;
             }
             glm::dvec3 at;
             float yaw = 0.0f;

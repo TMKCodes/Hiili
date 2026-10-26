@@ -856,6 +856,7 @@ namespace {
         introduce(player, player);
         sendInventory(player);
         sendExperience(player);
+        sendQuests(player);
         if (player.health < player.maxHealth()) {
             sendVitals(player, 0);
             player.sentHealth = player.healthByte();
@@ -1277,6 +1278,15 @@ namespace {
                 handleNotice(it->second, message);
                 break;
             }
+            case Net::MessageType::QuestRequest: {
+                Net::QuestRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                handleQuest(it->second, message);
+                break;
+            }
             case Net::MessageType::NpcRequest: {
                 Net::NpcRequestMessage message;
                 auto it = players.find(id);
@@ -1652,6 +1662,9 @@ namespace {
         player.bot = bot;
         player.inventory = bot ? Terrain::Inventory() : world.getInventory(name);
         player.experience = bot ? Skills::Experience() : world.getExperience(name);
+        if (!bot) {
+            Quests::decode(world.getQuestLog(name), player.quests, player.trackedQuest);
+        }
         player.health = player.maxHealth();
         if (auto hurt = leftHealth.find(name); !bot && hurt != leftHealth.end()) {
             player.health = std::clamp(hurt->second, 0.01f, 1.0f) * player.maxHealth();
@@ -2333,6 +2346,12 @@ namespace {
                 }
                 PartTimer timer(*this, PartTowns);
                 updateTowns(deltaTime);
+                updateQuests(static_cast<float>(deltaTime));
+            }
+            // What the edits changed, found again a little at a time (the save then finds it kept, not all at once).
+            if (!simulation.behind()) {
+                PartTimer timer(*this, PartGround);
+                terrain.warmModified(TerrainWarmMs);
             }
             // A cow that reached the one who hit it rams it, the boss strikes: hurt, and thrown away from the animal.
             for (const Tomulo::Chickens::Ram& ram : rams) {
@@ -2574,6 +2593,7 @@ namespace {
             // Mining xp: ore and rock gained by digging with the pickaxe (not soil, clay, sand or gravel).
             if (request.action == Net::TerrainRequestMessage::Dig && tool == Terrain::Tool::Pickaxe && edit.units[m] > 0) {
                 miningXp += static_cast<double>(edit.units[m]) * Skills::miningXpPerUnit(static_cast<Terrain::Material>(m));
+                questDeed(player, Quests::Kind::Mine, edit.center, static_cast<uint16_t>(m), static_cast<uint32_t>(edit.units[m]));
             }
         }
         // Gems turn up uncut in the rock and ore a pickaxe breaks (the chisel cuts them: handleCutGem).
@@ -3007,8 +3027,8 @@ namespace {
         bool killed = false;
         const float took = strikeAnimal(*chicken, meleeBlow(player, weapon), player.effectiveLevel(Skills::Attack), {player.id, self->transform.position}, false, &killed);
         if (killed && Tomulo::Npc::person(chicken->species)) {
-            std::cout << "[server] " << player.name << " killed " << Tomulo::Npc::name(terrain.getSeed(), chicken->species, chicken->person) << " the "
-                      << Tomulo::Chickens::speciesName(chicken->species) << std::endl;
+            std::cout << "[server] " << player.name << " killed a " << Tomulo::Npc::name(chicken->species) << " (" << chicken->person.cellX << ", " << chicken->person.cellZ << ", "
+                      << static_cast<int>(chicken->person.who) << ")" << std::endl;
         } else if (killed) {
             std::cout << "[server] " << player.name << " killed a " << Tomulo::Chickens::speciesName(chicken->species) << std::endl;
         }
@@ -4162,6 +4182,9 @@ namespace {
         if (killed != nullptr) {
             *killed = died;
         }
+        if (died) {
+            questKilled(by.id, animal.species, animal.position);
+        }
         const float took = before - std::max(animal.health, 0.0f);
         sendSplat(animal.id, animal.position + glm::dvec3(0.0f, Tomulo::Chickens::bodyHeight(animal.species) * 0.75f, 0.0f), took, splatKind(arrow, spell));
         return took / Skills::combatScale(Skills::effectiveLevel(Net::combatLevel(animal.species), 1));
@@ -4683,6 +4706,7 @@ namespace {
             } else if (asset != nullptr) {
                 grantXp(player, Skills::Construction,
                         Skills::constructionXpFor(Crafting::woodPerPiece(asset->woodPiece), Terrain::Trees::xpPerPiece(static_cast<uint8_t>(asset->wood))));
+                questDeed(player, Quests::Kind::Build, placed.position, 0, 1);
             }
         }
         std::cout << "[server] " << player.name << " placed " << placed.asset << " (object " << placed.id << ") at ("
@@ -4810,7 +4834,12 @@ namespace {
         }
     }
     void Server::handleNpc(Player& player, const Net::NpcRequestMessage& request) {
-        if (player.peer == nullptr || request.action == Net::NpcRequestMessage::Close) {
+        if (request.action == Net::NpcRequestMessage::Close) {
+            // Its trades closed: it walks on.
+            flock.letPersonGo(request.person, player.id);
+            return;
+        }
+        if (player.peer == nullptr) {
             return;
         }
         Net::NpcMessage reply;
@@ -4849,6 +4878,8 @@ namespace {
             send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
             return;
         }
+        // Talked to, it stops and turns to the player (Flock::holdPerson; one of another server's walks on).
+        flock.holdPerson(request.person, player.id);
         if (request.action == Net::NpcRequestMessage::Open) {
             reply.event = Net::NpcMessage::Opened;
             send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
@@ -4860,8 +4891,8 @@ namespace {
             world.setInventory(player.name, player.inventory);
             sendInventory(player);
             reply.event = Net::NpcMessage::Traded;
-            std::cout << "[server] " << player.name << " trades with " << Tomulo::Npc::name(terrain.getSeed(), species, person) << " the "
-                      << Tomulo::Chickens::speciesName(species) << std::endl;
+            std::cout << "[server] " << player.name << " trades with a " << Tomulo::Npc::name(species) << " (" << person.cellX << ", " << person.cellZ << ", "
+                      << static_cast<int>(person.who) << ")" << std::endl;
         } else if (result == Tomulo::Npc::Result::BagFull) {
             reply.event = Net::NpcMessage::BagFull;
         } else {
@@ -5181,6 +5212,7 @@ namespace {
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
         grantXp(player, Skills::Sculpting, Skills::SculptingXpPerStroke);
+        questDeed(player, Quests::Kind::Sculpt, table->position, 0, 1);
         Net::SculptMessage message;
         message.table = table->id;
         for (const Sculpt::Change& change : changes) {
@@ -6024,6 +6056,7 @@ namespace {
         }
         sendInventory(player);
         grantXp(player, Skills::Herblore, Herblore::Plants::pickXp(plant.herb));
+        questDeed(player, Quests::Kind::Herb, spot, 0, 1);
         // Now and then the plant's seed comes with it (Game/farming.hpp).
         dropSeed(player, Farming::herbSeed(plant.herb));
         if (!gone) {
@@ -6434,6 +6467,9 @@ namespace {
                 world.setInventory(player.name, player.inventory);
                 sendInventory(player);
                 grantXp(player, Skills::Fishing, Skills::fishingXpFor(static_cast<int>(Fishing::rarityOf(player.fishKind))));
+                if (const GameObject* angler = scene.findById(player.id)) {
+                    questDeed(player, Quests::Kind::Fish, angler->transform.position, 0, 1);
+                }
                 reply.action = Net::FishMessage::Caught;
                 reply.kind = static_cast<uint8_t>(player.fishKind);
                 std::cout << "[server] " << player.name << " caught a " << Terrain::lootName(Terrain::FirstFishLoot + player.fishKind) << " ("
@@ -7212,6 +7248,7 @@ namespace {
         sendInventory(player);
         grantXp(player, Skills::Woodcutting, static_cast<double>(gained) * Terrain::Trees::xpPerPiece(tree.kind));
         if (last) {
+            questDeed(player, Quests::Kind::Chop, trunk, 0, 1);
             chopHits.erase(key);
             terrain.fellTree(key);
             terrainDirty = true;
@@ -7684,6 +7721,7 @@ namespace {
                 auto found = players.find(id);
                 if (found == players.end()) continue;
                 Player& player = found->second;
+                questCleared(player, cleared.key);
                 Terrain::Inventory reward;
                 // (A solo dungeon's mini-boss: a lesser reward, three rolls of somewhat poorer loot and one good prize for a lone
                 // player: ChestLoot::soloPrize.)
@@ -8758,23 +8796,28 @@ namespace {
 
         const std::string tPath = terrainPath;
         const std::string wPath = config.worldPath;
-        // What to write is taken here, on the simulation's thread (the next step changes the terrain and the objects); only
-        // the writing goes on the save thread.
+        // What to write is taken here, on the simulation's thread (the next step changes the terrain and the objects): the
+        // terrain's changed regions, and a copy of the world's saved state. The world's text is made from that copy on the save
+        // thread, with the writing (made here, with a big world and a thousand players, it took the tick some 350 ms).
         Terrain::Field::SaveParts terrainParts;
-        std::string worldText;
+        const auto copyStarted = std::chrono::steady_clock::now();
         if (saveTerrain) {
             terrainParts = terrain.takeSave();
         }
-        if (saveWorld_) {
-            worldText = world.encode();
-        }
+        Building::PlacedObjects worldCopy = saveWorld_ ? world.saveCopy() : Building::PlacedObjects();
+        const double copyMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - copyStarted).count();
 
         saveRunning.store(true);
-        saveThread = std::thread([this, saveTerrain, saveWorld_, tPath, wPath, terrainParts = std::move(terrainParts), worldText = std::move(worldText)]() {
+        saveThread = std::thread([this, saveTerrain, saveWorld_, tPath, wPath, copyMs, terrainParts = std::move(terrainParts), worldCopy = std::move(worldCopy)]() {
             std::string error;
+            const auto encodeStarted = std::chrono::steady_clock::now();
+            const std::string worldText = saveWorld_ ? worldCopy.encode() : std::string();
+            const double encodeMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - encodeStarted).count();
             if (saveTerrain) {
                 if (Terrain::Field::writeSave(tPath, terrainParts, error)) {
-                    std::cout << "[server] saved the terrain to " << tPath << " (" << terrainParts.regions.size() << " regions changed)" << std::endl;
+                    std::cout << "[server] saved the terrain to " << tPath << " (" << terrainParts.regions.size() << " regions changed; taken on the tick: found in "
+                              << static_cast<int>(terrainParts.findMs) << " ms, regions " << static_cast<int>(terrainParts.regionsMs) << " ms, lakes "
+                              << static_cast<int>(terrainParts.lakesMs) << " ms)" << std::endl;
                 } else {
                     std::cout << "[server] saving the terrain failed: " << error << std::endl;
                     terrainSaveFailed.store(true);
@@ -8782,7 +8825,8 @@ namespace {
             }
             if (saveWorld_) {
                 if (writeAtomic(wPath, worldText, error))
-                    std::cout << "[server] saved the world to " << wPath << std::endl;
+                    std::cout << "[server] saved the world to " << wPath << " (taken on the tick in " << static_cast<int>(copyMs) << " ms, encoded in "
+                              << static_cast<int>(encodeMs) << " ms on the save thread)" << std::endl;
                 else
                     std::cout << "[server] saving the world failed: " << error << std::endl;
             }
@@ -9353,7 +9397,7 @@ namespace {
             tellPlayer(player, "/tp <animal or monster> [max radius] goes to the nearest one, else to its nearest hotspot: /tp polar bear, /tp wild_turkey, /tp behemoroth 9000");
             tellPlayer(player, "/tp beasts lists the animals and monsters /tp knows");
             tellPlayer(player, "/tp volcano [max radius] goes to the crater rim of the nearest volcano (ash fields)");
-            tellPlayer(player, "/tp trader [max radius] goes to the nearest wandering trader (one walks every 3 km square of land)");
+            tellPlayer(player, "/tp wanderer [max radius] goes to the nearest wanderer (one walks every 3 km square of land)");
             tellPlayer(player, "/regen [radius] puts the ground around you back to generated terrain, caves too, and drains poured water");
             tellPlayer(player, "/unicorn [max radius] teleports to the nearest unicorn glade");
             tellPlayer(player, "/town [max radius] teleports to the village nearest the spawn");
@@ -9546,19 +9590,19 @@ namespace {
                 }
                 // A wandering trader (Game/npc.hpp): beside the nearest one, where its walk has it now (it comes when a player
                 // is near).
-                if (wanted == "trader" || wanted == "traders") {
+                if (wanted == "trader" || wanted == "traders" || wanted == "wanderer" || wanted == "wanderers") {
                     const glm::dvec3 at = body->transform.position;
                     Tomulo::Npc::Person person;
                     glm::dvec3 spot;
                     if (!flock.nearestTrader(at, maxRadius, person, spot)) {
-                        tellPlayer(player, "No trader within " + std::to_string(static_cast<int>(maxRadius)) + " m");
+                        tellPlayer(player, "No wanderer within " + std::to_string(static_cast<int>(maxRadius)) + " m");
                         return;
                     }
                     const double sx = std::clamp(spot.x + 3.0, -edge, edge), sz = std::clamp(spot.z, -edge, edge);
                     to = glm::dvec3(sx, terrain.groundHeight(sx, sz, top), sz);
                     teleport(player, *body, to);
                     std::ostringstream out;
-                    out << std::fixed << std::setprecision(1) << "Teleported to " << Tomulo::Npc::name(terrain.getSeed(), Net::Species::Trader, person) << " the trader (square "
+                    out << std::fixed << std::setprecision(1) << "Teleported to the wanderer (square "
                         << person.cellX << ", " << person.cellZ << (flock.personGone(Net::Species::Trader, person) ? ", dead for now" : "") << ") at x " << to.x << ", y " << to.y
                         << ", z " << to.z;
                     std::cout << "[server] admin " << player.name << ": " << out.str() << std::endl;
