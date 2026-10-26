@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.39.0 (26.10.2026)
 
 Network protocol 169: clients and servers of 0.38.0 do not talk to this one (nor the servers of a cluster). Worlds saved by 0.38.0 load as they are.
 
