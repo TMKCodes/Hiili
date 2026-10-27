@@ -131,7 +131,7 @@ namespace Tomulo {
 
         // Two of a kind breed only this close (meters) to each other when the night ends, and each at most once in
         // BreedCooldownSeconds (three of the game's days).
-        constexpr float PairDistance = 12.0f;
+        constexpr float PairDistance = 4.0f;
         constexpr double BreedCooldownSeconds = 3.0 * 1200.0;
         // The chance a pair breeds when the night ends, by the owner's Breeding level against what the kind takes: a third
         // at the level it takes, up to four in five at 99.
