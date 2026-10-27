@@ -69,7 +69,7 @@ namespace Tomulo {
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
                                   ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
-                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect, Quests, QuestOffer };
+                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect, Quests, QuestOffer, Sign };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -86,6 +86,8 @@ namespace Tomulo {
                 // What the chest we have open holds (chest 0: it closed).
                 Net::StorageMessage storage;
                 Net::DoorMessage door;
+                // A sign's text (sign 0: none, should not happen - see Net::SignMessage).
+                Net::SignMessage sign;
                 // How our fishing goes (a bite coming, a catch, an empty hook).
                 Net::FishMessage fish;
                 // The notices on the board we have open (board 0: it closed).
@@ -173,6 +175,8 @@ namespace Tomulo {
             void sendStorage(uint8_t action, uint32_t chest, bool toChest = false, Tomulo::Terrain::ItemKind kind = 0, uint32_t items = 0);
             // Asks the server to open or close a door (Net::DoorMessage); answered with a Door event to everyone, or Rejected.
             void sendDoor(uint32_t door, bool open);
+            // Asks to write text on a sign (Net::SignMessage); answered with a Sign event to everyone, or Rejected.
+            void sendSign(uint32_t sign, const std::string& text);
             // Asks to sit on (or lie in) a bench, stool or bed (Net::SeatMessage), or to get up (object 0). The snapshots tell
             // how it went (ownPose), or a Rejected event.
             void sendSeat(uint32_t object);

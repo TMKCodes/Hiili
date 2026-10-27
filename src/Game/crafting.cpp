@@ -207,6 +207,8 @@ namespace Tomulo {
                 {"roof", "Roof", {"WWW", " WW"}, {{'W', AnyWood}}, {0, 2}, Tomulo::Terrain::PieceRoof},
                 {"fence", "Fence", {"W W", "W W"}, {{'W', AnyWood}}, {0, 2}, Tomulo::Terrain::PieceFence},
                 {"door", "Door", {"WW", "WW", "WW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceDoor},
+                // A gate for a fence line: two posts and a leaf that swings open like a door (E, Building::isDoor).
+                {"fence_gate", "Fence gate", {"W W", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceFenceGate},
                 {"shelf", "Shelf", {"WWW", "W W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceShelf},
                 {"stool", "Stool", {" W ", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceStool},
                 {"crate", "Crate", {"WW", "WW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceCrate},
@@ -216,6 +218,12 @@ namespace Tomulo {
                 // Furniture and fittings. Some take more than wood (what animals drop, glass, iron), still of one wood.
                 {"table", "Table", {"WWW", "W W", "W W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceTable},
                 {"bench", "Bench", {"WWW", " W "}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBench},
+                // A planter box: a shallow open box for soil, and a tall bookshelf.
+                {"planter_box", "Planter box", {"WWW", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PiecePlanterBox},
+                {"bookshelf", "Bookshelf", {"WWW", " W ", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBookshelf},
+                // A sign: a board on a post. E writes on it (Building::isSign); the text is painted on the board for
+                // anyone near to read.
+                {"sign", "Sign", {"WWW", " W ", " W "}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceSign},
                 // A feather pillow and a leather cover on a wooden frame.
                 {"bed", "Bed", {"FLL", "WWW"}, {{'F', Feather}, {'L', Leather}, {'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBed},
                 // A pane of glass in a ring of wood: two windows.

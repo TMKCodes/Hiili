@@ -759,6 +759,8 @@ namespace Tomulo {
             float questClock = 0.0f;
             // Opens or closes a door for a player (within reach; it does not close onto anyone) and tells everyone.
             void handleDoor(Player& player, const Net::DoorMessage& request);
+            // Writes (or clears) a sign's text for a player (within reach, the parcel allows it) and tells everyone.
+            void handleSign(Player& player, const Net::SignMessage& request);
             // Sits down on (or lies down in) the piece asked for, or gets up (object 0).
             void handleSeat(Player& player, const Net::SeatMessage& request);
             // The chisel on the block over a sculpting table: carves or adds cells, and tells everyone what changed.

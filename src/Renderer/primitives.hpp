@@ -195,5 +195,11 @@ namespace Tomulo {
             // center, in the door's axes).
             static glm::vec3 doorLeafSize(const glm::vec3& doorSize);
             static glm::vec3 doorHinge(const glm::vec3& doorSize);
+            // A placed fence gate, drawn the same way as a door: a static frame (here just two posts, fence-height,
+            // no header) and a leaf (two rails between them) that swings on a hinge at the client.
+            static void gateFrame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void gateLeaf(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static glm::vec3 gateLeafSize(const glm::vec3& gateSize);
+            static glm::vec3 gateHinge(const glm::vec3& gateSize);
     };
 }

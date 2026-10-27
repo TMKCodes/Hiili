@@ -740,6 +740,12 @@ namespace Tomulo {
             if (world.getSculpt(uid) != nullptr || world.getSculptState(uid).any()) {
                 broadcastSculpt(*object);
             }
+            if (!object->text.empty()) {
+                Net::SignMessage sign;
+                sign.sign = object->id;
+                sign.text = object->text;
+                sendAt(object->position, Net::encode(sign));
+            }
         } else {
             if (change.door) {
                 Net::DoorMessage door;
@@ -756,6 +762,12 @@ namespace Tomulo {
         }
         if (change.notices) {
             sendNotices(object->id);
+        }
+        if (change.sign) {
+            Net::SignMessage sign;
+            sign.sign = object->id;
+            sign.text = object->text;
+            sendAt(object->position, Net::encode(sign));
         }
     }
 

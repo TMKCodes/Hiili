@@ -1762,6 +1762,55 @@ namespace Tomulo {
         return glm::vec3(-leaf.x * 0.5f, -doorSize.y * 0.5f + leaf.y * 0.5f, 0.0f);
     }
 
+    // The fence gate: like the door (Building::isDoor), but fence-sized and with no header - the frame is just the
+    // two posts, full height, and the leaf (two rails, like the fence's) fills the whole opening between them.
+    static glm::vec3 gateSizeMeters() {
+        const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceFenceGate)) + "_" + Tomulo::Terrain::woodId(0));
+        return asset != nullptr ? asset->size : glm::vec3(1.0f, 1.15f, 0.18f);
+    }
+    static const glm::vec3 GateUv(1.0f, 1.0f, 1.0f);
+    static float gatePostUnit() {
+        return std::min(Tomulo::Building::DoorPostWidth, gateSizeMeters().x * 0.25f) / gateSizeMeters().x;
+    }
+    static glm::vec3 gateLeafCenterUnit() {
+        return glm::vec3(0.0f);
+    }
+    static glm::vec3 gateLeafSizeUnit() {
+        const glm::vec3 size = gateSizeMeters();
+        return glm::vec3(1.0f - 2.0f * gatePostUnit(), 1.0f, std::min(Tomulo::Building::DoorLeafThickness, size.z) / size.z);
+    }
+    // The leaf's parts in a box center +- size / 2 of some unit cube: two end stiles and two rails, like the fence.
+    static void gateLeafParts(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec3 uv) {
+        auto part = [&](glm::vec3 c, glm::vec3 s) {
+            addWoodBox(vertices, indices, center + c * size, s * size, uv);
+        };
+        part({-0.44f, 0.0f, 0.0f}, {0.1f, 1.0f, 0.7f});
+        part({0.44f, 0.0f, 0.0f}, {0.1f, 1.0f, 0.7f});
+        part({0.0f, 0.28f, 0.0f}, {0.82f, 0.14f, 0.42f});
+        part({0.0f, -0.28f, 0.0f}, {0.82f, 0.14f, 0.42f});
+    }
+    void Primitives::gateFrame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const float post = gatePostUnit();
+        addWoodBox(vertices, indices, {-0.5f + post * 0.5f, 0.0f, 0.0f}, {post, 1.0f, 1.0f}, GateUv);
+        addWoodBox(vertices, indices, {0.5f - post * 0.5f, 0.0f, 0.0f}, {post, 1.0f, 1.0f}, GateUv);
+    }
+    void Primitives::gateLeaf(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec3 leaf = gateLeafSize(gateSizeMeters());
+        gateLeafParts(vertices, indices, glm::vec3(0.0f), glm::vec3(1.0f), leaf / glm::vec3(1.0f, 1.0f, 0.18f));
+    }
+    glm::vec3 Primitives::gateLeafSize(const glm::vec3& gateSize) {
+        const float post = std::min(Tomulo::Building::DoorPostWidth, gateSize.x * 0.25f);
+        return glm::vec3(gateSize.x - 2.0f * post, gateSize.y, std::min(Tomulo::Building::DoorLeafThickness, gateSize.z));
+    }
+    glm::vec3 Primitives::gateHinge(const glm::vec3& gateSize) {
+        const glm::vec3 leaf = gateLeafSize(gateSize);
+        return glm::vec3(-leaf.x * 0.5f, 0.0f, 0.0f);
+    }
+
     // A rowing boat along X in the unit cube (the boat asset scales it): a thick bottom whose top is over the waterline
     // (World::BoatDraft), two sides, ends narrowing to the bow (+X) and the stern, and a seat across the middle.
     static void addBoatHull(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
@@ -2043,6 +2092,20 @@ namespace Tomulo {
                     }
                 }
                 break;
+            case Tomulo::Terrain::PieceFenceGate:
+                gateFrame(vertices, indices);
+                {
+                    // The leaf, closed, in the gate's unit cube.
+                    std::vector<Vertex> leafVertices;
+                    std::vector<uint32_t> leafIndices;
+                    gateLeafParts(leafVertices, leafIndices, gateLeafCenterUnit(), gateLeafSizeUnit(), GateUv);
+                    const uint32_t base = static_cast<uint32_t>(vertices.size());
+                    vertices.insert(vertices.end(), leafVertices.begin(), leafVertices.end());
+                    for (uint32_t index : leafIndices) {
+                        indices.push_back(base + index);
+                    }
+                }
+                break;
             case Tomulo::Terrain::PieceShelf:
                 box({0.0f, 0.36f, 0.05f}, {1.0f, 0.08f, 0.9f});
                 box({0.0f, -0.12f, 0.0f}, {0.92f, 0.08f, 0.75f});
@@ -2232,6 +2295,33 @@ namespace Tomulo {
                 tinted({0.0f, -0.17f, 0.0f}, {0.24f, 0.16f, 0.24f}, glm::vec3(1.46f, 0.55f, 0.12f));
                 tinted({0.0f, -0.04f, 0.0f}, {0.16f, 0.14f, 0.16f}, glm::vec3(1.46f, 0.78f, 0.20f));
                 tinted({0.0f, 0.06f, 0.0f}, {0.08f, 0.1f, 0.08f}, glm::vec3(1.46f, 0.95f, 0.60f));
+                break;
+            case Tomulo::Terrain::PiecePlanterBox:
+                // A shallow open box of soil: a base, four low sides, corner posts and a tinted soil fill.
+                box({0.0f, -0.38f, 0.0f}, {0.92f, 0.14f, 0.92f});
+                box({0.0f, -0.1f, 0.44f}, {0.92f, 0.5f, 0.08f});
+                box({0.0f, -0.1f, -0.44f}, {0.92f, 0.5f, 0.08f});
+                box({0.44f, -0.1f, 0.0f}, {0.08f, 0.5f, 0.92f});
+                box({-0.44f, -0.1f, 0.0f}, {0.08f, 0.5f, 0.92f});
+                tinted({0.0f, 0.02f, 0.0f}, {0.76f, 0.2f, 0.76f}, glm::vec3(0.34f, 0.24f, 0.16f));
+                break;
+            case Tomulo::Terrain::PieceBookshelf:
+                // Two side panels and a back around three shelves, with books tinted on two of them.
+                for (float side : {-1.0f, 1.0f}) {
+                    box({side * 0.46f, 0.0f, 0.0f}, {0.08f, 1.0f, 0.3f});
+                }
+                box({0.0f, 0.0f, -0.14f}, {0.84f, 1.0f, 0.04f});
+                for (float level : {-0.3f, 0.1f, 0.5f}) {
+                    box({0.0f, level, 0.0f}, {0.84f, 0.05f, 0.28f});
+                }
+                tinted({-0.15f, -0.12f, 0.0f}, {0.5f, 0.3f, 0.22f}, glm::vec3(0.6f, 0.2f, 0.2f));
+                tinted({0.18f, 0.28f, 0.0f}, {0.4f, 0.3f, 0.22f}, glm::vec3(0.2f, 0.35f, 0.5f));
+                break;
+            case Tomulo::Terrain::PieceSign:
+                // A post rising from the ground and a board near the top; the board's front face (local +Z) is
+                // where the text goes (Application::updateSigns draws it there, just in front of this mesh).
+                box({0.0f, -0.18f, 0.0f}, {0.18f, 0.82f, 0.18f});
+                box({0.0f, 0.35f, 0.0f}, {1.0f, 0.42f, 1.0f});
                 break;
             default:
                 box({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f});

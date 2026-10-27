@@ -1058,6 +1058,14 @@ namespace Tomulo {
             }
             return assets->createModel(name, vertices, indices);
         }
+        if (name == "primitive:wood_gate_frame" || name == "primitive:gate_leaf") {
+            if (name == "primitive:gate_leaf") {
+                Tomulo::Primitives::gateLeaf(vertices, indices);
+            } else {
+                Tomulo::Primitives::gateFrame(vertices, indices);
+            }
+            return assets->createModel(name, vertices, indices);
+        }
         if (name == "primitive:window_glass") {
             Tomulo::Primitives::windowGlass(vertices, indices);
             return assets->createModel(name, vertices, indices);
@@ -1305,6 +1313,9 @@ namespace Tomulo {
             if (noticeOpen && !chatOpen && !menuOpen) {
                 handleNoticeKeys();
             }
+            if (signTyping && !chatOpen && !menuOpen) {
+                handleSignTyping();
+            }
             handleChatKeys();
             // V: first/third person.
             if (cameraController->keyPressed(GLFW_KEY_V)) {
@@ -1377,6 +1388,7 @@ namespace Tomulo {
             updateBoats();
             updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateWindows();
+            updateSigns();
             updateChickens(frameSeconds);
             updatePeople(frameSeconds);
             updateTowns();
@@ -1769,6 +1781,9 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Door:
                     placed.setDoorOpen(*scene, event.door.door, event.door.open);
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Sign:
+                    placed.setSignText(event.sign.sign, event.sign.text);
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Fish:
                     applyFish(event.fish);
@@ -3710,6 +3725,17 @@ namespace Tomulo {
                 const Tomulo::Building::PlacedObject* door = placed.find(aimedId);
                 if (door == nullptr || !parcelRefuses(door->position)) {
                     net->sendDoor(aimedId, door == nullptr || !door->open);
+                }
+            } else if (aimed == Aimed::Sign) {
+                const Tomulo::Building::PlacedObject* sign = placed.find(aimedId);
+                if (sign != nullptr && parcelRefuses(sign->position)) {
+                    showMessage("That is someone else's parcel");
+                } else {
+                    signTyping = true;
+                    signTypingId = aimedId;
+                    signTypingText = sign != nullptr ? sign->text : std::string();
+                    cameraController->takeTypedText();
+                    showMessage("Type the sign's text. Enter sends it, Shift+Enter a new line, Escape cancels", 4.0);
                 }
             } else if (aimed == Aimed::Table) {
                 craftOpen = true;
@@ -8138,6 +8164,9 @@ namespace Tomulo {
                     // The frame, the closed leaf or the open doorway.
                     kind = Aimed::Door;
                     id = object->id;
+                } else if (Tomulo::Building::isSign(object->asset) && reach <= Tomulo::Building::SignReach) {
+                    kind = Aimed::Sign;
+                    id = object->id;
                 }
             }
         }
@@ -8194,17 +8223,22 @@ namespace Tomulo {
                     continue;
                 }
                 seen.insert(entry.first);
+                // A fence gate shows and swings the same way a door does, just at its own (fence) size.
+                const Tomulo::Building::Asset* doorAsset = Tomulo::Building::findAsset(door.asset);
+                const bool gate = doorAsset != nullptr && doorAsset->woodPiece == Tomulo::Terrain::PieceFenceGate;
                 // The placed door shows only its frame; the leaf is its own object, so it can turn.
                 static const std::string FrameModel = "primitive:wood_door_frame";
-                if (frame->modelName != FrameModel) {
-                    frame->modelName = FrameModel;
-                    frame->model = resolveModel(FrameModel);
+                static const std::string GateFrameModel = "primitive:wood_gate_frame";
+                const std::string& frameModel = gate ? GateFrameModel : FrameModel;
+                if (frame->modelName != frameModel) {
+                    frame->modelName = frameModel;
+                    frame->model = resolveModel(frameModel);
                 }
                 DoorView& view = doorViews[entry.first];
                 Tomulo::GameObject* leaf = view.leafId != 0 ? scene->findById(view.leafId) : nullptr;
                 if (leaf == nullptr) {
                     Tomulo::GameObject& added = scene->addObject("door:leaf", nullptr, nullptr);
-                    added.modelName = "primitive:door_leaf";
+                    added.modelName = gate ? "primitive:gate_leaf" : "primitive:door_leaf";
                     added.materialName = frame->materialName;
                     // Collisions and aiming use the door itself (World::collectColliders), not this picture of the leaf.
                     added.solid = false;
@@ -8235,11 +8269,13 @@ namespace Tomulo {
             }
             const float target = door->open ? Tomulo::Building::DoorSwing : 0.0f;
             view.angle = std::fabs(target - view.angle) <= step ? target : view.angle + (target > view.angle ? step : -step);
+            const Tomulo::Building::Asset* doorAsset = Tomulo::Building::findAsset(door->asset);
+            const bool gate = doorAsset != nullptr && doorAsset->woodPiece == Tomulo::Terrain::PieceFenceGate;
             const glm::vec3 size = glm::abs(frame->transform.scale);
-            const glm::vec3 leafSize = Tomulo::Primitives::doorLeafSize(size);
+            const glm::vec3 leafSize = gate ? Tomulo::Primitives::gateLeafSize(size) : Tomulo::Primitives::doorLeafSize(size);
             const glm::mat3 axes = glm::mat3_cast(frame->transform.orientation());
             const glm::mat3 swing = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(view.angle), glm::vec3(0.0f, 1.0f, 0.0f)));
-            const glm::vec3 local = Tomulo::Primitives::doorHinge(size) + swing * glm::vec3(leafSize.x * 0.5f, 0.0f, 0.0f);
+            const glm::vec3 local = (gate ? Tomulo::Primitives::gateHinge(size) : Tomulo::Primitives::doorHinge(size)) + swing * glm::vec3(leafSize.x * 0.5f, 0.0f, 0.0f);
             leaf->transform = Tomulo::Transform(frame->transform.position + glm::dvec3(axes * local), eulerYXZ(axes * swing), leafSize);
             leaf->visible = frame->visible;
             leaf->snap();
@@ -8288,6 +8324,111 @@ namespace Tomulo {
                     scene->removeObject(it->second);
                 }
                 it = windowPanes.erase(it);
+            } else {
+                ++it;
+            }
+        }
+    }
+
+    void Application::updateSigns() {
+        // A sign's text is painted on its board for anyone near to read, not a panel over the view like a notice
+        // board's: a grid of glyphs fixed to the sign's own transform (not the camera), rebuilt when its text (shown,
+        // or what the writer has typed so far) changes.
+        constexpr size_t Columns = Tomulo::Building::SignTextLineLength;
+        constexpr size_t Rows = Tomulo::Building::SignTextLines;
+        std::set<uint32_t> seen;
+        for (const auto& entry : placed.getObjects()) {
+            const Tomulo::Building::PlacedObject& sign = entry.second;
+            if (!Tomulo::Building::isSign(sign.asset)) {
+                continue;
+            }
+            const Tomulo::GameObject* frame = scene->findById(sign.sceneId);
+            if (frame == nullptr) {
+                continue;
+            }
+            seen.insert(entry.first);
+            std::vector<uint32_t>& glyphIds = signGlyphIds[entry.first];
+            if (glyphIds.empty()) {
+                for (size_t i = 0; i < Columns * Rows; i++) {
+                    Tomulo::GameObject& glyph = scene->addObject("sign:glyph", nullptr, nullptr);
+                    glyph.modelName = "primitive:glyph_0";
+                    glyph.materialName = FontMaterial;
+                    glyph.solid = false;
+                    glyph.visible = false;
+                    bindRenderResources(glyph);
+                    glyphIds.push_back(glyph.id);
+                }
+            }
+            const std::string shown = signTyping && signTypingId == entry.first ? signTypingText + "_" : sign.text;
+            std::string& cached = signShownText[entry.first];
+            if (shown == cached) {
+                // Nothing changed (the common case): leave the glyphs where they are.
+                continue;
+            }
+            cached = shown;
+            std::vector<std::string> lines;
+            size_t start = 0;
+            while (true) {
+                const size_t nl = shown.find('\n', start);
+                lines.push_back(shown.substr(start, nl == std::string::npos ? std::string::npos : nl - start));
+                if (nl == std::string::npos) {
+                    break;
+                }
+                start = nl + 1;
+            }
+            const glm::vec3 size = glm::abs(frame->transform.scale);
+            const glm::mat3 axes = glm::mat3_cast(frame->transform.orientation());
+            const glm::vec3 right = axes[0];
+            const glm::vec3 up = axes[1];
+            const glm::vec3 front = axes[2];
+            // The board (woodForm's PieceSign): full width and depth, 0.42 of the height, centered a third up.
+            const glm::dvec3 boardCenter = frame->transform.position + glm::dvec3(up) * (0.35 * static_cast<double>(size.y))
+                                            + glm::dvec3(front) * (static_cast<double>(size.z) * 0.5 + 0.004);
+            const float boardWidth = size.x;
+            const float boardHeight = size.y * 0.42f;
+            float glyphWidth = boardWidth * 0.92f / static_cast<float>(Columns);
+            float glyphHeight = glyphWidth * (32.0f / 24.0f);
+            float lineHeight = glyphHeight * 1.15f;
+            if (lineHeight * static_cast<float>(Rows) > boardHeight * 0.92f) {
+                const float fit = (boardHeight * 0.92f) / (lineHeight * static_cast<float>(Rows));
+                glyphWidth *= fit;
+                glyphHeight *= fit;
+                lineHeight *= fit;
+            }
+            const glm::mat3 facing(right, up, -front);
+            const glm::dvec3 topLeft = boardCenter - glm::dvec3(right) * (static_cast<double>(glyphWidth) * static_cast<double>(Columns) * 0.5)
+                                       + glm::dvec3(up) * (static_cast<double>(lineHeight) * static_cast<double>(Rows - 1) * 0.5);
+            for (size_t row = 0; row < Rows; row++) {
+                const std::string text = row < lines.size() ? lines[row].substr(0, std::min(lines[row].size(), Columns)) : std::string();
+                for (size_t column = 0; column < Columns; column++) {
+                    Tomulo::GameObject* glyph = scene->findById(glyphIds[row * Columns + column]);
+                    if (glyph == nullptr) {
+                        continue;
+                    }
+                    glyph->visible = column < text.size() && text[column] != ' ';
+                    if (!glyph->visible) {
+                        continue;
+                    }
+                    const size_t cell = HudFontChars.find(text[column]);
+                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    if (glyph->modelName != model) {
+                        glyph->modelName = model;
+                        glyph->model = resolveModel(model);
+                    }
+                    glyph->transform = Tomulo::Transform(topLeft + glm::dvec3(right) * (static_cast<double>(column) + 0.5) * static_cast<double>(glyphWidth)
+                                                              - glm::dvec3(up) * static_cast<double>(row) * static_cast<double>(lineHeight),
+                                                          eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                    glyph->snap();
+                }
+            }
+        }
+        for (auto it = signGlyphIds.begin(); it != signGlyphIds.end();) {
+            if (seen.count(it->first) == 0) {
+                for (uint32_t id : it->second) {
+                    scene->removeObject(id);
+                }
+                signShownText.erase(it->first);
+                it = signGlyphIds.erase(it);
             } else {
                 ++it;
             }
@@ -10356,6 +10497,7 @@ namespace Tomulo {
             object.position = entry.position;
             object.rotation = entry.rotation;
             object.owner = entry.owner;
+            object.text = entry.text;
             placed.remove(*scene, object.id);
             Tomulo::Building::PlacedObject& added = placed.add(*scene, object);
             dressDrop(added);
@@ -11161,6 +11303,52 @@ namespace Tomulo {
         if (enter || escape) {
             noticeTyping = false;
             noticeText.clear();
+        }
+    }
+
+    void Application::handleSignTyping() {
+        // Walked off, or the sign is gone: writing stops without sending.
+        const Tomulo::Building::PlacedObject* sign = placed.find(signTypingId);
+        const Tomulo::GameObject* self = ownPlayerObject();
+        if (sign == nullptr || self == nullptr || glm::distance(self->transform.position, sign->position) > Tomulo::Building::SignReach + 1.5) {
+            signTyping = false;
+            signTypingText.clear();
+            signTypingId = 0;
+            return;
+        }
+        const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
+        const bool enter = cameraController->keyPressed(GLFW_KEY_ENTER) || cameraController->keyPressed(GLFW_KEY_KP_ENTER);
+        const bool escape = cameraController->keyPressed(GLFW_KEY_ESCAPE);
+        if (cameraController->keyPressed(GLFW_KEY_BACKSPACE) && !signTypingText.empty()) {
+            signTypingText.pop_back();
+        }
+        // Each typed character, kept if its line still has room (cleanSignText trims the rest when sent anyway).
+        for (char c : cameraController->takeTypedText()) {
+            const size_t lastLine = signTypingText.rfind('\n');
+            const size_t lineLength = signTypingText.size() - (lastLine == std::string::npos ? 0 : lastLine + 1);
+            if (lineLength < Tomulo::Building::SignTextLineLength) {
+                signTypingText += c;
+            }
+        }
+        const size_t lines = static_cast<size_t>(std::count(signTypingText.begin(), signTypingText.end(), '\n')) + 1;
+        if (enter && shift && lines < Tomulo::Building::SignTextLines) {
+            signTypingText += '\n';
+        }
+        // Everything else pressed while typing (the letters) must do nothing in the game afterwards.
+        for (int key = GLFW_KEY_SPACE; key <= GLFW_KEY_LAST; key++) {
+            cameraController->keyPressed(key);
+        }
+        if (enter && !shift) {
+            const std::string text = Tomulo::Building::cleanSignText(signTypingText);
+            if (net != nullptr) {
+                net->sendSign(signTypingId, text);
+            }
+            Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.5f, 1.2f);
+        }
+        if ((enter && !shift) || escape) {
+            signTyping = false;
+            signTypingText.clear();
+            signTypingId = 0;
         }
     }
 

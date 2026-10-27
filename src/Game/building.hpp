@@ -168,7 +168,9 @@ namespace Tomulo {
             // A skill level too low for it (a tree a higher Woodcutting level chops).
             NeedLevel = 35,
             // A server of a cluster out of touch with its first server: nobody there changes the world for now.
-            WorldAway = 36
+            WorldAway = 36,
+            // No sign within reach.
+            NoSign = 37
         };
         const char* resultText(Result result);
 
@@ -187,6 +189,8 @@ namespace Tomulo {
             std::string owner;
             // A door: standing open (saved in the world file; see setDoorOpen).
             bool open = false;
+            // A sign: its text, empty for nothing written yet (saved in the world file; see setSignText).
+            std::string text;
         };
         // Doors: a frame as big as a wall panel (posts and a header) around an opening DoorOpeningHeight tall, with a leaf
         // hinged on one post. E (aimed at it, within DoorReach) opens and closes it; the server decides and tells everyone.
@@ -199,6 +203,18 @@ namespace Tomulo {
         constexpr float DoorSwing = 90.0f;
         bool isDoor(const std::string& assetId);
         bool isWindow(const std::string& assetId);
+        // Signs (Terrain::PieceSign): a post and a board whose text (Net::SignMessage) is painted on it, for anyone
+        // near to read, not just whoever wrote it. E (aimed at it, within SignReach) writes or rewrites it; the server
+        // checks the parcel and the length and tells everyone (PlacedObjects::getSignText/setSignText, saved in the
+        // world file by the object's uid, like a notice board's notices).
+        constexpr float SignReach = 4.0f;
+        // At most this many lines of text, this many characters each (what Net::SignMessage::text holds, '\n' separated).
+        constexpr size_t SignTextLines = 4;
+        constexpr size_t SignTextLineLength = 15;
+        bool isSign(const std::string& assetId);
+        // A sign's text as it may be: printable characters and '\n' only, each line cut to SignTextLineLength, at most
+        // SignTextLines lines (further lines dropped).
+        std::string cleanSignText(const std::string& text);
         // The scene model of a door ("primitive:wood_door", and the client's frame-only model after it).
         bool isDoorModel(const std::string& model);
         // The scene model of a stair piece ("primitive:wood_stairs"): players collide with its steps (World::stairBoxes).
@@ -345,6 +361,9 @@ namespace Tomulo {
                 // The notices on each notice board (Game/notices.hpp), by the board's uid (saved in the world file).
                 const std::vector<Tomulo::Notices::Notice>& getNotices(uint64_t uid) const;
                 void setNotices(uint64_t uid, const std::vector<Tomulo::Notices::Notice>& list);
+                // Writes (or clears, with an empty string) a sign's text (PlacedObject::text; saved in the world
+                // file with the rest of the object). False if id is no sign.
+                bool setSignText(uint32_t id, const std::string& text);
                 // The block over each sculpting table (Game/sculpt.hpp), by the table's uid (saved in the world file). An
                 // empty block has no entry; null for none.
                 const Tomulo::Sculpt::Block* getSculpt(uint64_t uid) const;
@@ -452,6 +471,7 @@ namespace Tomulo {
                     bool sculpt = false;
                     bool chest = false;
                     bool notices = false;
+                    bool sign = false;
                 };
                 // Makes it so (an empty record: the object is gone). Not put in the journal.
                 RecordChange applyObjectRecord(Tomulo::Scene& scene, uint64_t uid, const std::string& text);
@@ -478,6 +498,8 @@ namespace Tomulo {
                     bool droppedTorch = false;
                     std::vector<HeldBack> heldBack;
                     std::vector<uint64_t> openDoors;
+                    // A sign's text, by its uid ("sign" lines): applied once the object they belong to is known.
+                    std::map<uint64_t, std::string> signTexts;
                     std::vector<std::string>* warnings = nullptr;
                     int lineNumber = 0;
                     // A record: its object line is kept here (not checked or added).
@@ -497,6 +519,8 @@ namespace Tomulo {
                 static void writeSculptStateLine(std::ostream& file, uint64_t uid, const Tomulo::Sculpt::State& state);
                 static void writeChestLines(std::ostream& file, uint64_t uid, const Tomulo::Terrain::Inventory& contents);
                 static void writeNoticeLines(std::ostream& file, uint64_t uid, const std::vector<Tomulo::Notices::Notice>& list);
+                static void writeSignLine(std::ostream& file, uint64_t uid, const std::string& text);
+                std::string signText(uint64_t uid) const;
                 static void writePositionLine(std::ostream& file, const std::string& name, const glm::dvec3& position);
                 static void writeExperienceLines(std::ostream& file, const std::string& name, const Tomulo::Skills::Experience& value);
                 std::string chestText(uint64_t uid) const;

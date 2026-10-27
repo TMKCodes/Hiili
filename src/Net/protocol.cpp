@@ -865,10 +865,14 @@ namespace Tomulo {
                 w.var(assets[object->asset]);
                 w.var(owners[object->owner]);
                 const uint8_t rotation = rotationCode(object->rotation);
-                w.u8(static_cast<uint8_t>((object->open ? 1 : 0) | (rotation << 1)));
+                const bool hasText = !object->text.empty();
+                w.u8(static_cast<uint8_t>((object->open ? 1 : 0) | (rotation << 1) | (hasText ? 0x10 : 0)));
                 w.dvec3(object->position);
                 if (rotation == 0) {
                     w.vec3(object->rotation);
+                }
+                if (hasText) {
+                    w.str(object->text);
                 }
             }
             std::vector<Tomulo::Terrain::VoxelChange> changes = message.changes;
@@ -909,9 +913,12 @@ namespace Tomulo {
                 const uint32_t owner = r.var();
                 const uint8_t flags = r.u8();
                 object.position = r.dvec3();
-                const uint8_t rotation = static_cast<uint8_t>(flags >> 1);
+                const uint8_t rotation = static_cast<uint8_t>((flags >> 1) & 0x7);
                 object.rotation = rotation == 0 ? r.vec3() : glm::vec3(0.0f, static_cast<float>((rotation - 4) * 90), 0.0f);
                 object.open = (flags & 1) != 0;
+                if ((flags & 0x10) != 0) {
+                    object.text = r.str();
+                }
                 if (!r.ok() || object.id == 0 || asset >= assets.size() || owner >= owners.size() || rotation > 7
                     || !std::isfinite(object.position.x) || !std::isfinite(object.position.y) || !std::isfinite(object.position.z)
                     || !std::isfinite(object.rotation.x) || !std::isfinite(object.rotation.y) || !std::isfinite(object.rotation.z)) {
@@ -1140,6 +1147,19 @@ namespace Tomulo {
             const uint8_t open = r.u8();
             if (open > 1) return false;
             message.open = open == 1;
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const SignMessage& message) {
+            Writer w = begin(MessageType::Sign);
+            w.u32(message.sign);
+            w.str(message.text);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, SignMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Sign)) return false;
+            message.sign = r.u32();
+            message.text = r.str();
             return finish(r);
         }
         std::vector<uint8_t> encode(const SeatMessage& message) {

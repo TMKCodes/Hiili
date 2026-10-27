@@ -583,6 +583,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Sign: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.sign)) {
+                    event.type = WorldEvent::Type::Sign;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::PetName: {
                 Net::PetTagMessage name;
                 if (Net::decode(data, size, name, Net::MessageType::PetName)) {
@@ -978,6 +986,12 @@ namespace Tomulo {
         Net::DoorMessage message;
         message.door = door;
         message.open = open;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendSign(uint32_t sign, const std::string& text) {
+        Net::SignMessage message;
+        message.sign = sign;
+        message.text = text;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendWalletLink(const Net::WalletLinkMessage& message) {

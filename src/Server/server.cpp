@@ -1246,6 +1246,22 @@ namespace {
                 handleDoor(it->second, message);
                 break;
             }
+            case Net::MessageType::Sign: {
+                Net::SignMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                if (refuseWorldChange(it->second, 0)) {
+                    break;
+                }
+                handleSign(it->second, message);
+                break;
+            }
             case Net::MessageType::SculptRequest: {
                 Net::SculptRequestMessage message;
                 auto it = players.find(id);
@@ -5137,6 +5153,32 @@ namespace {
         state.door = door->id;
         state.open = request.open;
         sendAt(door->position, Net::encode(state));
+    }
+    void Server::handleSign(Player& player, const Net::SignMessage& request) {
+        const Building::PlacedObject* sign = world.find(request.sign);
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        // A little more reach than the client allows: the player may have moved on.
+        if (sign == nullptr || !Building::isSign(sign->asset) || self == nullptr
+            || glm::distance(self->transform.position, sign->position) > Building::SignReach + 2.5f) {
+            reject(player, 0, Building::Result::NoSign);
+            return;
+        }
+        if (foreignParcel(player, sign->position) != nullptr) {
+            reject(player, 0, Building::Result::ParcelProtected);
+            return;
+        }
+        if (player.digTokens < 1.0) {
+            reject(player, 0, Building::Result::RateLimited);
+            return;
+        }
+        player.digTokens -= 1.0;
+        const std::string text = Building::cleanSignText(request.text);
+        world.setSignText(sign->id, text);
+        std::cout << "[server] " << player.name << " wrote on a sign: \"" << text << "\"" << std::endl;
+        Net::SignMessage state;
+        state.sign = sign->id;
+        state.text = text;
+        sendAt(sign->position, Net::encode(state));
     }
 
     void Server::handleSculpt(Player& player, const Net::SculptRequestMessage& request) {

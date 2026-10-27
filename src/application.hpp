@@ -953,7 +953,7 @@ namespace Tomulo {
             void updateWindows();
             // What E works on: the nearest chest, crafting table or door under the crosshair (or the cursor), all alike by
             // their distance along the ray; an open door's swung leaf counts as the door. id is its network id.
-            enum class Aimed { Nothing, Chest, Table, Door, Seat, Board, Campfire, Cloner, Dismantler };
+            enum class Aimed { Nothing, Chest, Table, Door, Seat, Board, Campfire, Cloner, Dismantler, Sign };
             Aimed interactAimed(uint32_t& id);
             // B starts, accepts and ends a trade, N turns an invitation down, Enter confirms.
             void handleTradeKeys();
@@ -982,6 +982,19 @@ namespace Tomulo {
             // The kind of the selected hotbar stack when it can pay for a notice, 0 otherwise.
             Tomulo::Terrain::ItemKind noticePayKind() const;
             void updateNoticeBoard(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth);
+            // Signs (Terrain::PieceSign): E aimed at one (Aimed::Sign, within Building::SignReach) starts writing on it;
+            // Enter sends it (Net::SignMessage) and stops, Shift+Enter starts a new line (up to Building::SignTextLines),
+            // Escape cancels. Every sign's current text (or, for the one we are writing, what is typed so far) is drawn
+            // on its board in the world (updateSigns), not a panel over the view like a notice board's.
+            bool signTyping = false;
+            uint32_t signTypingId = 0;
+            std::string signTypingText;
+            void handleSignTyping();
+            // The glyphs drawn on each sign's board, by its network id; rebuilt when its text (shown or being typed)
+            // changes. Cleared for a sign no longer placed.
+            std::map<uint32_t, std::vector<uint32_t>> signGlyphIds;
+            std::map<uint32_t, std::string> signShownText;
+            void updateSigns();
             // The people (Game/npc.hpp): a wandering trader, a villager. E next to one opens its trades (npcPerson: its animal id;
             // who it is, so the panel and the answers know its deals, are kept with it).
             bool npcOpen = false;

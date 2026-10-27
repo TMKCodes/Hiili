@@ -522,10 +522,25 @@ namespace Tomulo {
             PieceCloner = 21,
             // A dismantler: E with a sculpture or a crafted item on the hotbar takes it apart again (Server::handleDismantle):
             // a sculpture into its materials, an item into the ingredients of its recipe. Kinds 286 to 295.
-            PieceDismantler = 22
+            PieceDismantler = 22,
+            // Pieces from here on are item kinds from LaterPieceBase2 (405) on: the first bucket (256 on) filled up to
+            // ToolTierBase, so these sit in the gap after the ores instead.
+            // A fence gate: like the fence, but with a leaf hinged on one post that swings open like a door (E, within
+            // DoorReach; Building::isDoor and isDoorModel treat it as one).
+            PieceFenceGate = 23,
+            // A planter box: a shallow open box of soil, decorative furniture.
+            PiecePlanterBox = 24,
+            // A bookshelf: a tall furniture piece with boards and books on them.
+            PieceBookshelf = 25,
+            // A sign: a post with a board whose text players write on it (E, within Building::SignReach; Net::SignMessage).
+            // Standing furniture like the notice board, but its text is painted on the board itself for anyone to read,
+            // not a panel that opens.
+            PieceSign = 26
         };
-        constexpr int WoodPieceCount = 23;
+        constexpr int WoodPieceCount = 27;
         constexpr int FirstLaterPiece = 19;
+        // The second "any wood" bucket of later pieces, after the first one (FirstLaterPiece on) filled up.
+        constexpr int FirstLaterPiece2 = 23;
         constexpr int WoodPieceKinds = WoodPieceCount * WoodKinds;
         const char* woodPieceName(int piece);
         // The first tools: a shovel, a pickaxe and an axe. They are items (a count in the bag) and they can be traded.
@@ -540,19 +555,25 @@ namespace Tomulo {
         constexpr ItemKind TableItem = static_cast<ItemKind>(MaterialItemEnd + EarlyWoodKinds + FirstLaterLoot + ToolKinds);
         // A crafted wooden piece of one species. Item kind = WoodPieceBase + piece * EarlyWoodKinds + wood for the first pieces
         // of the early woods (they sit after the table so older tool and loot numbers stay where saved bags expect them),
-        // LaterWoodPieceBase + piece * LaterWoodKinds + (wood - EarlyWoodKinds) for the first pieces of the later woods, and
-        // LaterPieceBase + (piece - FirstLaterPiece) * WoodKinds + wood for the pieces from FirstLaterPiece on, of any wood.
+        // LaterWoodPieceBase + piece * LaterWoodKinds + (wood - EarlyWoodKinds) for the first pieces of the later woods,
+        // LaterPieceBase + (piece - FirstLaterPiece) * WoodKinds + wood for the pieces from FirstLaterPiece on (of any wood),
+        // and LaterPieceBase2 + (piece - FirstLaterPiece2) * WoodKinds + wood for the pieces from FirstLaterPiece2 on: that
+        // first "any wood" bucket filled right up to ToolTierBase, so later pieces sit in the free gap after the ores
+        // instead (OreItemBase to LaterWoodItemBase).
         constexpr ItemKind WoodPieceBase = static_cast<ItemKind>(TableItem + 1);
         constexpr ItemKind LaterPieceBase = 256;
+        constexpr ItemKind LaterPieceBase2 = 405;
         constexpr ItemKind LaterWoodPieceBase = 500;
         constexpr ItemKind woodPieceItem(int piece, int wood) {
-            return piece >= FirstLaterPiece ? static_cast<ItemKind>(LaterPieceBase + (piece - FirstLaterPiece) * WoodKinds + wood)
-                 : wood >= EarlyWoodKinds   ? static_cast<ItemKind>(LaterWoodPieceBase + piece * LaterWoodKinds + wood - EarlyWoodKinds)
-                                            : static_cast<ItemKind>(WoodPieceBase + piece * EarlyWoodKinds + wood);
+            return piece >= FirstLaterPiece2 ? static_cast<ItemKind>(LaterPieceBase2 + (piece - FirstLaterPiece2) * WoodKinds + wood)
+                 : piece >= FirstLaterPiece  ? static_cast<ItemKind>(LaterPieceBase + (piece - FirstLaterPiece) * WoodKinds + wood)
+                 : wood >= EarlyWoodKinds    ? static_cast<ItemKind>(LaterWoodPieceBase + piece * LaterWoodKinds + wood - EarlyWoodKinds)
+                                             : static_cast<ItemKind>(WoodPieceBase + piece * EarlyWoodKinds + wood);
         }
         inline bool isWoodPiece(ItemKind kind) {
             return (kind >= WoodPieceBase && kind < WoodPieceBase + FirstLaterPiece * EarlyWoodKinds)
-                   || (kind >= LaterPieceBase && kind < LaterPieceBase + (WoodPieceCount - FirstLaterPiece) * WoodKinds)
+                   || (kind >= LaterPieceBase && kind < LaterPieceBase + (FirstLaterPiece2 - FirstLaterPiece) * WoodKinds)
+                   || (kind >= LaterPieceBase2 && kind < LaterPieceBase2 + (WoodPieceCount - FirstLaterPiece2) * WoodKinds)
                    || (kind >= LaterWoodPieceBase && kind < LaterWoodPieceBase + FirstLaterPiece * LaterWoodKinds);
         }
         // Where a wood piece is counted in Inventory::built: piece * WoodKinds + wood.
@@ -560,6 +581,9 @@ namespace Tomulo {
             if (kind >= LaterWoodPieceBase) {
                 const int index = kind - LaterWoodPieceBase;
                 return (index / LaterWoodKinds) * WoodKinds + EarlyWoodKinds + index % LaterWoodKinds;
+            }
+            if (kind >= LaterPieceBase2) {
+                return FirstLaterPiece2 * WoodKinds + (kind - LaterPieceBase2);
             }
             if (kind >= LaterPieceBase) {
                 return FirstLaterPiece * WoodKinds + (kind - LaterPieceBase);
@@ -572,8 +596,8 @@ namespace Tomulo {
         // The numbers saves hold: they must never move.
         static_assert(TableItem == 34 && WoodPieceBase == 35, "item kinds moved: saved bags and chests would change");
         // The notice board is the first later piece. Its item kinds stay where they were (the last early wood is still
-        // 261). The roof board is the next one, kinds 266 to 275.
-        static_assert(WoodPieceCount - FirstLaterPiece == 4 && woodPieceItem(FirstLaterPiece, EarlyWoodKinds - 1) == 261, "item kinds moved");
+        // 261). The roof board is the next one, kinds 266 to 275. Cloner and dismantler fill that first bucket (FirstLaterPiece2 - FirstLaterPiece == 4), so the fence gate and what comes after it use the second one.
+        static_assert(FirstLaterPiece2 - FirstLaterPiece == 4 && woodPieceItem(FirstLaterPiece, EarlyWoodKinds - 1) == 261, "item kinds moved");
 
         // Tools added later: the chisel and the bucket became real (tradeable, craftable) items instead of always
         // sitting on the hotbar, and the pickaxe and axe gained tiers above the one they always had. That one keeps
@@ -593,7 +617,7 @@ namespace Tomulo {
         constexpr int BucketKinds = 2;
         constexpr ItemKind BucketItemBase = static_cast<ItemKind>(AxeTierBase + NewToolTiers);
         constexpr ItemKind ToolTierEnd = static_cast<ItemKind>(BucketItemBase + BucketKinds);
-        static_assert(LaterPieceBase + (WoodPieceCount - FirstLaterPiece) * WoodKinds <= ToolTierBase, "item kinds overlap");
+        static_assert(LaterPieceBase + (FirstLaterPiece2 - FirstLaterPiece) * WoodKinds <= ToolTierBase, "item kinds overlap");
         constexpr ItemKind chiselItem(int tier) { return static_cast<ItemKind>(ChiselItemBase + tier); }
         constexpr ItemKind pickaxeItem(int tier) { return tier <= 0 ? toolItem(ToolPickaxe) : static_cast<ItemKind>(PickaxeTierBase + tier - 1); }
         constexpr ItemKind axeItem(int tier) { return tier <= 0 ? toolItem(ToolAxe) : static_cast<ItemKind>(AxeTierBase + tier - 1); }
@@ -653,6 +677,9 @@ namespace Tomulo {
         constexpr bool isMaterialItem(ItemKind kind) { return itemMaterial(kind) != Air; }
         static_assert(LavaItem < GemItemBase && GemItemBase + FirstSeedLoot - FirstGemLoot <= OreItemBase, "item kinds overlap");
         static_assert(OreItemBase + OreKinds <= LaterWoodItemBase && LaterWoodItemBase + LaterWoodKinds <= LaterWoodPieceBase, "item kinds overlap");
+        // The second bucket of later wood pieces (FirstLaterPiece2 on): it sits after the ores, in the gap before the
+        // later woods' own item kinds.
+        static_assert(OreItemBase + OreKinds <= LaterPieceBase2 && LaterPieceBase2 + (WoodPieceCount - FirstLaterPiece2) * WoodKinds <= LaterWoodItemBase, "item kinds overlap");
         // One past the highest item kind there is (for reading kinds from saves and messages).
         static_assert(SeedItemBase == LaterWoodPieceBase + FirstLaterPiece * LaterWoodKinds, "the seeds follow the later wood pieces");
         constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(SeedItemBase + (LootKinds - FirstSeedLoot));

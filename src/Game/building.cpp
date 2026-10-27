@@ -105,6 +105,14 @@ namespace Tomulo {
                 glm::vec3(1.0f, 1.4f, 1.0f),
                 // The dismantler: a low, wide workbench with a hopper and a saw.
                 glm::vec3(1.2f, 1.1f, 0.9f),
+                // The fence gate: as big as the fence, so it stands in a fence line with a flat top.
+                glm::vec3(1.0f, 1.15f, 0.18f),
+                // A planter box: low and square.
+                glm::vec3(0.9f, 0.5f, 0.9f),
+                // A bookshelf: tall and a little deeper than the other furniture.
+                glm::vec3(1.0f, 1.8f, 0.35f),
+                // A sign: a single post with a small board near the top, wide enough for a few lines of text.
+                glm::vec3(0.9f, 1.5f, 0.08f),
             };
             for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
                 for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
@@ -224,11 +232,53 @@ namespace Tomulo {
         }
         bool isDoor(const std::string& assetId) {
             const Asset* asset = findAsset(assetId);
-            return asset != nullptr && asset->woodPiece == Tomulo::Terrain::PieceDoor;
+            // A fence gate opens and closes like a door (a leaf hinged on one post), just fence-sized.
+            return asset != nullptr && (asset->woodPiece == Tomulo::Terrain::PieceDoor || asset->woodPiece == Tomulo::Terrain::PieceFenceGate);
         }
         bool isWindow(const std::string& assetId) {
             const Asset* asset = findAsset(assetId);
             return asset != nullptr && asset->woodPiece == Tomulo::Terrain::PieceWindow;
+        }
+        bool isSign(const std::string& assetId) {
+            const Asset* asset = findAsset(assetId);
+            return asset != nullptr && asset->woodPiece == Tomulo::Terrain::PieceSign;
+        }
+        std::string cleanSignText(const std::string& text) {
+            std::vector<std::string> lines(1);
+            for (char c : text) {
+                if (c == '\n') {
+                    if (lines.size() < SignTextLines) {
+                        lines.emplace_back();
+                    } else {
+                        break;
+                    }
+                    continue;
+                }
+                const unsigned char u = static_cast<unsigned char>(c);
+                std::string& line = lines.back();
+                // No backslash: the world file escapes a line break with one (writeSignLine), so a sign's text never
+                // has one to be confused with it.
+                if (u < 32 || u > 126 || c == '\\' || (c == ' ' && (line.empty() || line.back() == ' '))) {
+                    continue;
+                }
+                if (line.size() < SignTextLineLength) {
+                    line += c;
+                }
+            }
+            std::string out;
+            for (size_t i = 0; i < lines.size(); i++) {
+                while (!lines[i].empty() && lines[i].back() == ' ') {
+                    lines[i].pop_back();
+                }
+                if (i > 0) {
+                    out += '\n';
+                }
+                out += lines[i];
+            }
+            while (!out.empty() && out.back() == '\n') {
+                out.pop_back();
+            }
+            return out;
         }
         bool isFurniture(const Asset& asset) {
             switch (asset.woodPiece) {
@@ -243,6 +293,8 @@ namespace Tomulo {
                 case Tomulo::Terrain::PieceSculptTable:
                 case Tomulo::Terrain::PieceCloner:
                 case Tomulo::Terrain::PieceDismantler:
+                case Tomulo::Terrain::PiecePlanterBox:
+                case Tomulo::Terrain::PieceBookshelf:
                     return true;
                 default:
                     return asset.model == TableModel || asset.model == CampfireModel;
@@ -252,7 +304,9 @@ namespace Tomulo {
             return model == std::string("primitive:wood_") + Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceStairs);
         }
         bool isDoorModel(const std::string& model) {
-            return model.rfind("primitive:wood_door", 0) == 0;
+            // A fence gate's frame ("primitive:wood_gate", and the frame-only model after it) swings and collides the
+            // same way a door's does (World::doorBoxes): its own prefix, same as the door's.
+            return model.rfind("primitive:wood_door", 0) == 0 || model.rfind("primitive:wood_gate", 0) == 0;
         }
         bool breaksWithPickaxe(const std::string& id) {
             return isStatue(id);
@@ -438,6 +492,7 @@ namespace Tomulo {
                 case Result::NeedTool: return "you don't have that tool";
                 case Result::NeedLevel: return "your skill level is too low for that";
                 case Result::WorldAway: return "the world can't be changed right now (this server lost its cluster's first server)";
+                case Result::NoSign: return "no sign within reach";
             }
             return "unknown";
         }
@@ -1492,6 +1547,19 @@ namespace Tomulo {
             dirty = true;
             touchObject(uid);
         }
+        bool PlacedObjects::setSignText(uint32_t id, const std::string& text) {
+            auto it = objects.find(id);
+            if (it == objects.end() || !isSign(it->second.asset)) {
+                return false;
+            }
+            if (it->second.text != text) {
+                it->second.text = text;
+                dirty = true;
+                touchObject(it->second.uid);
+                areaRevisions[Tomulo::Terrain::areaAt(it->second.position.x, it->second.position.z)]++;
+            }
+            return true;
+        }
         void PlacedObjects::setPets(const std::vector<Tomulo::Breeding::Pet>& list) {
             std::map<uint64_t, Tomulo::Breeding::Pet> now;
             for (const Tomulo::Breeding::Pet& pet : list) {
@@ -1521,13 +1589,14 @@ namespace Tomulo {
         //   inventory <soil> <clay> <stone> <oak wood> <player name, rest of the line>  (no wood before version 5)
         //   wood <kind 1 to 9> <pieces> <player name>  (the other kinds of wood: pine, birch, maple, cherry, willow, mahogany,
         //                                               yew, aetherwood, giant cedar)
-        //   built <piece 0 to 20> <wood 0 to 9> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
+        //   built <piece 0 to 26> <wood 0 to 9> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
         //   player <x> <y> <z> <player name, rest of the line>  (where they were last)
         //   chest <uid> <item kind> <count>  (what a storage chest holds; materials in units of 1/12 fill, the rest in items)
         //   message <board uid> <id><TAB><writer><TAB><text>  (a written note pinned to a notice board)
         //   notice <board uid> <id> <filled 0/1> <want kind> <want count> <pay kind> <pay count><TAB><poster><TAB><filler>  (a notice
         //          on a notice board, Game/notices.hpp: its payment is held on the board, and when filled the wanted items too)
         //   door <uid> 1  (that door stands open)
+        //   sign <uid><TAB><text>  (a sign's text, '\n' separated lines; a world file from before has none)
         //   storey <meters>  (right after the header: walls and doors are that tall. Files without it are from when a wall
         //                     was 2 m and a door 2.05 m tall; their walls and doors are raised so their bottoms stay put)
         //   stair-rise <meters>  (right after storey: a stair piece is that tall. Files without it have 1 m stairs, which
@@ -1580,6 +1649,13 @@ namespace Tomulo {
                 for (auto& entry : objects) {
                     if (entry.second.uid == uid) {
                         setDoorOpen(scene, entry.first, true);
+                    }
+                }
+            }
+            for (const auto& entry : reading.signTexts) {
+                for (auto& object : objects) {
+                    if (object.second.uid == entry.first) {
+                        object.second.text = entry.second;
                     }
                 }
             }
@@ -2186,6 +2262,33 @@ namespace Tomulo {
                 notice.wantKind = static_cast<Tomulo::Terrain::ItemKind>(wantKind);
                 notice.payKind = static_cast<Tomulo::Terrain::ItemKind>(payKind);
                 notices[uid].push_back(notice);
+            } else if (keyword == "sign") {
+                // sign <uid><TAB><text>
+                uint64_t uid = 0;
+                in >> uid;
+                std::string rest;
+                std::getline(in, rest);
+                const size_t tab = rest.find('\t');
+                if (in.fail() || uid == 0 || tab == std::string::npos) {
+                    if (reading.warnings != nullptr) {
+                        reading.warnings->push_back("line " + std::to_string(reading.lineNumber) + " skipped: a sign that cannot be read");
+                    }
+                    return;
+                }
+                std::string unescaped;
+                const std::string raw = rest.substr(tab + 1);
+                for (size_t i = 0; i < raw.size(); i++) {
+                    if (raw[i] == '\\' && i + 1 < raw.size() && raw[i + 1] == 'n') {
+                        unescaped += '\n';
+                        i++;
+                    } else {
+                        unescaped += raw[i];
+                    }
+                }
+                const std::string text = cleanSignText(unescaped);
+                if (!text.empty()) {
+                    reading.signTexts[uid] = text;
+                }
             } else if (keyword == "chest") {
                 uint64_t uid = 0;
                 int kind = 0;
@@ -2418,6 +2521,7 @@ namespace Tomulo {
                      << "# built <piece> <wood> <count> <player name>\n"
                      << "# chest <uid> <item kind> <count>   (what a storage chest holds)\n"
                      << "# door <uid> 1   (an open door)\n"
+                     << "# sign <uid> <text>   (a sign's text)\n"
                      << "# xp <attack> <mining> <woodcutting> <fishing> <cooking> <construction> <sailing> <player name>\n"
                      << "item-kinds " << Tomulo::Terrain::MaterialItemEnd << "\n"
                      << "storey " << StoreyHeight << "\n"
@@ -2470,6 +2574,11 @@ namespace Tomulo {
                 }
                 for (const auto& entry : notices) {
                     writeNoticeLines(file, entry.first, entry.second);
+                }
+                for (const PlacedObject* object : sorted) {
+                    if (!object->text.empty()) {
+                        writeSignLine(file, object->uid, object->text);
+                    }
                 }
                 for (const PlacedObject* object : sorted) {
                     if (object->open) {
@@ -2657,6 +2766,19 @@ namespace Tomulo {
                      << notice.filler << "\n";
             }
         }
+        void PlacedObjects::writeSignLine(std::ostream& file, uint64_t uid, const std::string& text) {
+            // A line break within the text is written as a literal backslash-n (cleanSignText never leaves a real one
+            // in the text, and never a backslash either), so the whole sign still fits on its one line in the file.
+            std::string escaped;
+            for (char c : text) {
+                if (c == '\n') {
+                    escaped += "\\n";
+                } else {
+                    escaped += c;
+                }
+            }
+            file << "sign " << uid << "\t" << escaped << "\n";
+        }
         void PlacedObjects::writePositionLine(std::ostream& file, const std::string& name, const glm::dvec3& position) {
             file << "player " << position.x << " " << position.y << " " << position.z << " " << name << "\n";
         }
@@ -2717,6 +2839,10 @@ namespace Tomulo {
             }
             return out.str();
         }
+        std::string PlacedObjects::signText(uint64_t uid) const {
+            const PlacedObject* object = findByUid(uid);
+            return object != nullptr ? object->text : std::string();
+        }
         std::string PlacedObjects::objectRecord(uint64_t uid) const {
             std::ostringstream out;
             out.imbue(std::locale::classic());
@@ -2725,6 +2851,9 @@ namespace Tomulo {
                 writeObjectLine(out, *object);
                 if (object->open) {
                     out << "door " << uid << " 1\n";
+                }
+                if (!object->text.empty()) {
+                    writeSignLine(out, uid, object->text);
                 }
             }
             return out.str() + chestText(uid) + sculptText(uid) + noticesText(uid);
@@ -2780,6 +2909,7 @@ namespace Tomulo {
             const std::string chestBefore = chestText(uid);
             const std::string sculptBefore = sculptText(uid);
             const std::string noticesBefore = noticesText(uid);
+            const std::string signBefore = signText(uid);
             chests.erase(uid);
             chestStatues.erase(uid);
             sculpts.erase(uid);
@@ -2796,6 +2926,8 @@ namespace Tomulo {
                 }
             }
             const bool open = std::find(reading.openDoors.begin(), reading.openDoors.end(), uid) != reading.openDoors.end();
+            const auto signFound = reading.signTexts.find(uid);
+            const std::string signNow = signFound != reading.signTexts.end() ? signFound->second : std::string();
             const PlacedObject* old = findByUid(uid);
             if (reading.hasObject && reading.object.uid == uid) {
                 PlacedObject object = reading.object;
@@ -2805,6 +2937,9 @@ namespace Tomulo {
                         setDoorOpen(scene, old->id, open);
                         change.door = true;
                     }
+                    if (old->text != signNow) {
+                        setSignText(old->id, signNow);
+                    }
                 } else {
                     if (old != nullptr) {
                         change.removedId = old->id;
@@ -2813,6 +2948,7 @@ namespace Tomulo {
                     object.id = 0;
                     object.sceneId = 0;
                     object.open = false;
+                    object.text = signNow;
                     const uint32_t id = add(scene, object).id;
                     if (open) {
                         setDoorOpen(scene, id, true);
@@ -2828,6 +2964,7 @@ namespace Tomulo {
             change.chest = chestText(uid) != chestBefore;
             change.sculpt = sculptText(uid) != sculptBefore;
             change.notices = noticesText(uid) != noticesBefore;
+            change.sign = signText(uid) != signBefore;
             dirty = true;
             journaling = wasJournaling;
             return change;
@@ -3089,7 +3226,7 @@ namespace Tomulo {
             }
             return snapRotation(neighbour.rotation + relative);
         }
-        // A wall, door, window, fence, plank or beam: the joins of a house. Other pieces stay on the grid until a ray hits them.
+        // A wall, door, window, fence, gate, plank or beam: the joins of a house. Other pieces stay on the grid until a ray hits them.
         static bool joinsHouse(const Asset& asset) {
             switch (asset.woodPiece) {
                 case Tomulo::Terrain::PiecePlank:
@@ -3098,6 +3235,7 @@ namespace Tomulo {
                 case Tomulo::Terrain::PieceFence:
                 case Tomulo::Terrain::PieceDoor:
                 case Tomulo::Terrain::PieceWindow:
+                case Tomulo::Terrain::PieceFenceGate:
                     return true;
                 default:
                     return false;
@@ -3110,6 +3248,7 @@ namespace Tomulo {
                 case Tomulo::Terrain::PieceFence:
                 case Tomulo::Terrain::PieceDoor:
                 case Tomulo::Terrain::PieceWindow:
+                case Tomulo::Terrain::PieceFenceGate:
                     return true;
                 default:
                     return false;
@@ -3315,7 +3454,8 @@ namespace Tomulo {
         static bool aboveWallSpot(const PlacedObjects& world, const Asset& asset, const RayHit& hit, const glm::vec3& playerTurn, const glm::dvec3* previous,
                                   glm::vec3& rotation, glm::dvec3& position) {
             const int piece = asset.woodPiece;
-            if (piece != Tomulo::Terrain::PieceWall && piece != Tomulo::Terrain::PieceDoor && piece != Tomulo::Terrain::PieceWindow && piece != Tomulo::Terrain::PieceFence) {
+            if (piece != Tomulo::Terrain::PieceWall && piece != Tomulo::Terrain::PieceDoor && piece != Tomulo::Terrain::PieceWindow && piece != Tomulo::Terrain::PieceFence
+                && piece != Tomulo::Terrain::PieceFenceGate) {
                 return false;
             }
             const PlacedObject* best = nullptr;

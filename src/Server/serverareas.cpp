@@ -81,6 +81,7 @@ namespace Tomulo {
             entry.rotation = object->rotation;
             entry.owner = object->owner;
             entry.open = object->open;
+            entry.text = object->text;
             message.objects.push_back(std::move(entry));
         }
         message.changes = terrain.modifiedIn(ax, az);

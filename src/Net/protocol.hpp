@@ -106,6 +106,10 @@ namespace Tomulo {
     //   Door           both ways         reliable    door u32 (object id), open u8 (1 open, 0 closed). From a client: please open or
     //                                                close it (aimed at, within reach). From the server: it is now so (to everyone,
     //                                                and to a newcomer for every open door)
+    //   Sign           both ways         reliable    sign u32 (object id), text str (Building::SignTextLines lines of up to
+    //                                                SignTextLineLength chars, '\n' separated). From a client: please write this
+    //                                                on it (aimed at, within reach, and the parcel allows it). From the server:
+    //                                                it is now so (to everyone, and to a newcomer for every sign with text)
     //   SculptRequest  client -> server  reliable    table u32 (object id), action u8 (0 carve, 1 add), filled u16, empty u16 (the aimed cell
     //                                                and the empty one before it, Sculpt::index, NoCell for none), radius u8, material u8
     //                                                (what to add). The chisel on the block over a sculpting table within reach (Sculpt::brushBox)
@@ -368,7 +372,9 @@ namespace Tomulo {
             // Quests (Game/quests.hpp).
             QuestRequest = 87,
             Quests = 88,
-            QuestOffer = 89
+            QuestOffer = 89,
+            // A sign's text (Terrain::PieceSign), both ways like Door.
+            Sign = 90
         };
 
         // Sent as ENet disconnect data.
@@ -559,6 +565,8 @@ namespace Tomulo {
             glm::vec3 rotation = glm::vec3(0.0f);
             std::string owner;
             bool open = false;
+            // A sign's text (empty: nothing written, or not a sign).
+            std::string text;
         };
         struct AreaSyncMessage {
             uint16_t areaX = 0;
@@ -1057,6 +1065,10 @@ namespace Tomulo {
             uint32_t door = 0;
             bool open = false;
         };
+        struct SignMessage {
+            uint32_t sign = 0;
+            std::string text;
+        };
         struct SculptRequestMessage {
             static constexpr uint8_t Carve = 0;
             static constexpr uint8_t Add = 1;
@@ -1442,6 +1454,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const StorageRequestMessage& message);
         std::vector<uint8_t> encode(const StorageMessage& message);
         std::vector<uint8_t> encode(const DoorMessage& message);
+        std::vector<uint8_t> encode(const SignMessage& message);
         std::vector<uint8_t> encode(const SeatMessage& message);
         std::vector<uint8_t> encode(const DestroyMessage& message);
         std::vector<uint8_t> encode(const DropMessage& message);
@@ -1521,6 +1534,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, StorageRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, StorageMessage& message);
         bool decode(const uint8_t* data, size_t size, DoorMessage& message);
+        bool decode(const uint8_t* data, size_t size, SignMessage& message);
         bool decode(const uint8_t* data, size_t size, SeatMessage& message);
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message);
         bool decode(const uint8_t* data, size_t size, DropMessage& message);
