@@ -35,6 +35,7 @@ int main(int argc, char** argv) {
     double px = -32.0, py = -8.0, pz = -161.0;
     int pours = 0, digs = 0, steps = 600;
     bool map = false;
+    int shore = 0;
     std::string savePath, loadPath;
     for (int i = 1; i < argc; i++) {
         if (!std::strcmp(argv[i], "--seed") && i + 1 < argc) seed = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
@@ -43,6 +44,7 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--dig") && i + 1 < argc) digs = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--steps") && i + 1 < argc) steps = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--map")) map = true;
+        else if (!std::strcmp(argv[i], "--shore") && i + 1 < argc) shore = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--save") && i + 1 < argc) savePath = argv[++i];
         else if (!std::strcmp(argv[i], "--load") && i + 1 < argc) loadPath = argv[++i];
         else { std::fprintf(stderr, "usage: hiili_waterprobe [--seed N] [--at X Y Z] [--pour N | --dig N] [--steps N] [--load PATH] [--save PATH] [--map]\n"); return 2; }
@@ -147,6 +149,35 @@ int main(int argc, char** argv) {
         return 2;
     }
 
+    if (shore > 0) {
+        // The ground as drawn in the middle of each column round the point against the lake's level there (cm), and where
+        // the lake's sheet is drawn (L over a lake column, S over a cell of shore).
+        std::printf("ground over the lake's level (cm) by column, x across, z down; L/S: lake sheet over a lake column/the shore\n");
+        for (int z = cz - shore; z <= cz + shore; z++) {
+            std::printf("%8.2f ", OriginZ + (z + 0.5) * VoxelSize);
+            for (int x = cx - shore; x <= cx + shore; x++) {
+                const float g = field->drawnGround(OriginX + (x + 0.5) * VoxelSize, OriginZ + (z + 0.5) * VoxelSize) - field->lakeLevelAt(x, z);
+                const char flag = field->lakeSheetOver(x, z) ? (field->isLakeColumn(x, z) ? 'L' : 'S') : field->waterDepth(x, z) > 0 ? '~' : ' ';
+                std::printf("%4d%c", static_cast<int>(std::lround(std::clamp(g, -9.99f, 9.99f) * 100.0f)), flag);
+            }
+            std::printf("\n");
+        }
+        // Where the sheet fades out (Field::lakeShoreDepth under 0.5 m) against the depth over the ground as drawn there.
+        float worst = 0.0f;
+        int corners = 0;
+        for (int j = cz - shore; j <= cz + shore; j++) {
+            for (int i = cx - shore; i <= cx + shore; i++) {
+                const float level = field->lakeLevelAt(i, j);
+                const float estimate = field->lakeShoreDepth(i, j, level);
+                const float drawn = std::clamp(level - field->cornerGround(i, j), -0.2f, 0.5f);
+                if ((estimate > -0.05f && estimate < 0.1f) || (drawn > -0.05f && drawn < 0.1f)) {
+                    corners++;
+                    worst = std::max(worst, std::fabs(estimate - drawn));
+                }
+            }
+        }
+        std::printf("lake shore depth at %d corners by the waterline: off the ground as drawn by %.1f cm at most\n", corners, worst * 100.0f);
+    }
     // The columns looked at: round the point.
     constexpr int Reach = 60;
     const int x0 = cx - Reach, z0 = cz - Reach, side = 2 * Reach + 1;

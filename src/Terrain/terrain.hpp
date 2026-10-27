@@ -1092,6 +1092,12 @@ namespace Tomulo {
                 // own water). The sheet is drawn over these columns only, and poured water at the lake's level on them is
                 // left to it.
                 bool lakeSheetOver(int x, int z) const;
+                // How deep the lake (its surface at level) is over the ground at the corner (i, j) of the grid (the corner at
+                // the minimum of column (i, j)), meters, from -0.2 to 0.5: the ground there as about the middle of the four
+                // columns round it (Field::columnSupport). Out in the lake (generated ground well under the level, nothing
+                // changed there) 0.5 without looking. The lake's sheet waves by it, fully from 0.5 m, and fades out where
+                // it thins to nothing (TerrainView::buildWaterColumn); poured water meeting the sheet waves as it does there.
+                float lakeShoreDepth(int i, int j, float level) const;
                 // Has the 32 x 32 column tile any poured water?
                 bool tileHasWater(int tileX, int tileZ) const;
                 // Sets the water (a client applying what the server sent).

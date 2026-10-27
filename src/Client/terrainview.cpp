@@ -496,17 +496,25 @@ namespace Tomulo {
         // Each square in 4 x 4 cells of 0.5 m: shader.vert moves the sheet up and down in waves, which needs vertices
         // closer than the shortest wave (about 1.2 m).
         constexpr int Cells = 4;
-        // The generated ground of the tile's columns and one round it (each asked for by the four corners on it).
+        // Field::lakeShoreDepth at the corners of the tile's columns, each worked out once (a corner is on up to four
+        // squares' cells), with the level it was for (a drained lake stands lower).
         constexpr int Span = Tomulo::Terrain::ChunkVoxels + 2;
         const int spanX = static_cast<int>((column % Tomulo::Terrain::ChunksX) * Tomulo::Terrain::ChunkVoxels - 1);
         const int spanZ = static_cast<int>((column / Tomulo::Terrain::ChunksX) * Tomulo::Terrain::ChunkVoxels - 1);
-        std::array<float, Span * Span> grounds;
-        for (int z = 0; z < Span; z++) {
-            for (int x = 0; x < Span; x++) {
-                int32_t surfaceMm = 0, rockMm = 0;
-                grounds[static_cast<size_t>(z * Span + x)] = field.columnAt(spanX + x, spanZ + z, surfaceMm, rockMm) ? static_cast<float>(surfaceMm) * 0.001f : -1.0e9f;
+        std::array<float, Span * Span> depths;
+        std::array<float, Span * Span> depthLevels;
+        depthLevels.fill(-1.0e9f);
+        auto shoreDepth = [&](int i, int j, float level) {
+            if (i < spanX || j < spanZ || i >= spanX + Span || j >= spanZ + Span) {
+                return field.lakeShoreDepth(i, j, level);
             }
-        }
+            const size_t at = static_cast<size_t>((j - spanZ) * Span + (i - spanX));
+            if (depthLevels[at] != level) {
+                depthLevels[at] = level;
+                depths[at] = field.lakeShoreDepth(i, j, level);
+            }
+            return depths[at];
+        };
         // (From the column's corner, columnCorner: small numbers.)
         const glm::dvec3 corner = columnCorner(column);
         for (const glm::dvec3& square : squares) {
@@ -522,17 +530,14 @@ namespace Tomulo {
                 for (int a = 0; a <= Cells; a++) {
                     const float u = static_cast<float>(a) / Cells;
                     const float v = static_cast<float>(b) / Cells;
-                    // How much it waves (shader.vert): by how deep the lake is there (under the highest ground of the four
-                    // cells at the corner), all of it from 0.5 m: over the shallows of a lake gone down the waves would
-                    // stand out of the ground in stripes. Red 0 waves fully, 0.2 not at all.
-                    float ground = -1.0e9f;
-                    for (int dz = -1; dz <= 0; dz++) {
-                        for (int dx = -1; dx <= 0; dx++) {
-                            ground = std::max(ground, grounds[static_cast<size_t>((cellZ + b + dz - spanZ) * Span + (cellX + a + dx - spanX))]);
-                        }
-                    }
-                    const float waves = std::clamp((y - ground) / 0.5f, 0.0f, 1.0f);
-                    const glm::vec3 colour(0.2f * (1.0f - waves), marker.y, marker.z);
+                    // How much it waves (shader.vert): by how deep the lake is over the ground there, all of it from 0.5 m:
+                    // over the shallows the waves would stand out of the ground in stripes. Red 0 waves fully, 0.2 not at
+                    // all. Green 2.2 + that depth (2.0 to 2.45, still water's mark): shader.frag fades the sheet out over
+                    // its last 2.5 cm as poured water does, so it ends softly on a beach as flat as its level instead of
+                    // in the teeth of where the ground's triangles cross it.
+                    const float depth = shoreDepth(cellX + a, cellZ + b, y);
+                    const float waves = std::clamp(depth / 0.5f, 0.0f, 1.0f);
+                    const glm::vec3 colour(0.2f * (1.0f - waves), marker.y + 0.2f + std::min(depth, 0.25f), marker.z);
                     waterVertices.push_back({{squareX - 1.0f + 2.0f * u, y, squareZ - 1.0f + 2.0f * v}, colour, {u, v}, up});
                 }
             }

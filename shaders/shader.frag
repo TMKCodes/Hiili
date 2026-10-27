@@ -556,9 +556,10 @@ void main() {
         }
         vec3 toCamera = normalize(ubo.camera.xyz - fragWorld);
         // Poured water (red above 0.2, see Terrain::buildWaterMesh): how deep it is over the ground (red - 0.3 meters) and
-        // which way it runs (the normal's x and z). The lake's sheet has neither.
+        // which way it runs (the normal's x and z). The lake's sheet: how deep it is near its shore (green - 2.2 meters, see
+        // TerrainView::buildWaterColumn), and it does not run.
         bool poured = fragColor.r > 0.2;
-        float depth = poured ? fragColor.r - 0.3 : 10.0;
+        float depth = poured ? fragColor.r - 0.3 : fragColor.g - 2.2;
         vec2 flow = poured && fragNormal.y > 0.001 ? fragNormal.xz / fragNormal.y : vec2(0.0);
         float speed = length(flow);
         float running = smoothstep(0.03, 0.35, speed);

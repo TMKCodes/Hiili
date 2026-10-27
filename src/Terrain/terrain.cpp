@@ -5397,6 +5397,39 @@ namespace Tomulo {
             }
             return false;
         }
+        float Field::lakeShoreDepth(int i, int j, float level) const {
+            constexpr float Deep = 0.5f;
+            const int32_t levelMm = static_cast<int32_t>(std::lround(level * 1000.0f));
+            const int y = std::clamp(static_cast<int>(std::floor((level - OriginY) / VoxelSize)), 0, SizeY - 1);
+            bool shallow = false;
+            for (int dz = -1; dz <= 0 && !shallow; dz++) {
+                for (int dx = -1; dx <= 0 && !shallow; dx++) {
+                    int32_t surfaceMm = 0, rockMm = 0;
+                    if (!columnAt(i + dx, j + dz, surfaceMm, rockMm)) {
+                        continue;
+                    }
+                    // (Ground put down or dug near the level: the chunks round it changed.)
+                    shallow = surfaceMm > levelMm - static_cast<int32_t>(Deep * 1000.0f) || isEdited(chunkOf(i + dx, y, j + dz)) ||
+                           isEdited(chunkOf(i + dx, std::max(0, y - 2), j + dz)) || isEdited(chunkOf(i + dx, std::min(SizeY - 1, y + 2), j + dz));
+                }
+            }
+            if (!shallow) {
+                return Deep;
+            }
+            float ground = 0.0f;
+            for (int dz = -1; dz <= 0; dz++) {
+                for (int dx = -1; dx <= 0; dx++) {
+                    ground += columnInside(i + dx, j + dz) ? columnSupport(i + dx, j + dz) : level;
+                }
+            }
+            const float depth = level - 0.25f * ground;
+            // By the waterline, where the sheet fades out, the ground exactly as drawn (dearer, and off by tens of cm where
+            // the ground was dug steep): the fade lies where the ground comes out of the water.
+            if (depth > -0.15f && depth < 0.2f && columnInside(i, j) && columnInside(i - 1, j - 1)) {
+                return std::clamp(level - cornerGround(i, j), -0.2f, Deep);
+            }
+            return std::clamp(depth, -0.2f, Deep);
+        }
 
         // One step of running water: "virtual pipes" (FlowPull, FlowDamping). Every moving column has a flow out toward
         // each neighbour that keeps its speed from step to step, gets faster by the difference of the two surfaces and
@@ -8917,20 +8950,11 @@ namespace Tomulo {
                             }
                             if (lakeEdge) {
                                 // Waving as much as the lake's sheet does at this corner (TerrainView::buildWaterColumn: by
-                                // how deep the lake is over the highest generated ground of the four columns round it, fully
-                                // from 0.5 m), so they meet. In the shallows the sheet hardly waves: water dug in beside it
-                                // waving fully went down into the ground along the seam, in stripes. shader.vert waves still
-                                // poured water by smoothstep(0.08, 0.5, depth): the depth that gives the same.
-                                float ground = -1.0e9f;
-                                for (int dz = -1; dz <= 0; dz++) {
-                                    for (int dx = -1; dx <= 0; dx++) {
-                                        int32_t surfaceMm = 0, rockMm = 0;
-                                        if (field.columnAt(x + a + dx, z + b + dz, surfaceMm, rockMm)) {
-                                            ground = std::max(ground, static_cast<float>(surfaceMm) * 0.001f);
-                                        }
-                                    }
-                                }
-                                const float waves = std::clamp((height - ground) / 0.5f, 0.0f, 1.0f);
+                                // Field::lakeShoreDepth, fully from 0.5 m), so they meet. In the shallows the sheet hardly
+                                // waves: water dug in beside it waving fully went down into the ground along the seam, in
+                                // stripes. shader.vert waves still poured water by smoothstep(0.08, 0.5, depth): the depth
+                                // that gives the same.
+                                const float waves = std::clamp(field.lakeShoreDepth(x + a, z + b, height) / 0.5f, 0.0f, 1.0f);
                                 depth = 0.08f + 0.42f * (0.5f - std::sin(std::asin(1.0f - 2.0f * waves) / 3.0f));
                                 flow = glm::vec2(0.0f);
                             }
