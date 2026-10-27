@@ -8832,7 +8832,7 @@ namespace Tomulo {
                 const Info own = infoAt(x, z);
                 const Info next = infoAt(x + dx, z + dz);
                 if (own.lake && !own.hasWater) {
-                    if (next.lake || !next.hasWater) {
+                    if (next.lake || !next.runs) {
                         return false;
                     }
                 } else if (!own.runs) {
