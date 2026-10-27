@@ -91,6 +91,17 @@ int main(int argc, char** argv) {
             field->flow(FlowBudget, edit);
             Edit slump;
             field->slump(SlumpBudget, slump);
+            // (Water far from the point: something wrote it where it does not belong.)
+            static bool told = false;
+            for (const WaterChange& change : field->allWater()) {
+                const int fz = static_cast<int>(change.column / SizeX);
+                if (!told && std::abs(fz - cz) > 400) {
+                    told = true;
+                    std::printf("  dig %d (x %.2f z %.2f, ground %.2f): water appeared at x %.2f z %.2f, surface %.3f\n", n, x, z, ground,
+                                OriginX + (static_cast<double>(change.column % SizeX) + 0.5) * VoxelSize, OriginZ + (fz + 0.5) * VoxelSize,
+                                Field::surfaceMeters(change.surface));
+                }
+            }
         }
     }
     if (pours > 0) {
@@ -108,6 +119,29 @@ int main(int argc, char** argv) {
     }
     for (int step = 0; step < 4000 && field->activeWater() > 0; step++) field->flow(FlowBudget, edit);
     std::printf("still moving: %zu columns\n", field->activeWater());
+    if (field->activeWater() > 0) {
+        // What keeps moving: the columns whose water changes over 20 more steps, and by how much.
+        std::map<ColumnIndex, uint32_t> before;
+        for (const WaterChange& change : field->allWater()) before[change.column] = change.surface;
+        for (int step = 0; step < 20; step++) field->flow(FlowBudget, edit);
+        std::map<ColumnIndex, uint32_t> after;
+        for (const WaterChange& change : field->allWater()) after[change.column] = change.surface;
+        int changed = 0, shown = 0;
+        for (const auto& [column, surface] : after) {
+            auto found = before.find(column);
+            const uint32_t was = found == before.end() ? 0u : found->second;
+            if (was == surface) continue;
+            changed++;
+            if (shown++ < 12) {
+                const int x = static_cast<int>(column % SizeX), z = static_cast<int>(column / SizeX);
+                std::printf("  moving x %.2f z %.2f: surface %.4f -> %.4f, floor %.3f, lake col %d\n", OriginX + (x + 0.5) * VoxelSize,
+                            OriginZ + (z + 0.5) * VoxelSize, Field::surfaceMeters(was), Field::surfaceMeters(surface), field->waterFloor(x, z),
+                            field->isLakeColumn(x, z));
+            }
+        }
+        for (const auto& [column, surface] : before) changed += after.count(column) == 0 ? 1 : 0;
+        std::printf("  %d columns changed in 20 steps\n", changed);
+    }
     if (!savePath.empty() && !field->save(savePath, error)) {
         std::fprintf(stderr, "%s: %s\n", savePath.c_str(), error.c_str());
         return 2;
@@ -179,7 +213,7 @@ int main(int argc, char** argv) {
             }
         }
     }
-    int holes = 0, dips = 0, wet = 0;
+    int holes = 0, dips = 0, wet = 0, sunk = 0;
     std::vector<char> marks(static_cast<size_t>(side * side), '.');
     for (int z = z0 + 1; z < z0 + side - 1; z++) {
         for (int x = x0 + 1; x < x0 + side - 1; x++) {
@@ -205,6 +239,12 @@ int main(int argc, char** argv) {
                     }
                     if (level < -1.0e8f && wetAround >= 2 && around > ground + 0.04f && water < ground) {
                         bare++;
+                    }
+                    // (Drawn well under its level, over the ground: a surface tipped down toward the side.)
+                    if (level > -1.0e8f && water > -1.0e8f && water >= ground && water < level - 0.1f) {
+                        if (sunk++ < 8) {
+                            std::printf("  sunk x %.2f z %.2f: drawn %.3f, level %.3f, ground %.3f\n", p.x, p.y, water, level, ground);
+                        }
                     }
                 }
             }
@@ -238,7 +278,13 @@ int main(int argc, char** argv) {
             }
         }
     }
-    std::printf("wet columns %d: holes %d, dry dips under the water %d\n", wet, holes, dips);
+    int far = 0;
+    for (const WaterChange& change : field->allWater()) {
+        far += std::abs(static_cast<int>(change.column / SizeX) - cz) > 400 || std::abs(static_cast<int>(change.column % SizeX) - cx) > 400 ? 1 : 0;
+    }
+    std::printf("wet columns %d: holes %d, dry dips under the water %d, water far from the point %d, points drawn 10 cm or more under the level %d\n", wet,
+                holes, dips, far, sunk);
+    holes += far;
     if (map) {
         for (int z = z0; z < z0 + side; z++) {
             std::fwrite(&marks[static_cast<size_t>((z - z0) * side)], 1, static_cast<size_t>(side), stdout);

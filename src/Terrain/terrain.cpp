@@ -4353,7 +4353,7 @@ namespace Tomulo {
             // is not carried up on top of the ground. Ground dug away from under it lets it sink: as deep as it was, lower.
             int x, y, z;
             coords(voxelIndex, x, y, z);
-            const uint32_t column = static_cast<uint32_t>(z) * static_cast<uint32_t>(SizeX) + static_cast<uint32_t>(x);
+            const ColumnIndex column = static_cast<ColumnIndex>(z) * SizeX + static_cast<ColumnIndex>(x);
             const int surface = static_cast<int>(waterSurfaceUnits(x, z));
             const int floorBefore = surface > 0 ? floorUnits(x, z, surface) : 0;
             write(voxelIndex, voxel);
@@ -7562,6 +7562,10 @@ namespace Tomulo {
             if (!getVarint(p, end, waterCount)) {
                 return false;
             }
+            // (Up to 0.39 Field::change worked a column out in 32 bits: the water of ground dug or filled under it went to the
+            // same x in the first 2048 rows of the world instead, where it ran on and on. Water in a region there with no
+            // ground changed is that: it is left out.)
+            const bool stray = runs == 0 && z0 < static_cast<int64_t>((uint64_t{1} << 32) / static_cast<uint64_t>(SizeX));
             for (uint64_t n = 0; n < waterCount; n++) {
                 uint64_t gap = 0, surface = 0;
                 if (!getVarint(p, end, gap) || !getVarint(p, end, surface)) {
@@ -7573,7 +7577,9 @@ namespace Tomulo {
                 }
                 const ColumnIndex whole = static_cast<ColumnIndex>(z0 + static_cast<int64_t>(column / RegionVoxels)) * static_cast<ColumnIndex>(SizeX)
                                           + static_cast<ColumnIndex>(x0 + static_cast<int64_t>(column % RegionVoxels));
-                setSurface(whole, static_cast<int>(std::min<uint64_t>(surface, MaxDepth)), nullptr);
+                if (!stray) {
+                    setSurface(whole, static_cast<int>(std::min<uint64_t>(surface, MaxDepth)), nullptr);
+                }
             }
             uint64_t felledCount = 0;
             if (!getVarint(p, end, felledCount)) {
@@ -8910,8 +8916,22 @@ namespace Tomulo {
                                 depth = std::max(depth, 0.06f);
                             }
                             if (lakeEdge) {
-                                // Waving as the lake's sheet beside it does (shader.vert: deep and still), so they meet.
-                                depth = std::max(depth, 0.8f);
+                                // Waving as much as the lake's sheet does at this corner (TerrainView::buildWaterColumn: by
+                                // how deep the lake is over the highest generated ground of the four columns round it, fully
+                                // from 0.5 m), so they meet. In the shallows the sheet hardly waves: water dug in beside it
+                                // waving fully went down into the ground along the seam, in stripes. shader.vert waves still
+                                // poured water by smoothstep(0.08, 0.5, depth): the depth that gives the same.
+                                float ground = -1.0e9f;
+                                for (int dz = -1; dz <= 0; dz++) {
+                                    for (int dx = -1; dx <= 0; dx++) {
+                                        int32_t surfaceMm = 0, rockMm = 0;
+                                        if (field.columnAt(x + a + dx, z + b + dz, surfaceMm, rockMm)) {
+                                            ground = std::max(ground, static_cast<float>(surfaceMm) * 0.001f);
+                                        }
+                                    }
+                                }
+                                const float waves = std::clamp((height - ground) / 0.5f, 0.0f, 1.0f);
+                                depth = 0.08f + 0.42f * (0.5f - std::sin(std::asin(1.0f - 2.0f * waves) / 3.0f));
                                 flow = glm::vec2(0.0f);
                             }
                             // Red: how deep the water is there (shader.frag fades it out over the last 2.5 cm: a soft edge),
