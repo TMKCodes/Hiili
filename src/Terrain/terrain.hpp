@@ -1121,15 +1121,18 @@ namespace Tomulo {
                 // with it, dropped by generate().
                 // Each is kept with the time it fell, on the clock set with setTreeClock (seconds, any
                 // origin: the server uses the real time, so trees grow while it is stopped). A felled tree
-                // stays gone for good; none grows back, and nothing grows up in its place.
+                // stays gone for good; a new one grows somewhere near (Trees::inRect), unless something is built there.
                 void setTreeClock(double seconds);
                 double getTreeClock() const;
                 bool isTreeFelled(uint64_t key) const;
-                // Fells a tree now (or secondsAgo seconds ago).
+                // Fells a tree now (or secondsAgo seconds ago). A planted tree is unplanted instead: it leaves nothing,
+                // and no new tree comes up after it.
                 void fellTree(uint64_t key, double secondsAgo = 0.0);
                 // Seconds since it fell, -1 if it did not.
                 double treeAge(uint64_t key) const;
                 const std::unordered_map<uint64_t, double>& getFelledTrees() const;
+                // The felled trees whose position is in an 8 x 8 m cell (null if none).
+                const std::vector<uint64_t>* felledInCell(int32_t cellX, int32_t cellZ) const;
                 // Trees and herb plants grown from seeds players planted (Game/farming.hpp). Not part of the terrain file:
                 // the server keeps them in its world file and puts them here at start and as they grow, the clients get
                 // them from it (Net::FarmMessage). A planted tree stands at its spot (Trees::keyOf) with the ground it
@@ -1467,6 +1470,7 @@ namespace Tomulo {
                 static Local* currentLocal();
                 std::unordered_set<ColumnIndex> markedSet;
                 std::unordered_map<uint64_t, double> felledTrees;
+                std::unordered_map<uint64_t, std::vector<uint64_t>> felledCells;
                 std::unordered_map<uint64_t, PlantedTree> plantedTrees;
                 std::unordered_map<uint64_t, std::vector<uint64_t>> plantedTreeCells;
                 std::unordered_map<uint64_t, PlantedHerb> plantedHerbs;

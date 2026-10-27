@@ -195,6 +195,37 @@ namespace Tomulo {
                     tree.variant = h ^ (h2 * 2654435761u);
                     return true;
                 }
+                // The tree that grows after the natural tree with this key fell, the age of that tree known: somewhere
+                // 2 to 6.5 m from it (picked from the key and the seed, the same for everyone), not near anything built.
+                bool replacement(const Field& field, uint64_t parentKey, double parentAge, Tree& tree) {
+                    float scale = scaleForAge(parentAge);
+                    if (scale <= 0.0f) {
+                        return false;
+                    }
+                    const uint32_t seed = field.getSeed();
+                    int32_t px = keyX(parentKey), pz = keyZ(parentKey);
+                    uint32_t h = cellHash(px, pz, seed ^ 0xBEEFu);
+                    uint32_t h2 = cellHash(pz, px, seed ^ 0xF00Du);
+                    float angle = glm::radians(static_cast<float>(h % 360u));
+                    float distance = 2000.0f + static_cast<float>((h >> 9) % 4500u);
+                    int32_t x = px + static_cast<int32_t>(std::lround(std::cos(angle) * distance));
+                    int32_t z = pz + static_cast<int32_t>(std::lround(std::sin(angle) * distance));
+                    int32_t surface = 0;
+                    if (!groundOk(field, x, z, surface) || !groundUntouched(field, x, z, surface) || field.treeBlocked(x, z)) {
+                        return false;
+                    }
+                    tree.kind = speciesFor(surface, (h >> 16) % 100u, coldness(x, z, seed), cellHash(px, pz, seed ^ 0x4A2Eu) % 1000u);
+                    tree.kind = biomeSpecies(tree.kind, biomeWeights(x, z, seed), (h >> 16) % 100u);
+                    int32_t spread = static_cast<int32_t>((h2 >> 8) % 1000u);
+                    int32_t trunk = trunkFor(tree.kind, spread);
+                    tree.scale = scale;
+                    tree.trunkMm = std::max(600, static_cast<int32_t>(static_cast<float>(trunk) * scale));
+                    tree.xMm = x;
+                    tree.zMm = z;
+                    tree.baseMm = surface - 250;
+                    tree.variant = h ^ (h2 * 2654435761u);
+                    return true;
+                }
             }
 
             namespace {
@@ -241,6 +272,22 @@ namespace Tomulo {
                         Tree tree;
                         if (cachedCandidate(field, ix, iz, tree) && !field.isTreeFelled(keyOf(tree.xMm, tree.zMm)) && tree.xMm >= minXMm && tree.xMm < maxXMm && tree.zMm >= minZMm && tree.zMm < maxZMm) {
                             trees.push_back(tree);
+                        }
+                    }
+                }
+                // The new trees growing near natural trees that fell (within 6.5 m of them, so their cells are looked at).
+                for (int32_t iz = floorDiv(minZMm - 7000, CellMm); iz <= floorDiv(maxZMm - 1 + 7000, CellMm); iz++) {
+                    for (int32_t ix = floorDiv(minXMm - 7000, CellMm); ix <= floorDiv(maxXMm - 1 + 7000, CellMm); ix++) {
+                        const std::vector<uint64_t>* parents = field.felledInCell(ix, iz);
+                        if (parents == nullptr) {
+                            continue;
+                        }
+                        for (uint64_t parent : *parents) {
+                            Tree tree;
+                            if (replacement(field, parent, field.treeAge(parent), tree) && !field.isTreeFelled(keyOf(tree.xMm, tree.zMm))
+                                && tree.xMm >= minXMm && tree.xMm < maxXMm && tree.zMm >= minZMm && tree.zMm < maxZMm) {
+                                trees.push_back(tree);
+                            }
                         }
                     }
                 }

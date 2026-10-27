@@ -6308,13 +6308,13 @@ namespace {
         }
         std::vector<uint64_t> felled;
         for (const auto& entry : world.farmGrown()) {
-            if (Farming::isTreeSeed(entry.second.seed) && terrain.isTreeFelled(entry.first)) {
+            // A felled planted tree is unplanted (Field::fellTree).
+            if (Farming::isTreeSeed(entry.second.seed) && terrain.plantedTreeAge(entry.first) < 0.0) {
                 felled.push_back(entry.first);
             }
         }
         for (uint64_t key : felled) {
             world.removeGrown(key);
-            terrain.unplantTree(key);
         }
     }
     void Server::sendHerbPlants(_ENetPeer* peer) {
