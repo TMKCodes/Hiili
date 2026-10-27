@@ -206,7 +206,7 @@ namespace Tomulo {
         constexpr float FallDrop = 0.75f;
         // A fall is a slab of water this thick (meters) out from the edge it pours over: drawn so, and swum in (and up, like
         // in Minecraft) as water up to the surface it pours from (Field::waterTopAt).
-        constexpr float FallThick = 0.4f;
+        constexpr float FallThick = 0.15f;
         constexpr double DumpSeconds = 0.3;
         // How far the server slides an aimed point along the normal onto the surface (the surface
         // moves by up to a tool radius per dig while a request is on its way).
