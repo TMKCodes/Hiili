@@ -8760,6 +8760,8 @@ namespace Tomulo {
                 const float joined = count > 0 ? sum / static_cast<float>(count) : own;
                 bool open = false;
                 bool edge = false;
+                // (The lowest ground of a dry column round the corner: only one lower than the water lets the edge down.)
+                float dryLowest = 1.0e9f;
                 lakeEdge = false;
                 float lake = 0.0f;
                 bool lipped = false;
@@ -8768,6 +8770,9 @@ namespace Tomulo {
                     const int cz = j - 1 + (k >> 1);
                     if (!member[k]) {
                         open = true;
+                        if (level[k] < -1.0e8f) {
+                            dryLowest = std::min(dryLowest, under[k]);
+                        }
                         edge = edge || (level[k] < -1.0e8f && under[k] < joined && under[k] > joined - FallDrop);
                         continue;
                     }
@@ -8780,7 +8785,10 @@ namespace Tomulo {
                     lipped = lipped || lipAt(cx, cz);
                 }
                 float height = joined;
-                if (open) {
+                // (Against a bank, ground over the water all round, it stays level and the bank hides it: let down to the
+                // average of the deep floors beside it, it sloped into the bank and showed every quad's diagonal there, in
+                // teeth.)
+                if (open && dryLowest < joined) {
                     // Where a column around it is dry (or its water is not joined) the edge comes down to the ground there
                     // if that is lower, never under the ground of the water of the group: the water ends at its edge (a
                     // bigger drop has a fall hanging from there), it does not bend down into the hole.
