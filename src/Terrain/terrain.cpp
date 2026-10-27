@@ -5556,6 +5556,36 @@ namespace Tomulo {
                 lakeNow.emplace(column, lake);
                 return lake;
             };
+            // How much moved through each column this step (it sleeps when nothing did and its flows are slow).
+            std::unordered_map<ColumnIndex, int> moved;
+            // Water in a slit inside the ground (over a part-filled voxel with more ground on it: let in there before openSide
+            // closed those) is lifted onto the ground over it, as deep as it was.
+            for (ColumnIndex column : cells) {
+                const int depth = depthOf(column);
+                if (depth == 0 || lakeAt(column)) {
+                    continue;
+                }
+                const int x = static_cast<int>(column % SizeX);
+                const int z = static_cast<int>(column / SizeX);
+                auto ground = [&](int y) {
+                    const Voxel voxel = read(x, y, z);
+                    return voxel.fill > 0 && voxel.material != Water;
+                };
+                const int floor = groundOf(column);
+                const int y = std::clamp((std::max(floor, 1) - 1) / PerVoxel, 0, SizeY - 2);
+                if (read(x, y, z).fill >= FullFill || !ground(y) || !ground(y + 1) || floor + depth > (y + 1) * PerVoxel) {
+                    continue;
+                }
+                int over = y + 1;
+                while (over + 1 < SizeY && over - y < 8 && ground(over + 1)) {
+                    over++;
+                }
+                const int landing = landingUnits(x, z, (over + 1) * PerVoxel);
+                if (landing > floor) {
+                    groundNow[column] = landing;
+                    moved[column] += depth;
+                }
+            }
             // Water poured onto a lake column (older saves) is the lake's.
             for (ColumnIndex column : cells) {
                 if (lakeAt(column) && depthOf(column) > 0) {
@@ -5564,8 +5594,6 @@ namespace Tomulo {
                     depthNow[column] = 0;
                 }
             }
-            // How much moved through each column this step (it sleeps when nothing did and its flows are slow).
-            std::unordered_map<ColumnIndex, int> moved;
             const float dt = FlowInterval / static_cast<float>(FlowSubsteps);
             struct Out {
                 ColumnIndex to[4];
@@ -5959,7 +5987,17 @@ namespace Tomulo {
             // water goes through the lowest first (into the cave), not over the top of the bed.
             for (int y = bottom; y <= top; y++) {
                 const Voxel voxel = read(nx, y, nz);
-                const int solidTop = y * PerVoxel + (voxel.fill > 0 && voxel.material != Water ? static_cast<int>(voxel.fill) * WaterFine : 0);
+                const bool ground = voxel.fill > 0 && voxel.material != Water;
+                // (A part-filled voxel with ground on it, as digging leaves them stacked: what is over its fill is inside the
+                // ground, drawn as ground. Water let in there would lie under the ground in a slit, the column dry and
+                // drawn under the water around it.)
+                if (ground && voxel.fill < FullFill && y + 1 < SizeY) {
+                    const Voxel over = read(nx, y + 1, nz);
+                    if (over.fill > 0 && over.material != Water) {
+                        continue;
+                    }
+                }
+                const int solidTop = y * PerVoxel + (ground ? static_cast<int>(voxel.fill) * WaterFine : 0);
                 // The open part of this voxel (over its ground, up to its top: none if it is full), against the height the
                 // water stands in.
                 if (solidTop < std::min(surface, (y + 1) * PerVoxel) && (y + 1) * PerVoxel > floor) {

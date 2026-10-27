@@ -198,6 +198,10 @@ target_link_libraries(hiili_beastprobe HiiliShared)
 add_executable(hiili_peopleprobe tools/peopleprobe.cpp)
 target_link_libraries(hiili_peopleprobe HiiliShared)
 
+# Water probe: water poured or run in from a lake, drawn without holes. See tools/waterprobe.cpp.
+add_executable(hiili_waterprobe tools/waterprobe.cpp)
+target_link_libraries(hiili_waterprobe HiiliShared)
+
 # Cluster test: two players on two servers of a cluster checking that they play one world. See tools/clustertest.cpp.
 add_executable(hiili_clustertest tools/clustertest.cpp)
 target_link_libraries(hiili_clustertest HiiliShared)
