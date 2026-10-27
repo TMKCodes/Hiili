@@ -2577,7 +2577,6 @@ namespace Tomulo {
                 shard.columns.clear();
             }
             felledTrees.clear();
-            felledCells.clear();
             plantedTrees.clear();
             plantedTreeCells.clear();
             plantedHerbs.clear();
@@ -2610,11 +2609,7 @@ namespace Tomulo {
             }
         }
         void Field::addFelled(uint64_t key, double at) {
-            if (felledTrees.emplace(key, at).second) {
-                felledCells[cellOfKey(key)].push_back(key);
-            } else {
-                felledTrees[key] = at;
-            }
+            felledTrees[key] = at;
             regionChanged(regionOfKey(key));
         }
         void Field::fellTree(uint64_t key, double secondsAgo) {
@@ -2626,10 +2621,6 @@ namespace Tomulo {
         }
         const std::unordered_map<uint64_t, double>& Field::getFelledTrees() const {
             return felledTrees;
-        }
-        const std::vector<uint64_t>* Field::felledInCell(int32_t cellX, int32_t cellZ) const {
-            auto found = felledCells.find((static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ));
-            return found == felledCells.end() ? nullptr : &found->second;
         }
         void Field::plantTree(uint64_t key, uint8_t kind, int32_t groundMm, double secondsAgo) {
             if (plantedTrees.count(key) == 0) {

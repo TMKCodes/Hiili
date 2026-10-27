@@ -130,37 +130,6 @@ namespace Tomulo {
                     }
                     return true;
                 }
-                // The tree that grows after the tree with this key fell, the age of that tree known: somewhere
-                // 2 to 6.5 m from it (picked from the key and the seed, the same for everyone).
-                bool replacement(const Field& field, uint64_t parentKey, double parentAge, Tree& tree) {
-                    float scale = scaleForAge(parentAge);
-                    if (scale <= 0.0f) {
-                        return false;
-                    }
-                    const uint32_t seed = field.getSeed();
-                    int32_t px = keyX(parentKey), pz = keyZ(parentKey);
-                    uint32_t h = cellHash(px, pz, seed ^ 0xBEEFu);
-                    uint32_t h2 = cellHash(pz, px, seed ^ 0xF00Du);
-                    float angle = glm::radians(static_cast<float>(h % 360u));
-                    float distance = 2000.0f + static_cast<float>((h >> 9) % 4500u);
-                    int32_t x = px + static_cast<int32_t>(std::lround(std::cos(angle) * distance));
-                    int32_t z = pz + static_cast<int32_t>(std::lround(std::sin(angle) * distance));
-                    int32_t surface = 0;
-                    if (!groundOk(field, x, z, surface) || !groundUntouched(field, x, z, surface) || field.treeBlocked(x, z)) {
-                        return false;
-                    }
-                    tree.kind = speciesFor(surface, (h >> 16) % 100u, coldness(x, z, seed), cellHash(px, pz, seed ^ 0x4A2Eu) % 1000u);
-                    tree.kind = biomeSpecies(tree.kind, biomeWeights(x, z, seed), (h >> 16) % 100u);
-                    int32_t spread = static_cast<int32_t>((h2 >> 8) % 1000u);
-                    int32_t trunk = trunkFor(tree.kind, spread);
-                    tree.scale = scale;
-                    tree.trunkMm = std::max(600, static_cast<int32_t>(static_cast<float>(trunk) * scale));
-                    tree.xMm = x;
-                    tree.zMm = z;
-                    tree.baseMm = surface - 250;
-                    tree.variant = h ^ (h2 * 2654435761u);
-                    return true;
-                }
             }
 
             int32_t woodsChance(uint32_t seed, int32_t xMm, int32_t zMm) {
@@ -275,25 +244,8 @@ namespace Tomulo {
                         }
                     }
                 }
-                // The new trees growing near trees that fell (within 6.5 m of them, so their cells are looked at).
-                for (int32_t iz = floorDiv(minZMm - 7000, CellMm); iz <= floorDiv(maxZMm - 1 + 7000, CellMm); iz++) {
-                    for (int32_t ix = floorDiv(minXMm - 7000, CellMm); ix <= floorDiv(maxXMm - 1 + 7000, CellMm); ix++) {
-                        const std::vector<uint64_t>* parents = field.felledInCell(ix, iz);
-                        if (parents == nullptr) {
-                            continue;
-                        }
-                        for (uint64_t parent : *parents) {
-                            Tree tree;
-                            if (replacement(field, parent, field.treeAge(parent), tree) && !field.isTreeFelled(keyOf(tree.xMm, tree.zMm))
-                                && tree.xMm >= minXMm && tree.xMm < maxXMm && tree.zMm >= minZMm && tree.zMm < maxZMm) {
-                                trees.push_back(tree);
-                            }
-                        }
-                    }
-                }
                 // The trees players grew from seeds (Game/farming.hpp): where they were planted, on the ground they grew on,
-                // growing from a sapling like a tree that came up after a fall (as if its parent fell GoneSeconds before it
-                // came up).
+                // growing from a sapling over GoneSeconds to FullGrownSeconds (Trees::scaleForAge).
                 for (int32_t iz = floorDiv(minZMm, CellMm); iz <= floorDiv(maxZMm - 1, CellMm); iz++) {
                     for (int32_t ix = floorDiv(minXMm, CellMm); ix <= floorDiv(maxXMm - 1, CellMm); ix++) {
                         const std::vector<uint64_t>* planted = field.plantedTreesInCell(ix, iz);
