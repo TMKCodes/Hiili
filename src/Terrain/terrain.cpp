@@ -8547,6 +8547,8 @@ namespace Tomulo {
             // lands on is never under (Field::spillsInto: a lake's level, the poured water's surface; -1e9 none).
             struct Info {
                 bool hasWater = false;
+                // (Deep enough to run: thinner, it stays where it is and pours over no edge, see Field::flow.)
+                bool runs = false;
                 bool full = false;
                 bool lake = false;
                 float lakeLevel = 0.0f;
@@ -8564,6 +8566,7 @@ namespace Tomulo {
                     float floor = 0.0f;
                     const bool any = field.waterColumn(x0 + x, z0 + z, surface, depth, floor);
                     info.hasWater = any && depth > 0;
+                    info.runs = any && depth >= static_cast<uint32_t>(FlowRunMin);
                     info.full = any && field.waterFull(x0 + x, z0 + z);
                     info.lake = field.isLakeColumn(x0 + x, z0 + z);
                     info.lakeLevel = field.lakeLevelAt(x0 + x, z0 + z);
@@ -8589,6 +8592,7 @@ namespace Tomulo {
                 float floor = 0.0f;
                 const bool any = field.waterColumn(x, z, surface, depth, floor);
                 info.hasWater = any && depth > 0;
+                info.runs = any && depth >= static_cast<uint32_t>(FlowRunMin);
                 info.full = any && field.waterFull(x, z);
                 info.lake = field.isLakeColumn(x, z);
                 info.lakeLevel = field.lakeLevelAt(x, z);
@@ -8641,7 +8645,7 @@ namespace Tomulo {
             for (int z = 0; z < Span; z++) {
                 for (int x = 0; x < Span; x++) {
                     const float own = levels[static_cast<size_t>(z * Span + x)];
-                    if (own < -1.0e8f || infos[static_cast<size_t>(z * Span + x)].lake) {
+                    if (own < -1.0e8f || infos[static_cast<size_t>(z * Span + x)].lake || !infos[static_cast<size_t>(z * Span + x)].runs) {
                         continue;
                     }
                     static const int around[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -8831,7 +8835,7 @@ namespace Tomulo {
                     if (next.lake || !next.hasWater) {
                         return false;
                     }
-                } else if (!own.hasWater) {
+                } else if (!own.runs) {
                     return false;
                 }
                 // (Nothing falls out of water full up to its roof, or into it: under water, it is all one.)
