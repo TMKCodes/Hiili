@@ -585,6 +585,15 @@ namespace Tomulo {
     static const char* DigitsMaterial = "textures/hud_digits.png";
     // Cells of textures/hud_digits.png: 0-9, then "L", then blank.
     static const int DigitCells = 12;
+    // How many digit meshes a stack count gets (coins alone can run past 999: Terrain::CoinPurseLimit).
+    static const int StackDigits = 6;
+    static const uint32_t StackDigitsCap = 999999; // 10^StackDigits - 1
+    // The largest number that fits in this many digit meshes (so a count never indexes past the string it was clamped to).
+    static uint32_t digitsCap(size_t digits) {
+        uint32_t cap = 1;
+        for (size_t i = 0; i < digits; i++) cap *= 10;
+        return cap - 1;
+    }
     // textures/hud_font.png: one cell per character, in this order (tools/generate_terrain_textures.py).
     static const char* FontMaterial = "textures/hud_font_name.png";
     // The same font with a transparent background and an outline, for names above players.
@@ -4654,7 +4663,7 @@ namespace Tomulo {
             icon.visible = false;
             bindRenderResources(icon);
             slot.iconId = icon.id;
-            for (int d = 0; d < 3; d++) {
+            for (int d = 0; d < StackDigits; d++) {
                 Tomulo::GameObject& digit = scene->addObject("inventory:digit", nullptr, nullptr);
                 digit.modelName = "primitive:digit_0";
                 digit.materialName = DigitsMaterial;
@@ -4691,7 +4700,7 @@ namespace Tomulo {
             icon.visible = false;
             bindRenderResources(icon);
             slot.iconId = icon.id;
-            for (int d = 0; d < 3; d++) {
+            for (int d = 0; d < StackDigits; d++) {
                 Tomulo::GameObject& digit = scene->addObject("inventory:chest_digit", nullptr, nullptr);
                 digit.modelName = "primitive:digit_0";
                 digit.materialName = DigitsMaterial;
@@ -7405,14 +7414,15 @@ namespace Tomulo {
                     icon->snap();
                 }
             }
-            const std::string text = cell.type >= 2 ? std::to_string(std::min<uint32_t>(cell.count, 999)) : std::string();
+            const int digits = static_cast<int>(digitIds.size());
+            const std::string text = cell.type >= 2 ? std::to_string(std::min<uint32_t>(cell.count, digitsCap(digitIds.size()))) : std::string();
             for (size_t d = 0; d < digitIds.size(); d++) {
                 Tomulo::GameObject* digit = scene->findById(digitIds[d]);
                 if (digit == nullptr) {
                     continue;
                 }
                 // Right aligned in the lower part of the slot.
-                const int index = static_cast<int>(d) - (3 - static_cast<int>(text.size()));
+                const int index = static_cast<int>(d) - (digits - static_cast<int>(text.size()));
                 const bool on = !text.empty() && index >= 0;
                 digit->visible = on;
                 if (!on) {
@@ -7423,7 +7433,7 @@ namespace Tomulo {
                     digit->modelName = model;
                     digit->model = resolveModel(model);
                 }
-                const glm::vec3 where = spot + right * (slotSize * 0.5f - slotSize * 0.1f - (2.5f - static_cast<float>(d)) * digitWidth) - up * (slotSize * 0.5f - slotSize * 0.2f);
+                const glm::vec3 where = spot + right * (slotSize * 0.5f - slotSize * 0.1f - (static_cast<float>(digits) - 0.5f - static_cast<float>(d)) * digitWidth) - up * (slotSize * 0.5f - slotSize * 0.2f);
                 // In front of the icon (its centre is half a slot nearer). A whole slot nearer they were not drawn at all.
                 put(digitIds[d], where, slotSize * 0.75f + 0.002f + lift, digitWidth, digitHeight);
             }
@@ -7605,7 +7615,7 @@ namespace Tomulo {
             icon.visible = false;
             bindRenderResources(icon);
             slot.iconId = icon.id;
-            for (int d = 0; d < 3; d++) {
+            for (int d = 0; d < StackDigits; d++) {
                 Tomulo::GameObject& digit = scene->addObject("trade:digit", nullptr, nullptr);
                 digit.modelName = "primitive:digit_0";
                 digit.materialName = DigitsMaterial;
@@ -7903,13 +7913,14 @@ namespace Tomulo {
                         icon->snap();
                     }
                 }
-                const std::string text = count > 0 ? std::to_string(std::min<uint32_t>(count, 999)) : std::string();
+                const int digits = static_cast<int>(slot.digitIds.size());
+                const std::string text = count > 0 ? std::to_string(std::min<uint32_t>(count, digitsCap(slot.digitIds.size()))) : std::string();
                 for (size_t d = 0; d < slot.digitIds.size(); d++) {
                     Tomulo::GameObject* digit = scene->findById(slot.digitIds[d]);
                     if (digit == nullptr) {
                         continue;
                     }
-                    const int index = static_cast<int>(d) - (3 - static_cast<int>(text.size()));
+                    const int index = static_cast<int>(d) - (digits - static_cast<int>(text.size()));
                     const bool on = !text.empty() && index >= 0;
                     digit->visible = on;
                     if (!on) {
@@ -7920,7 +7931,7 @@ namespace Tomulo {
                         digit->modelName = model;
                         digit->model = resolveModel(model);
                     }
-                    const glm::vec3 where = spot + right * (slotSize * 0.5f - slotSize * 0.1f - (2.5f - static_cast<float>(d)) * digitWidth) - up * (slotSize * 0.5f - slotSize * 0.2f);
+                    const glm::vec3 where = spot + right * (slotSize * 0.5f - slotSize * 0.1f - (static_cast<float>(digits) - 0.5f - static_cast<float>(d)) * digitWidth) - up * (slotSize * 0.5f - slotSize * 0.2f);
                     // In front of the icon (as the bag's).
                     put(slot.digitIds[d], where, slotSize * 0.75f + 0.002f, digitWidth, digitHeight);
                 }
@@ -8374,7 +8385,7 @@ namespace Tomulo {
             icon.visible = false;
             bindRenderResources(icon);
             craftIconIds.push_back(icon.id);
-            for (int d = 0; d < 3; d++) {
+            for (int d = 0; d < StackDigits; d++) {
                 Tomulo::GameObject& digit = scene->addObject("craft:digit", nullptr, nullptr);
                 digit.modelName = "primitive:digit_0";
                 digit.materialName = DigitsMaterial;
@@ -8639,10 +8650,10 @@ namespace Tomulo {
                 }
                 slot(first + shown, x, y, 0.11f, kind, 0.8f, craftPick == kind);
                 // The count, in the corner of the slot like the trade window.
-                const std::string number = std::to_string(std::min<uint32_t>(spare(kind), 999));
-                for (size_t d = 0; d < 3; d++) {
-                    const int digitIndex = static_cast<int>(d) - (3 - static_cast<int>(number.size()));
-                    const uint32_t digitId = craftDigitIds[(first + shown) * 3 + d];
+                const std::string number = std::to_string(std::min<uint32_t>(spare(kind), StackDigitsCap));
+                for (size_t d = 0; d < static_cast<size_t>(StackDigits); d++) {
+                    const int digitIndex = static_cast<int>(d) - (StackDigits - static_cast<int>(number.size()));
+                    const uint32_t digitId = craftDigitIds[(first + shown) * static_cast<size_t>(StackDigits) + d];
                     if (digitIndex < 0) {
                         show(digitId, false);
                         continue;
@@ -8654,7 +8665,7 @@ namespace Tomulo {
                             digit->model = resolveModel(model);
                         }
                     }
-                    put(digitId, x + 0.11f * 0.5f - 0.11f * 0.1f - (2.5f - static_cast<float>(d)) * 0.022f, y - 0.11f * 0.5f + 0.11f * 0.2f, 0.022f, 0.035f, 0.03f);
+                    put(digitId, x + 0.11f * 0.5f - 0.11f * 0.1f - (static_cast<float>(StackDigits) - 0.5f - static_cast<float>(d)) * 0.022f, y - 0.11f * 0.5f + 0.11f * 0.2f, 0.022f, 0.035f, 0.03f);
                 }
                 if (hovered) {
                     tooltipText = upperCase(Tomulo::Crafting::kindName(kind));
@@ -8665,7 +8676,7 @@ namespace Tomulo {
             for (size_t i = first + shown; i < craftQuadIds.size(); i++) {
                 show(craftQuadIds[i], false);
                 show(craftIconIds[i], false);
-                for (size_t d = 0; d < 3; d++) show(craftDigitIds[i * 3 + d], false);
+                for (size_t d = 0; d < static_cast<size_t>(StackDigits); d++) show(craftDigitIds[i * static_cast<size_t>(StackDigits) + d], false);
             }
             if (craftPick != 0 && Tomulo::Crafting::held(carrying, craftPick) == 0) {
                 craftPick = 0;
@@ -9411,7 +9422,7 @@ namespace Tomulo {
             icon.solid = false;
             bindRenderResources(icon);
             slot.iconId = icon.id;
-            for (int d = 0; d < 3; d++) {
+            for (int d = 0; d < StackDigits; d++) {
                 Tomulo::GameObject& digit = scene->addObject("hud:slotdigit", nullptr, nullptr);
                 digit.modelName = "primitive:digit_0";
                 digit.materialName = DigitsMaterial;
@@ -9979,7 +9990,8 @@ namespace Tomulo {
                 icon->transform = Tomulo::Transform(eye + (slotCenter - eye) * closer, eulerYXZ(facing * tilt * turn), hudSlots[i].iconScale * fit * closer);
                 icon->snap();
                 // The count of a stack, in the lower right corner of the slot.
-                const std::string text = stack.type >= 2 ? std::to_string(std::min<uint32_t>(stack.count, 999)) : std::string();
+                const int digits = static_cast<int>(hudSlots[i].digitIds.size());
+                const std::string text = stack.type >= 2 ? std::to_string(std::min<uint32_t>(stack.count, digitsCap(hudSlots[i].digitIds.size()))) : std::string();
                 const float digitWidth = slotSize * 0.2f;
                 const float digitHeight = slotSize * 0.32f;
                 // (In front of the icon, whose centre is 0.7 of a slot nearer: just over the frame, the icon covered it.)
@@ -9989,7 +10001,7 @@ namespace Tomulo {
                     if (digit == nullptr) {
                         continue;
                     }
-                    const int index = static_cast<int>(d) - (3 - static_cast<int>(text.size()));
+                    const int index = static_cast<int>(d) - (digits - static_cast<int>(text.size()));
                     digit->visible = !text.empty() && index >= 0;
                     if (!digit->visible) {
                         continue;
@@ -9999,7 +10011,7 @@ namespace Tomulo {
                         digit->modelName = digitModel;
                         digit->model = resolveModel(digitModel);
                     }
-                    const glm::vec3 where = slotCenter + right * (slotSize * 0.5f - slotSize * 0.1f - (2.5f - static_cast<float>(d)) * digitWidth) - up * (slotSize * 0.5f - slotSize * 0.2f);
+                    const glm::vec3 where = slotCenter + right * (slotSize * 0.5f - slotSize * 0.1f - (static_cast<float>(digits) - 0.5f - static_cast<float>(d)) * digitWidth) - up * (slotSize * 0.5f - slotSize * 0.2f);
                     digit->transform = Tomulo::Transform(eye + (where - eye) * nearer, eulerYXZ(facing), glm::vec3(digitWidth * nearer, digitHeight * nearer, 1.0f));
                     digit->snap();
                 }
