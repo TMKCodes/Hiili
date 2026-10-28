@@ -622,7 +622,7 @@ How it works:
   client a snapshot every tick at 20 Hz: its own player exactly (with the number of its last applied
   input), the nearest players within 150 m (at most 64) and the animals within 110 m, all in one
   packet. The others' positions are centimeter offsets from your own and their angles 16-bit, and
-  fields that are 0 are left out, so another player costs about 12 bytes. The far ones (beyond 50 m,
+  fields that are 0 are left out, so another player costs about 9 bytes. The far ones (beyond 50 m,
   or past the nearest 16) are in every second snapshot, beyond 100 m (or past the nearest 32) every
   fourth, and drawn that much further behind. 1000 players spread over the world need about 20 Mbit/s
   of upload; 1000 all in one place about 85 Mbit/s. Swings and arrows go to the players within 200 m,

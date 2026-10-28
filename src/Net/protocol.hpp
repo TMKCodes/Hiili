@@ -37,10 +37,11 @@ namespace Tomulo {
     //                                                [position vec3, verticalSpeed f32] (Server: claims)
     //   Snapshot       server -> client  unreliable  tick u32, count u8 (players), then the receiver's own player, exact: id var, moving u8 (1: verticalSpeed
     //                                                f32 follows, 2: push x f32 and push z f32 follow), inputAck u32, position vec3, [verticalSpeed], [push], body;
-    //                                                then count - 1 players near it (Net::SnapshotRange; the far ones not every time): id var, offset from the
+    //                                                then count - 1 players near it (Net::SnapshotRange; the far ones not every time), by id: id var (the
+    //                                                step up from the one before; the first in full), offset from the
     //                                                own position 3 x i16 (centimeters), body; then the players that just went out of view: count u8, count x
-    //                                                id var; then the animals near it (Net::ChickenRange; the far ones not every
-    //                                                time): count u8, count x (id - ChickenIdBase var, species u8 (Species::Chicken ...), offset 3 x i16 (cm),
+    //                                                id var (the same way, by id); then the animals near it (Net::ChickenRange; the far ones not every
+    //                                                time), by id: count u8, count x (id - ChickenIdBase var (the same way), species u8 (Species::Chicken ...), offset 3 x i16 (cm),
     //                                                yaw angle, state u8 (ChickenState::Walking ..., BossState for the boss; ChickenState::Tagged
     //                                                added for a tagged animal, ChickenState::Shaped for one young or a hybrid, tagged or let
     //                                                go, ChickenState::Shiny for a shiny hybrid), health u8 (0 to 255 of its full health), and if
@@ -48,14 +49,14 @@ namespace Tomulo {
     //                                                hybrid's head's, tail's and wings' species, Breeding::Tag: NoHead for its own, the head's,
     //                                                its own), and for one of the people (Species::Trader, Villager) cellX i16, cellZ i16 and
     //                                                who u8 (Npc::Person)); then the animals that just went out of view: count u8,
-    //                                                count x id - ChickenIdBase var.
-    //                                                body = flags u8 (EntityState::Crouched ...), extras u8 (EntityState::HasArmour ...: which of these follow),
+    //                                                count x id - ChickenIdBase var (the same way, by id).
+    //                                                body = flags u8 (EntityState::Crouched ..., EntityState::WireExtras: the extras byte follows), [extras u8 (EntityState::HasArmour ...: which of these follow)],
     //                                                [armour u32 (Combat::packWorn)], [shield u8 (Combat::packShield)], [mount u8 (World::packMount: the animal
     //                                                ridden and its coat)], [held var (as in Held)], [jewellery u16], [mount head u8, mount tail
     //                                                u8, mount wings u8 and mount shiny u8 (a hybrid mount's, Breeding::Tag)], boatWood u8 if flags has Boat, yaw, [pitch, roll], [scale vec3]
     //                                                (the angles f32 for the own player, angle for the others). What is left out is 0 (scale 1).
     //                                                var = unsigned, 7 bits a byte, low bits first, the top bit set on all but the last;
-    //                                                angle = u16, 65536 to the full turn
+    //                                                angle = u8, 256 to the full turn
     //   ObjectAdd      server -> client  reliable    id u32, asset str, position vec3, rotation vec3, owner str
     //   ObjectRemove   server -> client  reliable    id u32
     //   PlaceRequest   client -> server  reliable    requestId u32, asset str, position vec3, rotation vec3
@@ -451,6 +452,8 @@ namespace Tomulo {
             static constexpr uint8_t Boat = 1 << 3;
             // A passenger in someone's boat (Seated too; the rower's snapshot carries the boat).
             static constexpr uint8_t Passenger = 1 << 7;
+            // (On the wire only, not a state: the extras byte follows flags. Left out when there are no extras.)
+            static constexpr uint8_t WireExtras = 1 << 4;
             // Which of the fields after flags a snapshot carries (the others are 0, the scale 1): the extras byte.
             static constexpr uint8_t HasArmour = 1 << 0;
             static constexpr uint8_t HasShield = 1 << 1;
@@ -801,10 +804,10 @@ namespace Tomulo {
         // past the nearest AnimalNearCount, every fourth beyond AnimalMidRange or past the nearest AnimalMidCount (a boss in
         // each). One coming into view is in the next snapshot; one going out of it is named in the snapshot's animals gone
         // list, and the client also drops one no snapshot told of for SnapshotForgetSeconds.
-        constexpr float AnimalNearRange = 30.0f;
-        constexpr float AnimalMidRange = 60.0f;
-        constexpr size_t AnimalNearCount = 12;
-        constexpr size_t AnimalMidCount = 24;
+        constexpr float AnimalNearRange = 20.0f;
+        constexpr float AnimalMidRange = 40.0f;
+        constexpr size_t AnimalNearCount = 6;
+        constexpr size_t AnimalMidCount = 12;
         constexpr float LootReach = 3.5f;
         // A chicken has this much health (a hit takes weaponDamage of it).
         constexpr float ChickenHealth = 0.3f;

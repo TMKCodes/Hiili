@@ -384,16 +384,16 @@ namespace Tomulo {
             return finish(r) && message.firstSequence > 0;
         }
         // Snapshots: the own player exact, the others and the animals as offsets from it in centimeters and their angles in
-        // 65536ths of a turn (see the table at the top of protocol.hpp).
-        static uint16_t packAngle(float degrees) {
+        // 256ths of a turn (see the table at the top of protocol.hpp).
+        static uint8_t packAngle(float degrees) {
             float turn = std::fmod(degrees, 360.0f);
             if (turn < 0.0f) {
                 turn += 360.0f;
             }
-            return static_cast<uint16_t>(static_cast<uint32_t>(std::lround(turn * (65536.0f / 360.0f))) & 0xFFFFu);
+            return static_cast<uint8_t>(static_cast<uint32_t>(std::lround(turn * (256.0f / 360.0f))) & 0xFFu);
         }
-        static float unpackAngle(uint16_t angle) {
-            return angle * (360.0f / 65536.0f);
+        static float unpackAngle(uint8_t angle) {
+            return angle * (360.0f / 256.0f);
         }
         static void writeOffset(Writer& w, const glm::vec3& offset) {
             for (int axis = 0; axis < 3; axis++) {
@@ -416,8 +416,9 @@ namespace Tomulo {
                                    | (tilted ? EntityState::HasTilt : 0) | (scaled ? EntityState::HasScale : 0)
                                    | (state.jewellery != 0 ? EntityState::HasJewellery : 0)
                                    | (state.mount != 0 && (state.mountHead != 255 || state.mountTail != 255 || state.mountWings != 255 || state.mountShiny) ? EntityState::HasMountHead : 0);
-            w.u8(state.flags);
-            w.u8(extras);
+            // (The extras byte only when there are any: most players wear nothing the others need told.)
+            w.u8(static_cast<uint8_t>(state.flags | (extras != 0 ? EntityState::WireExtras : 0)));
+            if (extras != 0) w.u8(extras);
             if ((extras & EntityState::HasArmour) != 0) w.u32(state.armour);
             if ((extras & EntityState::HasShield) != 0) w.u8(state.shield);
             if ((extras & EntityState::HasMount) != 0) w.u8(state.mount);
@@ -434,7 +435,7 @@ namespace Tomulo {
                 if (exact) {
                     w.f32(degrees);
                 } else {
-                    w.u16(packAngle(degrees));
+                    w.u8(packAngle(degrees));
                 }
             };
             angle(rotation.y);
@@ -447,8 +448,9 @@ namespace Tomulo {
             }
         }
         void readBody(Reader& r, EntityState& state, bool exact) {
-            state.flags = r.u8();
-            const uint8_t extras = r.u8();
+            const uint8_t flags = r.u8();
+            state.flags = static_cast<uint8_t>(flags & ~EntityState::WireExtras);
+            const uint8_t extras = (flags & EntityState::WireExtras) != 0 ? r.u8() : 0;
             state.armour = (extras & EntityState::HasArmour) != 0 ? r.u32() : 0;
             state.shield = (extras & EntityState::HasShield) != 0 ? r.u8() : 0;
             state.mount = (extras & EntityState::HasMount) != 0 ? r.u8() : 0;
@@ -461,7 +463,7 @@ namespace Tomulo {
             state.mountShiny = hybrid && r.u8() != 0;
             state.boatWood = (state.flags & EntityState::Boat) != 0 ? r.u8() : 0;
             auto angle = [&]() {
-                return exact ? r.f32() : unpackAngle(r.u16());
+                return exact ? r.f32() : unpackAngle(r.u8());
             };
             glm::vec3& rotation = state.transform.rotation;
             rotation = glm::vec3(0.0f, angle(), 0.0f);
@@ -477,9 +479,23 @@ namespace Tomulo {
             const size_t count = std::min<size_t>(message.entities.size(), MaxSnapshotEntities);
             w.u8(static_cast<uint8_t>(count));
             const glm::dvec3 base = count > 0 ? message.entities[0].transform.position : glm::dvec3(0.0);
+            // The receiver's own player first, then the others by id, each id as the step up from the one before (a crowd
+            // is a few hundred ids wide: a byte or two each, not three).
+            std::vector<size_t> order(count);
             for (size_t i = 0; i < count; i++) {
+                order[i] = i;
+            }
+            if (count > 2) {
+                std::sort(order.begin() + 1, order.end(), [&](size_t a, size_t b) { return message.entities[a].id < message.entities[b].id; });
+            }
+            uint32_t previous = 0;
+            for (size_t n = 0; n < count; n++) {
+                const size_t i = order[n];
                 const EntityState& state = message.entities[i];
-                w.var(state.id);
+                w.var(i == 0 ? state.id : state.id - previous);
+                if (i != 0) {
+                    previous = state.id;
+                }
                 if (i == 0) {
                     const bool falling = state.verticalSpeed != 0.0f;
                     const bool pushed = state.pushX != 0.0f || state.pushZ != 0.0f;
@@ -500,17 +516,29 @@ namespace Tomulo {
             }
             const size_t gone = std::min<size_t>(message.gone.size(), 255);
             w.u8(static_cast<uint8_t>(gone));
-            for (size_t i = 0; i < gone; i++) {
-                w.var(message.gone[i]);
+            // (In order, each the step up from the one before.)
+            std::vector<uint32_t> goneSorted(message.gone.begin(), message.gone.begin() + static_cast<std::ptrdiff_t>(gone));
+            std::sort(goneSorted.begin(), goneSorted.end());
+            previous = 0;
+            for (uint32_t id : goneSorted) {
+                w.var(id - previous);
+                previous = id;
             }
             const size_t chickens = std::min<size_t>(message.chickens.size(), MaxChickensPerMessage);
             w.u8(static_cast<uint8_t>(chickens));
+            std::vector<size_t> animalOrder(chickens);
             for (size_t i = 0; i < chickens; i++) {
-                const ChickenEntry& chicken = message.chickens[i];
-                w.var(chicken.id - ChickenIdBase);
+                animalOrder[i] = i;
+            }
+            std::sort(animalOrder.begin(), animalOrder.end(), [&](size_t a, size_t b) { return message.chickens[a].id < message.chickens[b].id; });
+            previous = 0;
+            for (size_t n = 0; n < chickens; n++) {
+                const ChickenEntry& chicken = message.chickens[animalOrder[n]];
+                w.var(chicken.id - ChickenIdBase - previous);
+                previous = chicken.id - ChickenIdBase;
                 w.u8(chicken.species);
                 writeOffset(w, glm::vec3(chicken.position - base));
-                w.u16(packAngle(chicken.yaw));
+                w.u8(packAngle(chicken.yaw));
                 const bool shaped = chicken.growth != 255 || chicken.head != 255 || chicken.tail != 255 || chicken.wings != 255;
                 w.u8(static_cast<uint8_t>(chicken.state | (chicken.pet ? ChickenState::Tagged : 0) | (shaped ? ChickenState::Shaped : 0)
                                           | (chicken.shiny ? ChickenState::Shiny : 0)));
@@ -529,8 +557,12 @@ namespace Tomulo {
             }
             const size_t chickensGone = std::min<size_t>(message.chickensGone.size(), 255);
             w.u8(static_cast<uint8_t>(chickensGone));
-            for (size_t i = 0; i < chickensGone; i++) {
-                w.var(message.chickensGone[i] - ChickenIdBase);
+            std::vector<uint32_t> chickensGoneSorted(message.chickensGone.begin(), message.chickensGone.begin() + static_cast<std::ptrdiff_t>(chickensGone));
+            std::sort(chickensGoneSorted.begin(), chickensGoneSorted.end());
+            previous = 0;
+            for (uint32_t id : chickensGoneSorted) {
+                w.var(id - ChickenIdBase - previous);
+                previous = id - ChickenIdBase;
             }
             return w.data();
         }
@@ -542,9 +574,17 @@ namespace Tomulo {
             message.entities.clear();
             message.entities.reserve(count);
             glm::dvec3 base(0.0);
+            uint32_t previous = 0;
             for (uint8_t i = 0; i < count && r.ok(); i++) {
                 EntityState state;
-                state.id = r.var();
+                if (i == 0) {
+                    state.id = r.var();
+                } else {
+                    const uint32_t step = r.var();
+                    if (step == 0 && i > 1) return false;
+                    state.id = previous + step;
+                    previous = state.id;
+                }
                 if (i == 0) {
                     const uint8_t moving = r.u8();
                     state.inputAck = r.u32();
@@ -565,20 +605,24 @@ namespace Tomulo {
             }
             const uint8_t gone = r.u8();
             message.gone.clear();
+            previous = 0;
             for (uint8_t i = 0; i < gone && r.ok(); i++) {
-                message.gone.push_back(r.var());
+                previous += r.var();
+                message.gone.push_back(previous);
             }
             const uint8_t chickens = r.u8();
             if (!r.ok() || chickens > MaxChickensPerMessage) return false;
             message.chickens.clear();
             message.chickens.reserve(chickens);
+            previous = 0;
             for (uint8_t i = 0; i < chickens && r.ok(); i++) {
                 ChickenEntry chicken;
-                const uint32_t number = r.var();
+                const uint32_t number = previous + r.var();
+                previous = number;
                 chicken.id = ChickenIdBase + number;
                 chicken.species = r.u8();
                 chicken.position = base + glm::dvec3(readOffset(r));
-                chicken.yaw = unpackAngle(r.u16());
+                chicken.yaw = unpackAngle(r.u8());
                 chicken.state = r.u8();
                 chicken.health = r.u8();
                 chicken.pet = (chicken.state & ChickenState::Tagged) != 0;
@@ -602,8 +646,10 @@ namespace Tomulo {
             }
             const uint8_t chickensGone = r.u8();
             message.chickensGone.clear();
+            previous = 0;
             for (uint8_t i = 0; i < chickensGone && r.ok(); i++) {
-                const uint32_t number = r.var();
+                const uint32_t number = previous + r.var();
+                previous = number;
                 if (number >= ChickenIdBase) return false;
                 message.chickensGone.push_back(ChickenIdBase + number);
             }
