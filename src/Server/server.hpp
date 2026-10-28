@@ -505,6 +505,9 @@ namespace Tomulo {
             uint32_t terrainEdits = 0;
             uint32_t slumpEdits = 0;
             uint64_t terrainBytes = 0;
+            // The voxels and water columns in those edits (once each, not per player), for --stats.
+            uint64_t terrainVoxels = 0;
+            uint64_t terrainWater = 0;
             double lastSaveTime = 0.0;
             double lastTerrainSaveTime = 0.0;
             double lastPositionTime = 0.0;
@@ -573,8 +576,8 @@ namespace Tomulo {
             // the players were last told of them (running water stirs its surface a few fine units every step, and a
             // stream by the spawn sent all of that to everyone there).
             size_t broadcastTerrainEdit(const Terrain::Edit& edit, uint32_t requestId, uint32_t playerId, bool running = false);
-            // Fine water units (Terrain::WaterFine; 16 is about 2 mm).
-            static constexpr uint32_t WaterToldStep = 16;
+            // Fine water units (Terrain::WaterFine; 82 are about 1 cm).
+            static constexpr uint32_t WaterToldStep = 82;
             // The water surface of each wet column as the players were last told it (TerrainEdit; a newcomer's AreaSync has
             // it as it is), for running.
             std::unordered_map<Terrain::ColumnIndex, uint32_t> waterTold;

@@ -580,7 +580,7 @@ namespace {
                                                     + " on other servers, " + std::to_string(std::count_if(links.begin(), links.end(), [](const ClusterLink& link) { return link.ready; }))
                                                     + " linked)" : std::string())
                               << ", objects " << world.getObjects().size()
-                              << ", terrain edits " << terrainEdits << " (" << slumpEdits << " slumping, " << terrainBytes / 1024.0 / statsSeconds << " kB/s)"
+                              << ", terrain edits " << terrainEdits << " (" << slumpEdits << " slumping, " << terrainBytes / 1024.0 / statsSeconds << " kB/s, " << terrainVoxels << " voxels " << terrainWater << " water columns)"
                               << ", areas " << areasSent / statsSeconds << "/s (" << areaBytes / 1024.0 / statsSeconds << " kB/s, "
                               << std::accumulate(players.begin(), players.end(), size_t(0), [](size_t sum, const auto& entry) { return sum + entry.second.areaQueue.size(); })
                               << " waiting)"
@@ -638,6 +638,8 @@ namespace {
                 terrainEdits = 0;
                 slumpEdits = 0;
                 terrainBytes = 0;
+                terrainVoxels = 0;
+                terrainWater = 0;
                 areasSent = 0;
                 areaBytes = 0;
                 movesClaimed = 0;
@@ -2713,6 +2715,8 @@ namespace {
             waterStart = waterEnd;
             std::vector<uint8_t> bytes = Net::encode(part);
             terrainBytes += bytes.size() * sendTerrainMessage(part, bytes, playerId);
+            terrainVoxels += part.changes.size();
+            terrainWater += part.water.size();
             total += bytes.size();
             if (clustered()) {
                 if (worldClock()) {
