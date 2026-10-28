@@ -28,7 +28,8 @@ namespace Tomulo {
     //   Hello          client -> server  reliable    version u16, name str, password str, register u8
     //   Welcome        server -> client  reliable    playerId u32, tickRate f32, snapshotInterval u8, terrainSeed u32,
     //                                                hasLook u8 (0: the player has not made a character yet)
-    //   Spawn          server -> client  reliable    id u32, look (6 x u8: skin, hair style, hair, shirt, trousers, body), name str, transform
+    //   Spawn          server -> client  reliable    id var, look (6 x u8: skin, hair style, hair, shirt, trousers, body), name str, flags u8 (1: pitch f32 and roll f32
+    //                                                follow, 2: scale vec3 follows), position 3 x i32 (millimeters), yaw f32, [pitch, roll], [scale]
     //   LookRequest    client -> server  reliable    look (the character the player made)
     //   Appearance     server -> client  reliable    id u32, look (a player's look changed)
     //   Despawn        server -> client  reliable    id u32
@@ -39,9 +40,9 @@ namespace Tomulo {
     //                                                f32 follows, 2: push x f32 and push z f32 follow), inputAck u32, position vec3, [verticalSpeed], [push], body;
     //                                                then count - 1 players near it (Net::SnapshotRange; the far ones not every time), by id: id var (the
     //                                                step up from the one before; the first in full), offset from the
-    //                                                own position 3 x i16 (centimeters), body; then the players that just went out of view: count u8, count x
+    //                                                own position (5 bytes: x and z 13 bits each, y 14 bits, in steps of 5 cm), body; then the players that just went out of view: count u8, count x
     //                                                id var (the same way, by id); then the animals near it (Net::ChickenRange; the far ones not every
-    //                                                time), by id: count u8, count x (id - ChickenIdBase var (the same way), species u8 (Species::Chicken ...), offset 3 x i16 (cm),
+    //                                                time), by id: count u8, count x (id - ChickenIdBase var (the same way), species u8 (Species::Chicken ...), offset (5 bytes, as for the players),
     //                                                yaw angle, state u8 (ChickenState::Walking ..., BossState for the boss; ChickenState::Tagged
     //                                                added for a tagged animal, ChickenState::Shaped for one young or a hybrid, tagged or let
     //                                                go, ChickenState::Shiny for a shiny hybrid), health u8 (0 to 255 of its full health), and if
@@ -808,6 +809,11 @@ namespace Tomulo {
         constexpr float AnimalMidRange = 40.0f;
         constexpr size_t AnimalNearCount = 6;
         constexpr size_t AnimalMidCount = 12;
+        // A player or an animal that has stood unchanged this many snapshots is in only every SnapshotIdleEvery-th one more
+        // (a change is in the next snapshot at once, and so is the refresh the client needs not to forget it: under
+        // SnapshotForgetSeconds).
+        constexpr uint32_t SnapshotIdleTicks = 4;
+        constexpr uint32_t SnapshotIdleEvery = 4;
         constexpr float LootReach = 3.5f;
         // A chicken has this much health (a hit takes weaponDamage of it).
         constexpr float ChickenHealth = 0.3f;

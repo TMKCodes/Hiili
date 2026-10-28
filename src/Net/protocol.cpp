@@ -292,10 +292,25 @@ namespace Tomulo {
         }
         std::vector<uint8_t> encode(const SpawnMessage& message) {
             Writer w = begin(MessageType::Spawn);
-            w.u32(message.id);
+            w.var(message.id);
             writeLook(w, message.look);
             w.str(message.name);
-            w.transform(message.transform);
+            // Where it stands in millimeters, how it faces, and a tilt or a scale only when it has one.
+            const Tomulo::Transform& transform = message.transform;
+            const bool tilted = transform.rotation.x != 0.0f || transform.rotation.z != 0.0f;
+            const bool scaled = transform.scale != glm::vec3(1.0f);
+            w.u8(static_cast<uint8_t>((tilted ? 1 : 0) | (scaled ? 2 : 0)));
+            for (int axis = 0; axis < 3; axis++) {
+                w.u32(static_cast<uint32_t>(static_cast<int32_t>(std::clamp(std::llround(transform.position[axis] * 1000.0), -2147483647LL, 2147483647LL))));
+            }
+            w.f32(transform.rotation.y);
+            if (tilted) {
+                w.f32(transform.rotation.x);
+                w.f32(transform.rotation.z);
+            }
+            if (scaled) {
+                w.vec3(transform.scale);
+            }
             return w.data();
         }
         std::vector<uint8_t> encode(const DespawnMessage& message) {
@@ -344,10 +359,21 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, SpawnMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::Spawn)) return false;
-            message.id = r.u32();
+            message.id = r.var();
             const bool lookOk = readLook(r, message.look);
             message.name = r.str();
-            message.transform = r.transform();
+            const uint8_t shape = r.u8();
+            glm::dvec3 position;
+            for (int axis = 0; axis < 3; axis++) {
+                position[axis] = static_cast<int32_t>(r.u32()) * 0.001;
+            }
+            glm::vec3 rotation(0.0f, r.f32(), 0.0f);
+            if ((shape & 1) != 0) {
+                rotation.x = r.f32();
+                rotation.z = r.f32();
+            }
+            const glm::vec3 scale = (shape & 2) != 0 ? r.vec3() : glm::vec3(1.0f);
+            message.transform = Tomulo::Transform(position, rotation, scale);
             return finish(r) && lookOk;
         }
         bool decode(const uint8_t* data, size_t size, DespawnMessage& message) {
@@ -395,17 +421,25 @@ namespace Tomulo {
         static float unpackAngle(uint8_t angle) {
             return angle * (360.0f / 256.0f);
         }
+        // An offset in 5 bytes: x and z 13 bits each, y 14 bits, in steps of OffsetStep (5 cm): 204 m to the sides, 409 m up
+        // and down (a snapshot's range is 165 m around the receiver).
+        static constexpr float OffsetStep = 0.05f;
         static void writeOffset(Writer& w, const glm::vec3& offset) {
-            for (int axis = 0; axis < 3; axis++) {
-                w.u16(static_cast<uint16_t>(static_cast<int16_t>(std::clamp(std::lround(offset[axis] * 100.0f), -32767L, 32767L))));
+            const uint64_t x = static_cast<uint64_t>(std::clamp(std::lround(offset.x / OffsetStep), -4095L, 4095L) + 4096L);
+            const uint64_t y = static_cast<uint64_t>(std::clamp(std::lround(offset.y / OffsetStep), -8191L, 8191L) + 8192L);
+            const uint64_t z = static_cast<uint64_t>(std::clamp(std::lround(offset.z / OffsetStep), -4095L, 4095L) + 4096L);
+            const uint64_t packed = (x << 27) | (z << 14) | y;
+            for (int shift = 32; shift >= 0; shift -= 8) {
+                w.u8(static_cast<uint8_t>((packed >> shift) & 0xFFu));
             }
         }
         static glm::vec3 readOffset(Reader& r) {
-            glm::vec3 offset;
-            for (int axis = 0; axis < 3; axis++) {
-                offset[axis] = static_cast<int16_t>(r.u16()) * 0.01f;
+            uint64_t packed = 0;
+            for (int i = 0; i < 5; i++) {
+                packed = (packed << 8) | r.u8();
             }
-            return offset;
+            return glm::vec3((static_cast<int>((packed >> 27) & 0x1FFFu) - 4096) * OffsetStep, (static_cast<int>(packed & 0x3FFFu) - 8192) * OffsetStep,
+                             (static_cast<int>((packed >> 14) & 0x1FFFu) - 4096) * OffsetStep);
         }
         void writeBody(Writer& w, const EntityState& state, bool exact) {
             const glm::vec3& rotation = state.transform.rotation;

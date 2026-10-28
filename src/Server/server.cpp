@@ -2437,10 +2437,21 @@ namespace {
         if (flowClock >= Terrain::FlowInterval) {
             flowClock = 0.0f;
             Terrain::Edit flow;
-            if (terrain.flow(Terrain::FlowBudget, flow)) {
-                broadcastTerrainEdit(flow, 0, 0, true);
+            const bool moved = terrain.flow(Terrain::FlowBudget, flow);
+            if (moved) {
+                // (Two steps in one message: a column that moved twice goes once, and the messages are fewer.)
+                pendingFlow.kind = flow.kind;
+                pendingFlow.material = flow.material;
+                pendingFlow.changes.insert(pendingFlow.changes.end(), flow.changes.begin(), flow.changes.end());
+                pendingFlow.water.insert(pendingFlow.water.end(), flow.water.begin(), flow.water.end());
+                pendingFlowSteps++;
                 reclaimLooseTorches();
                 terrainDirty = true;
+            }
+            if (pendingFlowSteps >= FlowSendEvery || (!moved && pendingFlowSteps > 0)) {
+                broadcastTerrainEdit(pendingFlow, 0, 0, true);
+                pendingFlow.clear();
+                pendingFlowSteps = 0;
             }
         }
         // Lakes that lose water go down (Field::updateLakes: finding a lake's extent takes a few ms a tick). The players
@@ -8931,6 +8942,18 @@ namespace {
 #endif
         return true;
     }
+    // Is what the others are told of a player the same in both (not the own player's inputAck, speed and push).
+    static bool sameLook(const Net::EntityState& a, const Net::EntityState& b) {
+        return a.transform.position == b.transform.position && a.transform.rotation == b.transform.rotation && a.transform.scale == b.transform.scale
+               && a.flags == b.flags && a.armour == b.armour && a.shield == b.shield && a.jewellery == b.jewellery && a.mount == b.mount
+               && a.mountHead == b.mountHead && a.mountTail == b.mountTail && a.mountWings == b.mountWings && a.mountShiny == b.mountShiny
+               && a.boatWood == b.boatWood && a.held == b.held;
+    }
+    static bool sameAnimal(const Net::ChickenEntry& a, const Net::ChickenEntry& b) {
+        return a.species == b.species && a.position == b.position && a.yaw == b.yaw && a.state == b.state && a.health == b.health && a.pet == b.pet
+               && a.growth == b.growth && a.head == b.head && a.tail == b.tail && a.wings == b.wings && a.shiny == b.shiny
+               && a.person.cellX == b.person.cellX && a.person.cellZ == b.person.cellZ && a.person.who == b.person.who;
+    }
     void Server::broadcastSnapshot() {
         // Every player's state once; then each client gets its own player and the players nearby it (Net::SnapshotRange),
         // found through a grid of cells as wide as the range, so a snapshot costs about the same with 50 players on the
@@ -8946,6 +8969,14 @@ namespace {
             Tomulo::GameObject* object = scene.findById(entry.first);
             if (object != nullptr) {
                 bodies.push_back({&entry.second, object->transform.position, stateOf(entry.second, *object)});
+                // How many snapshots it has stood unchanged (what the others are told of it; Net::SnapshotIdleTicks).
+                Player& body = entry.second;
+                if (sameLook(body.lastState, bodies.back().state)) {
+                    body.stillTicks = std::min<uint32_t>(body.stillTicks + 1, 255);
+                } else {
+                    body.lastState = bodies.back().state;
+                    body.stillTicks = 0;
+                }
             }
         }
         auto cellKey = [](int cx, int cz) {
@@ -8972,6 +9003,25 @@ namespace {
         for (uint32_t i = 0; i < animals.size(); i++) {
             const auto [cx, cz] = cellOf(animals[i].position, Net::ChickenRange);
             chickenGrid[cellKey(cx, cz)].push_back(i);
+        }
+        // How many snapshots each animal has stood unchanged.
+        animalStamp++;
+        std::vector<uint8_t> animalStill(animals.size());
+        for (uint32_t i = 0; i < animals.size(); i++) {
+            AnimalRest& rest = animalRest[animals[i].id];
+            if (rest.seen == 0 || !sameAnimal(rest.last, animals[i])) {
+                rest.last = animals[i];
+                rest.still = 0;
+            } else {
+                rest.still = std::min<uint32_t>(rest.still + 1, 255);
+            }
+            rest.seen = animalStamp;
+            animalStill[i] = static_cast<uint8_t>(rest.still);
+        }
+        if (animalStamp % 200 == 0) {
+            for (auto it = animalRest.begin(); it != animalRest.end();) {
+                it = it->second.seen != animalStamp ? animalRest.erase(it) : std::next(it);
+            }
         }
         // Each client's snapshot is made on the movers' threads (it reads the lists above and changes only its own player's
         // inSnapshot), then they all go to ENet at once.
@@ -9019,8 +9069,20 @@ namespace {
                 }
             }
             if (nearby.size() > Net::MaxSnapshotPlayers) {
+                // (In a crowd of more than the snapshot takes, one already in it keeps its place unless the others are
+                // clearly nearer: at the edge of the nearest 64 they blinked in and out as the distances shifted.)
+                for (auto& entry : nearby) {
+                    if (std::binary_search(player.inSnapshot.begin(), player.inSnapshot.end(), bodies[entry.second].player->id)) {
+                        entry.first *= 0.7f;
+                    }
+                }
                 std::nth_element(nearby.begin(), nearby.begin() + Net::MaxSnapshotPlayers, nearby.end());
                 nearby.resize(Net::MaxSnapshotPlayers);
+                for (auto& entry : nearby) {
+                    if (std::binary_search(player.inSnapshot.begin(), player.inSnapshot.end(), bodies[entry.second].player->id)) {
+                        entry.first /= 0.7f;
+                    }
+                }
             }
             std::sort(nearby.begin(), nearby.end());
             // The far ones (and in a crowd, those past the nearest few) go in every second or fourth snapshot
@@ -9033,8 +9095,11 @@ namespace {
                 const float distance2 = nearby[rank].first;
                 const Shown& other = bodies[nearby[rank].second];
                 const uint32_t otherId = other.player->id;
-                const uint32_t every = distance2 >= Net::SnapshotMidRange * Net::SnapshotMidRange || rank >= Net::SnapshotMidPlayers ? 4
-                                       : distance2 >= Net::SnapshotNearRange * Net::SnapshotNearRange || rank >= Net::SnapshotNearPlayers ? 2 : 1;
+                uint32_t every = distance2 >= Net::SnapshotMidRange * Net::SnapshotMidRange || rank >= Net::SnapshotMidPlayers ? 4
+                                 : distance2 >= Net::SnapshotNearRange * Net::SnapshotNearRange || rank >= Net::SnapshotNearPlayers ? 2 : 1;
+                if (other.player->stillTicks >= Net::SnapshotIdleTicks) {
+                    every = std::max(every, Net::SnapshotIdleEvery);
+                }
                 if ((snapshotsSent + otherId) % every == 0 || !std::binary_search(player.inSnapshot.begin(), player.inSnapshot.end(), otherId)) {
                     snapshot.entities.push_back(other.state);
                 }
@@ -9076,9 +9141,12 @@ namespace {
                 const float distance = closest[rank].first;
                 const Net::ChickenEntry& animal = animals[closest[rank].second];
                 seen.push_back(animal.id);
-                const uint32_t every = animal.species == Net::Species::Krikkenkakkelkookel ? 1
-                                       : distance >= Net::AnimalMidRange || rank >= Net::AnimalMidCount ? 4
-                                       : distance >= Net::AnimalNearRange || rank >= Net::AnimalNearCount ? 2 : 1;
+                uint32_t every = animal.species == Net::Species::Krikkenkakkelkookel ? 1
+                                 : distance >= Net::AnimalMidRange || rank >= Net::AnimalMidCount ? 4
+                                 : distance >= Net::AnimalNearRange || rank >= Net::AnimalNearCount ? 2 : 1;
+                if (animal.species != Net::Species::Krikkenkakkelkookel && animalStill[closest[rank].second] >= Net::SnapshotIdleTicks) {
+                    every = std::max(every, Net::SnapshotIdleEvery);
+                }
                 if ((snapshotsSent + animal.id) % every != 0 && std::binary_search(player.animalsInSnapshot.begin(), player.animalsInSnapshot.end(), animal.id)) {
                     continue;
                 }

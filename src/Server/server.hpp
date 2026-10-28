@@ -283,6 +283,10 @@ namespace Tomulo {
                 std::vector<uint32_t> inSnapshot;
                 // And the animals in it (sorted ids).
                 std::vector<uint32_t> animalsInSnapshot;
+                // What the others are told of this player (as of the last snapshot) and for how many snapshots it has stood
+                // unchanged (Net::SnapshotIdleTicks).
+                Net::EntityState lastState;
+                uint32_t stillTicks = 0;
                 // The areas of the world (Terrain::AreaChunks) this player was sent whole and is kept up to date on, the ones
                 // near it still to send (the nearest last), and the area it stood in when those were last looked for
                 // (Server::streamAreas).
@@ -513,6 +517,19 @@ namespace Tomulo {
             double lastPositionTime = 0.0;
             uint64_t lastSnapshotTick = 0;
             uint32_t snapshotsSent = 0;
+            // The animals as the last snapshot had them, and for how many snapshots each has stood unchanged (Net::SnapshotIdleTicks);
+            // the stamp counts the snapshots (what was not in the last one goes now and then).
+            struct AnimalRest {
+                Net::ChickenEntry last;
+                uint32_t still = 0;
+                uint32_t seen = 0;
+            };
+            std::unordered_map<uint32_t, AnimalRest> animalRest;
+            uint32_t animalStamp = 0;
+            // The water of the flow steps not yet sent (every FlowSendEvery-th step goes, all together).
+            Terrain::Edit pendingFlow;
+            uint32_t pendingFlowSteps = 0;
+            static constexpr uint32_t FlowSendEvery = 2;
             // Snapshot packets to clients since the last stats line, their bytes, and the other players and animals in them.
             uint64_t snapshotPackets = 0;
             uint64_t snapshotBytes = 0;

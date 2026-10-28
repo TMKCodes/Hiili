@@ -275,7 +275,11 @@ namespace Tomulo {
                     // Drawn as far behind as its snapshots come apart (the far ones less often), and a little more; easing
                     // towards that, quickly when it has to go further back.
                     if (entity.inRange && !entity.history.empty()) {
-                        const double wanted = std::max(interpolationDelay, time - entity.history.back().first + 0.5 * interpolationDelay);
+                        // (An idle one is told of every few snapshots; the gap after standing still is no sign of slow snapshots, and
+                        // would keep it drawn late when it sets off.)
+                        const bool wasIdle = entity.history.size() >= 2 && entity.history.back().second.position == entity.history[entity.history.size() - 2].second.position;
+                        const double gap = wasIdle ? 0.0 : time - entity.history.back().first;
+                        const double wanted = std::max(interpolationDelay, gap + 0.5 * interpolationDelay);
                         entity.delay += (wanted - entity.delay) * (wanted > entity.delay ? 0.5 : 0.05);
                     } else {
                         entity.delay = interpolationDelay;
