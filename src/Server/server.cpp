@@ -584,7 +584,10 @@ namespace {
                               << ", areas " << areasSent / statsSeconds << "/s (" << areaBytes / 1024.0 / statsSeconds << " kB/s, "
                               << std::accumulate(players.begin(), players.end(), size_t(0), [](size_t sum, const auto& entry) { return sum + entry.second.areaQueue.size(); })
                               << " waiting)"
-                              << ", snapshots " << snapshotsSent / statsSeconds << "/s (longest gap " << longestSnapshotGap * 1000.0 << " ms)"
+                              << ", snapshots " << snapshotsSent / statsSeconds << "/s (longest gap " << longestSnapshotGap * 1000.0 << " ms, "
+                              << snapshotBytes / 1024.0 / statsSeconds << " kB/s, " << (snapshotPackets > 0 ? static_cast<double>(snapshotBytes) / snapshotPackets : 0.0)
+                              << " B each with " << (snapshotPackets > 0 ? static_cast<double>(snapshotPlayers) / snapshotPackets : 0.0) << " players "
+                              << (snapshotPackets > 0 ? static_cast<double>(snapshotAnimals) / snapshotPackets : 0.0) << " animals)"
                               << ", steps on foot/s " << movesClaimed.load() / statsSeconds << " claimed, " << movesIdle.load() / statsSeconds << " still, "
                               << movesStepped.load() / statsSeconds << " stepped (" << claimsRefused.load() << " claims refused, " << claimsWrong.load() << " wrong)"
                               << ", in " << (host->totalReceivedData - statsIn) / 1024.0 / statsSeconds << " kB/s"
@@ -628,6 +631,10 @@ namespace {
                 busiestSeconds = 0.0;
                 longestSnapshotGap = 0.0;
                 snapshotsSent = 0;
+                snapshotPackets = 0;
+                snapshotBytes = 0;
+                snapshotPlayers = 0;
+                snapshotAnimals = 0;
                 terrainEdits = 0;
                 slumpEdits = 0;
                 terrainBytes = 0;
@@ -8956,6 +8963,8 @@ namespace {
             }
         }
         std::vector<std::vector<uint8_t>> packets(receivers.size());
+        // (For --stats: the other players and the animals in each.)
+        std::vector<std::pair<uint32_t, uint32_t>> contents(receivers.size());
         // The players in each client's view it was not told of yet (introduced before its snapshot goes), and the tagged animals
         // whose names it was not sent yet.
         std::vector<std::vector<uint32_t>> strangers(receivers.size());
@@ -9050,6 +9059,7 @@ namespace {
                     petNames[k].push_back(animal.id);
                 }
             }
+            contents[k] = {static_cast<uint32_t>(snapshot.entities.size() - 1), static_cast<uint32_t>(snapshot.chickens.size())};
             packets[k] = Net::encode(snapshot);
         };
         if (receivers.size() >= 32 && movers->threads() > 0) {
@@ -9077,6 +9087,10 @@ namespace {
             }
         }
         for (size_t k = 0; k < receivers.size(); k++) {
+            snapshotPackets++;
+            snapshotBytes += packets[k].size();
+            snapshotPlayers += contents[k].first;
+            snapshotAnimals += contents[k].second;
             Outgoing out;
             out.peers.push_back(target(bodies[receivers[k]].player->peer));
             out.bytes = std::move(packets[k]);

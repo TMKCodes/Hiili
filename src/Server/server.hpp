@@ -508,6 +508,11 @@ namespace Tomulo {
             double lastPositionTime = 0.0;
             uint64_t lastSnapshotTick = 0;
             uint32_t snapshotsSent = 0;
+            // Snapshot packets to clients since the last stats line, their bytes, and the other players and animals in them.
+            uint64_t snapshotPackets = 0;
+            uint64_t snapshotBytes = 0;
+            uint64_t snapshotPlayers = 0;
+            uint64_t snapshotAnimals = 0;
             // Steps on foot since the last stats line: taken from the client's claim, skipped standing still, stepped here,
             // claims that did not check out (stepped instead), and taken claims a check stepped differently.
             std::atomic<uint32_t> movesClaimed{0};
