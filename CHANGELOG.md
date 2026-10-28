@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.40.0 (28.10.2026)
+
+Network protocol 170: clients and servers of 0.39.0 do not talk to this one (nor the servers of a cluster). Worlds saved by 0.39.0 load as they are.
+
+### Game
+- New wood craftables: a fence gate that swings open and shut like a door (at fence height), a planter box, a bookshelf, and a sign you write on: aim at it and type, and its text shows on the board in the world for everyone (the parcel must allow it).
+- Felled trees: a natural tree that is cut down (or loses its ground) grows back 2 to 6.5 m away again as before, unless something is built within 8 m of the spot; a tree grown from a seed leaves nothing behind.
+- Stack counts show up to 999,999, not 999: a purse of more than 999 coins showed "999" in the bag, a chest, the trade window and the hotbar.
+- Breeding pairs need only be 4 m apart, not 12 m.
+
+### Water
+- Water fills dug ground to the lake's level: no dry holes left under the water along the rim of a channel that meets the lake.
+- Digging or filling under poured water by the shore no longer sends the water to the far edge of the world (the column was worked out in 32 bits, and the world is 1024 km across). Water already misplaced that way in a save is left out on loading.
+- Poured water that joins the lake's sheet waves as much as the sheet does there: no stripes along the seam.
+- The lake's sheet fades out where it thins to nothing, so a beach as flat as the lake's level no longer shows its triangles in a saw-tooth line.
+- Poured water against a bank stays level: no teeth where the bank cuts it.
+- No waterfalls out of water too thin to run (the films left on the ledges of a dug trench hung falls over every edge), none from the lake's edge into a film of water, and a fall is a 15 cm sheet, not a 40 cm slab.
+
+### Tools
+- hiili_waterprobe: digs a channel to a lake (or pours into a cave), lets it rest and checks the water meshes for holes.
+
 ## 0.39.0 (26.10.2026)
 
 Network protocol 169: clients and servers of 0.38.0 do not talk to this one (nor the servers of a cluster). Worlds saved by 0.38.0 load as they are.
