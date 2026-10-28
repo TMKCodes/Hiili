@@ -151,6 +151,12 @@ namespace Tomulo {
             struct View {
                 glm::dvec3 position = glm::dvec3(0.0);
                 glm::dvec3 target = glm::dvec3(0.0);
+                // When it was last told of (ChickenEntry::toldAt), how fast it moved since the time before (m/s), and seconds
+                // since: the far ones are told of only every few snapshots, so in between it goes on that way rather than
+                // stopping at each told position.
+                double toldAt = 0.0;
+                glm::vec3 velocity = glm::vec3(0.0f);
+                float sinceTold = 0.0f;
                 float yaw = 0.0f;
                 float targetYaw = 0.0f;
                 uint8_t species = Net::Species::Chicken;

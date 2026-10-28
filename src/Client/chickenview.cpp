@@ -660,6 +660,9 @@ namespace Tomulo {
             }
         }
         constexpr float Pi = 3.14159265f;
+        // An animal goes on at its last told speed this long after it was told of (the far ones are told of every fourth
+        // snapshot, Net::AnimalMidRange), and only tells this far apart give it a speed (more were lost in between).
+        constexpr double GoOnSeconds = 0.3;
         // On in its step by the way it went: a walker by its gait's step (so its feet keep still on the ground), running
         // (told so, or going half again its walking pace) eased in and out; the rest by the length of a step of its look.
         template <class V>
@@ -987,16 +990,26 @@ namespace Tomulo {
             view.pet = entry.pet;
             view.person = entry.person;
             view.size = Tomulo::Breeding::sizeFor(static_cast<float>(entry.growth) / 255.0f);
+            if (entry.toldAt != view.toldAt) {
+                // (Not told of for a while before, a snapshot or two lost: no speed from that.)
+                const double apart = entry.toldAt - view.toldAt;
+                view.velocity = view.toldAt > 0.0 && apart > 0.0 && apart <= GoOnSeconds && glm::distance(entry.position, view.target) < 8.0
+                                    ? glm::vec3((entry.position - view.target) / apart) : glm::vec3(0.0f);
+                view.toldAt = entry.toldAt;
+                view.sinceTold = 0.0f;
+            }
             view.target = entry.position;
             view.targetYaw = entry.yaw;
         }
         for (auto& entry : chickens) {
             View& view = entry.second;
             const glm::dvec3 before = view.position;
-            if (glm::distance(view.position, view.target) > 8.0) {
-                view.position = view.target;
+            view.sinceTold += dt;
+            const glm::dvec3 goal = view.target + glm::dvec3(view.velocity * std::min(view.sinceTold, static_cast<float>(GoOnSeconds)));
+            if (glm::distance(view.position, goal) > 8.0) {
+                view.position = goal;
             } else {
-                view.position += (view.target - view.position) * static_cast<double>(std::min(1.0f, dt * 9.0f));
+                view.position += (goal - view.position) * static_cast<double>(std::min(1.0f, dt * 9.0f));
             }
             const float turn = std::fmod(view.targetYaw - view.yaw + 540.0f, 360.0f) - 180.0f;
             view.yaw += turn * std::min(1.0f, dt * 12.0f);

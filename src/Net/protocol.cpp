@@ -527,6 +527,11 @@ namespace Tomulo {
                     w.u8(chicken.person.who);
                 }
             }
+            const size_t chickensGone = std::min<size_t>(message.chickensGone.size(), 255);
+            w.u8(static_cast<uint8_t>(chickensGone));
+            for (size_t i = 0; i < chickensGone; i++) {
+                w.var(message.chickensGone[i] - ChickenIdBase);
+            }
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, SnapshotMessage& message) {
@@ -594,6 +599,13 @@ namespace Tomulo {
                 const bool boss = chicken.species == Species::Krikkenkakkelkookel;
                 if (number >= ChickenIdBase || chicken.species >= Species::Count || (chicken.head != 255 && chicken.head >= Species::Count) || (chicken.tail != 255 && chicken.tail >= Species::Count) || (chicken.wings != 255 && chicken.wings >= Species::Count) || chicken.state > (boss ? BossState::Last : (chicken.species == Species::Crow || chicken.species == Species::Eagle) ? ChickenState::Flying : ChickenState::Dead)) return false;
                 message.chickens.push_back(chicken);
+            }
+            const uint8_t chickensGone = r.u8();
+            message.chickensGone.clear();
+            for (uint8_t i = 0; i < chickensGone && r.ok(); i++) {
+                const uint32_t number = r.var();
+                if (number >= ChickenIdBase) return false;
+                message.chickensGone.push_back(ChickenIdBase + number);
             }
             return finish(r);
         }

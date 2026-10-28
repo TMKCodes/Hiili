@@ -326,7 +326,24 @@ namespace Tomulo {
                         entry.second.held = 0;
                     }
                 }
-                chickens = std::move(message.chickens);
+                // The animals the same way: the far ones are not in every snapshot, so each stays as last told until it
+                // is said to be gone or not told of for a while.
+                for (Net::ChickenEntry& chicken : message.chickens) {
+                    chicken.toldAt = time;
+                    animals[chicken.id] = chicken;
+                }
+                for (uint32_t id : message.chickensGone) {
+                    animals.erase(id);
+                }
+                chickens.clear();
+                for (auto it = animals.begin(); it != animals.end();) {
+                    if (time - it->second.toldAt > Net::SnapshotForgetSeconds) {
+                        it = animals.erase(it);
+                    } else {
+                        chickens.push_back(it->second);
+                        ++it;
+                    }
+                }
                 break;
             }
             case Net::MessageType::ObjectAdd: {

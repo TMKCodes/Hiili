@@ -266,7 +266,7 @@ namespace Tomulo {
             void sendBirthDate(uint32_t birth);
             void sendParcelClaim(const Net::ParcelClaimMessage& message);
             void sendParcelActivate(uint32_t parcel, uint32_t into = 0);
-            // The chickens near us, as of the newest snapshot (replaced as a whole each time).
+            // The chickens near us, as of the newest snapshot (the far ones as the last one that told of them).
             const std::vector<Net::ChickenEntry>& getChickens() const;
             // Tells the server what our hand holds (Items::Kind), which goes in the snapshots of the players near.
             void sendHeld(uint16_t kind);
@@ -367,6 +367,8 @@ namespace Tomulo {
             bool clockValid = false;
             std::map<uint32_t, RemoteEntity> entities;
             std::vector<Net::ChickenEntry> chickens;
+            // The animals told of, by id, as last told (ChickenEntry::toldAt).
+            std::unordered_map<uint32_t, Net::ChickenEntry> animals;
             std::unordered_map<uint32_t, Net::PetTagMessage> petNames;
             void handlePacket(const uint8_t* data, size_t size);
             void send(const std::vector<uint8_t>& bytes, uint8_t channel, bool reliable);

@@ -2436,7 +2436,7 @@ namespace {
             flowClock = 0.0f;
             Terrain::Edit flow;
             if (terrain.flow(Terrain::FlowBudget, flow)) {
-                broadcastTerrainEdit(flow, 0, 0);
+                broadcastTerrainEdit(flow, 0, 0, true);
                 reclaimLooseTorches();
                 terrainDirty = true;
             }
@@ -2658,7 +2658,7 @@ namespace {
         std::cout.unsetf(std::ios::floatfield);
         std::cout.precision(6);
     }
-    size_t Server::broadcastTerrainEdit(const Terrain::Edit& edit, uint32_t requestId, uint32_t playerId) {
+    size_t Server::broadcastTerrainEdit(const Terrain::Edit& edit, uint32_t requestId, uint32_t playerId, bool running) {
         Net::TerrainEditMessage message;
         message.requestId = requestId;
         message.playerId = playerId;
@@ -2682,7 +2682,22 @@ namespace {
         }
         std::vector<Terrain::WaterChange> waterChanges;
         for (const auto& entry : water) {
+            auto told = waterTold.find(entry.first);
+            if (running && told != waterTold.end() && entry.second != 0
+                && (entry.second > told->second ? entry.second - told->second : told->second - entry.second) < WaterToldStep) {
+                continue;
+            }
+            if (entry.second == 0) {
+                if (told != waterTold.end()) waterTold.erase(told);
+            } else if (told != waterTold.end()) {
+                told->second = entry.second;
+            } else {
+                waterTold.emplace(entry.first, entry.second);
+            }
             waterChanges.push_back({entry.first, entry.second});
+        }
+        if (running && message.changes.empty() && waterChanges.empty()) {
+            return 0;
         }
         size_t total = 0;
         // The voxels in parts, then the water in parts (the first part carries both).
@@ -9029,7 +9044,7 @@ namespace {
             std::set_difference(player.inSnapshot.begin(), player.inSnapshot.end(), seen.begin(), seen.end(), std::back_inserter(snapshot.gone));
             player.inSnapshot.swap(seen);
 
-            // The chickens nearby it (the whole list each time, so a lost packet costs nothing).
+            // The chickens nearby it, the far ones not every time (Net::AnimalNearRange), as the players.
             // The nearest ones when there are more than a message takes (a full dungeon has a hundred beasts): before, the
             // first found were sent, in no order, so beasts right by the player could be left out and vanish now and then.
             snapshot.chickens.clear();
@@ -9051,14 +9066,28 @@ namespace {
                 std::nth_element(closest.begin(), closest.begin() + Net::MaxChickensPerMessage, closest.end());
                 closest.resize(Net::MaxChickensPerMessage);
             }
-            for (const auto& entry : closest) {
-                const Net::ChickenEntry& animal = animals[entry.second];
+            std::sort(closest.begin(), closest.end());
+            seen.clear();
+            for (size_t rank = 0; rank < closest.size(); rank++) {
+                const float distance = closest[rank].first;
+                const Net::ChickenEntry& animal = animals[closest[rank].second];
+                seen.push_back(animal.id);
+                const uint32_t every = animal.species == Net::Species::Krikkenkakkelkookel ? 1
+                                       : distance >= Net::AnimalMidRange || rank >= Net::AnimalMidCount ? 4
+                                       : distance >= Net::AnimalNearRange || rank >= Net::AnimalNearCount ? 2 : 1;
+                if ((snapshotsSent + animal.id) % every != 0 && std::binary_search(player.animalsInSnapshot.begin(), player.animalsInSnapshot.end(), animal.id)) {
+                    continue;
+                }
                 snapshot.chickens.push_back(animal);
                 // A tagged one it was not told the name of yet: told right after (PetName).
                 if (animal.pet && player.petNamesSent.insert(animal.id).second) {
                     petNames[k].push_back(animal.id);
                 }
             }
+            std::sort(seen.begin(), seen.end());
+            snapshot.chickensGone.clear();
+            std::set_difference(player.animalsInSnapshot.begin(), player.animalsInSnapshot.end(), seen.begin(), seen.end(), std::back_inserter(snapshot.chickensGone));
+            player.animalsInSnapshot.swap(seen);
             contents[k] = {static_cast<uint32_t>(snapshot.entities.size() - 1), static_cast<uint32_t>(snapshot.chickens.size())};
             packets[k] = Net::encode(snapshot);
         };

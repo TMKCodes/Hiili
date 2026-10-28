@@ -39,15 +39,16 @@ namespace Tomulo {
     //                                                f32 follows, 2: push x f32 and push z f32 follow), inputAck u32, position vec3, [verticalSpeed], [push], body;
     //                                                then count - 1 players near it (Net::SnapshotRange; the far ones not every time): id var, offset from the
     //                                                own position 3 x i16 (centimeters), body; then the players that just went out of view: count u8, count x
-    //                                                id var; then the animals near it (Net::ChickenRange), all of them each
-    //                                                time: count u8, count x (id - ChickenIdBase var, species u8 (Species::Chicken ...), offset 3 x i16 (cm),
+    //                                                id var; then the animals near it (Net::ChickenRange; the far ones not every
+    //                                                time): count u8, count x (id - ChickenIdBase var, species u8 (Species::Chicken ...), offset 3 x i16 (cm),
     //                                                yaw angle, state u8 (ChickenState::Walking ..., BossState for the boss; ChickenState::Tagged
     //                                                added for a tagged animal, ChickenState::Shaped for one young or a hybrid, tagged or let
     //                                                go, ChickenState::Shiny for a shiny hybrid), health u8 (0 to 255 of its full health), and if
     //                                                Shaped growth u8 (0 newborn to 255 grown, Breeding::growth), head u8, tail u8 and wings u8 (a
     //                                                hybrid's head's, tail's and wings' species, Breeding::Tag: NoHead for its own, the head's,
     //                                                its own), and for one of the people (Species::Trader, Villager) cellX i16, cellZ i16 and
-    //                                                who u8 (Npc::Person)).
+    //                                                who u8 (Npc::Person)); then the animals that just went out of view: count u8,
+    //                                                count x id - ChickenIdBase var.
     //                                                body = flags u8 (EntityState::Crouched ...), extras u8 (EntityState::HasArmour ...: which of these follow),
     //                                                [armour u32 (Combat::packWorn)], [shield u8 (Combat::packShield)], [mount u8 (World::packMount: the animal
     //                                                ridden and its coat)], [held var (as in Held)], [jewellery u16], [mount head u8, mount tail
@@ -233,7 +234,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 170;
+        constexpr uint16_t ProtocolVersion = 171;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -796,6 +797,14 @@ namespace Tomulo {
         constexpr uint8_t MaxChickensPerMessage = 96;
         // A player is told of the chickens this close (meters), and loots a dead one this close.
         constexpr float ChickenRange = 110.0f;
+        // The far animals are told of less often, as the far players are: every second snapshot beyond AnimalNearRange or
+        // past the nearest AnimalNearCount, every fourth beyond AnimalMidRange or past the nearest AnimalMidCount (a boss in
+        // each). One coming into view is in the next snapshot; one going out of it is named in the snapshot's animals gone
+        // list, and the client also drops one no snapshot told of for SnapshotForgetSeconds.
+        constexpr float AnimalNearRange = 30.0f;
+        constexpr float AnimalMidRange = 60.0f;
+        constexpr size_t AnimalNearCount = 12;
+        constexpr size_t AnimalMidCount = 24;
         constexpr float LootReach = 3.5f;
         // A chicken has this much health (a hit takes weaponDamage of it).
         constexpr float ChickenHealth = 0.3f;
@@ -1031,6 +1040,9 @@ namespace Tomulo {
             bool shiny = false;
             // One of the people (Species::Trader, Villager): who it is.
             Tomulo::Npc::Person person;
+            // (The client's, not sent: the server time, seconds, of the snapshot that last told of it. The far ones are not in
+            // every snapshot.)
+            double toldAt = 0.0;
         };
         // entities[0] is the receiver's own player, exact. The others' positions are within a centimeter, their angles
         // within 0.006 degrees, and inputAck, verticalSpeed and push are 0 (only the own player's are sent).
@@ -1040,6 +1052,8 @@ namespace Tomulo {
             // The players in the previous snapshot's view that are out of it now.
             std::vector<uint32_t> gone;
             std::vector<ChickenEntry> chickens;
+            // The same for the animals (ids from ChickenIdBase up).
+            std::vector<uint32_t> chickensGone;
         };
         struct LootRequestMessage {
             uint32_t target = 0;

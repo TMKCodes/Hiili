@@ -281,6 +281,8 @@ namespace Tomulo {
                 uint32_t lastAppliedSequence = 0;
                 // The other players in this player's last snapshot (sorted ids): they stay in it out to Net::SnapshotLeaveRange.
                 std::vector<uint32_t> inSnapshot;
+                // And the animals in it (sorted ids).
+                std::vector<uint32_t> animalsInSnapshot;
                 // The areas of the world (Terrain::AreaChunks) this player was sent whole and is kept up to date on, the ones
                 // near it still to send (the nearest last), and the area it stood in when those were last looked for
                 // (Server::streamAreas).
@@ -567,7 +569,15 @@ namespace Tomulo {
             void handleTerrain(Player& player, const Net::TerrainRequestMessage& request);
             // Sends a terrain edit to the players that have its areas (and to the player who asked for it); returns the bytes
             // per player.
-            size_t broadcastTerrainEdit(const Terrain::Edit& edit, uint32_t requestId, uint32_t playerId);
+            // running: the flow's step, whose water columns go only when they have wet, dried or moved WaterToldStep since
+            // the players were last told of them (running water stirs its surface a few fine units every step, and a
+            // stream by the spawn sent all of that to everyone there).
+            size_t broadcastTerrainEdit(const Terrain::Edit& edit, uint32_t requestId, uint32_t playerId, bool running = false);
+            // Fine water units (Terrain::WaterFine; 16 is about 2 mm).
+            static constexpr uint32_t WaterToldStep = 16;
+            // The water surface of each wet column as the players were last told it (TerrainEdit; a newcomer's AreaSync has
+            // it as it is), for running.
+            std::unordered_map<Terrain::ColumnIndex, uint32_t> waterTold;
             // ---- The world in areas (Terrain::AreaChunks, Server/serverareas.cpp): each player is sent the ones around it
             // whole (AreaSync), nearest first, as fast as its connection takes them and within config.areaRate for all; then
             // what changes in the ones it has. ----
