@@ -686,6 +686,10 @@ namespace {
                     }
                     {
                         static const char* const snapshotPartNames[SnapshotPartCount] = {"players", "animals", "build", "after"};
+                        std::cout << "; move ms/s: setup " << moveSplit[0] * 1000.0 / statsSeconds << " walk " << moveSplit[1] * 1000.0 / statsSeconds << " one by one "
+                                  << moveSplit[2] * 1000.0 / statsSeconds << " (walkers, all threads' ms/s: " << walkSeconds * 1000.0 / statsSeconds << ")";
+                        moveSplit.fill(0.0);
+                        walkSeconds = 0.0;
                         std::cout << "; snapshots ms/s:";
                         for (int part = 0; part < SnapshotPartCount; part++) {
                             std::cout << " " << snapshotPartNames[part] << " " << snapshotSplit[static_cast<size_t>(part)] * 1000.0 / statsSeconds;
@@ -2168,6 +2172,12 @@ namespace {
         terrain.setTreeClock(unixSeconds());
         double time = simulation.getTick() * simulation.getStepSeconds();
         std::optional<PartTimer> moveTimer(std::in_place, *this, PartMove);
+        auto moveLap = std::chrono::steady_clock::now();
+        auto lapMove = [&](size_t part) {
+            const auto now = std::chrono::steady_clock::now();
+            moveSplit[part] += std::chrono::duration<double>(now - moveLap).count();
+            moveLap = now;
+        };
         // (The boxes in their squares, up to date with the objects: nearColliders reads them.)
         updateColliderGrid();
         // The other players are solid too: where the others are right now (the ones moved earlier this tick included).
@@ -2460,10 +2470,14 @@ namespace {
                 walkers.emplace_back(&player, object);
             }
         }
+        std::vector<double> walkTimes(walkers.size());
         auto walk = [&](size_t i) {
+            const auto from = std::chrono::steady_clock::now();
             checkBuried(*walkers[i].first, *walkers[i].second);
             applyInputs(*walkers[i].first, *walkers[i].second);
+            walkTimes[i] = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
         };
+        lapMove(0);
         if (walkers.size() >= 16 && movers->threads() > 0) {
             terrain.beginParallel();
             movers->run(walkers.size(), walk);
@@ -2473,9 +2487,14 @@ namespace {
                 walk(i);
             }
         }
+        lapMove(1);
+        for (double seconds : walkTimes) {
+            walkSeconds += seconds;
+        }
         for (const auto& entry : oneByOne) {
             applyInputs(*entry.first, *entry.second);
         }
+        lapMove(2);
         moveTimer.reset();
         std::optional<PartTimer> playersTimer(std::in_place, *this, PartPlayers);
         // The water and the lava around every player, on the movers' threads (the ground does not change until the

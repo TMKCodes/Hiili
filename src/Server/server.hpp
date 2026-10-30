@@ -686,6 +686,11 @@ namespace Tomulo {
             // outbox).
             enum SnapshotPart { SnapPlayers, SnapAnimals, SnapBuild, SnapAfter, SnapshotPartCount };
             std::array<double, SnapshotPartCount> snapshotSplit{};
+            // The players' moving by part (seconds): what is made for it first (the grids of the players, animals and
+            // colliders, the walkers), the walkers on the movers' threads, and the others one by one after.
+            std::array<double, 3> moveSplit{};
+            // And the walkers' own time on the threads, all together (seconds).
+            double walkSeconds = 0.0;
             // The build's own parts (seconds of all the movers' time together): looking for the bodies near the client,
             // choosing the nearest when there are too many (and putting them in order), taking in its acks, the players near
             // it, the animals, and encoding (with what is kept of it for the acks).

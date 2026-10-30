@@ -2468,8 +2468,14 @@ namespace Tomulo {
                 }
                 return chicken.animalTarget != 0 || chicken.huntClock <= wholeStep;
             };
+            // (A bird only in the air, between the flock's turns: it takes off, wheels elsewhere and lands with its flock when
+            // its flightTime runs out, or when a player scares it up off the ground. The crows and eagles were most of those
+            // stepped in turn where they are about.)
+            auto birdAlone = [&](const Chicken& chicken) {
+                return !bird(chicken.species) || (chicken.flight != Flight::Grounded && chicken.flightTime > wholeStep);
+            };
             auto alone = [&](const Chicken& chicken) {
-                return !chicken.dead && !bird(chicken.species) && chicken.species != Net::Species::Griffin && chicken.species != Net::Species::Krikkenkakkelkookel
+                return !chicken.dead && birdAlone(chicken) && chicken.species != Net::Species::Griffin && chicken.species != Net::Species::Krikkenkakkelkookel
                        && chicken.raid == 0 && !tagged(chicken) && !huntsNow(chicken) && !Tomulo::Npc::person(chicken.species);
             };
             // (For --stats: the time before the stepping, on the threads together, and in turn here, with what was stepped here.)
