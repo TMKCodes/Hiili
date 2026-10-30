@@ -691,7 +691,7 @@ namespace {
                             std::cout << " " << snapshotPartNames[part] << " " << snapshotSplit[static_cast<size_t>(part)] * 1000.0 / statsSeconds;
                         }
                         snapshotSplit.fill(0.0);
-                        static const char* const buildPartNames[BuildPartCount] = {"acks", "players", "animals", "encode"};
+                        static const char* const buildPartNames[BuildPartCount] = {"search", "acks", "players", "animals", "encode"};
                         std::cout << " (build, all " << movers->threads() + 1 << " threads' ms/s:";
                         for (int part = 0; part < BuildPartCount; part++) {
                             std::cout << " " << buildPartNames[part] << " " << buildSplit[static_cast<size_t>(part)] * 1000.0 / statsSeconds;
@@ -9293,6 +9293,16 @@ namespace {
         // whose names it was not sent yet.
         std::vector<std::vector<uint32_t>> strangers(receivers.size());
         std::vector<std::vector<uint32_t>> petNames(receivers.size());
+        // What the clients' searches read of each body, side by side (not through its Player, scattered in memory: in a
+        // crowd every client looks at every body).
+        std::vector<glm::dvec3> bodyAt(bodies.size());
+        std::vector<uint32_t> bodyId(bodies.size());
+        std::vector<uint8_t> bodyStill(bodies.size());
+        for (size_t i = 0; i < bodies.size(); i++) {
+            bodyAt[i] = bodies[i].position;
+            bodyId[i] = bodies[i].player->id;
+            bodyStill[i] = static_cast<uint8_t>(std::min<uint32_t>(bodies[i].player->stillTicks, 255));
+        }
         const uint32_t tick = static_cast<uint32_t>(simulation.getTick());
         // (Each client's build split, added up after.)
         std::vector<std::array<double, BuildPartCount>> buildTimes(receivers.size());
@@ -9307,9 +9317,21 @@ namespace {
             };
             Net::SnapshotMessage snapshot;
             snapshot.tick = tick;
-            std::vector<std::pair<float, uint32_t>> nearby;
+            // The bodies near it: in, closer than SnapshotRange; already in its view, until beyond SnapshotLeaveRange (only
+            // those in between need looking up in it).
+            struct Near {
+                float key = 0.0f;
+                float distance2 = 0.0f;
+                uint32_t index = 0;
+            };
+            std::vector<Near> nearby;
+            nearby.reserve(Net::MaxSnapshotPlayers * 2);
             std::vector<uint32_t> seen;
-            const auto [px, pz] = cellOf(self.position, Net::SnapshotLeaveRange);
+            const uint32_t selfIndex = receivers[k];
+            const glm::dvec3 here = self.position;
+            constexpr float Enter2 = Net::SnapshotRange * Net::SnapshotRange;
+            constexpr float Leave2 = Net::SnapshotLeaveRange * Net::SnapshotLeaveRange;
+            const auto [px, pz] = cellOf(here, Net::SnapshotLeaveRange);
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
                     auto cell = playerGrid.find(cellKey(px + dx, pz + dz));
@@ -9317,37 +9339,32 @@ namespace {
                         continue;
                     }
                     for (uint32_t index : cell->second) {
-                        const Shown& other = bodies[index];
-                        if (other.player == &player) {
+                        if (index == selfIndex) {
                             continue;
                         }
-                        const glm::vec3 offset(other.position - self.position);
+                        const glm::vec3 offset(bodyAt[index] - here);
                         const float distance2 = glm::dot(offset, offset);
-                        const bool already = std::binary_search(player.inSnapshot.begin(), player.inSnapshot.end(), other.player->id);
-                        const float range = already ? Net::SnapshotLeaveRange : Net::SnapshotRange;
-                        if (distance2 < range * range) {
-                            nearby.emplace_back(distance2, index);
+                        if (distance2 >= Leave2
+                            || (distance2 >= Enter2 && !std::binary_search(player.inSnapshot.begin(), player.inSnapshot.end(), bodyId[index]))) {
+                            continue;
                         }
+                        nearby.push_back({distance2, distance2, index});
                     }
                 }
             }
+            lapBuild(BuildSearch);
             if (nearby.size() > Net::MaxSnapshotPlayers) {
                 // (In a crowd of more than the snapshot takes, one already in it keeps its place unless the others are
-                // clearly nearer: at the edge of the nearest 64 they blinked in and out as the distances shifted.)
-                for (auto& entry : nearby) {
-                    if (std::binary_search(player.inSnapshot.begin(), player.inSnapshot.end(), bodies[entry.second].player->id)) {
-                        entry.first *= 0.7f;
+                // clearly nearer: at the edge of the nearest ones they blinked in and out as the distances shifted.)
+                for (Near& candidate : nearby) {
+                    if (std::binary_search(player.inSnapshot.begin(), player.inSnapshot.end(), bodyId[candidate.index])) {
+                        candidate.key *= 0.7f;
                     }
                 }
-                std::nth_element(nearby.begin(), nearby.begin() + Net::MaxSnapshotPlayers, nearby.end());
+                std::nth_element(nearby.begin(), nearby.begin() + Net::MaxSnapshotPlayers, nearby.end(), [](const Near& a, const Near& b) { return a.key < b.key; });
                 nearby.resize(Net::MaxSnapshotPlayers);
-                for (auto& entry : nearby) {
-                    if (std::binary_search(player.inSnapshot.begin(), player.inSnapshot.end(), bodies[entry.second].player->id)) {
-                        entry.first /= 0.7f;
-                    }
-                }
             }
-            std::sort(nearby.begin(), nearby.end());
+            std::sort(nearby.begin(), nearby.end(), [](const Near& a, const Near& b) { return a.distance2 != b.distance2 ? a.distance2 < b.distance2 : a.index < b.index; });
             // The far ones (and in a crowd, those past the nearest few) go in every second or fourth snapshot
             // (Net::SnapshotNearRange), each in another one so the snapshots stay about the same size; one coming into
             // view goes in at once.
@@ -9409,12 +9426,13 @@ namespace {
             snapshot.ownAsBase = snapshot.baseTick != 0 && base.tick == snapshot.baseTick && base.own == self.state.transform.position;
             seen.clear();
             for (size_t rank = 0; rank < nearby.size(); rank++) {
-                const float distance2 = nearby[rank].first;
-                const Shown& other = bodies[nearby[rank].second];
-                const uint32_t otherId = other.player->id;
+                const float distance2 = nearby[rank].distance2;
+                const uint32_t index = nearby[rank].index;
+                const Shown& other = bodies[index];
+                const uint32_t otherId = bodyId[index];
                 uint32_t every = distance2 >= Net::SnapshotMidRange * Net::SnapshotMidRange || rank >= Net::SnapshotMidPlayers ? 4
                                  : distance2 >= Net::SnapshotNearRange * Net::SnapshotNearRange || rank >= Net::SnapshotNearPlayers ? 2 : 1;
-                if (other.player->stillTicks >= Net::SnapshotIdleTicks) {
+                if (bodyStill[index] >= Net::SnapshotIdleTicks) {
                     every = std::max(every, Net::SnapshotIdleEvery);
                 }
                 if ((snapshotsSent + otherId) % every == 0 || !std::binary_search(player.inSnapshot.begin(), player.inSnapshot.end(), otherId)) {
@@ -9422,7 +9440,7 @@ namespace {
                 }
                 seen.push_back(otherId);
                 if (player.knownPlayers.count(otherId) == 0) {
-                    strangers[k].push_back(nearby[rank].second);
+                    strangers[k].push_back(index);
                 }
             }
             std::sort(seen.begin(), seen.end());
