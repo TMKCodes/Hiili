@@ -21,7 +21,7 @@
 // Options: --bind ADDRESS (default all interfaces), --port N (default 7777), --tick-rate N (Hz, default 20),
 //          --snapshot-interval N (ticks, default automatic), --max-clients N (default 4095, ENet's most),
 //          --area-rate KB (kB/s for sending players the world around them, all together, default 6000),
-//          --network-threads N (ENet hosts on the port, each with a thread: Linux only, default one per 8 threads of the machine),
+//          --network-threads N (ENet hosts on the port, each with a thread: Linux only, default one per 20 threads of the machine),
 //          --water-step CM (running water is sent when a column's surface moved this much, default 20), --threads N (movement threads), --bots N, --duration SECONDS, --stats,
 //          --world PATH (placed objects and inventories, default world.txt, "none" = don't save; the
 //          terrain goes next to it, e.g. world.terrain), --max-objects N (0, the default: no limit), --seed N (terrain of a new world),

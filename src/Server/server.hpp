@@ -56,7 +56,7 @@ namespace Tomulo {
         // Bytes a second (all players together) for sending the world's areas (Server::streamAreas, --area-rate in kB/s):
         // what players joining or walking into new ground take, besides the snapshots and the edits.
         size_t areaRate = 6000 * 1024;
-        // ENet hosts, each a socket on the port and a thread of its own (--network-threads; 0: one for every 8 of the
+        // ENet hosts, each a socket on the port and a thread of its own (--network-threads; 0: one for every 20 of the
         // machine's threads, at most 16). Several only on Linux (SO_REUSEPORT: the kernel keeps each client on one).
         int networkThreads = 0;
         // Running water is told to the players when a column's surface has moved this much (cm, --water-step) since they
@@ -583,12 +583,23 @@ namespace Tomulo {
             // The animals as the last snapshot had them, and for how many snapshots each has stood unchanged (Net::SnapshotIdleTicks);
             // the stamp counts the snapshots (what was not in the last one goes now and then).
             struct AnimalRest {
-                Net::ChickenEntry last;
+                Net::AnimalWire last;
                 uint32_t still = 0;
                 uint32_t seen = 0;
             };
             std::unordered_map<uint32_t, AnimalRest> animalRest;
             uint32_t animalStamp = 0;
+            // The snapshots' grids of players and of animals (cell -> indexes), kept from one to the next so their lists
+            // keep their room (made anew each time, they were thousands of allocations a tick), and the animal cells next to
+            // a client's (only the animals in those can be in a snapshot).
+            std::unordered_map<int64_t, std::vector<uint32_t>> snapshotPlayerGrid;
+            std::unordered_map<int64_t, std::vector<uint32_t>> snapshotAnimalGrid;
+            std::unordered_set<int64_t> snapshotAnimalCells;
+            // Where the snapshots' time goes (--stats, seconds since the last line): the players' states and grid, the animals'
+            // (those near a client), the clients' snapshots made (on the movers), and the rest (introductions, pet names, the
+            // outbox).
+            enum SnapshotPart { SnapPlayers, SnapAnimals, SnapBuild, SnapAfter, SnapshotPartCount };
+            std::array<double, SnapshotPartCount> snapshotSplit{};
             // The water of the flow steps not yet sent (every FlowSendEvery-th step goes, all together).
             Terrain::Edit pendingFlow;
             uint32_t pendingFlowSteps = 0;

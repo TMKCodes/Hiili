@@ -301,7 +301,7 @@ namespace {
         }
         // The hosts: one, or (Linux) several on the same port, each with a thread of its own and its share of the clients
         // (ServerConfig::networkThreads). Each has room for the clients and the other servers of a cluster (within ENet's 4095).
-        int hostCount = config.networkThreads > 0 ? config.networkThreads : std::clamp(hardwareThreads() / 8, 1, 16);
+        int hostCount = config.networkThreads > 0 ? config.networkThreads : std::clamp(hardwareThreads() / 20, 1, 16);
 #ifndef __linux__
         if (hostCount > 1) {
             if (config.networkThreads > 1) {
@@ -683,6 +683,14 @@ namespace {
                     std::cout << std::setprecision(0) << "; ms/s:";
                     for (int part = 0; part < PartCount; part++) {
                         std::cout << " " << partNames[part] << " " << partSeconds[static_cast<size_t>(part)] * 1000.0 / statsSeconds;
+                    }
+                    {
+                        static const char* const snapshotPartNames[SnapshotPartCount] = {"players", "animals", "build", "after"};
+                        std::cout << "; snapshots ms/s:";
+                        for (int part = 0; part < SnapshotPartCount; part++) {
+                            std::cout << " " << snapshotPartNames[part] << " " << snapshotSplit[static_cast<size_t>(part)] * 1000.0 / statsSeconds;
+                        }
+                        snapshotSplit.fill(0.0);
                     }
                     // (Density: the share of the full numbers of animals wanted now, kept down by their time budget.)
                     std::cout << "; animals " << flock.all().size() << ", density " << flock.density * 100.0f << "%";
@@ -9138,10 +9146,9 @@ namespace {
                && a.mountHead == b.mountHead && a.mountTail == b.mountTail && a.mountWings == b.mountWings && a.mountShiny == b.mountShiny
                && a.boatWood == b.boatWood && a.held == b.held;
     }
-    static bool sameAnimal(const Net::ChickenEntry& a, const Net::ChickenEntry& b) {
-        return a.species == b.species && a.position == b.position && a.yaw == b.yaw && a.state == b.state && a.health == b.health && a.pet == b.pet
-               && a.growth == b.growth && a.head == b.head && a.tail == b.tail && a.wings == b.wings && a.shiny == b.shiny
-               && a.person.cellX == b.person.cellX && a.person.cellZ == b.person.cellZ && a.person.who == b.person.who;
+    static bool sameWire(const Net::AnimalWire& a, const Net::AnimalWire& b) {
+        return a.x == b.x && a.y == b.y && a.z == b.z && a.yaw == b.yaw && a.species == b.species && a.state == b.state && a.health == b.health
+               && a.growth == b.growth && a.head == b.head && a.tail == b.tail && a.wings == b.wings && a.person == b.person;
     }
     void Server::broadcastSnapshot() {
         // Every player's state once; then each client gets its own player and the players nearby it (Net::SnapshotRange),
@@ -9153,6 +9160,14 @@ namespace {
             Net::EntityState state;
             Net::PlayerWire wire;
         };
+        using SnapClock = std::chrono::steady_clock;
+        const auto snapStart = SnapClock::now();
+        auto lapSnapshot = [&](SnapshotPart part, SnapClock::time_point& from) {
+            const auto now = SnapClock::now();
+            snapshotSplit[part] += std::chrono::duration<double>(now - from).count();
+            from = now;
+        };
+        auto snapLap = snapStart;
         std::vector<Shown> bodies;
         bodies.reserve(players.size());
         for (auto& entry : players) {
@@ -9176,36 +9191,73 @@ namespace {
         auto cellOf = [](const glm::dvec3& position, float size) {
             return std::make_pair(static_cast<int>(std::floor(position.x / size)), static_cast<int>(std::floor(position.z / size)));
         };
-        std::unordered_map<int64_t, std::vector<uint32_t>> playerGrid;
+        // (The grids keep their cells' lists from the snapshot before, emptied; the empty cells go now and then.)
+        const bool sweepGrids = snapshotsSent % 200 == 0;
+        auto resetGrid = [&](std::unordered_map<int64_t, std::vector<uint32_t>>& grid) {
+            for (auto it = grid.begin(); it != grid.end();) {
+                if (sweepGrids && it->second.empty()) {
+                    it = grid.erase(it);
+                } else {
+                    it->second.clear();
+                    ++it;
+                }
+            }
+        };
+        std::unordered_map<int64_t, std::vector<uint32_t>>& playerGrid = snapshotPlayerGrid;
+        resetGrid(playerGrid);
         for (uint32_t i = 0; i < bodies.size(); i++) {
             const auto [cx, cz] = cellOf(bodies[i].position, Net::SnapshotLeaveRange);
             playerGrid[cellKey(cx, cz)].push_back(i);
         }
-        // The chickens the same way, in cells of Net::ChickenRange (with those of the other servers of a cluster).
+        lapSnapshot(SnapPlayers, snapLap);
+        // The chickens the same way, in cells of Net::ChickenRange (with those of the other servers of a cluster): only
+        // those in the cells next to a client's, the others are in no snapshot.
+        snapshotAnimalCells.clear();
+        for (const Shown& body : bodies) {
+            if (body.player->peer == nullptr) {
+                continue;
+            }
+            const auto [cx, cz] = cellOf(body.position, Net::ChickenRange);
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    snapshotAnimalCells.insert(cellKey(cx + dx, cz + dz));
+                }
+            }
+        }
         std::vector<Net::ChickenEntry> animals;
-        animals.reserve(flock.all().size());
+        std::unordered_map<int64_t, std::vector<uint32_t>>& chickenGrid = snapshotAnimalGrid;
+        resetGrid(chickenGrid);
+        auto addAnimal = [&](const Net::ChickenEntry& entry) {
+            const auto [cx, cz] = cellOf(entry.position, Net::ChickenRange);
+            const int64_t key = cellKey(cx, cz);
+            if (snapshotAnimalCells.count(key) != 0) {
+                chickenGrid[key].push_back(static_cast<uint32_t>(animals.size()));
+                animals.push_back(entry);
+            }
+        };
         for (const Tomulo::Chickens::Chicken& chicken : flock.all()) {
-            animals.push_back(animalEntry(chicken));
+            const auto [cx, cz] = cellOf(chicken.position, Net::ChickenRange);
+            if (snapshotAnimalCells.count(cellKey(cx, cz)) != 0) {
+                addAnimal(animalEntry(chicken));
+            }
         }
         for (const ClusterLink& link : links) {
-            animals.insert(animals.end(), link.animals.begin(), link.animals.end());
-        }
-        std::unordered_map<int64_t, std::vector<uint32_t>> chickenGrid;
-        for (uint32_t i = 0; i < animals.size(); i++) {
-            const auto [cx, cz] = cellOf(animals[i].position, Net::ChickenRange);
-            chickenGrid[cellKey(cx, cz)].push_back(i);
+            for (const Net::ChickenEntry& entry : link.animals) {
+                addAnimal(entry);
+            }
         }
         std::vector<Net::AnimalWire> animalWires(animals.size());
         for (size_t i = 0; i < animals.size(); i++) {
             animalWires[i] = Net::wireOf(animals[i]);
         }
-        // How many snapshots each animal has stood unchanged.
+        // How many snapshots each animal has stood unchanged (as the wire has it: one moving less than a step is not told
+        // anything new). An animal away from the clients and back starts again at moving.
         animalStamp++;
         std::vector<uint8_t> animalStill(animals.size());
         for (uint32_t i = 0; i < animals.size(); i++) {
             AnimalRest& rest = animalRest[animals[i].id];
-            if (rest.seen == 0 || !sameAnimal(rest.last, animals[i])) {
-                rest.last = animals[i];
+            if (rest.seen + 1 != animalStamp || !sameWire(rest.last, animalWires[i])) {
+                rest.last = animalWires[i];
                 rest.still = 0;
             } else {
                 rest.still = std::min<uint32_t>(rest.still + 1, 255);
@@ -9218,6 +9270,7 @@ namespace {
                 it = it->second.seen != animalStamp ? animalRest.erase(it) : std::next(it);
             }
         }
+        lapSnapshot(SnapAnimals, snapLap);
         // Each client's snapshot is made on the movers' threads (it reads the lists above and changes only its own player's
         // inSnapshot), then they all go to ENet at once.
         std::vector<uint32_t> receivers;
@@ -9434,6 +9487,7 @@ namespace {
                 build(k);
             }
         }
+        lapSnapshot(SnapBuild, snapLap);
         for (size_t k = 0; k < receivers.size(); k++) {
             for (uint32_t index : strangers[k]) {
                 introduce(*bodies[receivers[k]].player, *bodies[index].player);
@@ -9468,6 +9522,7 @@ namespace {
             outbox.push_back(std::move(out));
         }
         snapshotsSent++;
+        lapSnapshot(SnapAfter, snapLap);
     }
     Net::EntityState Server::stateOf(const Player& player, const Tomulo::GameObject& object) const {
         if (player.remote()) {

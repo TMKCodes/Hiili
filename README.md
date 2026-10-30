@@ -559,7 +559,7 @@ and at most 4095), `--area-rate KB` (kB/s for sending players the world around t
 6000: see below), `--network-threads N` (ENet hosts on the port, each serviced by a thread of its own with its share
 of the clients, room for twice its share of `--max-clients`; Linux only, where the sockets share the port and the
 kernel keeps each client on one; default one for
-every 8 of the machine's threads, at most 16; datagrams also go out and come in in batches there, sendmmsg and
+every 20 of the machine's threads, at most 16; datagrams also go out and come in in batches there, sendmmsg and
 recvmmsg), `--water-step CM` (running water is sent to the players when a column's surface has moved this
 much since they were last told, default 20; smaller waves are not sent while it runs, and where it comes to rest
 its exact level is), `--threads N` (threads that move the players besides the tick's own, default all the machine's other
