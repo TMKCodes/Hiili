@@ -1591,8 +1591,15 @@ namespace Tomulo {
                 uint32_t nextLakeId = 1;
                 bool lakesMoved = false;
                 bool lakesReshaped = false;
-                // The regions as they are, for lookups from any thread (swapped whole; null with none).
+                // The regions as they are, for lookups from any thread (swapped whole; null with none): regions owns them,
+                // regionsNow is what the readers take (a plain atomic pointer: std::atomic_load of a shared_ptr takes one
+                // of a few global locks, and with every mover asking for each player's water the threads queued on it), and
+                // the last versions are kept a while so a read under way never meets a freed one (storeRegions).
                 std::shared_ptr<const std::vector<LakeRegion>> regions;
+                std::atomic<const std::vector<LakeRegion>*> regionsNow{nullptr};
+                std::deque<std::shared_ptr<const std::vector<LakeRegion>>> retiredRegions;
+                std::mutex regionsMutex;
+                void storeRegions(std::shared_ptr<const std::vector<LakeRegion>> set);
                 uint32_t lakeStamp = 0;
                 int32_t lakeDropMm(int x, int z) const;
                 Lake* lakeOf(int x, int z);

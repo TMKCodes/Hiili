@@ -9298,11 +9298,15 @@ namespace {
         std::vector<glm::dvec3> bodyAt(bodies.size());
         std::vector<uint32_t> bodyId(bodies.size());
         std::vector<uint8_t> bodyStill(bodies.size());
+        // (And each body by its id, for marking a client's last view.)
+        std::vector<std::pair<uint32_t, uint32_t>> bodyById(bodies.size());
         for (size_t i = 0; i < bodies.size(); i++) {
             bodyAt[i] = bodies[i].position;
             bodyId[i] = bodies[i].player->id;
             bodyStill[i] = static_cast<uint8_t>(std::min<uint32_t>(bodies[i].player->stillTicks, 255));
+            bodyById[i] = {bodyId[i], static_cast<uint32_t>(i)};
         }
+        std::sort(bodyById.begin(), bodyById.end());
         const uint32_t tick = static_cast<uint32_t>(simulation.getTick());
         // (Each client's build split, added up after.)
         std::vector<std::array<double, BuildPartCount>> buildTimes(receivers.size());
@@ -9328,6 +9332,15 @@ namespace {
             nearby.reserve(Net::MaxSnapshotPlayers * 2);
             std::vector<uint32_t> seen;
             const uint32_t selfIndex = receivers[k];
+            // The bodies in its last view, marked (the search, the choice and the tiers ask of each body: a mark, not a search
+            // of the list each time).
+            std::vector<uint8_t> had(bodies.size(), 0);
+            for (uint32_t id : player.inSnapshot) {
+                auto found = std::lower_bound(bodyById.begin(), bodyById.end(), std::make_pair(id, 0u));
+                if (found != bodyById.end() && found->first == id) {
+                    had[found->second] = 1;
+                }
+            }
             const glm::dvec3 here = self.position;
             constexpr float Enter2 = Net::SnapshotRange * Net::SnapshotRange;
             constexpr float Leave2 = Net::SnapshotLeaveRange * Net::SnapshotLeaveRange;
@@ -9344,8 +9357,7 @@ namespace {
                         }
                         const glm::vec3 offset(bodyAt[index] - here);
                         const float distance2 = glm::dot(offset, offset);
-                        if (distance2 >= Leave2
-                            || (distance2 >= Enter2 && !std::binary_search(player.inSnapshot.begin(), player.inSnapshot.end(), bodyId[index]))) {
+                        if (distance2 >= Leave2 || (distance2 >= Enter2 && had[index] == 0)) {
                             continue;
                         }
                         nearby.push_back({distance2, distance2, index});
@@ -9357,7 +9369,7 @@ namespace {
                 // (In a crowd of more than the snapshot takes, one already in it keeps its place unless the others are
                 // clearly nearer: at the edge of the nearest ones they blinked in and out as the distances shifted.)
                 for (Near& candidate : nearby) {
-                    if (std::binary_search(player.inSnapshot.begin(), player.inSnapshot.end(), bodyId[candidate.index])) {
+                    if (had[candidate.index] != 0) {
                         candidate.key *= 0.7f;
                     }
                 }
@@ -9436,11 +9448,12 @@ namespace {
                 if (bodyStill[index] >= Net::SnapshotIdleTicks) {
                     every = std::max(every, Net::SnapshotIdleEvery);
                 }
-                if ((snapshotsSent + otherId) % every == 0 || !std::binary_search(player.inSnapshot.begin(), player.inSnapshot.end(), otherId)) {
+                if ((snapshotsSent + otherId) % every == 0 || had[index] == 0) {
                     addPlayer(other.wire);
                 }
                 seen.push_back(otherId);
-                if (player.knownPlayers.count(otherId) == 0) {
+                // (One in its last view was introduced then.)
+                if (had[index] == 0 && player.knownPlayers.count(otherId) == 0) {
                     strangers[k].push_back(index);
                 }
             }

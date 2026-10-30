@@ -2574,7 +2574,7 @@ namespace Tomulo {
             waterTiles.clear();
             dugColumns.clear();
             lakes.clear();
-            std::atomic_store(&regions, std::shared_ptr<const std::vector<LakeRegion>>());
+            storeRegions(nullptr);
             groundCache.clear();
             for (GrowthShard& shard : growthShards) {
                 shard.columns.clear();
@@ -4536,9 +4536,21 @@ namespace Tomulo {
                 return static_cast<int32_t>(std::lround((static_cast<double>(low - 1) + std::clamp(within, 0.0, 1.0)) * 10.0));
             }
         }
+        void Field::storeRegions(std::shared_ptr<const std::vector<LakeRegion>> set) {
+            std::lock_guard<std::mutex> lock(regionsMutex);
+            // (The last 16 kept: a lookup takes microseconds, and a new set comes at most once a tick.)
+            if (regions) {
+                retiredRegions.push_back(regions);
+                if (retiredRegions.size() > 16) {
+                    retiredRegions.pop_front();
+                }
+            }
+            regions = std::move(set);
+            regionsNow.store(regions.get(), std::memory_order_release);
+        }
         int32_t Field::lakeDropMm(int x, int z) const {
-            const std::shared_ptr<const std::vector<LakeRegion>> set = std::atomic_load(&regions);
-            if (!set || x < 0 || z < 0) {
+            const std::vector<LakeRegion>* set = regionsNow.load(std::memory_order_acquire);
+            if (set == nullptr || x < 0 || z < 0) {
                 return 0;
             }
             for (const LakeRegion& region : *set) {
@@ -4791,7 +4803,7 @@ namespace Tomulo {
                     set->push_back(lake.region);
                 }
             }
-            std::atomic_store(&regions, set->empty() ? std::shared_ptr<const std::vector<LakeRegion>>() : std::shared_ptr<const std::vector<LakeRegion>>(set));
+            storeRegions(set->empty() ? std::shared_ptr<const std::vector<LakeRegion>>() : std::shared_ptr<const std::vector<LakeRegion>>(set));
             lakeStamp++;
         }
         void Field::refillLakes(float meters) {
@@ -4834,11 +4846,11 @@ namespace Tomulo {
             }
         }
         std::vector<LakeRegion> Field::lakeRegions() const {
-            const std::shared_ptr<const std::vector<LakeRegion>> set = std::atomic_load(&regions);
-            return set ? *set : std::vector<LakeRegion>();
+            const std::vector<LakeRegion>* set = regionsNow.load(std::memory_order_acquire);
+            return set != nullptr ? *set : std::vector<LakeRegion>();
         }
         void Field::setLakeRegions(const std::vector<LakeRegion>& incoming) {
-            const std::shared_ptr<const std::vector<LakeRegion>> old = std::atomic_load(&regions);
+            const std::vector<LakeRegion>* old = regionsNow.load(std::memory_order_acquire);
             auto set = std::make_shared<std::vector<LakeRegion>>();
             for (const LakeRegion& lake : incoming) {
                 if (!lake.bits.empty()) {
@@ -4856,7 +4868,7 @@ namespace Tomulo {
                     }
                 }
             }
-            std::atomic_store(&regions, set->empty() ? std::shared_ptr<const std::vector<LakeRegion>>() : std::shared_ptr<const std::vector<LakeRegion>>(set));
+            storeRegions(set->empty() ? std::shared_ptr<const std::vector<LakeRegion>>() : std::shared_ptr<const std::vector<LakeRegion>>(set));
             lakeStamp++;
         }
         std::string Field::encodeLakes() const {
@@ -4871,7 +4883,7 @@ namespace Tomulo {
         }
         void Field::loadLakes(const std::string& path) {
             lakes.clear();
-            std::atomic_store(&regions, std::shared_ptr<const std::vector<LakeRegion>>());
+            storeRegions(nullptr);
             std::ifstream in(path);
             uint32_t width = LegacyWidth;
             if (in.peek() == 'w') {
