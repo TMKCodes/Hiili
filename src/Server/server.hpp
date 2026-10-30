@@ -238,6 +238,7 @@ namespace Tomulo {
                 std::thread thread;
             };
             std::vector<std::unique_ptr<NetHost>> netHosts;
+            size_t netHostIndex(_ENetPeer* peer) const;
             NetHost& netHostOf(_ENetPeer* peer) const;
             // The hosts' traffic added up (ENetHost's totalSentData, totalReceivedData, totalSentPackets, totalReceivedPackets).
             enum NetTotal { TotalSentData, TotalReceivedData, TotalSentPackets, TotalReceivedPackets };

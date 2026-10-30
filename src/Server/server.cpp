@@ -310,8 +310,11 @@ namespace {
             hostCount = 1;
         }
 #endif
+        // Each host has room for twice its share of --max-clients (the kernel does not spread them evenly): ENet walks all of
+        // a host's peer slots every pass, used or not.
+        const size_t share = (config.maxClients * 2 + static_cast<size_t>(hostCount) - 1) / static_cast<size_t>(hostCount);
         for (int i = 0; i < hostCount; i++) {
-            const size_t peers = std::min<size_t>(config.maxClients + links.size(), ENET_PROTOCOL_MAXIMUM_PEER_ID);
+            const size_t peers = std::min<size_t>((hostCount > 1 ? std::min(share, config.maxClients) : config.maxClients) + links.size(), ENET_PROTOCOL_MAXIMUM_PEER_ID);
             ENetHost* made = hostCount > 1 ? enet_host_create_shared(&address, peers, Net::ChannelCount, 0, 0) : enet_host_create(&address, peers, Net::ChannelCount, 0, 0);
             if (made == nullptr) {
                 for (auto& net : netHosts) {
@@ -1011,13 +1014,16 @@ namespace {
         auto found = peerConnections.find(peer);
         return {peer, found != peerConnections.end() ? found->second : 0u};
     }
-    Server::NetHost& Server::netHostOf(ENetPeer* peer) const {
-        for (const auto& net : netHosts) {
-            if (peer->host == net->host) {
-                return *net;
+    size_t Server::netHostIndex(ENetPeer* peer) const {
+        for (size_t i = 0; i < netHosts.size(); i++) {
+            if (peer->host == netHosts[i]->host) {
+                return i;
             }
         }
-        return *netHosts[0];
+        return 0;
+    }
+    Server::NetHost& Server::netHostOf(ENetPeer* peer) const {
+        return *netHosts[netHostIndex(peer)];
     }
     uint32_t Server::netTotal(NetTotal which) const {
         uint32_t total = 0;
@@ -1045,9 +1051,8 @@ namespace {
             }
             size_t first = netHosts.size();
             bool mixed = false;
-            for (const auto& [peer, connection] : out.peers) {
-                const size_t index = static_cast<size_t>(&netHostOf(peer) - netHosts[0].get());
-                (void)connection;
+            for (const auto& target : out.peers) {
+                const size_t index = netHostIndex(target.first);
                 if (first == netHosts.size()) {
                     first = index;
                 } else if (index != first) {
@@ -1061,12 +1066,7 @@ namespace {
             }
             std::vector<Outgoing> split(netHosts.size());
             for (const auto& target : out.peers) {
-                for (size_t i = 0; i < netHosts.size(); i++) {
-                    if (target.first->host == netHosts[i]->host) {
-                        split[i].peers.push_back(target);
-                        break;
-                    }
-                }
+                split[netHostIndex(target.first)].peers.push_back(target);
             }
             for (size_t i = 0; i < netHosts.size(); i++) {
                 if (!split[i].peers.empty()) {
