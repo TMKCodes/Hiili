@@ -45,9 +45,9 @@ namespace Tomulo {
     //                                                f32 follow, 4: it stands where the client claimed for inputAck, 8: where the base
     //                                                had it; both without the position), inputAck u16 (low bits), [position vec3],
     //                                                [verticalSpeed], [push], body;
-    //                                                then the players near it (Net::SnapshotRange; the far ones not every time), by id: count u8, count x
+    //                                                then the players near it (Net::SnapshotRange; the far ones not every time), by id: count var, count x
     //                                                (id var (the step up from the one before; the first in full), head u8, [back u8], [position], [yaw angle],
-    //                                                [flags u8 (EntityState::Crouched ...)], [rest]); then the players that just went out of view: count u8,
+    //                                                [flags u8 (EntityState::Crouched ...)], [rest]); then the players that just went out of view: count var,
     //                                                count x id var (the same way, by id); then the animals near it (Net::ChickenRange; the far ones not
     //                                                every time), by id: count u8, count x (id - ChickenIdBase var (the same way), head u8, [back u8],
     //                                                [species u8 (Species::Chicken ...): whole only], [position], [yaw angle], [state u8 (ChickenState::Walking
@@ -252,20 +252,22 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 172;
+        constexpr uint16_t ProtocolVersion = 173;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
         constexpr uint8_t ChannelCount = 2;
         constexpr size_t MaxNameLength = 16;
-        constexpr uint8_t MaxSnapshotEntities = 255;
         // A client's snapshots hold its own player and the players near it, not everyone on the server: one comes into
         // them closer than SnapshotRange and leaves them beyond SnapshotLeaveRange (so walking along the edge does not
         // make it blink in and out), at most MaxSnapshotPlayers of them, the nearest. The others are still known
         // (Spawn, Despawn), just not where they are.
         constexpr float SnapshotRange = 150.0f;
         constexpr float SnapshotLeaveRange = 165.0f;
-        constexpr size_t MaxSnapshotPlayers = 128;
+        constexpr size_t MaxSnapshotPlayers = 1024;
+        // Those gone out of view one snapshot names at most (more go the next; one no snapshot told of goes anyway,
+        // SnapshotForgetSeconds).
+        constexpr size_t MaxSnapshotGone = 4096;
         // The far ones are told of less often: every second snapshot beyond SnapshotNearRange or past the nearest
         // SnapshotNearPlayers, every fourth beyond SnapshotMidRange or past the nearest SnapshotMidPlayers (the client draws
         // each player as far behind as its snapshots are apart, NetClient::sample). One coming into view is in the next

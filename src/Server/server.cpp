@@ -310,11 +310,18 @@ namespace {
             hostCount = 1;
         }
 #endif
-        // Each host has room for twice its share of --max-clients (the kernel does not spread them evenly): ENet walks all of
-        // a host's peer slots every pass, used or not.
-        const size_t share = (config.maxClients * 2 + static_cast<size_t>(hostCount) - 1) / static_cast<size_t>(hostCount);
+        // At most 4095 clients a host (ENet's peer ids): a --max-clients past what the hosts hold is cut down to that.
+        const size_t mostClients = static_cast<size_t>(ENET_PROTOCOL_MAXIMUM_PEER_ID) * static_cast<size_t>(hostCount);
+        if (this->config.maxClients > mostClients) {
+            std::cout << "[server] --max-clients " << this->config.maxClients << ": at most " << ENET_PROTOCOL_MAXIMUM_PEER_ID << " a network thread, " << mostClients
+                      << " with " << hostCount << (hostCount > 1 ? " of them" : " (--network-threads, Linux only)") << std::endl;
+            this->config.maxClients = mostClients;
+        }
+        // Each host has room for twice its share of --max-clients (the kernel does not spread them evenly), up to ENet's 4095:
+        // ENet walks all of a host's peer slots every pass, used or not.
+        const size_t share = (this->config.maxClients * 2 + static_cast<size_t>(hostCount) - 1) / static_cast<size_t>(hostCount);
         for (int i = 0; i < hostCount; i++) {
-            const size_t peers = std::min<size_t>((hostCount > 1 ? std::min(share, config.maxClients) : config.maxClients) + links.size(), ENET_PROTOCOL_MAXIMUM_PEER_ID);
+            const size_t peers = std::min<size_t>((hostCount > 1 ? std::min(share, this->config.maxClients) : this->config.maxClients) + links.size(), ENET_PROTOCOL_MAXIMUM_PEER_ID);
             ENetHost* made = hostCount > 1 ? enet_host_create_shared(&address, peers, Net::ChannelCount, 0, 0) : enet_host_create(&address, peers, Net::ChannelCount, 0, 0);
             if (made == nullptr) {
                 for (auto& net : netHosts) {

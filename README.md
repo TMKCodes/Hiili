@@ -555,7 +555,7 @@ Server options: `--bind ADDRESS` (default all interfaces; `127.0.0.1` keeps it l
 Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 20, the design target),
 `--snapshot-interval N` (ticks between snapshots, default automatic: tick rate / 30 rounded, at
 least 1, so 20 snapshots per second at 20 Hz and 30 at 60 Hz), `--max-clients N` (connections at once, default
-and at most 4095), `--area-rate KB` (kB/s for sending players the world around them, all players together, default
+4095; at most 4095 for each network thread, ENet's most for one host, so 16380 with `--network-threads 4`), `--area-rate KB` (kB/s for sending players the world around them, all players together, default
 6000: see below), `--network-threads N` (ENet hosts on the port, each serviced by a thread of its own with its share
 of the clients, room for twice its share of `--max-clients`; Linux only, where the sockets share the port and the
 kernel keeps each client on one; default one for
@@ -626,14 +626,15 @@ How it works:
   numbered, and each packet repeats the last 8 inputs so a lost packet costs nothing. The server
   applies each input once, in order, one per tick (two per tick to work off a backlog), and sends each
   client a snapshot every tick at 20 Hz: its own player exactly (with the number of its last applied
-  input), the nearest players within 150 m (at most 128) and the animals within 110 m, all in one
-  packet. The others and the animals are told as their changes since a snapshot the client says it
+  input), the nearest players within 150 m (at most 1024) and the animals within 110 m, all in one
+  packet (a crowd's past ENet's MTU goes in unreliable fragments). The others and the animals are told as their changes since a snapshot the client says it
   has (it acks the newest with its inputs; the client keeps the last snapshots to add the changes to),
   in 5 cm steps and 8-bit angles: a walking player costs about 4 bytes, one standing still 2, and one
   told whole (new in view, or nothing acked lately) about 9. The far ones (beyond 50 m,
   or past the nearest 16) are in every second snapshot, beyond 100 m (or past the nearest 32) every
   fourth, and drawn that much further behind. 1000 players spread over the world need about 20 Mbit/s
-  of upload; 1000 all in one place about 85 Mbit/s. Swings and arrows go to the players within 200 m,
+  of upload; 400 all in one place (some 300 in each one's view) about 36 Mbit/s, and 1000 in one place,
+  each seeing all the others, some 250 Mbit/s. Swings and arrows go to the players within 200 m,
   what a player holds rides in the snapshots. Joins and leaves (Spawn/Despawn) go on a reliable channel.
 - Your own player is predicted: the client applies each input right away with the same code as
   the server (`World::applyInput`), so it moves without waiting for the round trip. Its state is the position plus the vertical

@@ -19,7 +19,7 @@
 
 // HiiliServer: headless game server.
 // Options: --bind ADDRESS (default all interfaces), --port N (default 7777), --tick-rate N (Hz, default 20),
-//          --snapshot-interval N (ticks, default automatic), --max-clients N (default 4095, ENet's most),
+//          --snapshot-interval N (ticks, default automatic), --max-clients N (default 4095; at most 4095 a network thread, ENet's most for one host),
 //          --area-rate KB (kB/s for sending players the world around them, all together, default 6000),
 //          --network-threads N (ENet hosts on the port, each with a thread: Linux only, default one per 20 threads of the machine),
 //          --water-step CM (running water is sent when a column's surface moved this much, default 20), --threads N (movement threads), --bots N, --duration SECONDS, --stats,
@@ -54,8 +54,9 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             config.snapshotInterval = static_cast<uint8_t>(interval);
         } else if (arg == "--max-clients" && hasValue) {
             int maxClients = std::stoi(argv[++i]);
-            // ENet numbers its peers with 12 bits (ENET_PROTOCOL_MAXIMUM_PEER_ID).
-            if (maxClients < 1 || maxClients > 4095) throw std::invalid_argument("--max-clients must be 1-4095");
+            // ENet numbers a host's peers with 12 bits (ENET_PROTOCOL_MAXIMUM_PEER_ID): 4095 for each of the network threads'
+            // hosts at most (checked once their number is known, Server::Server).
+            if (maxClients < 1 || maxClients > 4095 * 64) throw std::invalid_argument("--max-clients must be 1-262080 (4095 a network thread)");
             config.maxClients = static_cast<size_t>(maxClients);
         } else if (arg == "--area-rate" && hasValue) {
             int rate = std::stoi(argv[++i]);

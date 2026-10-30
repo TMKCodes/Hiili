@@ -817,8 +817,8 @@ namespace Tomulo {
             const int32_t ownUnits[3] = {unitsOf(own.transform.position.x), unitsOf(own.transform.position.y), unitsOf(own.transform.position.z)};
             // The others by id, each id as the step up from the one before (a crowd is a few hundred ids wide: a byte or two
             // each, not three).
-            const size_t count = std::min<size_t>(message.players.size(), MaxSnapshotEntities - 1);
-            w.u8(static_cast<uint8_t>(count));
+            const size_t count = std::min(message.players.size(), MaxSnapshotPlayers);
+            w.var(static_cast<uint32_t>(count));
             // (By id with the index beside it: sorting indices that looked up the ids went all over the entries.)
             thread_local std::vector<std::pair<uint32_t, uint32_t>> order;
             order.resize(count);
@@ -851,8 +851,8 @@ namespace Tomulo {
                 if ((head & EntryFlags) != 0) w.u8(now.flags);
                 if ((head & EntryRest) != 0) writeRest(w, now);
             }
-            const size_t gone = std::min<size_t>(message.gone.size(), 255);
-            w.u8(static_cast<uint8_t>(gone));
+            const size_t gone = std::min(message.gone.size(), MaxSnapshotGone);
+            w.var(static_cast<uint32_t>(gone));
             // (In order, each the step up from the one before.)
             std::vector<uint32_t> goneSorted(message.gone.begin(), message.gone.begin() + static_cast<std::ptrdiff_t>(gone));
             std::sort(goneSorted.begin(), goneSorted.end());
@@ -969,9 +969,10 @@ namespace Tomulo {
                 back = mode == EntryFromBase ? baseBack : mode == EntryFromBack ? r.u8() : 0;
                 return mode != 3 && (mode == EntryWhole || back != 0) && back <= message.tick;
             };
-            const uint8_t count = r.u8();
+            const uint32_t count = r.var();
+            if (count > MaxSnapshotPlayers) return false;
             uint32_t previous = 0;
-            for (uint8_t i = 0; i < count && r.ok(); i++) {
+            for (uint32_t i = 0; i < count && r.ok(); i++) {
                 const uint32_t step = r.var();
                 if (step == 0 && i > 0) return false;
                 const uint32_t id = previous + step;
@@ -1004,10 +1005,11 @@ namespace Tomulo {
                 message.players.push_back(wire);
                 message.entities.push_back(entityOf(wire));
             }
-            const uint8_t gone = r.u8();
+            const uint32_t gone = r.var();
+            if (gone > MaxSnapshotGone) return false;
             message.gone.clear();
             previous = 0;
-            for (uint8_t i = 0; i < gone && r.ok(); i++) {
+            for (uint32_t i = 0; i < gone && r.ok(); i++) {
                 previous += r.var();
                 message.gone.push_back(previous);
             }
