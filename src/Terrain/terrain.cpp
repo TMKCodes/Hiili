@@ -2477,6 +2477,17 @@ namespace Tomulo {
             const Tile* tile = nullptr;
             int tileX = -1;
             int tileZ = -1;
+            // The tiles it read before that, by turns (a thread moving many players reads several in turn: each one not
+            // remembered went to the shared table under its lock).
+            static constexpr size_t TileSlots = 8;
+            std::array<const Tile*, TileSlots> recentTiles{};
+            std::array<TileIndex, TileSlots> recentKeys{};
+            size_t nextRecent = 0;
+            void rememberTile(TileIndex key, const Tile* found) {
+                recentTiles[nextRecent] = found;
+                recentKeys[nextRecent] = key;
+                nextRecent = (nextRecent + 1) % TileSlots;
+            }
             ChunkIndex chunkId = -1;
             const Chunk* chunk = nullptr;
             // Bricks copied out of the shared table, by the low bits of their key.
@@ -2514,6 +2525,7 @@ namespace Tomulo {
             if (mine.tileEpoch != tileEpoch) {
                 mine.tile = nullptr;
                 mine.tileX = mine.tileZ = -1;
+                mine.recentTiles.fill(nullptr);
                 mine.tileEpoch = tileEpoch;
             }
             if (mine.chunkEpoch != chunkEpoch) {
@@ -2525,7 +2537,7 @@ namespace Tomulo {
         }
         void Field::beginParallel() {
             allocateBricks();
-            parallelStamp = ++tileClock;
+            parallelStamp = tileClock.fetch_add(1, std::memory_order_relaxed) + 1;
             parallel = true;
         }
         void Field::endParallel() {
@@ -2862,7 +2874,7 @@ namespace Tomulo {
         }
         void Field::touch(const Tile& tile) const {
             // One stamp for the whole of a parallel phase (no counter for the threads to fight over), else one a read.
-            const uint64_t stamp = parallel ? parallelStamp : ++tileClock;
+            const uint64_t stamp = parallel ? parallelStamp : tileClock.load(std::memory_order_relaxed);
             if (tile.used.load(std::memory_order_relaxed) < stamp) {
                 tile.used.store(stamp, std::memory_order_relaxed);
             }
@@ -2874,14 +2886,25 @@ namespace Tomulo {
                 return *mine.tile;
             }
             const TileIndex key = tileZ * ChunksX + tileX;
+            for (size_t i = 0; i < Local::TileSlots; i++) {
+                if (mine.recentTiles[i] != nullptr && mine.recentKeys[i] == key) {
+                    touch(*mine.recentTiles[i]);
+                    mine.tile = mine.recentTiles[i];
+                    mine.tileX = tileX;
+                    mine.tileZ = tileZ;
+                    return *mine.tile;
+                }
+            }
             {
                 std::shared_lock<std::shared_mutex> lock(tileMutex);
                 auto found = tiles.find(key);
                 if (found != tiles.end()) {
+                    tileClock.fetch_add(1, std::memory_order_relaxed);
                     touch(*found->second);
                     mine.tile = found->second.get();
                     mine.tileX = tileX;
                     mine.tileZ = tileZ;
+                    mine.rememberTile(key, mine.tile);
                     return *mine.tile;
                 }
             }
@@ -2902,11 +2925,17 @@ namespace Tomulo {
                 evictTiles();
             }
             auto placed = tiles.emplace(key, std::move(made)).first;
+            tileClock.fetch_add(1, std::memory_order_relaxed);
             touch(*placed->second);
+            // (Tiles dropped meanwhile, by this thread or another: what it remembered may be gone.)
+            if (mine.tileEpoch != tileEpoch) {
+                mine.recentTiles.fill(nullptr);
+            }
             mine.tile = placed->second.get();
             mine.tileX = tileX;
             mine.tileZ = tileZ;
             mine.tileEpoch = tileEpoch;
+            mine.rememberTile(key, mine.tile);
             return *mine.tile;
         }
 
@@ -3177,7 +3206,7 @@ namespace Tomulo {
                 if (tiles.size() >= hardTiles()) {
                     evictTiles();
                 }
-                entry.second->used.store(++tileClock, std::memory_order_relaxed);
+                entry.second->used.store(tileClock.fetch_add(1, std::memory_order_relaxed) + 1, std::memory_order_relaxed);
                 tiles.emplace(entry.first, std::move(entry.second));
                 taken++;
             }

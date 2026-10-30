@@ -9298,15 +9298,17 @@ namespace {
         std::vector<glm::dvec3> bodyAt(bodies.size());
         std::vector<uint32_t> bodyId(bodies.size());
         std::vector<uint8_t> bodyStill(bodies.size());
-        // (And each body by its id, for marking a client's last view.)
-        std::vector<std::pair<uint32_t, uint32_t>> bodyById(bodies.size());
+        // (And each body by its id, for marking a client's last view: a table by id, the ids are not many more than the objects.)
+        const uint32_t slotStamp = snapshotsSent + 1;
         for (size_t i = 0; i < bodies.size(); i++) {
             bodyAt[i] = bodies[i].position;
             bodyId[i] = bodies[i].player->id;
             bodyStill[i] = static_cast<uint8_t>(std::min<uint32_t>(bodies[i].player->stillTicks, 255));
-            bodyById[i] = {bodyId[i], static_cast<uint32_t>(i)};
+            if (bodyId[i] >= snapshotBodySlots.size()) {
+                snapshotBodySlots.resize(static_cast<size_t>(bodyId[i]) + 1024, {0u, 0u});
+            }
+            snapshotBodySlots[bodyId[i]] = {slotStamp, static_cast<uint32_t>(i)};
         }
-        std::sort(bodyById.begin(), bodyById.end());
         const uint32_t tick = static_cast<uint32_t>(simulation.getTick());
         // (Each client's build split, added up after.)
         std::vector<std::array<double, BuildPartCount>> buildTimes(receivers.size());
@@ -9336,9 +9338,8 @@ namespace {
             // of the list each time).
             std::vector<uint8_t> had(bodies.size(), 0);
             for (uint32_t id : player.inSnapshot) {
-                auto found = std::lower_bound(bodyById.begin(), bodyById.end(), std::make_pair(id, 0u));
-                if (found != bodyById.end() && found->first == id) {
-                    had[found->second] = 1;
+                if (id < snapshotBodySlots.size() && snapshotBodySlots[id].first == slotStamp) {
+                    had[snapshotBodySlots[id].second] = 1;
                 }
             }
             const glm::dvec3 here = self.position;

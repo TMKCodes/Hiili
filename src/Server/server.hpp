@@ -595,6 +595,8 @@ namespace Tomulo {
             std::unordered_map<int64_t, std::vector<uint32_t>> snapshotPlayerGrid;
             std::unordered_map<int64_t, std::vector<uint32_t>> snapshotAnimalGrid;
             std::unordered_set<int64_t> snapshotAnimalCells;
+            // Each player id's body in this snapshot (snapshot number + 1 it was set in, index), for marking a client's last view.
+            std::vector<std::pair<uint32_t, uint32_t>> snapshotBodySlots;
             // Where the snapshots' time goes (--stats, seconds since the last line): the players' states and grid, the animals'
             // (those near a client), the clients' snapshots made (on the movers), and the rest (introductions, pet names, the
             // outbox).

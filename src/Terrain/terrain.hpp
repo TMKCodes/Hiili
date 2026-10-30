@@ -1494,7 +1494,11 @@ namespace Tomulo {
                 void spareTiles(std::vector<std::unique_ptr<Tile>>& dropped) const;
                 std::unique_ptr<Preparer> preparer;
                 int preparerThreads = 0;
-                mutable uint64_t tileClock = 0;
+                // (On a cache line of its own, and moved on only when a thread looks a tile up in the table, not at every
+                // read: next to the members every voxel read looks at, a counter all the threads wrote bounced that line
+                // between them.)
+                alignas(64) mutable std::atomic<uint64_t> tileClock{0};
+                char tileClockPad[64 - sizeof(std::atomic<uint64_t>)] = {};
                 uint64_t parallelStamp = 0;
                 // Marks a tile as just read (Tile::used).
                 void touch(const Tile& tile) const;
