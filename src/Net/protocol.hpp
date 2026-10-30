@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -35,27 +36,37 @@ namespace Tomulo {
     //   Despawn        server -> client  reliable    id u32
     //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32), claim u8 (bit 0: the
     //                                                client's state after the newest input follows, bit 1: crouched in it),
-    //                                                [position vec3, verticalSpeed f32] (Server: claims)
-    //   Snapshot       server -> client  unreliable  tick u32, count u8 (players), then the receiver's own player, exact: id var, moving u8 (1: verticalSpeed
+    //                                                [position vec3, verticalSpeed f32] (Server: claims), snapshotAck u32 (the newest
+    //                                                snapshot read whole, 0: none)
+    //   Snapshot       server -> client  unreliable  tick u32, base u8 (ticks back to the snapshot the entries mostly are told from, 0:
+    //                                                none), then the receiver's own player, exact: id var, moving u8 (1: verticalSpeed
     //                                                f32 follows, 2: push x f32 and push z f32 follow), inputAck u32, position vec3, [verticalSpeed], [push], body;
-    //                                                then count - 1 players near it (Net::SnapshotRange; the far ones not every time), by id: id var (the
-    //                                                step up from the one before; the first in full), offset from the
-    //                                                own position (5 bytes: x and z 13 bits each, y 14 bits, in steps of 5 cm), body; then the players that just went out of view: count u8, count x
-    //                                                id var (the same way, by id); then the animals near it (Net::ChickenRange; the far ones not every
-    //                                                time), by id: count u8, count x (id - ChickenIdBase var (the same way), species u8 (Species::Chicken ...), offset (5 bytes, as for the players),
-    //                                                yaw angle, state u8 (ChickenState::Walking ..., BossState for the boss; ChickenState::Tagged
-    //                                                added for a tagged animal, ChickenState::Shaped for one young or a hybrid, tagged or let
-    //                                                go, ChickenState::Shiny for a shiny hybrid), health u8 (0 to 255 of its full health), and if
-    //                                                Shaped growth u8 (0 newborn to 255 grown, Breeding::growth), head u8, tail u8 and wings u8 (a
-    //                                                hybrid's head's, tail's and wings' species, Breeding::Tag: NoHead for its own, the head's,
-    //                                                its own), and for one of the people (Species::Trader, Villager) cellX i16, cellZ i16 and
-    //                                                who u8 (Npc::Person)); then the animals that just went out of view: count u8,
-    //                                                count x id - ChickenIdBase var (the same way, by id).
-    //                                                body = flags u8 (EntityState::Crouched ..., EntityState::WireExtras: the extras byte follows), [extras u8 (EntityState::HasArmour ...: which of these follow)],
-    //                                                [armour u32 (Combat::packWorn)], [shield u8 (Combat::packShield)], [mount u8 (World::packMount: the animal
-    //                                                ridden and its coat)], [held var (as in Held)], [jewellery u16], [mount head u8, mount tail
-    //                                                u8, mount wings u8 and mount shiny u8 (a hybrid mount's, Breeding::Tag)], boatWood u8 if flags has Boat, yaw, [pitch, roll], [scale vec3]
-    //                                                (the angles f32 for the own player, angle for the others). What is left out is 0 (scale 1).
+    //                                                then the players near it (Net::SnapshotRange; the far ones not every time), by id: count u8, count x
+    //                                                (id var (the step up from the one before; the first in full), head u8, [back u8], [position], [yaw angle],
+    //                                                [flags u8 (EntityState::Crouched ...)], [rest]); then the players that just went out of view: count u8,
+    //                                                count x id var (the same way, by id); then the animals near it (Net::ChickenRange; the far ones not
+    //                                                every time), by id: count u8, count x (id - ChickenIdBase var (the same way), head u8, [back u8],
+    //                                                [species u8 (Species::Chicken ...): whole only], [position], [yaw angle], [state u8 (ChickenState::Walking
+    //                                                ..., BossState for the boss; ChickenState::Tagged added for a tagged animal, ChickenState::Shaped for one
+    //                                                young or a hybrid, tagged or let go, ChickenState::Shiny for a shiny hybrid)], [health u8 (0 to 255 of its
+    //                                                full health)], whole only: if Shaped growth u8 (0 newborn to 255 grown, Breeding::growth), head u8, tail
+    //                                                u8 and wings u8 (a hybrid's head's, tail's and wings' species, Breeding::Tag: NoHead for its own, the
+    //                                                head's, its own), and for one of the people (Species::Trader, Villager) cellX i16, cellZ i16 and who u8
+    //                                                (Npc::Person)); then the animals that just went out of view: count u8, count x id - ChickenIdBase var
+    //                                                (the same way, by id).
+    //                                                head = bits 0-1: what the entry is told from (0: nothing, it is whole and has every part; 1:
+    //                                                the snapshot base names; 2: the one back names, ticks back: Net::PlayerWire, SnapshotHistory), then which
+    //                                                parts follow (bit 2 position, 3 yaw, 4 flags or state, 5 rest or health: the others are as in what it is
+    //                                                told from), bits 6-7 how the position is given: the change in SnapshotUnit steps in an i8 each for x and z
+    //                                                (y the same), in an i8 each for x, y and z, the offset from the own position (5 bytes: x and z 13 bits
+    //                                                each, y 14 bits, in steps of SnapshotUnit), or whole (3 x i32 steps).
+    //                                                rest = extras u8 (EntityState::HasArmour ...: which of these follow), [armour u32 (Combat::packWorn)],
+    //                                                [shield u8 (Combat::packShield)], [mount u8 (World::packMount: the animal ridden and its coat)], [held var
+    //                                                (as in Held)], [jewellery u16], [mount head u8, mount tail u8, mount wings u8 and mount shiny u8 (a hybrid
+    //                                                mount's, Breeding::Tag)], boatWood u8, [pitch angle, roll angle], [scale vec3].
+    //                                                body (the own player's) = flags u8 (EntityState::Crouched ..., EntityState::WireExtras: the extras byte
+    //                                                follows), [extras u8], the extras' fields as in rest, boatWood u8 if flags has Boat, yaw f32, [pitch f32,
+    //                                                roll f32], [scale vec3]. What is left out is 0 (scale 1).
     //                                                var = unsigned, 7 bits a byte, low bits first, the top bit set on all but the last;
     //                                                angle = u8, 256 to the full turn
     //   ObjectAdd      server -> client  reliable    id u32, asset str, position vec3, rotation vec3, owner str
@@ -442,6 +453,9 @@ namespace Tomulo {
             // For the newest input (on foot only; none: the server steps it).
             bool hasClaim = false;
             MoveClaim claim;
+            // The tick of the newest snapshot the client has read all of (0: none): the server tells of the others as
+            // their changes since what that one, or another the client has, told (SnapshotMessage::players).
+            uint32_t snapshotAck = 0;
         };
         struct EntityState {
             static constexpr uint8_t Crouched = 1 << 0;
@@ -1053,8 +1067,54 @@ namespace Tomulo {
             // every snapshot.)
             double toldAt = 0.0;
         };
-        // entities[0] is the receiver's own player, exact. The others' positions are within a centimeter, their angles
-        // within 0.006 degrees, and inputAck, verticalSpeed and push are 0 (only the own player's are sent).
+        // ---- Delta snapshots: another player or an animal as a snapshot tells of it, in the wire's steps (positions in
+        // SnapshotUnit steps in the world, angles in 256ths of a turn). The server tells of each as its change from what a
+        // snapshot the client has (it says which: InputMessage::snapshotAck) told of it, the whole of it only when there is
+        // none in the last SnapshotBaseTicks; the client keeps what the snapshots told (SnapshotHistory) for that. A
+        // walking player costs a few bytes, one standing still two. ----
+        constexpr double SnapshotUnit = 0.05;
+        constexpr uint32_t SnapshotBaseTicks = 32;
+        struct PlayerWire {
+            uint32_t id = 0;
+            int32_t x = 0, y = 0, z = 0;
+            uint8_t yaw = 0;
+            // EntityState::Crouched ...
+            uint8_t flags = 0;
+            // The rest (as EntityState has them; pitch and roll in 256ths of a turn).
+            uint32_t armour = 0;
+            uint16_t held = 0;
+            uint16_t jewellery = 0;
+            uint8_t shield = 0;
+            uint8_t mount = 0;
+            uint8_t mountHead = 255;
+            uint8_t mountTail = 255;
+            uint8_t mountWings = 255;
+            bool mountShiny = false;
+            uint8_t boatWood = 0;
+            uint8_t pitch = 0;
+            uint8_t roll = 0;
+            glm::vec3 scale = glm::vec3(1.0f);
+        };
+        struct AnimalWire {
+            uint32_t id = 0;
+            int32_t x = 0, y = 0, z = 0;
+            uint8_t yaw = 0;
+            uint8_t species = 0;
+            // ChickenState (or BossState) with ChickenState::Tagged, Shaped and Shiny.
+            uint8_t state = 0;
+            uint8_t health = 255;
+            uint8_t growth = 255;
+            uint8_t head = 255;
+            uint8_t tail = 255;
+            uint8_t wings = 255;
+            Tomulo::Npc::Person person;
+        };
+        PlayerWire wireOf(const EntityState& state);
+        EntityState entityOf(const PlayerWire& wire);
+        AnimalWire wireOf(const ChickenEntry& chicken);
+        ChickenEntry entryOf(const AnimalWire& wire);
+        // entities[0] is the receiver's own player, exact. The others' positions are within SnapshotUnit, their angles
+        // within 1.4 degrees, and inputAck, verticalSpeed and push are 0 (only the own player's are sent).
         struct SnapshotMessage {
             uint32_t tick = 0;
             std::vector<EntityState> entities;
@@ -1063,6 +1123,35 @@ namespace Tomulo {
             std::vector<ChickenEntry> chickens;
             // The same for the animals (ids from ChickenIdBase up).
             std::vector<uint32_t> chickensGone;
+            // The others and the animals as the wire has them, by id: the server's to encode (entities then holds only the
+            // receiver's own player), and what decode read (for SnapshotHistory). For encode, what the client has of each
+            // (null: nothing: sent whole) and the tick of the snapshot that told it that, and the newest snapshot the client
+            // said it has (0: none).
+            std::vector<PlayerWire> players;
+            std::vector<const PlayerWire*> playerBases;
+            std::vector<uint32_t> playerBaseTicks;
+            std::vector<AnimalWire> animals;
+            std::vector<const AnimalWire*> animalBases;
+            std::vector<uint32_t> animalBaseTicks;
+            uint32_t baseTick = 0;
+            // (decode) Told as a change from a snapshot the client does not have (left out; the client then does not ack it).
+            uint32_t missingBases = 0;
+        };
+        // The client's: what the last snapshots told of the others and the animals (by tick, SnapshotBaseTicks and more).
+        class SnapshotHistory {
+            public:
+                static constexpr uint32_t Slots = 2 * SnapshotBaseTicks;
+                const PlayerWire* player(uint32_t tick, uint32_t id) const;
+                const AnimalWire* animal(uint32_t tick, uint32_t id) const;
+                // (Both by id.)
+                void store(uint32_t tick, const std::vector<PlayerWire>& players, const std::vector<AnimalWire>& animals);
+            private:
+                struct Slot {
+                    uint32_t tick = 0;
+                    std::vector<PlayerWire> players;
+                    std::vector<AnimalWire> animals;
+                };
+                std::array<Slot, Slots> slots;
         };
         struct LootRequestMessage {
             uint32_t target = 0;
@@ -1530,7 +1619,9 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, SpawnMessage& message);
         bool decode(const uint8_t* data, size_t size, DespawnMessage& message);
         bool decode(const uint8_t* data, size_t size, InputMessage& message);
-        bool decode(const uint8_t* data, size_t size, SnapshotMessage& message);
+        // The others and the animals told as changes are read from history's (without it, or what it lacks, they are left out
+        // and counted in missingBases).
+        bool decode(const uint8_t* data, size_t size, SnapshotMessage& message, const SnapshotHistory* history = nullptr);
         bool decode(const uint8_t* data, size_t size, ObjectAddMessage& message);
         bool decode(const uint8_t* data, size_t size, ObjectRemoveMessage& message);
         bool decode(const uint8_t* data, size_t size, PlaceRequestMessage& message);

@@ -360,6 +360,10 @@ namespace Tomulo {
             double delay(double& lastDue);
             void flushDelayed();
             uint32_t lastSnapshotTick = 0;
+            // What the last snapshots told of the others (the next ones tell their changes from it), and the newest one
+            // read whole, told to the server with the inputs.
+            Net::SnapshotHistory snapshotHistory;
+            uint32_t snapshotAck = 0;
             uint32_t snapshotCount = 0;
             mutable uint32_t interpolationSamples = 0;
             mutable uint32_t interpolationHolds = 0;

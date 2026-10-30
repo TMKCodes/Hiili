@@ -290,6 +290,27 @@ namespace Tomulo {
                 // unchanged (Net::SnapshotIdleTicks).
                 Net::EntityState lastState;
                 uint32_t stillTicks = 0;
+                // Delta snapshots (Net::PlayerWire): what the last snapshots to this client told of the others and the
+                // animals (by tick % Net::SnapshotBaseTicks), what the client has of each (from the newest snapshot it said
+                // it has that told of it), and the acks come in since the last snapshot.
+                struct SentSnapshot {
+                    uint32_t tick = 0;
+                    std::vector<Net::PlayerWire> players;
+                    std::vector<Net::AnimalWire> animals;
+                };
+                std::array<SentSnapshot, Net::SnapshotBaseTicks> sentSnapshots;
+                struct HasPlayer {
+                    Net::PlayerWire wire;
+                    uint32_t tick = 0;
+                };
+                struct HasAnimal {
+                    Net::AnimalWire wire;
+                    uint32_t tick = 0;
+                };
+                std::unordered_map<uint32_t, HasPlayer> hasPlayers;
+                std::unordered_map<uint32_t, HasAnimal> hasAnimals;
+                uint32_t newestAck = 0;
+                std::vector<uint32_t> acks;
                 // The areas of the world (Terrain::AreaChunks) this player was sent whole and is kept up to date on, the ones
                 // near it still to send (the nearest last), and the area it stood in when those were last looked for
                 // (Server::streamAreas).

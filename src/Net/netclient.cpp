@@ -238,10 +238,16 @@ namespace Tomulo {
             }
             case Net::MessageType::Snapshot: {
                 Net::SnapshotMessage message;
-                if (!Net::decode(data, size, message) || (lastSnapshotTick != 0 && message.tick <= lastSnapshotTick)) {
+                if (!Net::decode(data, size, message, &snapshotHistory) || (lastSnapshotTick != 0 && message.tick <= lastSnapshotTick)) {
                     break;
                 }
                 lastSnapshotTick = message.tick;
+                // What it told of the others, for the changes the next ones tell; acked only when all of it was read (one
+                // told from what this client lacks waits for the server to give up that base and send it whole).
+                snapshotHistory.store(message.tick, message.players, message.animals);
+                if (message.missingBases == 0) {
+                    snapshotAck = message.tick;
+                }
                 snapshotCount++;
                 double time = message.tick / tickRate;
                 // Follow the server clock: jump on big differences, otherwise ease towards it.
@@ -770,6 +776,7 @@ namespace Tomulo {
             message.hasClaim = true;
             message.claim = *claim;
         }
+        message.snapshotAck = snapshotAck;
         send(Net::encode(message), Net::UnreliableChannel, false);
         flushDelayed();
         if (host != nullptr) {

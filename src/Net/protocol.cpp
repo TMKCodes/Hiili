@@ -334,6 +334,7 @@ namespace Tomulo {
                 w.dvec3(message.claim.position);
                 w.f32(message.claim.verticalSpeed);
             }
+            w.u32(message.snapshotAck);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, HelloMessage& message) {
@@ -407,10 +408,11 @@ namespace Tomulo {
                     return false;
                 }
             }
+            message.snapshotAck = r.u32();
             return finish(r) && message.firstSequence > 0;
         }
-        // Snapshots: the own player exact, the others and the animals as offsets from it in centimeters and their angles in
-        // 256ths of a turn (see the table at the top of protocol.hpp).
+        // Snapshots: the own player exact, the others and the animals in steps of SnapshotUnit and their angles in 256ths of a
+        // turn (see the table at the top of protocol.hpp).
         static uint8_t packAngle(float degrees) {
             float turn = std::fmod(degrees, 360.0f);
             if (turn < 0.0f) {
@@ -420,26 +422,6 @@ namespace Tomulo {
         }
         static float unpackAngle(uint8_t angle) {
             return angle * (360.0f / 256.0f);
-        }
-        // An offset in 5 bytes: x and z 13 bits each, y 14 bits, in steps of OffsetStep (5 cm): 204 m to the sides, 409 m up
-        // and down (a snapshot's range is 165 m around the receiver).
-        static constexpr float OffsetStep = 0.05f;
-        static void writeOffset(Writer& w, const glm::vec3& offset) {
-            const uint64_t x = static_cast<uint64_t>(std::clamp(std::lround(offset.x / OffsetStep), -4095L, 4095L) + 4096L);
-            const uint64_t y = static_cast<uint64_t>(std::clamp(std::lround(offset.y / OffsetStep), -8191L, 8191L) + 8192L);
-            const uint64_t z = static_cast<uint64_t>(std::clamp(std::lround(offset.z / OffsetStep), -4095L, 4095L) + 4096L);
-            const uint64_t packed = (x << 27) | (z << 14) | y;
-            for (int shift = 32; shift >= 0; shift -= 8) {
-                w.u8(static_cast<uint8_t>((packed >> shift) & 0xFFu));
-            }
-        }
-        static glm::vec3 readOffset(Reader& r) {
-            uint64_t packed = 0;
-            for (int i = 0; i < 5; i++) {
-                packed = (packed << 8) | r.u8();
-            }
-            return glm::vec3((static_cast<int>((packed >> 27) & 0x1FFFu) - 4096) * OffsetStep, (static_cast<int>(packed & 0x3FFFu) - 8192) * OffsetStep,
-                             (static_cast<int>((packed >> 14) & 0x1FFFu) - 4096) * OffsetStep);
         }
         void writeBody(Writer& w, const EntityState& state, bool exact) {
             const glm::vec3& rotation = state.transform.rotation;
@@ -507,46 +489,318 @@ namespace Tomulo {
             }
             state.transform.scale = (extras & EntityState::HasScale) != 0 ? r.vec3() : glm::vec3(1.0f);
         }
+        // ---- Delta snapshots (PlayerWire, SnapshotHistory) ----
+        static int32_t unitsOf(double meters) {
+            return static_cast<int32_t>(std::clamp<long long>(std::llround(meters / SnapshotUnit), -2147483647LL, 2147483647LL));
+        }
+        PlayerWire wireOf(const EntityState& state) {
+            PlayerWire wire;
+            wire.id = state.id;
+            wire.x = unitsOf(state.transform.position.x);
+            wire.y = unitsOf(state.transform.position.y);
+            wire.z = unitsOf(state.transform.position.z);
+            wire.yaw = packAngle(state.transform.rotation.y);
+            wire.flags = static_cast<uint8_t>(state.flags & ~EntityState::WireExtras);
+            wire.armour = state.armour;
+            wire.held = state.held;
+            wire.jewellery = state.jewellery;
+            wire.shield = state.shield;
+            wire.mount = state.mount;
+            wire.mountHead = state.mountHead;
+            wire.mountTail = state.mountTail;
+            wire.mountWings = state.mountWings;
+            wire.mountShiny = state.mountShiny;
+            wire.boatWood = state.boatWood;
+            wire.pitch = state.transform.rotation.x != 0.0f ? packAngle(state.transform.rotation.x) : 0;
+            wire.roll = state.transform.rotation.z != 0.0f ? packAngle(state.transform.rotation.z) : 0;
+            wire.scale = state.transform.scale;
+            return wire;
+        }
+        EntityState entityOf(const PlayerWire& wire) {
+            EntityState state;
+            state.id = wire.id;
+            state.transform.position = glm::dvec3(wire.x, wire.y, wire.z) * SnapshotUnit;
+            state.transform.rotation = glm::vec3(unpackAngle(wire.pitch), unpackAngle(wire.yaw), unpackAngle(wire.roll));
+            state.transform.scale = wire.scale;
+            state.flags = wire.flags;
+            state.armour = wire.armour;
+            state.held = wire.held;
+            state.jewellery = wire.jewellery;
+            state.shield = wire.shield;
+            state.mount = wire.mount;
+            state.mountHead = wire.mountHead;
+            state.mountTail = wire.mountTail;
+            state.mountWings = wire.mountWings;
+            state.mountShiny = wire.mountShiny;
+            state.boatWood = wire.boatWood;
+            return state;
+        }
+        AnimalWire wireOf(const ChickenEntry& chicken) {
+            AnimalWire wire;
+            wire.id = chicken.id;
+            wire.x = unitsOf(chicken.position.x);
+            wire.y = unitsOf(chicken.position.y);
+            wire.z = unitsOf(chicken.position.z);
+            wire.yaw = packAngle(chicken.yaw);
+            wire.species = chicken.species;
+            const bool shaped = chicken.growth != 255 || chicken.head != 255 || chicken.tail != 255 || chicken.wings != 255;
+            wire.state = static_cast<uint8_t>(chicken.state | (chicken.pet ? ChickenState::Tagged : 0) | (shaped ? ChickenState::Shaped : 0)
+                                              | (chicken.shiny ? ChickenState::Shiny : 0));
+            wire.health = chicken.health;
+            wire.growth = chicken.growth;
+            wire.head = chicken.head;
+            wire.tail = chicken.tail;
+            wire.wings = chicken.wings;
+            wire.person = chicken.person;
+            return wire;
+        }
+        ChickenEntry entryOf(const AnimalWire& wire) {
+            ChickenEntry chicken;
+            chicken.id = wire.id;
+            chicken.species = wire.species;
+            chicken.position = glm::dvec3(wire.x, wire.y, wire.z) * SnapshotUnit;
+            chicken.yaw = unpackAngle(wire.yaw);
+            chicken.pet = (wire.state & ChickenState::Tagged) != 0;
+            chicken.shiny = (wire.state & ChickenState::Shiny) != 0;
+            chicken.state = static_cast<uint8_t>(wire.state & ~(ChickenState::Tagged | ChickenState::Shaped | ChickenState::Shiny));
+            chicken.health = wire.health;
+            chicken.growth = wire.growth;
+            chicken.head = wire.head;
+            chicken.tail = wire.tail;
+            chicken.wings = wire.wings;
+            chicken.person = wire.person;
+            return chicken;
+        }
+        const PlayerWire* SnapshotHistory::player(uint32_t tick, uint32_t id) const {
+            const Slot& slot = slots[tick % Slots];
+            if (tick == 0 || slot.tick != tick) {
+                return nullptr;
+            }
+            auto found = std::lower_bound(slot.players.begin(), slot.players.end(), id, [](const PlayerWire& wire, uint32_t value) { return wire.id < value; });
+            return found != slot.players.end() && found->id == id ? &*found : nullptr;
+        }
+        const AnimalWire* SnapshotHistory::animal(uint32_t tick, uint32_t id) const {
+            const Slot& slot = slots[tick % Slots];
+            if (tick == 0 || slot.tick != tick) {
+                return nullptr;
+            }
+            auto found = std::lower_bound(slot.animals.begin(), slot.animals.end(), id, [](const AnimalWire& wire, uint32_t value) { return wire.id < value; });
+            return found != slot.animals.end() && found->id == id ? &*found : nullptr;
+        }
+        void SnapshotHistory::store(uint32_t tick, const std::vector<PlayerWire>& players, const std::vector<AnimalWire>& animals) {
+            Slot& slot = slots[tick % Slots];
+            slot.tick = tick;
+            slot.players.assign(players.begin(), players.end());
+            slot.animals.assign(animals.begin(), animals.end());
+        }
+        namespace {
+            // An entry's head byte: bits 0 and 1 what it is told from (EntryWhole: nothing, the whole of it; EntryFromBase:
+            // the snapshot the header names; EntryFromBack: the one a byte after the head names, ticks back), then which parts
+            // follow (the rest are as before), and in bits 6 and 7 how the position is given (PositionForm).
+            constexpr uint8_t EntryWhole = 0;
+            constexpr uint8_t EntryFromBase = 1;
+            constexpr uint8_t EntryFromBack = 2;
+            constexpr uint8_t EntryPosition = 1 << 2;
+            constexpr uint8_t EntryYaw = 1 << 3;
+            // Players: flags, and the rest (extras u8 as EntityState::HasArmour ..., those fields, boatWood u8, [pitch, roll],
+            // [scale]); animals: state u8 and health u8.
+            constexpr uint8_t EntryFlags = 1 << 4;
+            constexpr uint8_t EntryRest = 1 << 5;
+            constexpr uint8_t EntryState = 1 << 4;
+            constexpr uint8_t EntryHealth = 1 << 5;
+            // The position: the change from what it is told from in an i8 each for x and z (y the same), in an i8 each for
+            // x, y and z, the offset from the receiver's own position (5 bytes: x and z 13 bits each, y 14 bits), or whole
+            // (3 x i32).
+            constexpr uint8_t SmallFlat = 0;
+            constexpr uint8_t Small = 1;
+            constexpr uint8_t NearOwn = 2;
+            constexpr uint8_t Whole = 3;
+            bool fitsByte(int32_t value) {
+                return value >= -127 && value <= 127;
+            }
+            uint8_t positionForm(const int32_t at[3], const int32_t* from, const int32_t own[3]) {
+                if (from != nullptr) {
+                    const int32_t dx = at[0] - from[0], dy = at[1] - from[1], dz = at[2] - from[2];
+                    if (dy == 0 && fitsByte(dx) && fitsByte(dz)) return SmallFlat;
+                    if (fitsByte(dx) && fitsByte(dy) && fitsByte(dz)) return Small;
+                }
+                const int64_t ox = static_cast<int64_t>(at[0]) - own[0], oy = static_cast<int64_t>(at[1]) - own[1], oz = static_cast<int64_t>(at[2]) - own[2];
+                if (ox >= -4095 && ox <= 4095 && oz >= -4095 && oz <= 4095 && oy >= -8191 && oy <= 8191) return NearOwn;
+                return Whole;
+            }
+            void writePosition(Writer& w, uint8_t form, const int32_t at[3], const int32_t* from, const int32_t own[3]) {
+                if (form == SmallFlat) {
+                    w.u8(static_cast<uint8_t>(static_cast<int8_t>(at[0] - from[0])));
+                    w.u8(static_cast<uint8_t>(static_cast<int8_t>(at[2] - from[2])));
+                } else if (form == Small) {
+                    for (int axis = 0; axis < 3; axis++) {
+                        w.u8(static_cast<uint8_t>(static_cast<int8_t>(at[axis] - from[axis])));
+                    }
+                } else if (form == NearOwn) {
+                    const uint64_t x = static_cast<uint64_t>(at[0] - own[0] + 4096);
+                    const uint64_t y = static_cast<uint64_t>(at[1] - own[1] + 8192);
+                    const uint64_t z = static_cast<uint64_t>(at[2] - own[2] + 4096);
+                    const uint64_t packed = (x << 27) | (z << 14) | y;
+                    for (int shift = 32; shift >= 0; shift -= 8) {
+                        w.u8(static_cast<uint8_t>((packed >> shift) & 0xFFu));
+                    }
+                } else {
+                    for (int axis = 0; axis < 3; axis++) {
+                        w.u32(static_cast<uint32_t>(at[axis]));
+                    }
+                }
+            }
+            // (from may be null when what it was told from is missing: the bytes are read all the same.)
+            void readPosition(Reader& r, uint8_t form, int32_t at[3], const int32_t* from, const int32_t own[3]) {
+                static const int32_t zero[3] = {0, 0, 0};
+                const int32_t* f = from != nullptr ? from : zero;
+                if (form == SmallFlat) {
+                    at[0] = f[0] + static_cast<int8_t>(r.u8());
+                    at[1] = f[1];
+                    at[2] = f[2] + static_cast<int8_t>(r.u8());
+                } else if (form == Small) {
+                    for (int axis = 0; axis < 3; axis++) {
+                        at[axis] = f[axis] + static_cast<int8_t>(r.u8());
+                    }
+                } else if (form == NearOwn) {
+                    uint64_t packed = 0;
+                    for (int i = 0; i < 5; i++) {
+                        packed = (packed << 8) | r.u8();
+                    }
+                    at[0] = own[0] + static_cast<int32_t>((packed >> 27) & 0x1FFFu) - 4096;
+                    at[1] = own[1] + static_cast<int32_t>(packed & 0x3FFFu) - 8192;
+                    at[2] = own[2] + static_cast<int32_t>((packed >> 14) & 0x1FFFu) - 4096;
+                } else {
+                    for (int axis = 0; axis < 3; axis++) {
+                        at[axis] = static_cast<int32_t>(r.u32());
+                    }
+                }
+            }
+            bool sameRest(const PlayerWire& a, const PlayerWire& b) {
+                return a.armour == b.armour && a.held == b.held && a.jewellery == b.jewellery && a.shield == b.shield && a.mount == b.mount
+                       && a.mountHead == b.mountHead && a.mountTail == b.mountTail && a.mountWings == b.mountWings && a.mountShiny == b.mountShiny
+                       && a.boatWood == b.boatWood && a.pitch == b.pitch && a.roll == b.roll && a.scale == b.scale;
+            }
+            void writeRest(Writer& w, const PlayerWire& wire) {
+                const bool tilted = wire.pitch != 0 || wire.roll != 0;
+                const bool scaled = wire.scale != glm::vec3(1.0f);
+                const bool hybrid = wire.mount != 0 && (wire.mountHead != 255 || wire.mountTail != 255 || wire.mountWings != 255 || wire.mountShiny);
+                const uint8_t extras = (wire.armour != 0 ? EntityState::HasArmour : 0) | (wire.shield != 0 ? EntityState::HasShield : 0)
+                                       | (wire.mount != 0 ? EntityState::HasMount : 0) | (wire.held != 0 ? EntityState::HasHeld : 0)
+                                       | (tilted ? EntityState::HasTilt : 0) | (scaled ? EntityState::HasScale : 0)
+                                       | (wire.jewellery != 0 ? EntityState::HasJewellery : 0) | (hybrid ? EntityState::HasMountHead : 0);
+                w.u8(extras);
+                if ((extras & EntityState::HasArmour) != 0) w.u32(wire.armour);
+                if ((extras & EntityState::HasShield) != 0) w.u8(wire.shield);
+                if ((extras & EntityState::HasMount) != 0) w.u8(wire.mount);
+                if ((extras & EntityState::HasHeld) != 0) w.var(wire.held);
+                if ((extras & EntityState::HasJewellery) != 0) w.u16(wire.jewellery);
+                if (hybrid) {
+                    w.u8(wire.mountHead);
+                    w.u8(wire.mountTail);
+                    w.u8(wire.mountWings);
+                    w.u8(wire.mountShiny ? 1 : 0);
+                }
+                w.u8(wire.boatWood);
+                if (tilted) {
+                    w.u8(wire.pitch);
+                    w.u8(wire.roll);
+                }
+                if (scaled) {
+                    w.vec3(wire.scale);
+                }
+            }
+            void readRest(Reader& r, PlayerWire& wire) {
+                const uint8_t extras = r.u8();
+                wire.armour = (extras & EntityState::HasArmour) != 0 ? r.u32() : 0;
+                wire.shield = (extras & EntityState::HasShield) != 0 ? r.u8() : 0;
+                wire.mount = (extras & EntityState::HasMount) != 0 ? r.u8() : 0;
+                wire.held = (extras & EntityState::HasHeld) != 0 ? static_cast<uint16_t>(r.var()) : 0;
+                wire.jewellery = (extras & EntityState::HasJewellery) != 0 ? r.u16() : 0;
+                const bool hybrid = (extras & EntityState::HasMountHead) != 0;
+                wire.mountHead = hybrid ? r.u8() : 255;
+                wire.mountTail = hybrid ? r.u8() : 255;
+                wire.mountWings = hybrid ? r.u8() : 255;
+                wire.mountShiny = hybrid && r.u8() != 0;
+                wire.boatWood = r.u8();
+                const bool tilted = (extras & EntityState::HasTilt) != 0;
+                wire.pitch = tilted ? r.u8() : 0;
+                wire.roll = tilted ? r.u8() : 0;
+                wire.scale = (extras & EntityState::HasScale) != 0 ? r.vec3() : glm::vec3(1.0f);
+            }
+            // What an animal's change cannot carry: anything else goes whole.
+            bool sameLasting(const AnimalWire& a, const AnimalWire& b) {
+                constexpr uint8_t Marks = ChickenState::Tagged | ChickenState::Shaped | ChickenState::Shiny;
+                return a.species == b.species && (a.state & Marks) == (b.state & Marks) && a.growth == b.growth && a.head == b.head && a.tail == b.tail
+                       && a.wings == b.wings && a.person == b.person;
+            }
+            // What an entry is told from: EntryWhole and null, or the mode and the ticks back.
+            uint8_t entryMode(uint32_t tick, uint32_t baseBack, const void*& base, uint32_t baseTick, uint32_t& back) {
+                if (base == nullptr || baseTick == 0 || baseTick >= tick || tick - baseTick > 255) {
+                    base = nullptr;
+                    return EntryWhole;
+                }
+                back = tick - baseTick;
+                return baseBack != 0 && back == baseBack ? EntryFromBase : EntryFromBack;
+            }
+        }
         std::vector<uint8_t> encode(const SnapshotMessage& message) {
             Writer w = begin(MessageType::Snapshot);
             w.u32(message.tick);
-            const size_t count = std::min<size_t>(message.entities.size(), MaxSnapshotEntities);
+            const uint32_t baseBack = message.baseTick != 0 && message.baseTick < message.tick && message.tick - message.baseTick <= 255 ? message.tick - message.baseTick : 0;
+            w.u8(static_cast<uint8_t>(baseBack));
+            // The receiver's own player, exact.
+            const EntityState own = message.entities.empty() ? EntityState() : message.entities[0];
+            {
+                w.var(own.id);
+                const bool falling = own.verticalSpeed != 0.0f;
+                const bool pushed = own.pushX != 0.0f || own.pushZ != 0.0f;
+                w.u8(static_cast<uint8_t>((falling ? 1 : 0) | (pushed ? 2 : 0)));
+                w.u32(own.inputAck);
+                w.dvec3(own.transform.position);
+                if (falling) {
+                    w.f32(own.verticalSpeed);
+                }
+                if (pushed) {
+                    w.f32(own.pushX);
+                    w.f32(own.pushZ);
+                }
+                writeBody(w, own, true);
+            }
+            const int32_t ownUnits[3] = {unitsOf(own.transform.position.x), unitsOf(own.transform.position.y), unitsOf(own.transform.position.z)};
+            // The others by id, each id as the step up from the one before (a crowd is a few hundred ids wide: a byte or two
+            // each, not three).
+            const size_t count = std::min<size_t>(message.players.size(), MaxSnapshotEntities - 1);
             w.u8(static_cast<uint8_t>(count));
-            const glm::dvec3 base = count > 0 ? message.entities[0].transform.position : glm::dvec3(0.0);
-            // The receiver's own player first, then the others by id, each id as the step up from the one before (a crowd
-            // is a few hundred ids wide: a byte or two each, not three).
             std::vector<size_t> order(count);
             for (size_t i = 0; i < count; i++) {
                 order[i] = i;
             }
-            if (count > 2) {
-                std::sort(order.begin() + 1, order.end(), [&](size_t a, size_t b) { return message.entities[a].id < message.entities[b].id; });
-            }
+            std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return message.players[a].id < message.players[b].id; });
             uint32_t previous = 0;
-            for (size_t n = 0; n < count; n++) {
-                const size_t i = order[n];
-                const EntityState& state = message.entities[i];
-                w.var(i == 0 ? state.id : state.id - previous);
-                if (i != 0) {
-                    previous = state.id;
-                }
-                if (i == 0) {
-                    const bool falling = state.verticalSpeed != 0.0f;
-                    const bool pushed = state.pushX != 0.0f || state.pushZ != 0.0f;
-                    w.u8(static_cast<uint8_t>((falling ? 1 : 0) | (pushed ? 2 : 0)));
-                    w.u32(state.inputAck);
-                    w.dvec3(state.transform.position);
-                    if (falling) {
-                        w.f32(state.verticalSpeed);
-                    }
-                    if (pushed) {
-                        w.f32(state.pushX);
-                        w.f32(state.pushZ);
-                    }
-                } else {
-                    writeOffset(w, glm::vec3(state.transform.position - base));
-                }
-                writeBody(w, state, i == 0);
+            for (size_t i : order) {
+                const PlayerWire& now = message.players[i];
+                const void* basePointer = i < message.playerBases.size() ? message.playerBases[i] : nullptr;
+                uint32_t back = 0;
+                const uint8_t mode = entryMode(message.tick, baseBack, basePointer, i < message.playerBaseTicks.size() ? message.playerBaseTicks[i] : 0, back);
+                const PlayerWire* base = static_cast<const PlayerWire*>(basePointer);
+                const int32_t at[3] = {now.x, now.y, now.z};
+                const int32_t from[3] = {base != nullptr ? base->x : 0, base != nullptr ? base->y : 0, base != nullptr ? base->z : 0};
+                const bool moved = base == nullptr || at[0] != from[0] || at[1] != from[1] || at[2] != from[2];
+                const uint8_t form = moved ? positionForm(at, base != nullptr ? from : nullptr, ownUnits) : SmallFlat;
+                uint8_t head = static_cast<uint8_t>(mode | (form << 6));
+                if (moved) head |= EntryPosition;
+                if (base == nullptr || now.yaw != base->yaw) head |= EntryYaw;
+                if (base == nullptr || now.flags != base->flags) head |= EntryFlags;
+                if (base == nullptr || !sameRest(now, *base)) head |= EntryRest;
+                w.var(now.id - previous);
+                previous = now.id;
+                w.u8(head);
+                if (mode == EntryFromBack) w.u8(static_cast<uint8_t>(back));
+                if ((head & EntryPosition) != 0) writePosition(w, form, at, from, ownUnits);
+                if ((head & EntryYaw) != 0) w.u8(now.yaw);
+                if ((head & EntryFlags) != 0) w.u8(now.flags);
+                if ((head & EntryRest) != 0) writeRest(w, now);
             }
             const size_t gone = std::min<size_t>(message.gone.size(), 255);
             w.u8(static_cast<uint8_t>(gone));
@@ -558,35 +812,54 @@ namespace Tomulo {
                 w.var(id - previous);
                 previous = id;
             }
-            const size_t chickens = std::min<size_t>(message.chickens.size(), MaxChickensPerMessage);
-            w.u8(static_cast<uint8_t>(chickens));
-            std::vector<size_t> animalOrder(chickens);
-            for (size_t i = 0; i < chickens; i++) {
+            const size_t animals = std::min<size_t>(message.animals.size(), MaxChickensPerMessage);
+            w.u8(static_cast<uint8_t>(animals));
+            std::vector<size_t> animalOrder(animals);
+            for (size_t i = 0; i < animals; i++) {
                 animalOrder[i] = i;
             }
-            std::sort(animalOrder.begin(), animalOrder.end(), [&](size_t a, size_t b) { return message.chickens[a].id < message.chickens[b].id; });
+            std::sort(animalOrder.begin(), animalOrder.end(), [&](size_t a, size_t b) { return message.animals[a].id < message.animals[b].id; });
             previous = 0;
-            for (size_t n = 0; n < chickens; n++) {
-                const ChickenEntry& chicken = message.chickens[animalOrder[n]];
-                w.var(chicken.id - ChickenIdBase - previous);
-                previous = chicken.id - ChickenIdBase;
-                w.u8(chicken.species);
-                writeOffset(w, glm::vec3(chicken.position - base));
-                w.u8(packAngle(chicken.yaw));
-                const bool shaped = chicken.growth != 255 || chicken.head != 255 || chicken.tail != 255 || chicken.wings != 255;
-                w.u8(static_cast<uint8_t>(chicken.state | (chicken.pet ? ChickenState::Tagged : 0) | (shaped ? ChickenState::Shaped : 0)
-                                          | (chicken.shiny ? ChickenState::Shiny : 0)));
-                w.u8(chicken.health);
-                if (shaped) {
-                    w.u8(chicken.growth);
-                    w.u8(chicken.head);
-                    w.u8(chicken.tail);
-                    w.u8(chicken.wings);
+            for (size_t i : animalOrder) {
+                const AnimalWire& now = message.animals[i];
+                const void* basePointer = i < message.animalBases.size() ? message.animalBases[i] : nullptr;
+                if (basePointer != nullptr && !sameLasting(now, *static_cast<const AnimalWire*>(basePointer))) {
+                    basePointer = nullptr;
                 }
-                if (Tomulo::Npc::person(chicken.species)) {
-                    w.u16(static_cast<uint16_t>(static_cast<int16_t>(std::clamp(chicken.person.cellX, -32768, 32767))));
-                    w.u16(static_cast<uint16_t>(static_cast<int16_t>(std::clamp(chicken.person.cellZ, -32768, 32767))));
-                    w.u8(chicken.person.who);
+                uint32_t back = 0;
+                const uint8_t mode = entryMode(message.tick, baseBack, basePointer, i < message.animalBaseTicks.size() ? message.animalBaseTicks[i] : 0, back);
+                const AnimalWire* base = static_cast<const AnimalWire*>(basePointer);
+                const int32_t at[3] = {now.x, now.y, now.z};
+                const int32_t from[3] = {base != nullptr ? base->x : 0, base != nullptr ? base->y : 0, base != nullptr ? base->z : 0};
+                const bool moved = base == nullptr || at[0] != from[0] || at[1] != from[1] || at[2] != from[2];
+                const uint8_t form = moved ? positionForm(at, base != nullptr ? from : nullptr, ownUnits) : SmallFlat;
+                uint8_t head = static_cast<uint8_t>(mode | (form << 6));
+                if (moved) head |= EntryPosition;
+                if (base == nullptr || now.yaw != base->yaw) head |= EntryYaw;
+                if (base == nullptr || now.state != base->state) head |= EntryState;
+                if (base == nullptr || now.health != base->health) head |= EntryHealth;
+                const uint32_t number = now.id - ChickenIdBase;
+                w.var(number - previous);
+                previous = number;
+                w.u8(head);
+                if (mode == EntryFromBack) w.u8(static_cast<uint8_t>(back));
+                if (base == nullptr) w.u8(now.species);
+                if ((head & EntryPosition) != 0) writePosition(w, form, at, from, ownUnits);
+                if ((head & EntryYaw) != 0) w.u8(now.yaw);
+                if ((head & EntryState) != 0) w.u8(now.state);
+                if ((head & EntryHealth) != 0) w.u8(now.health);
+                if (base == nullptr) {
+                    if ((now.state & ChickenState::Shaped) != 0) {
+                        w.u8(now.growth);
+                        w.u8(now.head);
+                        w.u8(now.tail);
+                        w.u8(now.wings);
+                    }
+                    if (Tomulo::Npc::person(now.species)) {
+                        w.u16(static_cast<uint16_t>(static_cast<int16_t>(std::clamp(now.person.cellX, -32768, 32767))));
+                        w.u16(static_cast<uint16_t>(static_cast<int16_t>(std::clamp(now.person.cellZ, -32768, 32767))));
+                        w.u8(now.person.who);
+                    }
                 }
             }
             const size_t chickensGone = std::min<size_t>(message.chickensGone.size(), 255);
@@ -600,42 +873,72 @@ namespace Tomulo {
             }
             return w.data();
         }
-        bool decode(const uint8_t* data, size_t size, SnapshotMessage& message) {
+        bool decode(const uint8_t* data, size_t size, SnapshotMessage& message, const SnapshotHistory* history) {
             Reader r(data, size);
             if (!expect(r, MessageType::Snapshot)) return false;
             message.tick = r.u32();
-            const uint8_t count = r.u8();
+            const uint32_t baseBack = r.u8();
             message.entities.clear();
-            message.entities.reserve(count);
-            glm::dvec3 base(0.0);
+            message.players.clear();
+            message.animals.clear();
+            message.chickens.clear();
+            message.missingBases = 0;
+            EntityState own;
+            own.id = r.var();
+            const uint8_t moving = r.u8();
+            own.inputAck = r.u32();
+            own.transform.position = r.dvec3();
+            if ((moving & 1) != 0) {
+                own.verticalSpeed = r.f32();
+            }
+            if ((moving & 2) != 0) {
+                own.pushX = r.f32();
+                own.pushZ = r.f32();
+            }
+            readBody(r, own, true);
+            if (!r.ok()) return false;
+            message.entities.push_back(own);
+            const int32_t ownUnits[3] = {unitsOf(own.transform.position.x), unitsOf(own.transform.position.y), unitsOf(own.transform.position.z)};
+            // What an entry is told from: the ticks back (0: whole), or false for a head that makes no sense.
+            auto backOf = [&](uint8_t head, uint32_t& back) {
+                const uint8_t mode = head & 3;
+                back = mode == EntryFromBase ? baseBack : mode == EntryFromBack ? r.u8() : 0;
+                return mode != 3 && (mode == EntryWhole || back != 0) && back <= message.tick;
+            };
+            const uint8_t count = r.u8();
             uint32_t previous = 0;
             for (uint8_t i = 0; i < count && r.ok(); i++) {
-                EntityState state;
-                if (i == 0) {
-                    state.id = r.var();
-                } else {
-                    const uint32_t step = r.var();
-                    if (step == 0 && i > 1) return false;
-                    state.id = previous + step;
-                    previous = state.id;
+                const uint32_t step = r.var();
+                if (step == 0 && i > 0) return false;
+                const uint32_t id = previous + step;
+                previous = id;
+                const uint8_t head = r.u8();
+                uint32_t back = 0;
+                if (!backOf(head, back)) return false;
+                const uint8_t form = static_cast<uint8_t>(head >> 6);
+                const PlayerWire* base = back != 0 && history != nullptr ? history->player(message.tick - back, id) : nullptr;
+                if (back == 0 && ((head & (EntryPosition | EntryYaw | EntryFlags | EntryRest)) != (EntryPosition | EntryYaw | EntryFlags | EntryRest) || form < NearOwn)) {
+                    return false;
                 }
-                if (i == 0) {
-                    const uint8_t moving = r.u8();
-                    state.inputAck = r.u32();
-                    state.transform.position = r.dvec3();
-                    if ((moving & 1) != 0) {
-                        state.verticalSpeed = r.f32();
-                    }
-                    if ((moving & 2) != 0) {
-                        state.pushX = r.f32();
-                        state.pushZ = r.f32();
-                    }
-                    base = state.transform.position;
-                } else {
-                    state.transform.position = base + glm::dvec3(readOffset(r));
+                PlayerWire wire = base != nullptr ? *base : PlayerWire();
+                wire.id = id;
+                if ((head & EntryPosition) != 0) {
+                    const int32_t from[3] = {wire.x, wire.y, wire.z};
+                    int32_t at[3];
+                    readPosition(r, form, at, base != nullptr ? from : nullptr, ownUnits);
+                    wire.x = at[0];
+                    wire.y = at[1];
+                    wire.z = at[2];
                 }
-                readBody(r, state, i == 0);
-                message.entities.push_back(state);
+                if ((head & EntryYaw) != 0) wire.yaw = r.u8();
+                if ((head & EntryFlags) != 0) wire.flags = r.u8();
+                if ((head & EntryRest) != 0) readRest(r, wire);
+                if (back != 0 && base == nullptr) {
+                    message.missingBases++;
+                    continue;
+                }
+                message.players.push_back(wire);
+                message.entities.push_back(entityOf(wire));
             }
             const uint8_t gone = r.u8();
             message.gone.clear();
@@ -644,38 +947,58 @@ namespace Tomulo {
                 previous += r.var();
                 message.gone.push_back(previous);
             }
-            const uint8_t chickens = r.u8();
-            if (!r.ok() || chickens > MaxChickensPerMessage) return false;
-            message.chickens.clear();
-            message.chickens.reserve(chickens);
+            const uint8_t animals = r.u8();
+            if (!r.ok() || animals > MaxChickensPerMessage) return false;
             previous = 0;
-            for (uint8_t i = 0; i < chickens && r.ok(); i++) {
-                ChickenEntry chicken;
+            for (uint8_t i = 0; i < animals && r.ok(); i++) {
                 const uint32_t number = previous + r.var();
                 previous = number;
-                chicken.id = ChickenIdBase + number;
-                chicken.species = r.u8();
-                chicken.position = base + glm::dvec3(readOffset(r));
-                chicken.yaw = unpackAngle(r.u8());
-                chicken.state = r.u8();
-                chicken.health = r.u8();
-                chicken.pet = (chicken.state & ChickenState::Tagged) != 0;
-                const bool shaped = (chicken.state & ChickenState::Shaped) != 0;
-                chicken.shiny = (chicken.state & ChickenState::Shiny) != 0;
-                chicken.state = static_cast<uint8_t>(chicken.state & ~(ChickenState::Tagged | ChickenState::Shaped | ChickenState::Shiny));
-                if (shaped) {
-                    chicken.growth = r.u8();
-                    chicken.head = r.u8();
-                    chicken.tail = r.u8();
-                    chicken.wings = r.u8();
+                if (number >= ChickenIdBase) return false;
+                const uint32_t id = ChickenIdBase + number;
+                const uint8_t head = r.u8();
+                uint32_t back = 0;
+                if (!backOf(head, back)) return false;
+                const uint8_t form = static_cast<uint8_t>(head >> 6);
+                const AnimalWire* base = back != 0 && history != nullptr ? history->animal(message.tick - back, id) : nullptr;
+                if (back == 0 && ((head & (EntryPosition | EntryYaw | EntryState | EntryHealth)) != (EntryPosition | EntryYaw | EntryState | EntryHealth) || form < NearOwn)) {
+                    return false;
                 }
-                if (Tomulo::Npc::person(chicken.species)) {
-                    chicken.person.cellX = static_cast<int16_t>(r.u16());
-                    chicken.person.cellZ = static_cast<int16_t>(r.u16());
-                    chicken.person.who = r.u8();
+                AnimalWire wire = base != nullptr ? *base : AnimalWire();
+                wire.id = id;
+                if (back == 0) wire.species = r.u8();
+                if ((head & EntryPosition) != 0) {
+                    const int32_t from[3] = {wire.x, wire.y, wire.z};
+                    int32_t at[3];
+                    readPosition(r, form, at, base != nullptr ? from : nullptr, ownUnits);
+                    wire.x = at[0];
+                    wire.y = at[1];
+                    wire.z = at[2];
                 }
+                if ((head & EntryYaw) != 0) wire.yaw = r.u8();
+                if ((head & EntryState) != 0) wire.state = r.u8();
+                if ((head & EntryHealth) != 0) wire.health = r.u8();
+                if (back == 0) {
+                    const bool shaped = (wire.state & ChickenState::Shaped) != 0;
+                    wire.growth = shaped ? r.u8() : 255;
+                    wire.head = shaped ? r.u8() : 255;
+                    wire.tail = shaped ? r.u8() : 255;
+                    wire.wings = shaped ? r.u8() : 255;
+                    if (Tomulo::Npc::person(wire.species)) {
+                        wire.person.cellX = static_cast<int16_t>(r.u16());
+                        wire.person.cellZ = static_cast<int16_t>(r.u16());
+                        wire.person.who = r.u8();
+                    } else {
+                        wire.person = Tomulo::Npc::Person();
+                    }
+                }
+                if (back != 0 && base == nullptr) {
+                    message.missingBases++;
+                    continue;
+                }
+                const ChickenEntry chicken = entryOf(wire);
                 const bool boss = chicken.species == Species::Krikkenkakkelkookel;
-                if (number >= ChickenIdBase || chicken.species >= Species::Count || (chicken.head != 255 && chicken.head >= Species::Count) || (chicken.tail != 255 && chicken.tail >= Species::Count) || (chicken.wings != 255 && chicken.wings >= Species::Count) || chicken.state > (boss ? BossState::Last : (chicken.species == Species::Crow || chicken.species == Species::Eagle) ? ChickenState::Flying : ChickenState::Dead)) return false;
+                if (chicken.species >= Species::Count || (chicken.head != 255 && chicken.head >= Species::Count) || (chicken.tail != 255 && chicken.tail >= Species::Count) || (chicken.wings != 255 && chicken.wings >= Species::Count) || chicken.state > (boss ? BossState::Last : (chicken.species == Species::Crow || chicken.species == Species::Eagle) ? ChickenState::Flying : ChickenState::Dead)) return false;
+                message.animals.push_back(wire);
                 message.chickens.push_back(chicken);
             }
             const uint8_t chickensGone = r.u8();
