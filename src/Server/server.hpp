@@ -323,6 +323,8 @@ namespace Tomulo {
                 float chooseCutoff = std::numeric_limits<float>::infinity();
                 // The same of the animals.
                 float animalCutoff = std::numeric_limits<float>::infinity();
+                // And of the tiers' last edge (Net::SnapshotMidPlayers): only those within it are ranked for the next.
+                float tierCutoff = std::numeric_limits<float>::infinity();
                 // And the animals in it (sorted ids).
                 std::vector<uint32_t> animalsInSnapshot;
                 // What the others are told of this player (as of the last snapshot) and for how many snapshots it has stood

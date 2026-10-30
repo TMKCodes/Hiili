@@ -9540,9 +9540,12 @@ namespace {
             thread_local std::vector<uint8_t> reusedHad;
             std::vector<uint8_t>& had = reusedHad;
             had.assign(bodies.size(), 0);
+            // (One of them with no body now is gone at once; the others by their marks, below.)
             for (uint32_t id : player.inSnapshot) {
                 if (id < snapshotBodySlots.size() && snapshotBodySlots[id].first == slotStamp) {
                     had[snapshotBodySlots[id].second] = 1;
+                } else {
+                    snapshot.gone.push_back(id);
                 }
             }
             const glm::dvec3 here = self.position;
@@ -9614,24 +9617,50 @@ namespace {
             // most of the choice in a crowd.)
             constexpr float NearRange2 = Net::SnapshotNearRange * Net::SnapshotNearRange;
             constexpr float MidRange2 = Net::SnapshotMidRange * Net::SnapshotMidRange;
-            auto rankOf = [](const Near& other) {
+            auto rankOf = [](float distance2, uint32_t index) {
                 uint32_t bits = 0;
-                std::memcpy(&bits, &other.distance2, sizeof(bits));
-                return (static_cast<uint64_t>(bits) << 32) | other.index;
+                std::memcpy(&bits, &distance2, sizeof(bits));
+                return (static_cast<uint64_t>(bits) << 32) | index;
             };
+            // The view marked (had: bit 1) with each one's distance beside it, in the same pass. Only those within about
+            // where the edge was the snapshot before are ranked: with more than SnapshotMidPlayers of them the edges are
+            // among them all the same. (All within SnapshotMidRange again if that left too few to be sure.)
+            thread_local std::vector<float> reusedDistances;
+            std::vector<float>& distanceOf = reusedDistances;
+            distanceOf.resize(bodies.size());
             thread_local std::vector<uint64_t> reusedRanked;
             std::vector<uint64_t>& ranked = reusedRanked;
             ranked.clear();
+            size_t withinMid = 0;
+            const float tierCutoff = player.tierCutoff;
             for (const Near& other : nearby) {
+                had[other.index] = static_cast<uint8_t>(had[other.index] | 2);
+                distanceOf[other.index] = other.distance2;
                 if (other.distance2 < MidRange2) {
-                    ranked.push_back(rankOf(other));
+                    withinMid++;
+                    if (other.distance2 <= tierCutoff) {
+                        ranked.push_back(rankOf(other.distance2, other.index));
+                    }
+                }
+            }
+            if (ranked.size() <= Net::SnapshotMidPlayers && withinMid > ranked.size()) {
+                ranked.clear();
+                for (const Near& other : nearby) {
+                    if (other.distance2 < MidRange2) {
+                        ranked.push_back(rankOf(other.distance2, other.index));
+                    }
                 }
             }
             uint64_t nearEdge = ~0ull;
             uint64_t midEdge = ~0ull;
+            player.tierCutoff = std::numeric_limits<float>::infinity();
             if (ranked.size() > Net::SnapshotMidPlayers) {
                 std::nth_element(ranked.begin(), ranked.begin() + static_cast<std::ptrdiff_t>(Net::SnapshotMidPlayers), ranked.end());
                 midEdge = ranked[Net::SnapshotMidPlayers];
+                const uint32_t bits = static_cast<uint32_t>(midEdge >> 32);
+                float edge = 0.0f;
+                std::memcpy(&edge, &bits, sizeof(edge));
+                player.tierCutoff = edge * 1.3f;
             }
             const size_t firstRanked = std::min(ranked.size(), Net::SnapshotMidPlayers);
             if (firstRanked > Net::SnapshotNearPlayers) {
@@ -9687,27 +9716,17 @@ namespace {
                                     && self.state.transform.position == player.claimTakenPosition;
             const Player::SentSnapshot& base = player.sentSnapshots[snapshot.baseTick % Net::SnapshotBaseTicks];
             snapshot.ownAsBase = snapshot.baseTick != 0 && base.tick == snapshot.baseTick && base.own == self.state.transform.position;
-            // Each one's tier marked beside the last view's mark (had: bit 0 in the last view, bits 1-2 how often it goes now:
-            // 1 every snapshot, 2 every second, 3 every fourth; 0 not in this view).
-            static_assert(Net::SnapshotIdleEvery == 4, "the tiers' marks: every 1, 2 or 4 snapshots");
-            for (const Near& other : nearby) {
-                const float distance2 = other.distance2;
-                const uint32_t index = other.index;
-                const uint64_t rank = rankOf(other);
-                uint8_t tier = distance2 >= MidRange2 || rank >= midEdge ? 3 : distance2 >= NearRange2 || rank >= nearEdge ? 2 : 1;
-                if (bodyStill[index] >= Net::SnapshotIdleTicks) {
-                    tier = 3;
-                }
-                had[index] = static_cast<uint8_t>(had[index] | (tier << 1));
-            }
             // Then gone through in the bodies' order, which is by id: the entries go in the order the encoding wants, and the
             // reads go along the arrays. (With a view a small share of the bodies, its own indices sorted, not all the marks.)
+            // Each goes in every snapshot, every second or every fourth by its tier.
+            static_assert(Net::SnapshotIdleEvery == 4, "the tiers: every 1, 2 or 4 snapshots");
             seen.clear();
-            auto showOther = [&](uint32_t index) {
-                const uint8_t mark = had[index];
-                const uint32_t every = 1u << ((mark >> 1) - 1);
+            auto showOther = [&](uint32_t index, float distance2) {
+                const uint64_t rank = rankOf(distance2, index);
+                const uint32_t every = bodyStill[index] >= Net::SnapshotIdleTicks || distance2 >= MidRange2 || rank >= midEdge ? 4
+                                       : distance2 >= NearRange2 || rank >= nearEdge ? 2 : 1;
                 const uint32_t otherId = bodyId[index];
-                const bool was = (mark & 1) != 0;
+                const bool was = (had[index] & 1) != 0;
                 if (((snapshotsSent + otherId) & (every - 1)) == 0 || !was) {
                     addPlayer(bodies[index].wire);
                 }
@@ -9717,23 +9736,25 @@ namespace {
                     strangers[k].push_back(index);
                 }
             };
+            // (And those of its last view not in this one, by the marks.)
             if (nearby.size() * 8 >= bodies.size()) {
                 for (uint32_t index = 0; index < bodies.size(); index++) {
-                    if (had[index] >= 2) {
-                        showOther(index);
+                    const uint8_t mark = had[index];
+                    if (mark >= 2) {
+                        showOther(index, distanceOf[index]);
+                    } else if (mark == 1) {
+                        snapshot.gone.push_back(bodyId[index]);
                     }
                 }
             } else {
                 std::sort(nearby.begin(), nearby.end(), [](const Near& a, const Near& b) { return a.index < b.index; });
                 for (const Near& other : nearby) {
-                    showOther(other.index);
+                    showOther(other.index, other.distance2);
                 }
-            }
-            // Those of its last view not in this one (by the marks).
-            snapshot.gone.clear();
-            for (uint32_t id : player.inSnapshot) {
-                if (id >= snapshotBodySlots.size() || snapshotBodySlots[id].first != slotStamp || had[snapshotBodySlots[id].second] < 2) {
-                    snapshot.gone.push_back(id);
+                for (uint32_t id : player.inSnapshot) {
+                    if (id < snapshotBodySlots.size() && snapshotBodySlots[id].first == slotStamp && had[snapshotBodySlots[id].second] < 2) {
+                        snapshot.gone.push_back(id);
+                    }
                 }
             }
             player.inSnapshot.swap(seen);
