@@ -691,6 +691,13 @@ namespace {
                             std::cout << " " << snapshotPartNames[part] << " " << snapshotSplit[static_cast<size_t>(part)] * 1000.0 / statsSeconds;
                         }
                         snapshotSplit.fill(0.0);
+                        static const char* const buildPartNames[BuildPartCount] = {"acks", "players", "animals", "encode"};
+                        std::cout << " (build, all " << movers->threads() + 1 << " threads' ms/s:";
+                        for (int part = 0; part < BuildPartCount; part++) {
+                            std::cout << " " << buildPartNames[part] << " " << buildSplit[static_cast<size_t>(part)] * 1000.0 / statsSeconds;
+                        }
+                        std::cout << ")";
+                        buildSplit.fill(0.0);
                     }
                     // (Density: the share of the full numbers of animals wanted now, kept down by their time budget.)
                     std::cout << "; animals " << flock.all().size() << ", density " << flock.density * 100.0f << "%";
@@ -9287,9 +9294,17 @@ namespace {
         std::vector<std::vector<uint32_t>> strangers(receivers.size());
         std::vector<std::vector<uint32_t>> petNames(receivers.size());
         const uint32_t tick = static_cast<uint32_t>(simulation.getTick());
+        // (Each client's build split, added up after.)
+        std::vector<std::array<double, BuildPartCount>> buildTimes(receivers.size());
         auto build = [&](size_t k) {
             const Shown& self = bodies[receivers[k]];
             Player& player = *self.player;
+            auto buildLap = SnapClock::now();
+            auto lapBuild = [&](BuildPart part) {
+                const auto now = SnapClock::now();
+                buildTimes[k][part] += std::chrono::duration<double>(now - buildLap).count();
+                buildLap = now;
+            };
             Net::SnapshotMessage snapshot;
             snapshot.tick = tick;
             std::vector<std::pair<float, uint32_t>> nearby;
@@ -9369,6 +9384,7 @@ namespace {
                     it = it->second.tick + Net::SnapshotBaseTicks <= tick ? player.hasAnimals.erase(it) : std::next(it);
                 }
             }
+            lapBuild(BuildAcks);
             snapshot.baseTick = player.newestAck + Net::SnapshotBaseTicks > tick ? player.newestAck : 0;
             auto addPlayer = [&](const Net::PlayerWire& wire) {
                 snapshot.players.push_back(wire);
@@ -9414,6 +9430,7 @@ namespace {
             std::set_difference(player.inSnapshot.begin(), player.inSnapshot.end(), seen.begin(), seen.end(), std::back_inserter(snapshot.gone));
             player.inSnapshot.swap(seen);
 
+            lapBuild(BuildPlayers);
             // The chickens nearby it, the far ones not every time (Net::AnimalNearRange), as the players.
             // The nearest ones when there are more than a message takes (a full dungeon has a hundred beasts): before, the
             // first found were sent, in no order, so beasts right by the player could be left out and vanish now and then.
@@ -9461,6 +9478,7 @@ namespace {
             snapshot.chickensGone.clear();
             std::set_difference(player.animalsInSnapshot.begin(), player.animalsInSnapshot.end(), seen.begin(), seen.end(), std::back_inserter(snapshot.chickensGone));
             player.animalsInSnapshot.swap(seen);
+            lapBuild(BuildAnimals);
             contents[k] = {static_cast<uint32_t>(snapshot.players.size()), static_cast<uint32_t>(snapshot.animals.size())};
             // Nothing to tell (its own player as the client has it, nobody and nothing near it changed): only every
             // SnapshotIdleEvery-th goes, which keeps the client's clock and what it has of the idle ones fresh. An idle
@@ -9469,6 +9487,7 @@ namespace {
                                && sameLook(base.ownState, self.state) && self.state.verticalSpeed == 0.0f && self.state.pushX == 0.0f && self.state.pushZ == 0.0f;
             if (quiet && (tick + player.id) % Net::SnapshotIdleEvery != 0) {
                 packets[k].clear();
+                lapBuild(BuildEncode);
                 return;
             }
             packets[k] = Net::encode(snapshot);
@@ -9479,6 +9498,7 @@ namespace {
             sent.ownState = self.state;
             sent.players.assign(snapshot.players.begin(), snapshot.players.end());
             sent.animals.assign(snapshot.animals.begin(), snapshot.animals.end());
+            lapBuild(BuildEncode);
         };
         if (receivers.size() >= 32 && movers->threads() > 0) {
             movers->run(receivers.size(), build);
@@ -9488,6 +9508,11 @@ namespace {
             }
         }
         lapSnapshot(SnapBuild, snapLap);
+        for (const auto& times : buildTimes) {
+            for (int part = 0; part < BuildPartCount; part++) {
+                buildSplit[static_cast<size_t>(part)] += times[static_cast<size_t>(part)];
+            }
+        }
         for (size_t k = 0; k < receivers.size(); k++) {
             for (uint32_t index : strangers[k]) {
                 introduce(*bodies[receivers[k]].player, *bodies[index].player);

@@ -600,6 +600,10 @@ namespace Tomulo {
             // outbox).
             enum SnapshotPart { SnapPlayers, SnapAnimals, SnapBuild, SnapAfter, SnapshotPartCount };
             std::array<double, SnapshotPartCount> snapshotSplit{};
+            // The build's own parts (seconds of all the movers' time together): taking in the acks, the players near the
+            // client, the animals, and encoding (with what is kept of it for the acks).
+            enum BuildPart { BuildAcks, BuildPlayers, BuildAnimals, BuildEncode, BuildPartCount };
+            std::array<double, BuildPartCount> buildSplit{};
             // The water of the flow steps not yet sent (every FlowSendEvery-th step goes, all together).
             Terrain::Edit pendingFlow;
             uint32_t pendingFlowSteps = 0;
