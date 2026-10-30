@@ -1,6 +1,9 @@
 #include "workers.hpp"
 
 #include <algorithm>
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+#include <immintrin.h>
+#endif
 
 namespace Tomulo {
     namespace {
@@ -9,6 +12,16 @@ namespace Tomulo {
         // A thread is woken for every this many items (and the caller works too): waking all of a big machine's threads
         // for a few hundred items cost more than it saved.
         constexpr size_t ItemsPerThread = 16;
+        // How long a thread looks for the next run() before it sleeps (pauses of some tens of cycles each: some tens of
+        // microseconds, about what lies between the runs of one tick).
+        constexpr int SpinRounds = 2048;
+        void pause() {
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__) || defined(_M_IX86)
+            _mm_pause();
+#else
+            std::this_thread::yield();
+#endif
+        }
     }
 
     Workers::Workers(int threads) {
@@ -17,9 +30,9 @@ namespace Tomulo {
         }
     }
     Workers::~Workers() {
+        stopping.store(true);
         {
             std::lock_guard<std::mutex> lock(mutex);
-            stopping = true;
         }
         wake.notify_all();
         for (std::thread& thread : pool) {
@@ -52,49 +65,74 @@ namespace Tomulo {
             }
             return;
         }
-        {
-            std::lock_guard<std::mutex> lock(mutex);
-            job = &work;
-            count = items;
-            next.store(0, std::memory_order_relaxed);
-            busy = 0;
-            wanted = helpers;
-            generation++;
-        }
-        if (helpers == static_cast<int>(pool.size())) {
-            wake.notify_all();
-        } else {
-            for (int i = 0; i < helpers; i++) {
-                wake.notify_one();
+        // (No thread is in take() now: the run() before waited for them all. The job first, then the places to join it.)
+        job = &work;
+        count = items;
+        next.store(0, std::memory_order_relaxed);
+        wanted.store(helpers);
+        generation.fetch_add(1);
+        // Those asleep woken (a thread counts itself asleep before it looks at generation: one not counted yet sees
+        // this run when it looks).
+        const int asleep = sleepers.load();
+        if (asleep > 0) {
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+            }
+            if (helpers >= asleep) {
+                wake.notify_all();
+            } else {
+                for (int i = 0; i < helpers; i++) {
+                    wake.notify_one();
+                }
             }
         }
         take();
-        // Every item is taken. No more threads join; those that did are waited for. (A thread counts itself in when it
-        // takes the job, not when it is woken: a wake-up that goes astray, or one taken by a thread already on its way to
-        // wait, costs a helper, never the tick. The old count of the helpers woken waited forever for one that missed it.)
-        std::unique_lock<std::mutex> lock(mutex);
-        wanted = 0;
-        finished.wait(lock, [this] { return busy == 0; });
+        // Every item is taken. No more threads join; those that did are waited for (each on its last few items). (A thread
+        // counts itself in when it takes a place, not when it is woken: a wake-up that goes astray costs a helper, never
+        // the tick.)
+        wanted.store(0);
+        for (int spin = 0; busy.load() != 0; spin++) {
+            if (spin < SpinRounds) {
+                pause();
+            } else {
+                std::this_thread::yield();
+            }
+        }
         job = nullptr;
     }
     void Workers::work() {
-        uint64_t seen = 0;
+        uint64_t seen = generation.load();
+        auto ready = [&] { return generation.load() != seen && wanted.load() > 0; };
         while (true) {
-            {
-                std::unique_lock<std::mutex> lock(mutex);
-                wake.wait(lock, [&] { return stopping || (generation != seen && wanted > 0); });
-                if (stopping) {
+            bool found = false;
+            for (int spin = 0; spin < SpinRounds && !found; spin++) {
+                if (stopping.load(std::memory_order_relaxed)) {
                     return;
                 }
-                seen = generation;
-                wanted--;
-                busy++;
+                found = ready();
+                if (!found) {
+                    pause();
+                }
             }
-            take();
-            std::lock_guard<std::mutex> lock(mutex);
-            if (--busy == 0) {
-                finished.notify_one();
+            if (!found) {
+                std::unique_lock<std::mutex> lock(mutex);
+                sleepers.fetch_add(1);
+                wake.wait(lock, [&] { return stopping.load() || ready(); });
+                sleepers.fetch_sub(1);
+                if (stopping.load()) {
+                    return;
+                }
             }
+            seen = generation.load();
+            // In first, then a place if one is left (run() waits for busy to come to 0 only after it took the places away).
+            busy.fetch_add(1);
+            int places = wanted.load();
+            while (places > 0 && !wanted.compare_exchange_weak(places, places - 1)) {
+            }
+            if (places > 0) {
+                take();
+            }
+            busy.fetch_sub(1);
         }
     }
 }
