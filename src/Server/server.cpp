@@ -9309,6 +9309,28 @@ namespace {
             }
             snapshotBodySlots[bodyId[i]] = {slotStamp, static_cast<uint32_t>(i)};
         }
+        snapshotCellSpans.clear();
+        snapshotCellX.clear();
+        snapshotCellY.clear();
+        snapshotCellZ.clear();
+        snapshotCellBody.clear();
+        for (const auto& cell : playerGrid) {
+            if (cell.second.empty()) {
+                continue;
+            }
+            const auto from = static_cast<uint32_t>(snapshotCellBody.size());
+            // (From the corner: floats of where they are in a world hundreds of km wide would be a few cm off.)
+            const auto [cx, cz] = cellOf(bodyAt[cell.second.front()], Net::SnapshotLeaveRange);
+            const double cornerX = static_cast<double>(cx) * Net::SnapshotLeaveRange;
+            const double cornerZ = static_cast<double>(cz) * Net::SnapshotLeaveRange;
+            for (uint32_t index : cell.second) {
+                snapshotCellX.push_back(static_cast<float>(bodyAt[index].x - cornerX));
+                snapshotCellY.push_back(static_cast<float>(bodyAt[index].y));
+                snapshotCellZ.push_back(static_cast<float>(bodyAt[index].z - cornerZ));
+                snapshotCellBody.push_back(index);
+            }
+            snapshotCellSpans[cell.first] = {from, static_cast<uint32_t>(snapshotCellBody.size())};
+        }
         const uint32_t tick = static_cast<uint32_t>(simulation.getTick());
         // (Each client's build split, added up after.)
         std::vector<std::array<double, BuildPartCount>> buildTimes(receivers.size());
@@ -9346,36 +9368,64 @@ namespace {
             constexpr float Enter2 = Net::SnapshotRange * Net::SnapshotRange;
             constexpr float Leave2 = Net::SnapshotLeaveRange * Net::SnapshotLeaveRange;
             const auto [px, pz] = cellOf(here, Net::SnapshotLeaveRange);
-            for (int dz = -1; dz <= 1; dz++) {
-                for (int dx = -1; dx <= 1; dx++) {
-                    auto cell = playerGrid.find(cellKey(px + dx, pz + dz));
-                    if (cell == playerGrid.end()) {
-                        continue;
-                    }
-                    for (uint32_t index : cell->second) {
-                        if (index == selfIndex) {
+            // (One already in its view weighs as nearer: in a crowd of more than the snapshot takes, it keeps its place
+            // unless the others are clearly nearer; at the edge of the nearest ones they blinked in and out as the distances
+            // shifted. Those weighing more than cutoff are only counted, in inRange.)
+            size_t inRange = 0;
+            auto search = [&](float cutoff) {
+                inRange = 0;
+                nearby.clear();
+                for (int dz = -1; dz <= 1; dz++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        auto span = snapshotCellSpans.find(cellKey(px + dx, pz + dz));
+                        if (span == snapshotCellSpans.end()) {
                             continue;
                         }
-                        const glm::vec3 offset(bodyAt[index] - here);
-                        const float distance2 = glm::dot(offset, offset);
-                        if (distance2 >= Leave2 || (distance2 >= Enter2 && had[index] == 0)) {
-                            continue;
+                        const float hx = static_cast<float>(here.x - static_cast<double>(px + dx) * Net::SnapshotLeaveRange);
+                        const float hy = static_cast<float>(here.y);
+                        const float hz = static_cast<float>(here.z - static_cast<double>(pz + dz) * Net::SnapshotLeaveRange);
+                        for (uint32_t i = span->second.first; i < span->second.second; i++) {
+                            const float ox = snapshotCellX[i] - hx;
+                            const float oy = snapshotCellY[i] - hy;
+                            const float oz = snapshotCellZ[i] - hz;
+                            const float distance2 = ox * ox + oy * oy + oz * oz;
+                            if (distance2 >= Leave2) {
+                                continue;
+                            }
+                            const uint32_t index = snapshotCellBody[i];
+                            const bool was = had[index] != 0;
+                            if ((distance2 >= Enter2 && !was) || index == selfIndex) {
+                                continue;
+                            }
+                            inRange++;
+                            const float key = was ? distance2 * 0.7f : distance2;
+                            if (key <= cutoff) {
+                                nearby.push_back({key, distance2, index});
+                            }
                         }
-                        nearby.push_back({distance2, distance2, index});
                     }
                 }
+            };
+            // (In a crowd, only those within about where the snapshot before took them to: the choice was most of the
+            // build when every client sorted out its nearest 128 of a thousand. All again if that left too few.)
+            search(player.chooseCutoff);
+            if (nearby.size() < Net::MaxSnapshotPlayers && inRange > nearby.size()) {
+                search(std::numeric_limits<float>::infinity());
             }
             lapBuild(BuildSearch);
             if (nearby.size() > Net::MaxSnapshotPlayers) {
-                // (In a crowd of more than the snapshot takes, one already in it keeps its place unless the others are
-                // clearly nearer: at the edge of the nearest ones they blinked in and out as the distances shifted.)
-                for (Near& candidate : nearby) {
-                    if (had[candidate.index] != 0) {
-                        candidate.key *= 0.7f;
-                    }
-                }
                 std::nth_element(nearby.begin(), nearby.begin() + Net::MaxSnapshotPlayers, nearby.end(), [](const Near& a, const Near& b) { return a.key < b.key; });
                 nearby.resize(Net::MaxSnapshotPlayers);
+            }
+            if (inRange > Net::MaxSnapshotPlayers) {
+                // (A little past the farthest taken: from one snapshot to the next a crowd moves little.)
+                float farthest = 0.0f;
+                for (const Near& candidate : nearby) {
+                    farthest = std::max(farthest, candidate.key);
+                }
+                player.chooseCutoff = farthest * 1.3f;
+            } else {
+                player.chooseCutoff = std::numeric_limits<float>::infinity();
             }
             std::sort(nearby.begin(), nearby.end(), [](const Near& a, const Near& b) { return a.distance2 != b.distance2 ? a.distance2 < b.distance2 : a.index < b.index; });
             lapBuild(BuildChoose);
@@ -9390,14 +9440,14 @@ namespace {
                     continue;
                 }
                 for (const Net::PlayerWire& wire : sent.players) {
-                    Player::HasPlayer& has = player.hasPlayers[wire.id];
+                    auto& has = player.hasPlayers.at(wire.id);
                     if (has.tick < ack) {
                         has.wire = wire;
                         has.tick = ack;
                     }
                 }
                 for (const Net::AnimalWire& wire : sent.animals) {
-                    Player::HasAnimal& has = player.hasAnimals[wire.id];
+                    auto& has = player.hasAnimals.at(wire.id);
                     if (has.tick < ack) {
                         has.wire = wire;
                         has.tick = ack;
@@ -9408,28 +9458,25 @@ namespace {
             player.acks.clear();
             // (What is too old to tell from goes now and then.)
             if ((tick + player.id) % 64 == 0) {
-                for (auto it = player.hasPlayers.begin(); it != player.hasPlayers.end();) {
-                    it = it->second.tick + Net::SnapshotBaseTicks <= tick ? player.hasPlayers.erase(it) : std::next(it);
-                }
-                for (auto it = player.hasAnimals.begin(); it != player.hasAnimals.end();) {
-                    it = it->second.tick + Net::SnapshotBaseTicks <= tick ? player.hasAnimals.erase(it) : std::next(it);
-                }
+                auto recent = [&](const auto& entry) { return entry.tick + Net::SnapshotBaseTicks > tick; };
+                player.hasPlayers.keepOnly(recent);
+                player.hasAnimals.keepOnly(recent);
             }
             lapBuild(BuildAcks);
             snapshot.baseTick = player.newestAck + Net::SnapshotBaseTicks > tick ? player.newestAck : 0;
             auto addPlayer = [&](const Net::PlayerWire& wire) {
                 snapshot.players.push_back(wire);
-                auto has = player.hasPlayers.find(wire.id);
-                const bool usable = has != player.hasPlayers.end() && has->second.tick + Net::SnapshotBaseTicks > tick;
-                snapshot.playerBases.push_back(usable ? &has->second.wire : nullptr);
-                snapshot.playerBaseTicks.push_back(usable ? has->second.tick : 0);
+                const auto* has = player.hasPlayers.find(wire.id);
+                const bool usable = has != nullptr && has->tick + Net::SnapshotBaseTicks > tick;
+                snapshot.playerBases.push_back(usable ? &has->wire : nullptr);
+                snapshot.playerBaseTicks.push_back(usable ? has->tick : 0);
             };
             auto addAnimal = [&](const Net::AnimalWire& wire) {
                 snapshot.animals.push_back(wire);
-                auto has = player.hasAnimals.find(wire.id);
-                const bool usable = has != player.hasAnimals.end() && has->second.tick + Net::SnapshotBaseTicks > tick;
-                snapshot.animalBases.push_back(usable ? &has->second.wire : nullptr);
-                snapshot.animalBaseTicks.push_back(usable ? has->second.tick : 0);
+                const auto* has = player.hasAnimals.find(wire.id);
+                const bool usable = has != nullptr && has->tick + Net::SnapshotBaseTicks > tick;
+                snapshot.animalBases.push_back(usable ? &has->wire : nullptr);
+                snapshot.animalBaseTicks.push_back(usable ? has->tick : 0);
             };
             snapshot.entities.clear();
             snapshot.entities.push_back(self.state);

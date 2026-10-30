@@ -317,6 +317,9 @@ namespace Tomulo {
                 uint32_t lastAppliedSequence = 0;
                 // The other players in this player's last snapshot (sorted ids): they stay in it out to Net::SnapshotLeaveRange.
                 std::vector<uint32_t> inSnapshot;
+                // How far (squared, as the choice weighs it) the snapshot before took the nearest ones to, a little more: in a
+                // crowd only those within it are looked at for the next (all of them again if that left too few).
+                float chooseCutoff = std::numeric_limits<float>::infinity();
                 // And the animals in it (sorted ids).
                 std::vector<uint32_t> animalsInSnapshot;
                 // What the others are told of this player (as of the last snapshot) and for how many snapshots it has stood
@@ -334,16 +337,86 @@ namespace Tomulo {
                     Net::EntityState ownState;
                 };
                 std::array<SentSnapshot, Net::SnapshotBaseTicks> sentSnapshots;
-                struct HasPlayer {
-                    Net::PlayerWire wire;
-                    uint32_t tick = 0;
+                // (By id in one array, open addressing: an unordered_map went through a node a lookup, and every snapshot
+                // looks up each one in it.)
+                template <typename Wire>
+                struct HasTable {
+                    struct Entry {
+                        // The id + 1, 0 for an empty slot.
+                        uint32_t key = 0;
+                        uint32_t tick = 0;
+                        Wire wire;
+                    };
+                    std::vector<Entry> entries;
+                    size_t count = 0;
+                    static size_t slotOf(uint32_t id, size_t mask) {
+                        return static_cast<size_t>((static_cast<uint64_t>(id) * 0x9E3779B97F4A7C15ull) >> 32) & mask;
+                    }
+                    const Entry* find(uint32_t id) const {
+                        if (entries.empty()) {
+                            return nullptr;
+                        }
+                        const size_t mask = entries.size() - 1;
+                        for (size_t i = slotOf(id, mask);; i = (i + 1) & mask) {
+                            if (entries[i].key == id + 1) {
+                                return &entries[i];
+                            }
+                            if (entries[i].key == 0) {
+                                return nullptr;
+                            }
+                        }
+                    }
+                    Entry& at(uint32_t id) {
+                        if ((count + 1) * 2 > entries.size()) {
+                            resize(std::max<size_t>(64, entries.size() * 2));
+                        }
+                        const size_t mask = entries.size() - 1;
+                        for (size_t i = slotOf(id, mask);; i = (i + 1) & mask) {
+                            if (entries[i].key == id + 1) {
+                                return entries[i];
+                            }
+                            if (entries[i].key == 0) {
+                                entries[i].key = id + 1;
+                                count++;
+                                return entries[i];
+                            }
+                        }
+                    }
+                    // Keeps only those keep(entry) is true of.
+                    template <typename Keep>
+                    void keepOnly(Keep&& keep) {
+                        std::vector<Entry> old;
+                        old.swap(entries);
+                        count = 0;
+                        size_t kept = 0;
+                        for (const Entry& entry : old) {
+                            kept += entry.key != 0 && keep(entry) ? 1 : 0;
+                        }
+                        size_t size = 64;
+                        while (size < kept * 2 + 2) {
+                            size <<= 1;
+                        }
+                        entries.assign(size, Entry());
+                        for (const Entry& entry : old) {
+                            if (entry.key != 0 && keep(entry)) {
+                                at(entry.key - 1) = entry;
+                            }
+                        }
+                    }
+                    void resize(size_t size) {
+                        std::vector<Entry> old;
+                        old.swap(entries);
+                        entries.assign(size, Entry());
+                        count = 0;
+                        for (const Entry& entry : old) {
+                            if (entry.key != 0) {
+                                at(entry.key - 1) = entry;
+                            }
+                        }
+                    }
                 };
-                struct HasAnimal {
-                    Net::AnimalWire wire;
-                    uint32_t tick = 0;
-                };
-                std::unordered_map<uint32_t, HasPlayer> hasPlayers;
-                std::unordered_map<uint32_t, HasAnimal> hasAnimals;
+                HasTable<Net::PlayerWire> hasPlayers;
+                HasTable<Net::AnimalWire> hasAnimals;
                 uint32_t newestAck = 0;
                 std::vector<uint32_t> acks;
                 // The areas of the world (Terrain::AreaChunks) this player was sent whole and is kept up to date on, the ones
@@ -597,6 +670,11 @@ namespace Tomulo {
             std::unordered_set<int64_t> snapshotAnimalCells;
             // Each player id's body in this snapshot (snapshot number + 1 it was set in, index), for marking a client's last view.
             std::vector<std::pair<uint32_t, uint32_t>> snapshotBodySlots;
+            // The bodies of each cell of snapshotPlayerGrid side by side (from, to in the arrays below), where they are from
+            // the cell's corner, for the searches to run down without going through the bodies.
+            std::unordered_map<int64_t, std::pair<uint32_t, uint32_t>> snapshotCellSpans;
+            std::vector<float> snapshotCellX, snapshotCellY, snapshotCellZ;
+            std::vector<uint32_t> snapshotCellBody;
             // Where the snapshots' time goes (--stats, seconds since the last line): the players' states and grid, the animals'
             // (those near a client), the clients' snapshots made (on the movers), and the rest (introductions, pet names, the
             // outbox).

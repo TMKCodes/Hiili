@@ -1483,6 +1483,25 @@ namespace Tomulo {
                 // (tileMutex); dropped only outside beginParallel/endParallel.
                 mutable std::unordered_map<TileIndex, std::unique_ptr<Tile>> tiles;
                 mutable std::shared_mutex tileMutex;
+                // The tiles by key again, for the threads to find without the lock (tileAt: a shared lock on every lookup
+                // was a cache line all the threads wrote): open addressing, a slot filled once (its tile, then its key) under
+                // tileMutex and never emptied; made anew when tiles are dropped or it fills up, the last ones kept a while
+                // (retiredTileIndexes) so a lookup under way never meets a freed one.
+                struct TileIndexSlot {
+                    std::atomic<TileIndex> key{-1};
+                    std::atomic<const Tile*> tile{nullptr};
+                };
+                struct TileIndexTable {
+                    size_t mask = 0;
+                    size_t count = 0;
+                    std::unique_ptr<TileIndexSlot[]> slots;
+                };
+                mutable std::unique_ptr<TileIndexTable> tileIndex;
+                mutable std::deque<std::unique_ptr<TileIndexTable>> retiredTileIndexes;
+                // A tile just put in tiles, in the index too; all of tiles in a new index (both under tileMutex).
+                void indexTile(TileIndex key, const Tile* tile) const;
+                void reindexTiles() const;
+                const Tile* indexedTile(TileIndex key) const;
                 size_t maxTiles = 4096;
                 // Over this many, a quarter are dropped at once (trimTiles keeps them at maxTiles).
                 size_t hardTiles() const { return maxTiles + maxTiles / 8; }
@@ -1499,6 +1518,8 @@ namespace Tomulo {
                 // between them.)
                 alignas(64) mutable std::atomic<uint64_t> tileClock{0};
                 char tileClockPad[64 - sizeof(std::atomic<uint64_t>)] = {};
+                // (From here to markedSet, what every voxel read looks at, on a cache line of its own: nothing written often
+                // shares it.)
                 uint64_t parallelStamp = 0;
                 // Marks a tile as just read (Tile::used).
                 void touch(const Tile& tile) const;
@@ -1507,6 +1528,8 @@ namespace Tomulo {
                 // Count up when tiles are dropped or chunks added, so no thread goes on with a pointer it kept.
                 mutable uint64_t tileEpoch = 0;
                 uint64_t chunkEpoch = 0;
+                // The index the readers take (tileIndex).
+                mutable std::atomic<const TileIndexTable*> tileIndexNow{nullptr};
                 bool parallel = false;
                 // What each thread remembers of its last reads: the tile and chunk it read last, a few bricks of
                 // generated voxels, and the dungeons of the tiles it made. One per thread (thread local storage), for
@@ -1514,7 +1537,7 @@ namespace Tomulo {
                 struct Local;
                 Local& local() const;
                 static Local* currentLocal();
-                std::unordered_set<ColumnIndex> markedSet;
+                alignas(64) std::unordered_set<ColumnIndex> markedSet;
                 std::unordered_map<uint64_t, double> felledTrees;
                 std::unordered_map<uint64_t, std::vector<uint64_t>> felledCells;
                 std::unordered_map<uint64_t, PlantedTree> plantedTrees;
@@ -1535,8 +1558,11 @@ namespace Tomulo {
                 void evictTiles() const;
                 // The edited chunk, or null if the chunk is still as generated.
                 const Chunk* chunkPtr(ChunkIndex chunk) const;
+                // (The same with the thread's Local already in hand: a voxel read takes it once.)
+                const Chunk* chunkIn(Local& mine, ChunkIndex chunk) const;
                 // The voxel as the generator makes it (from the brick cache, see bricks).
                 Voxel generated(int x, int y, int z) const;
+                Voxel generatedIn(Local& mine, int x, int y, int z) const;
                 // The generator itself, uncached: the materials, ores and caves come from noise, about a microsecond a voxel.
                 // Safe to call from another thread only as far as tileAt is.
                 Voxel generateVoxel(int x, int y, int z) const;

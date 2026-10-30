@@ -2477,21 +2477,16 @@ namespace Tomulo {
             const Tile* tile = nullptr;
             int tileX = -1;
             int tileZ = -1;
-            // The tiles it read before that, by turns (a thread moving many players reads several in turn: each one not
-            // remembered went to the shared table under its lock).
-            static constexpr size_t TileSlots = 8;
-            std::array<const Tile*, TileSlots> recentTiles{};
-            std::array<TileIndex, TileSlots> recentKeys{};
-            size_t nextRecent = 0;
-            void rememberTile(TileIndex key, const Tile* found) {
-                recentTiles[nextRecent] = found;
-                recentKeys[nextRecent] = key;
-                nextRecent = (nextRecent + 1) % TileSlots;
-            }
-            ChunkIndex chunkId = -1;
-            const Chunk* chunk = nullptr;
-            // Bricks copied out of the shared table, by the low bits of their key.
-            static constexpr size_t Slots = 8;
+            // The chunks it read last (null for one still as generated), by their index hashed: a thread moving many players
+            // reads round each of them in turn, and with one remembered nearly every read looked in the table.
+            static constexpr int ChunkSlotBits = 5;
+            static constexpr size_t ChunkSlots = size_t(1) << ChunkSlotBits;
+            std::array<ChunkIndex, ChunkSlots> chunkIds;
+            std::array<const Chunk*, ChunkSlots> chunkPtrs{};
+            // Bricks copied out of the shared table, by their key hashed (with 8 by its low bits, the bricks round a
+            // player pushed each other out, and each miss took a lock in the shared table).
+            static constexpr int SlotBits = 6;
+            static constexpr size_t Slots = size_t(1) << SlotBits;
             std::array<uint64_t, Slots> brickKeys;
             std::array<std::array<Voxel, BrickVoxels * BrickVoxels * BrickVoxels>, Slots> bricks;
             // The dungeons of the cells this thread made tiles in (Field::sharedDungeon).
@@ -2525,12 +2520,10 @@ namespace Tomulo {
             if (mine.tileEpoch != tileEpoch) {
                 mine.tile = nullptr;
                 mine.tileX = mine.tileZ = -1;
-                mine.recentTiles.fill(nullptr);
                 mine.tileEpoch = tileEpoch;
             }
             if (mine.chunkEpoch != chunkEpoch) {
-                mine.chunk = nullptr;
-                mine.chunkId = -1;
+                mine.chunkIds.fill(-1);
                 mine.chunkEpoch = chunkEpoch;
             }
             return mine;
@@ -2571,6 +2564,7 @@ namespace Tomulo {
             editedLevels.clear();
             chunkEpoch++;
             tiles.clear();
+            reindexTiles();
             tileEpoch++;
             bricks.clear();
             bricks.shrink_to_fit();
@@ -2796,17 +2790,81 @@ namespace Tomulo {
                     ++it;
                 }
             }
+            reindexTiles();
             tileEpoch++;
             spareTiles(dropped);
         }
-        const Field::Chunk* Field::chunkPtr(ChunkIndex chunk) const {
-            Local& mine = local();
-            if (chunk != mine.chunkId) {
-                auto found = chunks.find(chunk);
-                mine.chunk = found != chunks.end() ? found->second.get() : nullptr;
-                mine.chunkId = chunk;
+        void Field::reindexTiles() const {
+            auto table = std::make_unique<TileIndexTable>();
+            size_t size = 8192;
+            while (size < tiles.size() * 4) {
+                size <<= 1;
             }
-            return mine.chunk;
+            table->mask = size - 1;
+            table->slots = std::make_unique<TileIndexSlot[]>(size);
+            // (Filled before the readers are given it: until then they go on with the one before.)
+            std::unique_ptr<TileIndexTable> old = std::move(tileIndex);
+            tileIndex = std::move(table);
+            for (const auto& entry : tiles) {
+                indexTile(entry.first, entry.second.get());
+            }
+            tileIndexNow.store(tileIndex.get(), std::memory_order_release);
+            if (old) {
+                retiredTileIndexes.push_back(std::move(old));
+                // (A lookup takes nanoseconds, and a new index comes at most a few times a second.)
+                if (retiredTileIndexes.size() > 16) {
+                    retiredTileIndexes.pop_front();
+                }
+            }
+        }
+        void Field::indexTile(TileIndex key, const Tile* tile) const {
+            if (!tileIndex || (tileIndex->count + 1) * 2 > tileIndex->mask + 1) {
+                // (Full: a bigger one, with this tile among the others.)
+                reindexTiles();
+                return;
+            }
+            TileIndexTable& table = *tileIndex;
+            for (size_t i = static_cast<size_t>((static_cast<uint64_t>(key) * 0x9E3779B97F4A7C15ull) >> 32) & table.mask;; i = (i + 1) & table.mask) {
+                const TileIndex there = table.slots[i].key.load(std::memory_order_relaxed);
+                if (there == key) {
+                    table.slots[i].tile.store(tile, std::memory_order_release);
+                    return;
+                }
+                if (there == -1) {
+                    table.slots[i].tile.store(tile, std::memory_order_relaxed);
+                    table.slots[i].key.store(key, std::memory_order_release);
+                    table.count++;
+                    return;
+                }
+            }
+        }
+        const Field::Tile* Field::indexedTile(TileIndex key) const {
+            const TileIndexTable* table = tileIndexNow.load(std::memory_order_acquire);
+            if (table == nullptr) {
+                return nullptr;
+            }
+            // (Never more than half full: there is always an empty slot to stop at.)
+            for (size_t i = static_cast<size_t>((static_cast<uint64_t>(key) * 0x9E3779B97F4A7C15ull) >> 32) & table->mask;; i = (i + 1) & table->mask) {
+                const TileIndex there = table->slots[i].key.load(std::memory_order_acquire);
+                if (there == key) {
+                    return table->slots[i].tile.load(std::memory_order_acquire);
+                }
+                if (there == -1) {
+                    return nullptr;
+                }
+            }
+        }
+        const Field::Chunk* Field::chunkPtr(ChunkIndex chunk) const {
+            return chunkIn(local(), chunk);
+        }
+        const Field::Chunk* Field::chunkIn(Local& mine, ChunkIndex chunk) const {
+            const size_t slot = static_cast<size_t>((static_cast<uint64_t>(chunk) * 0x9E3779B97F4A7C15ull) >> (64 - Local::ChunkSlotBits));
+            if (mine.chunkIds[slot] != chunk) {
+                auto found = chunks.find(chunk);
+                mine.chunkPtrs[slot] = found != chunks.end() ? found->second.get() : nullptr;
+                mine.chunkIds[slot] = chunk;
+            }
+            return mine.chunkPtrs[slot];
         }
 
         namespace {
@@ -2886,14 +2944,12 @@ namespace Tomulo {
                 return *mine.tile;
             }
             const TileIndex key = tileZ * ChunksX + tileX;
-            for (size_t i = 0; i < Local::TileSlots; i++) {
-                if (mine.recentTiles[i] != nullptr && mine.recentKeys[i] == key) {
-                    touch(*mine.recentTiles[i]);
-                    mine.tile = mine.recentTiles[i];
-                    mine.tileX = tileX;
-                    mine.tileZ = tileZ;
-                    return *mine.tile;
-                }
+            if (const Tile* indexed = indexedTile(key)) {
+                touch(*indexed);
+                mine.tile = indexed;
+                mine.tileX = tileX;
+                mine.tileZ = tileZ;
+                return *mine.tile;
             }
             {
                 std::shared_lock<std::shared_mutex> lock(tileMutex);
@@ -2904,7 +2960,6 @@ namespace Tomulo {
                     mine.tile = found->second.get();
                     mine.tileX = tileX;
                     mine.tileZ = tileZ;
-                    mine.rememberTile(key, mine.tile);
                     return *mine.tile;
                 }
             }
@@ -2925,17 +2980,13 @@ namespace Tomulo {
                 evictTiles();
             }
             auto placed = tiles.emplace(key, std::move(made)).first;
+            indexTile(key, placed->second.get());
             tileClock.fetch_add(1, std::memory_order_relaxed);
             touch(*placed->second);
-            // (Tiles dropped meanwhile, by this thread or another: what it remembered may be gone.)
-            if (mine.tileEpoch != tileEpoch) {
-                mine.recentTiles.fill(nullptr);
-            }
             mine.tile = placed->second.get();
             mine.tileX = tileX;
             mine.tileZ = tileZ;
             mine.tileEpoch = tileEpoch;
-            mine.rememberTile(key, mine.tile);
             return *mine.tile;
         }
 
@@ -3207,7 +3258,9 @@ namespace Tomulo {
                     evictTiles();
                 }
                 entry.second->used.store(tileClock.fetch_add(1, std::memory_order_relaxed) + 1, std::memory_order_relaxed);
+                const Tile* tile = entry.second.get();
                 tiles.emplace(entry.first, std::move(entry.second));
+                indexTile(entry.first, tile);
                 taken++;
             }
             return taken;
@@ -3246,6 +3299,7 @@ namespace Tomulo {
                 }
                 tiles.erase(found);
             }
+            reindexTiles();
             tileEpoch++;
             spareTiles(dropped);
         }
@@ -3627,10 +3681,12 @@ namespace Tomulo {
             }
         }
         Voxel Field::generated(int x, int y, int z) const {
+            return generatedIn(this->local(), x, y, z);
+        }
+        Voxel Field::generatedIn(Local& mine, int x, int y, int z) const {
             const uint64_t key = (static_cast<uint64_t>(x / BrickVoxels) << 32) | (static_cast<uint64_t>(z / BrickVoxels) << 12) | static_cast<uint64_t>(y / BrickVoxels);
             const size_t local = (static_cast<size_t>(y % BrickVoxels) * BrickVoxels + static_cast<size_t>(z % BrickVoxels)) * BrickVoxels + static_cast<size_t>(x % BrickVoxels);
-            Local& mine = this->local();
-            const size_t slot = static_cast<size_t>(key ^ (key >> 12) ^ (key >> 32)) & (Local::Slots - 1);
+            const size_t slot = static_cast<size_t>((key * 0x9E3779B97F4A7C15ull) >> (64 - Local::SlotBits));
             if (mine.brickKeys[slot] == key) {
                 return mine.bricks[slot][local];
             }
@@ -3736,8 +3792,9 @@ namespace Tomulo {
         }
 
         Voxel Field::read(int x, int y, int z) const {
-            const Chunk* chunk = chunkPtr(chunkOf(x, y, z));
-            return chunk != nullptr ? chunk->voxels[static_cast<size_t>(localIndex(x, y, z))] : generated(x, y, z);
+            Local& mine = local();
+            const Chunk* chunk = chunkIn(mine, chunkOf(x, y, z));
+            return chunk != nullptr ? chunk->voxels[static_cast<size_t>(localIndex(x, y, z))] : generatedIn(mine, x, y, z);
         }
         Voxel Field::readIndex(VoxelIndex voxelIndex) const {
             int x, y, z;
