@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -343,82 +344,88 @@ namespace Tomulo {
                     Net::EntityState ownState;
                 };
                 std::array<SentSnapshot, Net::SnapshotBaseTicks> sentSnapshots;
-                // (By id, open addressing, the keys, ticks and wires in arrays of their own: the lookups go along the keys, a few
-                // kB, not the wires; an unordered_map went through a node a lookup.)
+                // (By id in order, the ids, ticks and wires in arrays of their own: a snapshot's entries go in id order, so its
+                // lookups and an ack's updates go along the arrays. A hash table by id was a cache miss an entry.)
                 template <typename Wire>
                 struct HasTable {
-                    // The id + 1 (0: an empty slot), the tick of the snapshot it is from, and what the client has.
-                    std::vector<uint32_t> keys;
+                    // The id, the tick of the snapshot it is from, and what the client has.
+                    std::vector<uint32_t> ids;
                     std::vector<uint32_t> ticks;
                     std::vector<Wire> wires;
-                    size_t count = 0;
-                    static size_t slotOf(uint32_t id, size_t mask) {
-                        return static_cast<size_t>((static_cast<uint64_t>(id) * 0x9E3779B97F4A7C15ull) >> 32) & mask;
+                    // What a snapshot of tick told (in id order, each once): it replaces what is from an older one.
+                    void take(const std::vector<Wire>& told, uint32_t tick) {
+                        thread_local std::vector<uint32_t> reusedNew;
+                        std::vector<uint32_t>& fresh = reusedNew;
+                        fresh.clear();
+                        size_t at = 0;
+                        for (size_t t = 0; t < told.size(); t++) {
+                            const uint32_t id = told[t].id;
+                            while (at < ids.size() && ids[at] < id) {
+                                at++;
+                            }
+                            if (at < ids.size() && ids[at] == id) {
+                                if (ticks[at] < tick) {
+                                    ticks[at] = tick;
+                                    wires[at] = told[t];
+                                }
+                            } else {
+                                fresh.push_back(static_cast<uint32_t>(t));
+                            }
+                        }
+                        if (fresh.empty()) {
+                            return;
+                        }
+                        // The new ones merged in from the end.
+                        size_t from = ids.size();
+                        size_t to = from + fresh.size();
+                        ids.resize(to);
+                        ticks.resize(to);
+                        wires.resize(to);
+                        for (size_t f = fresh.size(); f-- > 0;) {
+                            const Wire& wire = told[fresh[f]];
+                            while (from > 0 && ids[from - 1] > wire.id) {
+                                to--;
+                                from--;
+                                ids[to] = ids[from];
+                                ticks[to] = ticks[from];
+                                wires[to] = wires[from];
+                            }
+                            to--;
+                            ids[to] = wire.id;
+                            ticks[to] = tick;
+                            wires[to] = wire;
+                        }
+                    }
+                    // What it has of id and from which tick, looked for from at on (lookups in id order pass at along).
+                    const Wire* find(uint32_t id, uint32_t& tick, size_t& at) const {
+                        while (at < ids.size() && ids[at] < id) {
+                            at++;
+                        }
+                        if (at < ids.size() && ids[at] == id) {
+                            tick = ticks[at];
+                            return &wires[at];
+                        }
+                        return nullptr;
                     }
                     const Wire* find(uint32_t id, uint32_t& tick) const {
-                        if (keys.empty()) {
-                            return nullptr;
-                        }
-                        const size_t mask = keys.size() - 1;
-                        for (size_t i = slotOf(id, mask);; i = (i + 1) & mask) {
-                            if (keys[i] == id + 1) {
-                                tick = ticks[i];
-                                return &wires[i];
-                            }
-                            if (keys[i] == 0) {
-                                return nullptr;
-                            }
-                        }
-                    }
-                    // The slot of id (made, with tick 0, if it has none).
-                    size_t at(uint32_t id) {
-                        if ((count + 1) * 2 > keys.size()) {
-                            resize(std::max<size_t>(64, keys.size() * 2));
-                        }
-                        const size_t mask = keys.size() - 1;
-                        for (size_t i = slotOf(id, mask);; i = (i + 1) & mask) {
-                            if (keys[i] == id + 1) {
-                                return i;
-                            }
-                            if (keys[i] == 0) {
-                                keys[i] = id + 1;
-                                ticks[i] = 0;
-                                count++;
-                                return i;
-                            }
-                        }
+                        size_t at = static_cast<size_t>(std::lower_bound(ids.begin(), ids.end(), id) - ids.begin());
+                        return find(id, tick, at);
                     }
                     // Keeps only those whose tick keep(tick) is true of.
                     template <typename Keep>
                     void keepOnly(Keep&& keep) {
                         size_t kept = 0;
-                        for (size_t i = 0; i < keys.size(); i++) {
-                            kept += keys[i] != 0 && keep(ticks[i]) ? 1 : 0;
-                        }
-                        size_t size = 64;
-                        while (size < kept * 2 + 2) {
-                            size <<= 1;
-                        }
-                        rebuild(size, keep);
-                    }
-                    void resize(size_t size) {
-                        rebuild(size, [](uint32_t) { return true; });
-                    }
-                    template <typename Keep>
-                    void rebuild(size_t size, Keep&& keep) {
-                        std::vector<uint32_t> oldKeys(size, 0), oldTicks(size, 0);
-                        std::vector<Wire> oldWires(size);
-                        oldKeys.swap(keys);
-                        oldTicks.swap(ticks);
-                        oldWires.swap(wires);
-                        count = 0;
-                        for (size_t i = 0; i < oldKeys.size(); i++) {
-                            if (oldKeys[i] != 0 && keep(oldTicks[i])) {
-                                const size_t slot = at(oldKeys[i] - 1);
-                                ticks[slot] = oldTicks[i];
-                                wires[slot] = oldWires[i];
+                        for (size_t i = 0; i < ids.size(); i++) {
+                            if (keep(ticks[i])) {
+                                ids[kept] = ids[i];
+                                ticks[kept] = ticks[i];
+                                wires[kept] = wires[i];
+                                kept++;
                             }
                         }
+                        ids.resize(kept);
+                        ticks.resize(kept);
+                        wires.resize(kept);
                     }
                 };
                 HasTable<Net::PlayerBase> hasPlayers;

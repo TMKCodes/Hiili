@@ -9608,17 +9608,35 @@ namespace {
             } else {
                 player.chooseCutoff = std::numeric_limits<float>::infinity();
             }
-            // (In order only as far as the tiers ask, the nearest SnapshotNearPlayers and SnapshotMidPlayers: the encoding puts
-            // them in id order anyway.)
-            {
-                auto nearer = [](const Near& a, const Near& b) { return a.distance2 != b.distance2 ? a.distance2 < b.distance2 : a.index < b.index; };
-                const size_t mid = std::min(nearby.size(), Net::SnapshotMidPlayers);
-                if (nearby.size() > mid) {
-                    std::nth_element(nearby.begin(), nearby.begin() + static_cast<std::ptrdiff_t>(mid), nearby.end(), nearer);
+            // The tiers' edges: the SnapshotNearPlayers-th and SnapshotMidPlayers-th nearest (ties by index) of those closer
+            // than SnapshotMidRange, the farther ones being in the last tier whatever their rank. (Each as one u64, the
+            // distance's float bits above the index, which keeps their order: sorting the whole view by two fields was
+            // most of the choice in a crowd.)
+            constexpr float NearRange2 = Net::SnapshotNearRange * Net::SnapshotNearRange;
+            constexpr float MidRange2 = Net::SnapshotMidRange * Net::SnapshotMidRange;
+            auto rankOf = [](const Near& other) {
+                uint32_t bits = 0;
+                std::memcpy(&bits, &other.distance2, sizeof(bits));
+                return (static_cast<uint64_t>(bits) << 32) | other.index;
+            };
+            thread_local std::vector<uint64_t> reusedRanked;
+            std::vector<uint64_t>& ranked = reusedRanked;
+            ranked.clear();
+            for (const Near& other : nearby) {
+                if (other.distance2 < MidRange2) {
+                    ranked.push_back(rankOf(other));
                 }
-                if (mid > Net::SnapshotNearPlayers) {
-                    std::nth_element(nearby.begin(), nearby.begin() + static_cast<std::ptrdiff_t>(Net::SnapshotNearPlayers), nearby.begin() + static_cast<std::ptrdiff_t>(mid), nearer);
-                }
+            }
+            uint64_t nearEdge = ~0ull;
+            uint64_t midEdge = ~0ull;
+            if (ranked.size() > Net::SnapshotMidPlayers) {
+                std::nth_element(ranked.begin(), ranked.begin() + static_cast<std::ptrdiff_t>(Net::SnapshotMidPlayers), ranked.end());
+                midEdge = ranked[Net::SnapshotMidPlayers];
+            }
+            const size_t firstRanked = std::min(ranked.size(), Net::SnapshotMidPlayers);
+            if (firstRanked > Net::SnapshotNearPlayers) {
+                std::nth_element(ranked.begin(), ranked.begin() + static_cast<std::ptrdiff_t>(Net::SnapshotNearPlayers), ranked.begin() + static_cast<std::ptrdiff_t>(firstRanked));
+                nearEdge = ranked[Net::SnapshotNearPlayers];
             }
             lapBuild(BuildChoose);
             // The far ones (and in a crowd, those past the nearest few) go in every second or fourth snapshot
@@ -9631,20 +9649,8 @@ namespace {
                 if (ack == 0 || ack > tick || sent.tick != ack) {
                     continue;
                 }
-                for (const Net::PlayerBase& told : sent.players) {
-                    const size_t slot = player.hasPlayers.at(told.id);
-                    if (player.hasPlayers.ticks[slot] < ack) {
-                        player.hasPlayers.wires[slot] = told;
-                        player.hasPlayers.ticks[slot] = ack;
-                    }
-                }
-                for (const Net::AnimalWire& wire : sent.animals) {
-                    const size_t slot = player.hasAnimals.at(wire.id);
-                    if (player.hasAnimals.ticks[slot] < ack) {
-                        player.hasAnimals.wires[slot] = wire;
-                        player.hasAnimals.ticks[slot] = ack;
-                    }
-                }
+                player.hasPlayers.take(sent.players, ack);
+                player.hasAnimals.take(sent.animals, ack);
                 player.newestAck = std::max(player.newestAck, ack);
             }
             player.acks.clear();
@@ -9656,10 +9662,12 @@ namespace {
             }
             lapBuild(BuildAcks);
             snapshot.baseTick = player.newestAck + Net::SnapshotBaseTicks > tick ? player.newestAck : 0;
+            // (The players go in id order: their lookups pass along what it has.)
+            size_t hasAt = 0;
             auto addPlayer = [&](const Net::PlayerWire& wire) {
                 snapshot.players.push_back(wire);
                 uint32_t from = 0;
-                const Net::PlayerBase* has = player.hasPlayers.find(wire.id, from);
+                const Net::PlayerBase* has = player.hasPlayers.find(wire.id, from, hasAt);
                 const bool usable = has != nullptr && from + Net::SnapshotBaseTicks > tick;
                 snapshot.playerBases.push_back(usable ? has : nullptr);
                 snapshot.playerBaseTicks.push_back(usable ? from : 0);
@@ -9682,11 +9690,11 @@ namespace {
             // Each one's tier marked beside the last view's mark (had: bit 0 in the last view, bits 1-2 how often it goes now:
             // 1 every snapshot, 2 every second, 3 every fourth; 0 not in this view).
             static_assert(Net::SnapshotIdleEvery == 4, "the tiers' marks: every 1, 2 or 4 snapshots");
-            for (size_t rank = 0; rank < nearby.size(); rank++) {
-                const float distance2 = nearby[rank].distance2;
-                const uint32_t index = nearby[rank].index;
-                uint8_t tier = distance2 >= Net::SnapshotMidRange * Net::SnapshotMidRange || rank >= Net::SnapshotMidPlayers ? 3
-                               : distance2 >= Net::SnapshotNearRange * Net::SnapshotNearRange || rank >= Net::SnapshotNearPlayers ? 2 : 1;
+            for (const Near& other : nearby) {
+                const float distance2 = other.distance2;
+                const uint32_t index = other.index;
+                const uint64_t rank = rankOf(other);
+                uint8_t tier = distance2 >= MidRange2 || rank >= midEdge ? 3 : distance2 >= NearRange2 || rank >= nearEdge ? 2 : 1;
                 if (bodyStill[index] >= Net::SnapshotIdleTicks) {
                     tier = 3;
                 }
@@ -9844,6 +9852,11 @@ namespace {
                 sent.players[i] = Net::baseOf(snapshot.players[i]);
             }
             sent.animals.assign(snapshot.animals.begin(), snapshot.animals.end());
+            // (By id, each once, as the has-table takes them.)
+            auto byId = [](const Net::AnimalWire& a, const Net::AnimalWire& b) { return a.id < b.id; };
+            std::sort(sent.animals.begin(), sent.animals.end(), byId);
+            sent.animals.erase(std::unique(sent.animals.begin(), sent.animals.end(), [](const Net::AnimalWire& a, const Net::AnimalWire& b) { return a.id == b.id; }),
+                               sent.animals.end());
             lapBuild(BuildEncode);
         };
         if (receivers.size() >= 32 && movers->threads() > 0) {
