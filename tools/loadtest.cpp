@@ -327,7 +327,7 @@ int main(int argc, char* argv[]) {
                     steer(bot, time, random);
                     Tomulo::PlayerInput input;
                     input.buttons = bot.buttons;
-                    input.yaw = bot.yaw;
+                    input.yaw = Tomulo::Net::quantizedYaw(bot.yaw);
                     if (options.predict && bot.predicting) {
                         Tomulo::World::applyInput(bot.predicted, bot.verticalSpeed, input, static_cast<float>(tickSeconds), field.get(), nullptr, nullptr, &bot.push, nullptr, &bot.crouched);
                         Tomulo::Net::MoveClaim claim;

@@ -244,7 +244,7 @@ namespace Tomulo {
                 lastSnapshotTick = message.tick;
                 // What it told of the others, for the changes the next ones tell; acked only when all of it was read (one
                 // told from what this client lacks waits for the server to give up that base and send it whole).
-                snapshotHistory.store(message.tick, message.players, message.animals);
+                snapshotHistory.store(message.tick, message.players, message.animals, message.entities[0].transform.position);
                 if (message.missingBases == 0) {
                     snapshotAck = message.tick;
                 }
@@ -775,9 +775,11 @@ namespace Tomulo {
     uint32_t NetClient::sendInput(const Tomulo::PlayerInput& input, const Net::MoveClaim* claim) {
         uint32_t sequence = ++inputSequence;
         recentInputs.push_back(input);
-        while (recentInputs.size() > Net::MaxInputsPerMessage) {
+        while (recentInputs.size() > Net::InputsRepeated) {
             recentInputs.pop_front();
         }
+        // (Where this input took us, for the snapshot that says the server put us there.)
+        snapshotHistory.sent(sequence, claim != nullptr ? &claim->position : nullptr);
         Net::InputMessage message;
         message.firstSequence = sequence - static_cast<uint32_t>(recentInputs.size()) + 1;
         message.inputs.assign(recentInputs.begin(), recentInputs.end());

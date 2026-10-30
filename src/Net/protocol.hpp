@@ -34,13 +34,17 @@ namespace Tomulo {
     //   LookRequest    client -> server  reliable    look (the character the player made)
     //   Appearance     server -> client  reliable    id u32, look (a player's look changed)
     //   Despawn        server -> client  reliable    id u32
-    //   Input          client -> server  unreliable  firstSequence u32, count u8, count x (buttons u8, yaw f32), claim u8 (bit 0: the
-    //                                                client's state after the newest input follows, bit 1: crouched in it),
-    //                                                [position vec3, verticalSpeed f32] (Server: claims), snapshotAck u32 (the newest
+    //   Input          client -> server  unreliable  firstSequence u16 (its low bits: Net::nearestTo), count u8, count x (buttons u8,
+    //                                                yaw u16, 65536 to the turn: Net::quantizedYaw), claim u8 (bit 0: the client's state
+    //                                                after the newest input follows, bit 1: crouched in it), [position vec3,
+    //                                                verticalSpeed f32] (Server: claims), snapshotAck u16 (the low bits of the newest
     //                                                snapshot read whole, 0: none)
-    //   Snapshot       server -> client  unreliable  tick u32, base u8 (ticks back to the snapshot the entries mostly are told from, 0:
-    //                                                none), then the receiver's own player, exact: id var, moving u8 (1: verticalSpeed
-    //                                                f32 follows, 2: push x f32 and push z f32 follow), inputAck u32, position vec3, [verticalSpeed], [push], body;
+    //   Snapshot       server -> client  unreliable  base u8 (ticks back to the snapshot the entries mostly are told from, 0: none),
+    //                                                tick (u32 without a base, else its low 16 bits), then the receiver's own player,
+    //                                                exact: id var, moving u8 (1: verticalSpeed f32 follows, 2: push x f32 and push z
+    //                                                f32 follow, 4: it stands where the client claimed for inputAck, 8: where the base
+    //                                                had it; both without the position), inputAck u16 (low bits), [position vec3],
+    //                                                [verticalSpeed], [push], body;
     //                                                then the players near it (Net::SnapshotRange; the far ones not every time), by id: count u8, count x
     //                                                (id var (the step up from the one before; the first in full), head u8, [back u8], [position], [yaw angle],
     //                                                [flags u8 (EntityState::Crouched ...)], [rest]); then the players that just went out of view: count u8,
@@ -248,7 +252,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 171;
+        constexpr uint16_t ProtocolVersion = 172;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -261,7 +265,7 @@ namespace Tomulo {
         // (Spawn, Despawn), just not where they are.
         constexpr float SnapshotRange = 150.0f;
         constexpr float SnapshotLeaveRange = 165.0f;
-        constexpr size_t MaxSnapshotPlayers = 64;
+        constexpr size_t MaxSnapshotPlayers = 128;
         // The far ones are told of less often: every second snapshot beyond SnapshotNearRange or past the nearest
         // SnapshotNearPlayers, every fourth beyond SnapshotMidRange or past the nearest SnapshotMidPlayers (the client draws
         // each player as far behind as its snapshots are apart, NetClient::sample). One coming into view is in the next
@@ -275,8 +279,15 @@ namespace Tomulo {
         // Swings and arrows (flying, stuck, striking, gone) go only to the players this close (meters) to where they are:
         // further off nobody sees them.
         constexpr float ShowRange = 200.0f;
-        // Inputs repeated in one Input message.
+        // Inputs in one Input message at most, and how many a client repeats (the newest and the ones before it: a lost packet
+        // or two cost nothing).
         constexpr uint8_t MaxInputsPerMessage = 8;
+        constexpr uint8_t InputsRepeated = 4;
+        // An input's yaw as the wire has it (65536ths of a turn, -180 to 180 degrees): the client predicts with this, so it
+        // steps exactly as the server does.
+        float quantizedYaw(float degrees);
+        // The 32-bit number nearest to reference whose low 16 bits are low (ticks and input sequences go as their low bits).
+        uint32_t nearestTo(uint32_t reference, uint16_t low);
         // Voxel changes in one TerrainEdit message (2 to 7 bytes each), and water columns (2 to 8).
         constexpr uint16_t MaxTerrainChanges = 8000;
         constexpr uint16_t MaxWaterChanges = 8000;
@@ -1139,22 +1150,42 @@ namespace Tomulo {
             uint32_t baseTick = 0;
             // (decode) Told as a change from a snapshot the client does not have (left out; the client then does not ack it).
             uint32_t missingBases = 0;
+            // The receiver's own player stands where its client claimed for inputAck (MoveClaim), or where the base snapshot
+            // had it: its position is left out (the client has it).
+            bool ownAsClaimed = false;
+            bool ownAsBase = false;
         };
-        // The client's: what the last snapshots told of the others and the animals (by tick, SnapshotBaseTicks and more).
+        // The client's: what the last snapshots told of the others, the animals and its own player (by tick,
+        // SnapshotBaseTicks and more), and the inputs it sent lately with where it claimed each took it.
         class SnapshotHistory {
             public:
                 static constexpr uint32_t Slots = 2 * SnapshotBaseTicks;
                 const PlayerWire* player(uint32_t tick, uint32_t id) const;
                 const AnimalWire* animal(uint32_t tick, uint32_t id) const;
+                const glm::dvec3* own(uint32_t tick) const;
                 // (Both by id.)
-                void store(uint32_t tick, const std::vector<PlayerWire>& players, const std::vector<AnimalWire>& animals);
+                void store(uint32_t tick, const std::vector<PlayerWire>& players, const std::vector<AnimalWire>& animals, const glm::dvec3& own);
+                uint32_t newestTick() const { return newest; }
+                // An input sent (claim: where it took the player, or null).
+                void sent(uint32_t sequence, const glm::dvec3* claim);
+                const glm::dvec3* claim(uint32_t sequence) const;
+                uint32_t newestSequence() const { return newestSent; }
             private:
                 struct Slot {
                     uint32_t tick = 0;
                     std::vector<PlayerWire> players;
                     std::vector<AnimalWire> animals;
+                    glm::dvec3 own = glm::dvec3(0.0);
                 };
                 std::array<Slot, Slots> slots;
+                uint32_t newest = 0;
+                struct Claim {
+                    uint32_t sequence = 0;
+                    bool claimed = false;
+                    glm::dvec3 position = glm::dvec3(0.0);
+                };
+                std::array<Claim, 128> claims;
+                uint32_t newestSent = 0;
         };
         struct LootRequestMessage {
             uint32_t target = 0;
@@ -1623,7 +1654,9 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, WelcomeMessage& message);
         bool decode(const uint8_t* data, size_t size, SpawnMessage& message);
         bool decode(const uint8_t* data, size_t size, DespawnMessage& message);
-        bool decode(const uint8_t* data, size_t size, InputMessage& message);
+        // (The sequence and the ack go as their low bits: taken as the nearest to the server's newest sequence of that client
+        // and its tick.)
+        bool decode(const uint8_t* data, size_t size, InputMessage& message, uint32_t sequenceNear = 0, uint32_t tickNear = 0);
         // The others and the animals told as changes are read from history's (without it, or what it lacks, they are left out
         // and counted in missingBases).
         bool decode(const uint8_t* data, size_t size, SnapshotMessage& message, const SnapshotHistory* history = nullptr);

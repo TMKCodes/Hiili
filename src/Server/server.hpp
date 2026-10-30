@@ -277,6 +277,10 @@ namespace Tomulo {
                 // Claims (Net::MoveClaim): taken ones counted (every ClaimCheckEvery-th is stepped and compared), claims
                 // that the step did not bear out lately, and until when this player's are not taken (steady seconds).
                 uint32_t claimTurn = 0;
+                // The input whose claim was taken last and where it put the player: the snapshot then leaves the own
+                // position out (SnapshotMessage::ownAsClaimed).
+                uint32_t claimTakenSequence = 0;
+                glm::dvec3 claimTakenPosition = glm::dvec3(0.0);
                 int claimStrikes = 0;
                 double lastClaimStrike = -1.0e9;
                 double distrustUntil = -1.0e9;
@@ -298,6 +302,8 @@ namespace Tomulo {
                     uint32_t tick = 0;
                     std::vector<Net::PlayerWire> players;
                     std::vector<Net::AnimalWire> animals;
+                    glm::dvec3 own = glm::dvec3(0.0);
+                    Net::EntityState ownState;
                 };
                 std::array<SentSnapshot, Net::SnapshotBaseTicks> sentSnapshots;
                 struct HasPlayer {
@@ -562,6 +568,8 @@ namespace Tomulo {
             uint64_t snapshotBytes = 0;
             uint64_t snapshotPlayers = 0;
             uint64_t snapshotAnimals = 0;
+            // Snapshots not sent for having nothing to tell (Net::SnapshotIdleEvery).
+            uint64_t snapshotsQuiet = 0;
             // Steps on foot since the last stats line: taken from the client's claim, skipped standing still, stepped here,
             // claims that did not check out (stepped instead), and taken claims a check stepped differently.
             std::atomic<uint32_t> movesClaimed{0};

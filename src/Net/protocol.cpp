@@ -318,23 +318,41 @@ namespace Tomulo {
             w.u32(message.id);
             return w.data();
         }
+        static uint16_t packYaw(float degrees) {
+            float turn = std::fmod(degrees, 360.0f);
+            if (turn < 0.0f) {
+                turn += 360.0f;
+            }
+            return static_cast<uint16_t>(static_cast<uint32_t>(std::lround(turn * (65536.0f / 360.0f))) & 0xFFFFu);
+        }
+        static float unpackYaw(uint16_t packed) {
+            const float degrees = packed * (360.0f / 65536.0f);
+            return degrees > 180.0f ? degrees - 360.0f : degrees;
+        }
+        float quantizedYaw(float degrees) {
+            return unpackYaw(packYaw(degrees));
+        }
+        uint32_t nearestTo(uint32_t reference, uint16_t low) {
+            const int64_t closest = static_cast<int64_t>(reference) + static_cast<int16_t>(static_cast<uint16_t>(low - static_cast<uint16_t>(reference)));
+            return static_cast<uint32_t>(closest < 0 ? closest + 65536 : closest);
+        }
         std::vector<uint8_t> encode(const InputMessage& message) {
             Writer w = begin(MessageType::Input);
             size_t count = std::min<size_t>(message.inputs.size(), MaxInputsPerMessage);
             // Keep the newest inputs if there are too many.
             size_t skip = message.inputs.size() - count;
-            w.u32(message.firstSequence + static_cast<uint32_t>(skip));
+            w.u16(static_cast<uint16_t>(message.firstSequence + static_cast<uint32_t>(skip)));
             w.u8(static_cast<uint8_t>(count));
             for (size_t i = skip; i < message.inputs.size(); i++) {
                 w.u8(message.inputs[i].buttons);
-                w.f32(message.inputs[i].yaw);
+                w.u16(packYaw(message.inputs[i].yaw));
             }
             w.u8(static_cast<uint8_t>((message.hasClaim ? 1 : 0) | (message.hasClaim && message.claim.crouched ? 2 : 0)));
             if (message.hasClaim) {
                 w.dvec3(message.claim.position);
                 w.f32(message.claim.verticalSpeed);
             }
-            w.u32(message.snapshotAck);
+            w.u16(static_cast<uint16_t>(message.snapshotAck));
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, HelloMessage& message) {
@@ -383,17 +401,17 @@ namespace Tomulo {
             message.id = r.u32();
             return finish(r);
         }
-        bool decode(const uint8_t* data, size_t size, InputMessage& message) {
+        bool decode(const uint8_t* data, size_t size, InputMessage& message, uint32_t sequenceNear, uint32_t tickNear) {
             Reader r(data, size);
             if (!expect(r, MessageType::Input)) return false;
-            message.firstSequence = r.u32();
+            message.firstSequence = nearestTo(sequenceNear, r.u16());
             uint8_t count = r.u8();
             if (!r.ok() || count == 0 || count > MaxInputsPerMessage) return false;
             message.inputs.clear();
             for (uint8_t i = 0; i < count && r.ok(); i++) {
                 Tomulo::PlayerInput input;
                 input.buttons = r.u8();
-                input.yaw = r.f32();
+                input.yaw = unpackYaw(r.u16());
                 message.inputs.push_back(input);
             }
             const uint8_t claim = r.u8();
@@ -408,8 +426,8 @@ namespace Tomulo {
                     return false;
                 }
             }
-            // (A client from before the delta snapshots sends none: it is told everything whole.)
-            message.snapshotAck = r.atEnd() ? 0 : r.u32();
+            const uint16_t ack = r.u16();
+            message.snapshotAck = ack == 0 ? 0 : nearestTo(tickNear, ack);
             return finish(r) && message.firstSequence > 0;
         }
         // Snapshots: the own player exact, the others and the animals in steps of SnapshotUnit and their angles in 256ths of a
@@ -588,11 +606,28 @@ namespace Tomulo {
             auto found = std::lower_bound(slot.animals.begin(), slot.animals.end(), id, [](const AnimalWire& wire, uint32_t value) { return wire.id < value; });
             return found != slot.animals.end() && found->id == id ? &*found : nullptr;
         }
-        void SnapshotHistory::store(uint32_t tick, const std::vector<PlayerWire>& players, const std::vector<AnimalWire>& animals) {
+        const glm::dvec3* SnapshotHistory::own(uint32_t tick) const {
+            const Slot& slot = slots[tick % Slots];
+            return tick != 0 && slot.tick == tick ? &slot.own : nullptr;
+        }
+        void SnapshotHistory::store(uint32_t tick, const std::vector<PlayerWire>& players, const std::vector<AnimalWire>& animals, const glm::dvec3& own) {
             Slot& slot = slots[tick % Slots];
             slot.tick = tick;
             slot.players.assign(players.begin(), players.end());
             slot.animals.assign(animals.begin(), animals.end());
+            slot.own = own;
+            newest = std::max(newest, tick);
+        }
+        void SnapshotHistory::sent(uint32_t sequence, const glm::dvec3* claim) {
+            Claim& entry = claims[sequence % claims.size()];
+            entry.sequence = sequence;
+            entry.claimed = claim != nullptr;
+            entry.position = claim != nullptr ? *claim : glm::dvec3(0.0);
+            newestSent = std::max(newestSent, sequence);
+        }
+        const glm::dvec3* SnapshotHistory::claim(uint32_t sequence) const {
+            const Claim& entry = claims[sequence % claims.size()];
+            return sequence != 0 && entry.sequence == sequence && entry.claimed ? &entry.position : nullptr;
         }
         namespace {
             // An entry's head byte: bits 0 and 1 what it is told from (EntryWhole: nothing, the whole of it; EntryFromBase:
@@ -747,18 +782,27 @@ namespace Tomulo {
         }
         std::vector<uint8_t> encode(const SnapshotMessage& message) {
             Writer w = begin(MessageType::Snapshot);
-            w.u32(message.tick);
+            // The tick whole only until the client has acked one (then it knows the tick near enough for the low 16 bits).
             const uint32_t baseBack = message.baseTick != 0 && message.baseTick < message.tick && message.tick - message.baseTick <= 255 ? message.tick - message.baseTick : 0;
             w.u8(static_cast<uint8_t>(baseBack));
-            // The receiver's own player, exact.
+            if (baseBack == 0) {
+                w.u32(message.tick);
+            } else {
+                w.u16(static_cast<uint16_t>(message.tick));
+            }
+            // The receiver's own player, exact (its position left out where the client has it).
             const EntityState own = message.entities.empty() ? EntityState() : message.entities[0];
             {
                 w.var(own.id);
                 const bool falling = own.verticalSpeed != 0.0f;
                 const bool pushed = own.pushX != 0.0f || own.pushZ != 0.0f;
-                w.u8(static_cast<uint8_t>((falling ? 1 : 0) | (pushed ? 2 : 0)));
-                w.u32(own.inputAck);
-                w.dvec3(own.transform.position);
+                const bool asClaimed = message.ownAsClaimed;
+                const bool asBase = !asClaimed && message.ownAsBase && baseBack != 0;
+                w.u8(static_cast<uint8_t>((falling ? 1 : 0) | (pushed ? 2 : 0) | (asClaimed ? 4 : 0) | (asBase ? 8 : 0)));
+                w.u16(static_cast<uint16_t>(own.inputAck));
+                if (!asClaimed && !asBase) {
+                    w.dvec3(own.transform.position);
+                }
                 if (falling) {
                     w.f32(own.verticalSpeed);
                 }
@@ -877,8 +921,14 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, SnapshotMessage& message, const SnapshotHistory* history) {
             Reader r(data, size);
             if (!expect(r, MessageType::Snapshot)) return false;
-            message.tick = r.u32();
             const uint32_t baseBack = r.u8();
+            if (baseBack == 0) {
+                message.tick = r.u32();
+            } else {
+                // (Only with an ack, so the client has had a snapshot near this one.)
+                if (history == nullptr || history->newestTick() == 0) return false;
+                message.tick = nearestTo(history->newestTick(), r.u16());
+            }
             message.entities.clear();
             message.players.clear();
             message.animals.clear();
@@ -887,8 +937,16 @@ namespace Tomulo {
             EntityState own;
             own.id = r.var();
             const uint8_t moving = r.u8();
-            own.inputAck = r.u32();
-            own.transform.position = r.dvec3();
+            own.inputAck = nearestTo(history != nullptr ? history->newestSequence() : 0, r.u16());
+            message.ownAsClaimed = (moving & 4) != 0;
+            message.ownAsBase = (moving & 8) != 0;
+            if (message.ownAsClaimed || message.ownAsBase) {
+                const glm::dvec3* known = history == nullptr ? nullptr : message.ownAsClaimed ? history->claim(own.inputAck) : history->own(message.tick - baseBack);
+                if (known == nullptr || (message.ownAsBase && baseBack == 0)) return false;
+                own.transform.position = *known;
+            } else {
+                own.transform.position = r.dvec3();
+            }
             if ((moving & 1) != 0) {
                 own.verticalSpeed = r.f32();
             }

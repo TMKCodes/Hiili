@@ -3097,6 +3097,8 @@ namespace Tomulo {
         }
         demoTime += deltaTime;
         Tomulo::PlayerInput input = readPlayerInput();
+        // (Predicted with the yaw the server is sent.)
+        input.yaw = Net::quantizedYaw(input.yaw);
         // Sent once predicted: on foot, with where the prediction had us (the server takes that if it checks out).
         auto send = [&](const Net::MoveClaim* claim) {
             uint32_t sequence = net->sendInput(input, claim);

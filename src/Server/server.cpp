@@ -589,7 +589,7 @@ namespace {
                               << ", snapshots " << snapshotsSent / statsSeconds << "/s (longest gap " << longestSnapshotGap * 1000.0 << " ms, "
                               << snapshotBytes / 1024.0 / statsSeconds << " kB/s, " << (snapshotPackets > 0 ? static_cast<double>(snapshotBytes) / snapshotPackets : 0.0)
                               << " B each with " << (snapshotPackets > 0 ? static_cast<double>(snapshotPlayers) / snapshotPackets : 0.0) << " players "
-                              << (snapshotPackets > 0 ? static_cast<double>(snapshotAnimals) / snapshotPackets : 0.0) << " animals)"
+                              << (snapshotPackets > 0 ? static_cast<double>(snapshotAnimals) / snapshotPackets : 0.0) << " animals; " << snapshotsQuiet / statsSeconds << "/s left out with nothing to tell)"
                               << ", steps on foot/s " << movesClaimed.load() / statsSeconds << " claimed, " << movesIdle.load() / statsSeconds << " still, "
                               << movesStepped.load() / statsSeconds << " stepped (" << claimsRefused.load() << " claims refused, " << claimsWrong.load() << " wrong)"
                               << ", in " << (host->totalReceivedData - statsIn) / 1024.0 / statsSeconds << " kB/s"
@@ -637,6 +637,7 @@ namespace {
                 snapshotBytes = 0;
                 snapshotPlayers = 0;
                 snapshotAnimals = 0;
+                snapshotsQuiet = 0;
                 terrainEdits = 0;
                 slumpEdits = 0;
                 terrainBytes = 0;
@@ -1085,7 +1086,7 @@ namespace {
             case Net::MessageType::Input: {
                 Net::InputMessage message;
                 auto it = players.find(id);
-                if (it == players.end() || !Net::decode(data, size, message)) {
+                if (it == players.end() || !Net::decode(data, size, message, it->second.lastReceivedSequence, static_cast<uint32_t>(simulation.getTick()))) {
                     break;
                 }
                 // Each message repeats recent inputs; queue only the ones not seen yet. Sequence gaps
@@ -2115,6 +2116,8 @@ namespace {
                         // Taken: where the client says, as stepBody would leave the rest (facing, standing, the push fading).
                         object.transform.position = queued.claim.position;
                         object.transform.rotation.y = -input.yaw;
+                        player.claimTakenSequence = queued.sequence;
+                        player.claimTakenPosition = queued.claim.position;
                         player.verticalSpeed = 0.0f;
                         player.crouched = queued.claim.crouched;
                         player.push *= std::exp(-Tomulo::World::PushDecay * deltaTime);
@@ -9178,6 +9181,11 @@ namespace {
             };
             snapshot.entities.clear();
             snapshot.entities.push_back(self.state);
+            // Its own position where the client has it: where it claimed for the newest input, or as the base snapshot had it.
+            snapshot.ownAsClaimed = player.claimTakenSequence != 0 && player.claimTakenSequence == player.lastAppliedSequence
+                                    && self.state.transform.position == player.claimTakenPosition;
+            const Player::SentSnapshot& base = player.sentSnapshots[snapshot.baseTick % Net::SnapshotBaseTicks];
+            snapshot.ownAsBase = snapshot.baseTick != 0 && base.tick == snapshot.baseTick && base.own == self.state.transform.position;
             seen.clear();
             for (size_t rank = 0; rank < nearby.size(); rank++) {
                 const float distance2 = nearby[rank].first;
@@ -9249,10 +9257,21 @@ namespace {
             std::set_difference(player.animalsInSnapshot.begin(), player.animalsInSnapshot.end(), seen.begin(), seen.end(), std::back_inserter(snapshot.chickensGone));
             player.animalsInSnapshot.swap(seen);
             contents[k] = {static_cast<uint32_t>(snapshot.players.size()), static_cast<uint32_t>(snapshot.animals.size())};
+            // Nothing to tell (its own player as the client has it, nobody and nothing near it changed): only every
+            // SnapshotIdleEvery-th goes, which keeps the client's clock and what it has of the idle ones fresh. An idle
+            // player in a quiet place costs a packet in four.
+            const bool quiet = snapshot.players.empty() && snapshot.animals.empty() && snapshot.gone.empty() && snapshot.chickensGone.empty() && snapshot.ownAsBase
+                               && sameLook(base.ownState, self.state) && self.state.verticalSpeed == 0.0f && self.state.pushX == 0.0f && self.state.pushZ == 0.0f;
+            if (quiet && (tick + player.id) % Net::SnapshotIdleEvery != 0) {
+                packets[k].clear();
+                return;
+            }
             packets[k] = Net::encode(snapshot);
             // What this one told, for when the client says it has it.
             Player::SentSnapshot& sent = player.sentSnapshots[tick % Net::SnapshotBaseTicks];
             sent.tick = tick;
+            sent.own = self.state.transform.position;
+            sent.ownState = self.state;
             sent.players.assign(snapshot.players.begin(), snapshot.players.end());
             sent.animals.assign(snapshot.animals.begin(), snapshot.animals.end());
         };
@@ -9281,6 +9300,10 @@ namespace {
             }
         }
         for (size_t k = 0; k < receivers.size(); k++) {
+            if (packets[k].empty()) {
+                snapshotsQuiet++;
+                continue;
+            }
             snapshotPackets++;
             snapshotBytes += packets[k].size();
             snapshotPlayers += contents[k].first;
