@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -773,7 +775,8 @@ namespace Tomulo {
                 static constexpr int RaidSearchesPerUpdate = 2;
                 static constexpr float MiniBossToughness = 4.0f;
                 static constexpr float MiniBossStrength = 1.5f;
-                int raidSearchBudget = RaidSearchesPerUpdate;
+                // (Taken from by the raids' beasts stepped on several threads at once.)
+                std::atomic<int> raidSearchBudget{RaidSearchesPerUpdate};
                 struct RaidState {
                     uint64_t key = 0;
                     bool open = false;

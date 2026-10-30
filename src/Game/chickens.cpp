@@ -1974,12 +1974,14 @@ namespace Tomulo {
             const glm::dvec2 here(chicken.position.x, chicken.position.z), there(goal.x, goal.z);
             chicken.wayClock -= deltaTime;
             const bool direct = glm::distance(here, there) < 2.5 && std::fabs(goal.y - chicken.position.y) < 1.0;
-            if (!direct && chicken.wayClock <= 0.0f && (chicken.way.empty() || glm::distance(goal, chicken.wayGoal) > 1.5) && raidSearchBudget <= 0) {
+            bool search = !direct && chicken.wayClock <= 0.0f && (chicken.way.empty() || glm::distance(goal, chicken.wayGoal) > 1.5);
+            if (search && raidSearchBudget.fetch_sub(1, std::memory_order_relaxed) <= 0) {
                 // (Enough searches this update: the server's tick must not stall. This one's turn comes in a moment.)
+                raidSearchBudget.fetch_add(1, std::memory_order_relaxed);
                 chicken.wayClock = uniform(0.05f, 0.25f);
+                search = false;
             }
-            if (!direct && chicken.wayClock <= 0.0f && (chicken.way.empty() || glm::distance(goal, chicken.wayGoal) > 1.5)) {
-                raidSearchBudget--;
+            if (search) {
                 chicken.way.clear();
                 chicken.wayGoal = goal;
                 const Tomulo::RaidPath::Blocked blocked = [this](double x, float y, double z) { return inObstacle(glm::dvec3(x, y, z), 0.3f, 1.8f, 0.35f); };
@@ -2316,7 +2318,7 @@ namespace Tomulo {
             wallSeconds = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
             const size_t ramsBefore = rams.size();
             const float wholeStep = deltaTime;
-            raidSearchBudget = RaidSearchesPerUpdate;
+            raidSearchBudget.store(RaidSearchesPerUpdate, std::memory_order_relaxed);
             // The players by squares of SleepRadius and of DespawnRadius: whether one is near an animal is a look in its square
             // and the eight round it (going through every player for every animal grew with both).
             auto squareAt = [](const glm::dvec2& at, float size) {
@@ -2452,9 +2454,10 @@ namespace Tomulo {
                     }
                 }
             };
-            // The animals that move only themselves (alone: alive on the ground, not a raid's, not tagged, not a hunter of
-            // animals) are stepped on several threads at once when there are many (runner: the server's); the rest after
-            // them, here, in turn (a bird's flock, a hunt's prey, a raid's searches, a pet's leader are others').
+            // The animals that move only themselves (alone: alive, not tagged, not hunting animals, a bird only between its
+            // flock's turns) are stepped on several threads at once when there are many (runner: the server's); the rest after
+            // them, here, in turn (a bird's flock, a hunt's prey, a pet's leader are others'). (A raid's beasts share only the
+            // searches' budget, raidSearchBudget, taken from atomically.)
             // (The people read the traders' walks, which visitPeople adds to: stepped here.)
             // (A hunter of animals only when it may go for one this update (huntAnimals): not a wolf by day, nor one without
             // prey whose pause between hunts lasts past this step. Hunters stepped here all day were most of those in turn.)
@@ -2476,7 +2479,7 @@ namespace Tomulo {
             };
             auto alone = [&](const Chicken& chicken) {
                 return !chicken.dead && birdAlone(chicken) && chicken.species != Net::Species::Griffin && chicken.species != Net::Species::Krikkenkakkelkookel
-                       && chicken.raid == 0 && !tagged(chicken) && !huntsNow(chicken) && !Tomulo::Npc::person(chicken.species);
+                       && !tagged(chicken) && !huntsNow(chicken) && !Tomulo::Npc::person(chicken.species);
             };
             // (For --stats: the time before the stepping, on the threads together, and in turn here, with what was stepped here.)
             using StepClock = std::chrono::steady_clock;

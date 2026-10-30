@@ -2198,8 +2198,20 @@ namespace {
         auto cellOf = [&](const glm::dvec3& position) {
             return std::make_pair(static_cast<int>(std::floor(position.x / GridCellSize)), static_cast<int>(std::floor(position.z / GridCellSize)));
         };
-        std::unordered_map<int64_t, std::vector<std::pair<uint32_t, glm::dvec3>>> playerGrid;
-        playerGrid.reserve(players.size());
+        // (Emptied, not made anew; the empty cells go now and then.)
+        const bool sweepMoveGrids = simulation.getTick() % 200 == 0;
+        auto emptyCells = [&](auto& grid) {
+            for (auto it = grid.begin(); it != grid.end();) {
+                if (sweepMoveGrids && it->second.empty()) {
+                    it = grid.erase(it);
+                } else {
+                    it->second.clear();
+                    ++it;
+                }
+            }
+        };
+        auto& playerGrid = movePlayerGrid;
+        emptyCells(playerGrid);
         for (const auto& other : players) {
             if (const Tomulo::GameObject* body = scene.findById(other.first)) {
                 const auto [cx, cz] = cellOf(body->transform.position);
@@ -2239,7 +2251,8 @@ namespace {
         auto animalCellOf = [&](const glm::dvec3& position) {
             return std::make_pair(static_cast<int>(std::floor(position.x / AnimalCell)), static_cast<int>(std::floor(position.z / AnimalCell)));
         };
-        std::unordered_map<int64_t, std::vector<uint32_t>> animalGrid;
+        auto& animalGrid = moveAnimalGrid;
+        emptyCells(animalGrid);
         std::vector<uint32_t> bigAnimals;
         for (uint32_t i = 0; i < animals.size(); i++) {
             if (animals[i].radius > BigAnimal) {
@@ -9263,15 +9276,27 @@ namespace {
             from = now;
         };
         auto snapLap = snapStart;
-        std::vector<Shown> bodies;
-        bodies.reserve(players.size());
-        std::vector<const Tomulo::GameObject*> bodyObjects;
-        bodyObjects.reserve(players.size());
+        // (In the order of their ids: each client's view is gone through in it, which is the order its snapshot has them in.)
+        struct Found {
+            uint32_t id;
+            Player* player;
+            const Tomulo::GameObject* object;
+        };
+        std::vector<Found> found;
+        found.reserve(players.size());
         for (auto& entry : players) {
             if (const Tomulo::GameObject* object = scene.findById(entry.first)) {
-                bodies.push_back({&entry.second, object->transform.position, Net::EntityState(), Net::PlayerWire()});
-                bodyObjects.push_back(object);
+                found.push_back({entry.first, &entry.second, object});
             }
+        }
+        std::sort(found.begin(), found.end(), [](const Found& a, const Found& b) { return a.id < b.id; });
+        std::vector<Shown> bodies;
+        bodies.reserve(found.size());
+        std::vector<const Tomulo::GameObject*> bodyObjects;
+        bodyObjects.reserve(found.size());
+        for (const Found& entry : found) {
+            bodies.push_back({entry.player, entry.object->transform.position, Net::EntityState(), Net::PlayerWire()});
+            bodyObjects.push_back(entry.object);
         }
         // Each one's state (on the movers' threads with many: each reads its own player and writes its own body).
         auto showBody = [&](size_t i) {
@@ -9279,6 +9304,12 @@ namespace {
             Player& body = *shown.player;
             shown.state = stateOf(body, *bodyObjects[i]);
             shown.wire = Net::wireOf(shown.state);
+            // (Its rest's stamp: the others' bases have it, not the rest itself.)
+            if (!Net::sameRest(shown.wire, body.restWire)) {
+                body.restWire = shown.wire;
+                body.restStamp = restStamps.fetch_add(1, std::memory_order_relaxed) + 1;
+            }
+            shown.wire.restStamp = body.restStamp;
             // How many snapshots it has stood unchanged (what the others are told of it; Net::SnapshotIdleTicks).
             if (sameLook(body.lastState, shown.state)) {
                 body.stillTicks = std::min<uint32_t>(body.stillTicks + 1, 255);
@@ -9321,12 +9352,17 @@ namespace {
         lapSnapshot(SnapPlayers, snapLap);
         // The chickens the same way, in cells of Net::ChickenRange (with those of the other servers of a cluster): only
         // those in the cells next to a client's, the others are in no snapshot.
+        // (The clients' own cells first, each once: in a crowd they are a few, and nine for each client was thousands.)
         snapshotAnimalCells.clear();
+        std::vector<std::pair<int, int>> clientCells;
         for (const Shown& body : bodies) {
-            if (body.player->peer == nullptr) {
-                continue;
+            if (body.player->peer != nullptr) {
+                clientCells.push_back(cellOf(body.position, Net::ChickenRange));
             }
-            const auto [cx, cz] = cellOf(body.position, Net::ChickenRange);
+        }
+        std::sort(clientCells.begin(), clientCells.end());
+        clientCells.erase(std::unique(clientCells.begin(), clientCells.end()), clientCells.end());
+        for (const auto& [cx, cz] : clientCells) {
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
                     snapshotAnimalCells.insert(cellKey(cx + dx, cz + dz));
@@ -9595,18 +9631,18 @@ namespace {
                 if (ack == 0 || ack > tick || sent.tick != ack) {
                     continue;
                 }
-                for (const Net::PlayerWire& wire : sent.players) {
-                    auto& has = player.hasPlayers.at(wire.id);
-                    if (has.tick < ack) {
-                        has.wire = wire;
-                        has.tick = ack;
+                for (const Net::PlayerBase& told : sent.players) {
+                    const size_t slot = player.hasPlayers.at(told.id);
+                    if (player.hasPlayers.ticks[slot] < ack) {
+                        player.hasPlayers.wires[slot] = told;
+                        player.hasPlayers.ticks[slot] = ack;
                     }
                 }
                 for (const Net::AnimalWire& wire : sent.animals) {
-                    auto& has = player.hasAnimals.at(wire.id);
-                    if (has.tick < ack) {
-                        has.wire = wire;
-                        has.tick = ack;
+                    const size_t slot = player.hasAnimals.at(wire.id);
+                    if (player.hasAnimals.ticks[slot] < ack) {
+                        player.hasAnimals.wires[slot] = wire;
+                        player.hasAnimals.ticks[slot] = ack;
                     }
                 }
                 player.newestAck = std::max(player.newestAck, ack);
@@ -9614,7 +9650,7 @@ namespace {
             player.acks.clear();
             // (What is too old to tell from goes now and then.)
             if ((tick + player.id) % 64 == 0) {
-                auto recent = [&](const auto& entry) { return entry.tick + Net::SnapshotBaseTicks > tick; };
+                auto recent = [&](uint32_t from) { return from + Net::SnapshotBaseTicks > tick; };
                 player.hasPlayers.keepOnly(recent);
                 player.hasAnimals.keepOnly(recent);
             }
@@ -9622,17 +9658,19 @@ namespace {
             snapshot.baseTick = player.newestAck + Net::SnapshotBaseTicks > tick ? player.newestAck : 0;
             auto addPlayer = [&](const Net::PlayerWire& wire) {
                 snapshot.players.push_back(wire);
-                const auto* has = player.hasPlayers.find(wire.id);
-                const bool usable = has != nullptr && has->tick + Net::SnapshotBaseTicks > tick;
-                snapshot.playerBases.push_back(usable ? &has->wire : nullptr);
-                snapshot.playerBaseTicks.push_back(usable ? has->tick : 0);
+                uint32_t from = 0;
+                const Net::PlayerBase* has = player.hasPlayers.find(wire.id, from);
+                const bool usable = has != nullptr && from + Net::SnapshotBaseTicks > tick;
+                snapshot.playerBases.push_back(usable ? has : nullptr);
+                snapshot.playerBaseTicks.push_back(usable ? from : 0);
             };
             auto addAnimal = [&](const Net::AnimalWire& wire) {
                 snapshot.animals.push_back(wire);
-                const auto* has = player.hasAnimals.find(wire.id);
-                const bool usable = has != nullptr && has->tick + Net::SnapshotBaseTicks > tick;
-                snapshot.animalBases.push_back(usable ? &has->wire : nullptr);
-                snapshot.animalBaseTicks.push_back(usable ? has->tick : 0);
+                uint32_t from = 0;
+                const Net::AnimalWire* has = player.hasAnimals.find(wire.id, from);
+                const bool usable = has != nullptr && from + Net::SnapshotBaseTicks > tick;
+                snapshot.animalBases.push_back(usable ? has : nullptr);
+                snapshot.animalBaseTicks.push_back(usable ? from : 0);
             };
             snapshot.entities.clear();
             snapshot.entities.push_back(self.state);
@@ -9641,33 +9679,52 @@ namespace {
                                     && self.state.transform.position == player.claimTakenPosition;
             const Player::SentSnapshot& base = player.sentSnapshots[snapshot.baseTick % Net::SnapshotBaseTicks];
             snapshot.ownAsBase = snapshot.baseTick != 0 && base.tick == snapshot.baseTick && base.own == self.state.transform.position;
-            seen.clear();
+            // Each one's tier marked beside the last view's mark (had: bit 0 in the last view, bits 1-2 how often it goes now:
+            // 1 every snapshot, 2 every second, 3 every fourth; 0 not in this view).
+            static_assert(Net::SnapshotIdleEvery == 4, "the tiers' marks: every 1, 2 or 4 snapshots");
             for (size_t rank = 0; rank < nearby.size(); rank++) {
                 const float distance2 = nearby[rank].distance2;
                 const uint32_t index = nearby[rank].index;
-                const Shown& other = bodies[index];
-                const uint32_t otherId = bodyId[index];
-                uint32_t every = distance2 >= Net::SnapshotMidRange * Net::SnapshotMidRange || rank >= Net::SnapshotMidPlayers ? 4
-                                 : distance2 >= Net::SnapshotNearRange * Net::SnapshotNearRange || rank >= Net::SnapshotNearPlayers ? 2 : 1;
+                uint8_t tier = distance2 >= Net::SnapshotMidRange * Net::SnapshotMidRange || rank >= Net::SnapshotMidPlayers ? 3
+                               : distance2 >= Net::SnapshotNearRange * Net::SnapshotNearRange || rank >= Net::SnapshotNearPlayers ? 2 : 1;
                 if (bodyStill[index] >= Net::SnapshotIdleTicks) {
-                    every = std::max(every, Net::SnapshotIdleEvery);
+                    tier = 3;
                 }
-                const bool was = (had[index] & 1) != 0;
-                if ((snapshotsSent + otherId) % every == 0 || !was) {
-                    addPlayer(other.wire);
+                had[index] = static_cast<uint8_t>(had[index] | (tier << 1));
+            }
+            // Then gone through in the bodies' order, which is by id: the entries go in the order the encoding wants, and the
+            // reads go along the arrays. (With a view a small share of the bodies, its own indices sorted, not all the marks.)
+            seen.clear();
+            auto showOther = [&](uint32_t index) {
+                const uint8_t mark = had[index];
+                const uint32_t every = 1u << ((mark >> 1) - 1);
+                const uint32_t otherId = bodyId[index];
+                const bool was = (mark & 1) != 0;
+                if (((snapshotsSent + otherId) & (every - 1)) == 0 || !was) {
+                    addPlayer(bodies[index].wire);
                 }
                 seen.push_back(otherId);
-                // (In this view: marked beside the last view's mark.)
-                had[index] |= 2;
                 // (One in its last view was introduced then.)
                 if (!was && player.knownPlayers.count(otherId) == 0) {
                     strangers[k].push_back(index);
                 }
+            };
+            if (nearby.size() * 8 >= bodies.size()) {
+                for (uint32_t index = 0; index < bodies.size(); index++) {
+                    if (had[index] >= 2) {
+                        showOther(index);
+                    }
+                }
+            } else {
+                std::sort(nearby.begin(), nearby.end(), [](const Near& a, const Near& b) { return a.index < b.index; });
+                for (const Near& other : nearby) {
+                    showOther(other.index);
+                }
             }
-            // Those of its last view not in this one (by the marks: the views in no order, the encoding sorts what goes).
+            // Those of its last view not in this one (by the marks).
             snapshot.gone.clear();
             for (uint32_t id : player.inSnapshot) {
-                if (id >= snapshotBodySlots.size() || snapshotBodySlots[id].first != slotStamp || (had[snapshotBodySlots[id].second] & 2) == 0) {
+                if (id >= snapshotBodySlots.size() || snapshotBodySlots[id].first != slotStamp || had[snapshotBodySlots[id].second] < 2) {
                     snapshot.gone.push_back(id);
                 }
             }
@@ -9782,7 +9839,10 @@ namespace {
             sent.tick = tick;
             sent.own = self.state.transform.position;
             sent.ownState = self.state;
-            sent.players.assign(snapshot.players.begin(), snapshot.players.end());
+            sent.players.resize(snapshot.players.size());
+            for (size_t i = 0; i < snapshot.players.size(); i++) {
+                sent.players[i] = Net::baseOf(snapshot.players[i]);
+            }
             sent.animals.assign(snapshot.animals.begin(), snapshot.animals.end());
             lapBuild(BuildEncode);
         };

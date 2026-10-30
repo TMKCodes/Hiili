@@ -1110,7 +1110,21 @@ namespace Tomulo {
             uint8_t pitch = 0;
             uint8_t roll = 0;
             glm::vec3 scale = glm::vec3(1.0f);
+            // The server's, not sent: the same as long as the rest is (0 for none of it; sameRest).
+            uint32_t restStamp = 0;
         };
+        // What the server keeps of a player as told, to tell the next change from: the rest only as its stamp (half the
+        // size: with a thousand in each client's view, what the clients have was most of the snapshots' memory traffic).
+        struct PlayerBase {
+            uint32_t id = 0;
+            int32_t x = 0, y = 0, z = 0;
+            uint8_t yaw = 0;
+            uint8_t flags = 0;
+            uint32_t restStamp = 0;
+        };
+        PlayerBase baseOf(const PlayerWire& wire);
+        // The rest the same (armour, held, mount ... scale).
+        bool sameRest(const PlayerWire& a, const PlayerWire& b);
         struct AnimalWire {
             uint32_t id = 0;
             int32_t x = 0, y = 0, z = 0;
@@ -1144,7 +1158,7 @@ namespace Tomulo {
             // (null: nothing: sent whole) and the tick of the snapshot that told it that, and the newest snapshot the client
             // said it has (0: none).
             std::vector<PlayerWire> players;
-            std::vector<const PlayerWire*> playerBases;
+            std::vector<const PlayerBase*> playerBases;
             std::vector<uint32_t> playerBaseTicks;
             std::vector<AnimalWire> animals;
             std::vector<const AnimalWire*> animalBases;

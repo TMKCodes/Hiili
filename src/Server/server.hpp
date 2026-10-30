@@ -328,96 +328,100 @@ namespace Tomulo {
                 // unchanged (Net::SnapshotIdleTicks).
                 Net::EntityState lastState;
                 uint32_t stillTicks = 0;
+                // Its rest (armour, held, mount ...) as last told, and that rest's stamp (Net::PlayerWire::restStamp: a new
+                // one from restStamps each time it changes).
+                Net::PlayerWire restWire;
+                uint32_t restStamp = 0;
                 // Delta snapshots (Net::PlayerWire): what the last snapshots to this client told of the others and the
                 // animals (by tick % Net::SnapshotBaseTicks), what the client has of each (from the newest snapshot it said
                 // it has that told of it), and the acks come in since the last snapshot.
                 struct SentSnapshot {
                     uint32_t tick = 0;
-                    std::vector<Net::PlayerWire> players;
+                    std::vector<Net::PlayerBase> players;
                     std::vector<Net::AnimalWire> animals;
                     glm::dvec3 own = glm::dvec3(0.0);
                     Net::EntityState ownState;
                 };
                 std::array<SentSnapshot, Net::SnapshotBaseTicks> sentSnapshots;
-                // (By id in one array, open addressing: an unordered_map went through a node a lookup, and every snapshot
-                // looks up each one in it.)
+                // (By id, open addressing, the keys, ticks and wires in arrays of their own: the lookups go along the keys, a few
+                // kB, not the wires; an unordered_map went through a node a lookup.)
                 template <typename Wire>
                 struct HasTable {
-                    struct Entry {
-                        // The id + 1, 0 for an empty slot.
-                        uint32_t key = 0;
-                        uint32_t tick = 0;
-                        Wire wire;
-                    };
-                    std::vector<Entry> entries;
+                    // The id + 1 (0: an empty slot), the tick of the snapshot it is from, and what the client has.
+                    std::vector<uint32_t> keys;
+                    std::vector<uint32_t> ticks;
+                    std::vector<Wire> wires;
                     size_t count = 0;
                     static size_t slotOf(uint32_t id, size_t mask) {
                         return static_cast<size_t>((static_cast<uint64_t>(id) * 0x9E3779B97F4A7C15ull) >> 32) & mask;
                     }
-                    const Entry* find(uint32_t id) const {
-                        if (entries.empty()) {
+                    const Wire* find(uint32_t id, uint32_t& tick) const {
+                        if (keys.empty()) {
                             return nullptr;
                         }
-                        const size_t mask = entries.size() - 1;
+                        const size_t mask = keys.size() - 1;
                         for (size_t i = slotOf(id, mask);; i = (i + 1) & mask) {
-                            if (entries[i].key == id + 1) {
-                                return &entries[i];
+                            if (keys[i] == id + 1) {
+                                tick = ticks[i];
+                                return &wires[i];
                             }
-                            if (entries[i].key == 0) {
+                            if (keys[i] == 0) {
                                 return nullptr;
                             }
                         }
                     }
-                    Entry& at(uint32_t id) {
-                        if ((count + 1) * 2 > entries.size()) {
-                            resize(std::max<size_t>(64, entries.size() * 2));
+                    // The slot of id (made, with tick 0, if it has none).
+                    size_t at(uint32_t id) {
+                        if ((count + 1) * 2 > keys.size()) {
+                            resize(std::max<size_t>(64, keys.size() * 2));
                         }
-                        const size_t mask = entries.size() - 1;
+                        const size_t mask = keys.size() - 1;
                         for (size_t i = slotOf(id, mask);; i = (i + 1) & mask) {
-                            if (entries[i].key == id + 1) {
-                                return entries[i];
+                            if (keys[i] == id + 1) {
+                                return i;
                             }
-                            if (entries[i].key == 0) {
-                                entries[i].key = id + 1;
+                            if (keys[i] == 0) {
+                                keys[i] = id + 1;
+                                ticks[i] = 0;
                                 count++;
-                                return entries[i];
+                                return i;
                             }
                         }
                     }
-                    // Keeps only those keep(entry) is true of.
+                    // Keeps only those whose tick keep(tick) is true of.
                     template <typename Keep>
                     void keepOnly(Keep&& keep) {
-                        std::vector<Entry> old;
-                        old.swap(entries);
-                        count = 0;
                         size_t kept = 0;
-                        for (const Entry& entry : old) {
-                            kept += entry.key != 0 && keep(entry) ? 1 : 0;
+                        for (size_t i = 0; i < keys.size(); i++) {
+                            kept += keys[i] != 0 && keep(ticks[i]) ? 1 : 0;
                         }
                         size_t size = 64;
                         while (size < kept * 2 + 2) {
                             size <<= 1;
                         }
-                        entries.assign(size, Entry());
-                        for (const Entry& entry : old) {
-                            if (entry.key != 0 && keep(entry)) {
-                                at(entry.key - 1) = entry;
-                            }
-                        }
+                        rebuild(size, keep);
                     }
                     void resize(size_t size) {
-                        std::vector<Entry> old;
-                        old.swap(entries);
-                        entries.assign(size, Entry());
+                        rebuild(size, [](uint32_t) { return true; });
+                    }
+                    template <typename Keep>
+                    void rebuild(size_t size, Keep&& keep) {
+                        std::vector<uint32_t> oldKeys(size, 0), oldTicks(size, 0);
+                        std::vector<Wire> oldWires(size);
+                        oldKeys.swap(keys);
+                        oldTicks.swap(ticks);
+                        oldWires.swap(wires);
                         count = 0;
-                        for (const Entry& entry : old) {
-                            if (entry.key != 0) {
-                                at(entry.key - 1) = entry;
+                        for (size_t i = 0; i < oldKeys.size(); i++) {
+                            if (oldKeys[i] != 0 && keep(oldTicks[i])) {
+                                const size_t slot = at(oldKeys[i] - 1);
+                                ticks[slot] = oldTicks[i];
+                                wires[slot] = oldWires[i];
                             }
                         }
                     }
                 };
-                HasTable<Net::PlayerWire> hasPlayers;
+                HasTable<Net::PlayerBase> hasPlayers;
                 HasTable<Net::AnimalWire> hasAnimals;
                 uint32_t newestAck = 0;
                 std::vector<uint32_t> acks;
@@ -672,6 +676,12 @@ namespace Tomulo {
             std::unordered_set<int64_t> snapshotAnimalCells;
             // Each player id's body in this snapshot (snapshot number + 1 it was set in, index), for marking a client's last view.
             std::vector<std::pair<uint32_t, uint32_t>> snapshotBodySlots;
+            // The grids the players' moving finds the others and the animals near each in (Server::step), kept from tick to
+            // tick with their cells emptied (made anew, their thousands of lists were allocated again each tick).
+            std::unordered_map<int64_t, std::vector<std::pair<uint32_t, glm::dvec3>>> movePlayerGrid;
+            std::unordered_map<int64_t, std::vector<uint32_t>> moveAnimalGrid;
+            // The players' rests' stamps, each new one the next (Player::restStamp).
+            std::atomic<uint32_t> restStamps{0};
             // The bodies of each cell of snapshotPlayerGrid side by side (from, to in the arrays below), where they are from
             // the cell's corner, for the searches to run down without going through the bodies.
             std::unordered_map<int64_t, std::pair<uint32_t, uint32_t>> snapshotCellSpans;

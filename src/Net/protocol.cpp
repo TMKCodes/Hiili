@@ -712,11 +712,6 @@ namespace Tomulo {
                     }
                 }
             }
-            bool sameRest(const PlayerWire& a, const PlayerWire& b) {
-                return a.armour == b.armour && a.held == b.held && a.jewellery == b.jewellery && a.shield == b.shield && a.mount == b.mount
-                       && a.mountHead == b.mountHead && a.mountTail == b.mountTail && a.mountWings == b.mountWings && a.mountShiny == b.mountShiny
-                       && a.boatWood == b.boatWood && a.pitch == b.pitch && a.roll == b.roll && a.scale == b.scale;
-            }
             void writeRest(Writer& w, const PlayerWire& wire) {
                 const bool tilted = wire.pitch != 0 || wire.roll != 0;
                 const bool scaled = wire.scale != glm::vec3(1.0f);
@@ -780,10 +775,26 @@ namespace Tomulo {
                 return baseBack != 0 && back == baseBack ? EntryFromBase : EntryFromBack;
             }
         }
+        bool sameRest(const PlayerWire& a, const PlayerWire& b) {
+            return a.armour == b.armour && a.held == b.held && a.jewellery == b.jewellery && a.shield == b.shield && a.mount == b.mount
+                   && a.mountHead == b.mountHead && a.mountTail == b.mountTail && a.mountWings == b.mountWings && a.mountShiny == b.mountShiny
+                   && a.boatWood == b.boatWood && a.pitch == b.pitch && a.roll == b.roll && a.scale == b.scale;
+        }
+        PlayerBase baseOf(const PlayerWire& wire) {
+            PlayerBase base;
+            base.id = wire.id;
+            base.x = wire.x;
+            base.y = wire.y;
+            base.z = wire.z;
+            base.yaw = wire.yaw;
+            base.flags = wire.flags;
+            base.restStamp = wire.restStamp;
+            return base;
+        }
         std::vector<uint8_t> encode(const SnapshotMessage& message) {
             Writer w = begin(MessageType::Snapshot);
-            // (Room for a crowd's at once: grown a byte at a time it was allocated again and again.)
-            w.reserve(512);
+            // (Room for all of it at once: grown a byte at a time it was allocated again and again.)
+            w.reserve(64 + 10 * (message.players.size() + message.animals.size()));
             // The tick whole only until the client has acked one (then it knows the tick near enough for the low 16 bits).
             const uint32_t baseBack = message.baseTick != 0 && message.baseTick < message.tick && message.tick - message.baseTick <= 255 ? message.tick - message.baseTick : 0;
             w.u8(static_cast<uint8_t>(baseBack));
@@ -825,14 +836,17 @@ namespace Tomulo {
             for (size_t i = 0; i < count; i++) {
                 order[i] = {message.players[i].id, static_cast<uint32_t>(i)};
             }
-            std::sort(order.begin(), order.end());
+            // (The server's come in order already.)
+            if (!std::is_sorted(order.begin(), order.end())) {
+                std::sort(order.begin(), order.end());
+            }
             uint32_t previous = 0;
             for (const auto& [orderId, i] : order) {
                 const PlayerWire& now = message.players[i];
                 const void* basePointer = i < message.playerBases.size() ? message.playerBases[i] : nullptr;
                 uint32_t back = 0;
                 const uint8_t mode = entryMode(message.tick, baseBack, basePointer, i < message.playerBaseTicks.size() ? message.playerBaseTicks[i] : 0, back);
-                const PlayerWire* base = static_cast<const PlayerWire*>(basePointer);
+                const PlayerBase* base = static_cast<const PlayerBase*>(basePointer);
                 const int32_t at[3] = {now.x, now.y, now.z};
                 const int32_t from[3] = {base != nullptr ? base->x : 0, base != nullptr ? base->y : 0, base != nullptr ? base->z : 0};
                 const bool moved = base == nullptr || at[0] != from[0] || at[1] != from[1] || at[2] != from[2];
@@ -841,7 +855,7 @@ namespace Tomulo {
                 if (moved) head |= EntryPosition;
                 if (base == nullptr || now.yaw != base->yaw) head |= EntryYaw;
                 if (base == nullptr || now.flags != base->flags) head |= EntryFlags;
-                if (base == nullptr || !sameRest(now, *base)) head |= EntryRest;
+                if (base == nullptr || now.restStamp != base->restStamp) head |= EntryRest;
                 w.var(now.id - previous);
                 previous = now.id;
                 w.u8(head);
