@@ -2,6 +2,10 @@
 
 Reliable UDP networking library by Lee Salzman, http://enet.bespin.org/ (MIT license, see LICENSE).
 
-Vendored unmodified from enet-1.3.18.tar.gz (sources identical to the v1.3.18 tag of
+Vendored from enet-1.3.18.tar.gz (sources identical to the v1.3.18 tag of
 https://github.com/lsalzman/enet). Only the C sources, the public headers and the license are included.
 Built as a static library by Tomulo's CMakeLists.txt.
+
+TerraForge changes (marked "TerraForge" in the sources): a full send buffer (ENOBUFS) is "not now" (unix.c); datagrams sent
+and received in batches on Linux (sendmmsg, recvmmsg: enet_socket_send_batched, enet_socket_send_flush,
+enet_socket_receive_batched, used by protocol.c); hosts that share one port (enet_host_create_shared, ENET_SOCKOPT_REUSEPORT).

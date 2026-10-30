@@ -21,6 +21,7 @@
 // Options: --bind ADDRESS (default all interfaces), --port N (default 7777), --tick-rate N (Hz, default 20),
 //          --snapshot-interval N (ticks, default automatic), --max-clients N (default 4095, ENet's most),
 //          --area-rate KB (kB/s for sending players the world around them, all together, default 6000),
+//          --network-threads N (ENet hosts on the port, each with a thread: Linux only, default one per 8 threads of the machine),
 //          --water-step CM (running water is sent when a column's surface moved this much, default 20), --threads N (movement threads), --bots N, --duration SECONDS, --stats,
 //          --world PATH (placed objects and inventories, default world.txt, "none" = don't save; the
 //          terrain goes next to it, e.g. world.terrain), --max-objects N (0, the default: no limit), --seed N (terrain of a new world),
@@ -60,6 +61,9 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             int rate = std::stoi(argv[++i]);
             if (rate < 64 || rate > 1000000) throw std::invalid_argument("--area-rate must be 64-1000000 (kB/s)");
             config.areaRate = static_cast<size_t>(rate) * 1024;
+        } else if (arg == "--network-threads" && hasValue) {
+            config.networkThreads = std::stoi(argv[++i]);
+            if (config.networkThreads < 0 || config.networkThreads > 64) throw std::invalid_argument("--network-threads must be 0-64");
         } else if (arg == "--water-step" && hasValue) {
             config.waterStepCm = std::stod(argv[++i]);
             if (!(config.waterStepCm >= 0.0 && config.waterStepCm <= 100.0)) throw std::invalid_argument("--water-step must be 0-100 (cm)");
@@ -120,7 +124,7 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             // New worlds use the hotspot generator (Terrain::HotspotSeedBit).
             config.terrainSeed = static_cast<uint32_t>(seed) | Tomulo::Terrain::HotspotSeedBit;
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --area-rate KB, --water-step CM, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --parcel-config PATH, --follow-price 0|1, --map-fog 0|1, --terrain-save-minutes N, --cluster HOST:PORT,..., --node N, --cluster-key KEY)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --area-rate KB, --network-threads N, --water-step CM, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --parcel-config PATH, --follow-price 0|1, --map-fog 0|1, --terrain-save-minutes N, --cluster HOST:PORT,..., --node N, --cluster-key KEY)");
         }
     }
     if (!config.clusterAddresses.empty() && config.clusterNode < 0) {

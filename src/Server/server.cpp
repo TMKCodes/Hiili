@@ -72,8 +72,10 @@ namespace Tomulo {
 namespace {
     // Linux: what waits unread in the receive queue of the UDP socket on this port, and the datagrams the kernel dropped
     // there (from /proc/net/udp); false elsewhere or when not found.
+    // (Of all the sockets on the port, added up.)
     bool udpQueue(uint16_t port, uint64_t& queued, uint64_t& drops) {
 #ifdef __linux__
+        bool found = false;
         std::ifstream table("/proc/net/udp");
         std::string line;
         std::getline(table, line);
@@ -88,10 +90,11 @@ namespace {
             while (fields >> field) {
                 last = field;
             }
-            queued = rx;
-            drops = std::strtoull(last.c_str(), nullptr, 10);
-            return true;
+            queued += rx;
+            drops += std::strtoull(last.c_str(), nullptr, 10);
+            found = true;
         }
+        return found;
 #else
         (void)port;
         (void)queued;
@@ -296,18 +299,40 @@ namespace {
             Net::shutdown();
             throw std::runtime_error("Invalid bind address: " + config.bindAddress);
         }
-        // (The other servers of a cluster connect too: room for them besides the clients, within ENet's 4095.)
-        host = enet_host_create(&address, std::min<size_t>(config.maxClients + links.size(), ENET_PROTOCOL_MAXIMUM_PEER_ID), Net::ChannelCount, 0, 0);
-        if (host == nullptr) {
-            Net::shutdown();
-            throw std::runtime_error("Failed to listen on port " + std::to_string(config.port) + " (in use?)");
+        // The hosts: one, or (Linux) several on the same port, each with a thread of its own and its share of the clients
+        // (ServerConfig::networkThreads). Each has room for the clients and the other servers of a cluster (within ENet's 4095).
+        int hostCount = config.networkThreads > 0 ? config.networkThreads : std::clamp(hardwareThreads() / 8, 1, 16);
+#ifndef __linux__
+        if (hostCount > 1) {
+            if (config.networkThreads > 1) {
+                std::cout << "[server] --network-threads: only Linux lets several sockets share a port; one here" << std::endl;
+            }
+            hostCount = 1;
         }
-        peerBacklog = std::make_unique<std::atomic<uint8_t>[]>(host->peerCount);
-        // Every client's snapshot goes out in one burst at the end of a tick, over this one socket: with hundreds of
-        // players that is megabytes, and what does not fit the socket's buffer ENet drops without a word (snapshots
-        // lost, reliable messages sent again and again). ENet's own 256 KB is for a handful of clients.
-        enet_socket_set_option(host->socket, ENET_SOCKOPT_SNDBUF, 16 * 1024 * 1024);
-        enet_socket_set_option(host->socket, ENET_SOCKOPT_RCVBUF, 16 * 1024 * 1024);
+#endif
+        for (int i = 0; i < hostCount; i++) {
+            const size_t peers = std::min<size_t>(config.maxClients + links.size(), ENET_PROTOCOL_MAXIMUM_PEER_ID);
+            ENetHost* made = hostCount > 1 ? enet_host_create_shared(&address, peers, Net::ChannelCount, 0, 0) : enet_host_create(&address, peers, Net::ChannelCount, 0, 0);
+            if (made == nullptr) {
+                for (auto& net : netHosts) {
+                    enet_host_destroy(net->host);
+                }
+                netHosts.clear();
+                Net::shutdown();
+                throw std::runtime_error("Failed to listen on port " + std::to_string(config.port) + " (in use?)");
+            }
+            auto net = std::make_unique<NetHost>();
+            net->host = made;
+            net->mutex = i == 0 ? &enetMutex : &net->ownMutex;
+            net->backlog = std::make_unique<std::atomic<uint8_t>[]>(made->peerCount);
+            // Every client's snapshot goes out in one burst at the end of a tick: with hundreds of players that is
+            // megabytes, and what does not fit the socket's buffer ENet drops without a word (snapshots lost, reliable
+            // messages sent again and again). ENet's own 256 KB is for a handful of clients.
+            enet_socket_set_option(made->socket, ENET_SOCKOPT_SNDBUF, 16 * 1024 * 1024);
+            enet_socket_set_option(made->socket, ENET_SOCKOPT_RCVBUF, 16 * 1024 * 1024);
+            netHosts.push_back(std::move(net));
+        }
+        host = netHosts[0]->host;
         // What the system gave. Linux caps it at net.core.rmem_max and wmem_max (about 208 KB unless raised, and it reports
         // double what it keeps, so the 16 MB asked for shows as 32 MB when it is given): with a thousand players a burst does not fit, the kernel drops their packets (their
         // acknowledgements too), and their connections time out while the server itself runs fine.
@@ -322,7 +347,8 @@ namespace {
             getsockopt(host->socket, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<char*>(&receiveBuffer), &length);
             length = sizeof(int);
             getsockopt(host->socket, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<char*>(&sendBuffer), &length);
-            std::cout << "[server] socket buffers: receive " << receiveBuffer / 1024 << " KB, send " << sendBuffer / 1024 << " KB" << std::endl;
+            std::cout << "[server] socket buffers: receive " << receiveBuffer / 1024 << " KB, send " << sendBuffer / 1024 << " KB"
+                      << (netHosts.size() > 1 ? " (each of " + std::to_string(netHosts.size()) + " sockets on the port, a network thread each)" : std::string()) << std::endl;
             if (receiveBuffer < 16 * 1024 * 1024 || sendBuffer < 16 * 1024 * 1024) {
                 std::cout << "[server] the socket buffers are small for many players (their packets get dropped in bursts and they time"
                           << " out). On Linux: sudo sysctl -w net.core.rmem_max=33554432 net.core.wmem_max=33554432 (and in"
@@ -333,7 +359,9 @@ namespace {
             addPlayer("bot" + std::to_string(i + 1), nullptr, true);
         }
         networkRunning = true;
-        networkThread = std::thread(&Server::networkLoop, this);
+        for (size_t i = 0; i < netHosts.size(); i++) {
+            netHosts[i]->thread = std::thread(&Server::networkLoop, this, i);
+        }
         if (config.requireAccounts) {
             const int logins = std::max(1, hardwareThreads() / 8);
             for (int i = 0; i < logins; i++) {
@@ -351,8 +379,10 @@ namespace {
         if (networkRunning.load()) {
             networkRunning = false;
         }
-        if (networkThread.joinable()) {
-            networkThread.join();
+        for (auto& net : netHosts) {
+            if (net->thread.joinable()) {
+                net->thread.join();
+            }
         }
         // (A joinable thread left over would end the program.)
         joinSave();
@@ -363,9 +393,11 @@ namespace {
             std::cout << "[server] saving at the end failed: " << e.what() << std::endl;
         }
         stopLogins();
-        if (host != nullptr) {
-            enet_host_destroy(host);
+        for (auto& net : netHosts) {
+            enet_host_destroy(net->host);
         }
+        netHosts.clear();
+        host = nullptr;
         Net::shutdown();
     }
     void Server::stop() {
@@ -376,19 +408,20 @@ namespace {
     // accepting/dropping connections) and hands decoded events to the tick thread via eventQueue. Nothing here
     // touches game state (players, world, terrain) directly, so it needs no lock beyond enetMutex (which only
     // guards the ENet host/peer calls themselves) and eventQueueMutex.
-    void Server::networkLoop() {
+    void Server::networkLoop(size_t index) {
+        NetHost& net = *netHosts[index];
         while (networkRunning.load()) {
             const auto turnStart = std::chrono::steady_clock::now();
             std::vector<QueuedNetEvent> batch;
             bool more = false;
             std::vector<Outgoing> toSend;
             {
-                std::lock_guard<std::mutex> lock(handedMutex);
-                toSend.swap(handed);
+                std::lock_guard<std::mutex> lock(net.handedMutex);
+                toSend.swap(net.handed);
             }
             {
-                std::lock_guard<std::mutex> lock(enetMutex);
-                deliver(toSend);
+                std::lock_guard<std::mutex> lock(*net.mutex);
+                deliver(net, toSend);
                 const auto serviceStart = std::chrono::steady_clock::now();
                 // Polls without blocking: a waiting enet_host_service holds enetMutex for the whole wait,
                 // which would starve the tick thread's send()/flush() of the lock almost completely (they
@@ -396,9 +429,9 @@ namespace {
                 // One enet_host_service reads at most 256 datagrams; with hundreds of players more than that come
                 // in between two passes, so it goes again (a few times) while it keeps reading full loads.
                 for (int pass = 0; pass < 16; pass++) {
-                    const uint32_t before = host->totalReceivedPackets;
+                    const uint32_t before = net.host->totalReceivedPackets;
                     ENetEvent event;
-                    int result = enet_host_service(host, &event, 0);
+                    int result = enet_host_service(net.host, &event, 0);
                     while (result > 0) {
                         QueuedNetEvent queued;
                         queued.type = event.type;
@@ -409,9 +442,9 @@ namespace {
                             enet_packet_destroy(event.packet);
                         }
                         batch.push_back(std::move(queued));
-                        result = enet_host_check_events(host, &event);
+                        result = enet_host_check_events(net.host, &event);
                     }
-                    more = host->totalReceivedPackets - before >= 256;
+                    more = net.host->totalReceivedPackets - before >= 256;
                     if (!more) {
                         break;
                     }
@@ -423,19 +456,19 @@ namespace {
                 networkPartMicros[NetService] += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(peersStart - serviceStart).count());
                 // The peers looked over at most every 10 ms (the tick reads their backlog once a tick; this loop goes round
                 // thousands of times a second, and there are as many peers as --max-clients).
-                const bool scanPeers = peersStart - lastPeerScan >= std::chrono::milliseconds(10);
+                const bool scanPeers = peersStart - net.lastPeerScan >= std::chrono::milliseconds(10);
                 if (scanPeers) {
-                    lastPeerScan = peersStart;
+                    net.lastPeerScan = peersStart;
                 }
                 uint32_t throttled = 0, silent = 0, unacked = 0;
                 // Milliseconds since an ENet time stamp (as ENET_TIME_DIFFERENCE, 0 for one just after the service time).
-                const auto since = [this](enet_uint32 time) {
-                    const enet_uint32 ahead = time - host->serviceTime;
-                    return ahead < 86400000u ? 0u : host->serviceTime - time;
+                const auto since = [&net](enet_uint32 time) {
+                    const enet_uint32 ahead = time - net.host->serviceTime;
+                    return ahead < 86400000u ? 0u : net.host->serviceTime - time;
                 };
-                for (size_t i = 0; scanPeers && i < host->peerCount; i++) {
-                    ENetPeer& peer = host->peers[i];
-                    peerBacklog[i].store(enet_list_empty(&peer.outgoingSendReliableCommands) ? 0 : 1, std::memory_order_relaxed);
+                for (size_t i = 0; scanPeers && i < net.host->peerCount; i++) {
+                    ENetPeer& peer = net.host->peers[i];
+                    net.backlog[i].store(enet_list_empty(&peer.outgoingSendReliableCommands) ? 0 : 1, std::memory_order_relaxed);
                     if (peer.state != ENET_PEER_STATE_CONNECTED) {
                         continue;
                     }
@@ -447,9 +480,9 @@ namespace {
                     }
                 }
                 if (scanPeers) {
-                    peersThrottled.store(throttled, std::memory_order_relaxed);
-                    peersSilent.store(silent, std::memory_order_relaxed);
-                    peersUnacked.store(unacked, std::memory_order_relaxed);
+                    net.throttled.store(throttled, std::memory_order_relaxed);
+                    net.silent.store(silent, std::memory_order_relaxed);
+                    net.unacked.store(unacked, std::memory_order_relaxed);
                 }
                 networkPartMicros[NetPeers] += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - peersStart).count());
             }
@@ -466,7 +499,7 @@ namespace {
                 // Until something arrives, at most a millisecond (ENet also has resends and timeouts to look after).
                 // Waking on the socket rather than sleeping: a plain 1 ms sleep is some 15 ms on Windows.
                 enet_uint32 condition = ENET_SOCKET_WAIT_RECEIVE;
-                enet_socket_wait(host->socket, &condition, 1);
+                enet_socket_wait(net.host->socket, &condition, 1);
             }
         }
     }
@@ -477,8 +510,8 @@ namespace {
         auto last = start;
         auto statsStart = start;
         uint64_t statsTick = simulation.getTick();
-        uint32_t statsIn = host->totalReceivedData;
-        uint32_t statsOut = host->totalSentData;
+        uint32_t statsIn = netTotal(TotalReceivedData);
+        uint32_t statsOut = netTotal(TotalSentData);
         uint64_t statsDropped = simulation.getDroppedSteps();
         // Time the tick thread spent working (not sleeping) since the last stats line, and the longest wake-up.
         double busySeconds = 0.0, busiestSeconds = 0.0;
@@ -606,10 +639,20 @@ namespace {
                               << (snapshotPackets > 0 ? static_cast<double>(snapshotAnimals) / snapshotPackets : 0.0) << " animals; " << snapshotsQuiet / statsSeconds << "/s left out with nothing to tell)"
                               << ", steps on foot/s " << movesClaimed.load() / statsSeconds << " claimed, " << movesIdle.load() / statsSeconds << " still, "
                               << movesStepped.load() / statsSeconds << " stepped (" << claimsRefused.load() << " claims refused, " << claimsWrong.load() << " wrong)"
-                              << ", in " << (host->totalReceivedData - statsIn) / 1024.0 / statsSeconds << " kB/s"
-                              << ", out " << (host->totalSentData - statsOut) / 1024.0 / statsSeconds << " kB/s"
-                              << "; network: busy " << 100.0 * networkBusyMicros.exchange(0) * 1e-6 / statsSeconds << "%, behind " << networkBehind.exchange(0)
-                              << ", peers throttled " << peersThrottled.load() << " silent " << peersSilent.load() << " unacked " << peersUnacked.load();
+                              << ", in " << (netTotal(TotalReceivedData) - statsIn) / 1024.0 / statsSeconds << " kB/s"
+                              << ", out " << (netTotal(TotalSentData) - statsOut) / 1024.0 / statsSeconds << " kB/s";
+                    {
+                        uint32_t throttled = 0, silent = 0, unacked = 0;
+                        for (const auto& net : netHosts) {
+                            throttled += net->throttled.load();
+                            silent += net->silent.load();
+                            unacked += net->unacked.load();
+                        }
+                        // (Busy: each thread's share of its time, on average.)
+                        std::cout << "; network: " << netHosts.size() << (netHosts.size() == 1 ? " thread" : " threads") << ", busy "
+                                  << 100.0 * networkBusyMicros.exchange(0) * 1e-6 / statsSeconds / static_cast<double>(netHosts.size()) << "%, behind "
+                                  << networkBehind.exchange(0) << ", peers throttled " << throttled << " silent " << silent << " unacked " << unacked;
+                    }
                     uint64_t queued = 0, drops = 0;
                     if (udpQueue(config.port, queued, drops)) {
                         std::cout << ", socket queue " << queued / 1024 << " kB (" << drops << " dropped)";
@@ -622,10 +665,10 @@ namespace {
                         for (int part = 0; part < NetworkPartCount; part++) {
                             micros[part] = networkPartMicros[static_cast<size_t>(part)].exchange(0);
                         }
-                        const uint32_t sentPackets = host->totalSentPackets - statsSentPackets;
-                        const uint32_t receivedPackets = host->totalReceivedPackets - statsReceivedPackets;
-                        statsSentPackets = host->totalSentPackets;
-                        statsReceivedPackets = host->totalReceivedPackets;
+                        const uint32_t sentPackets = netTotal(TotalSentPackets) - statsSentPackets;
+                        const uint32_t receivedPackets = netTotal(TotalReceivedPackets) - statsReceivedPackets;
+                        statsSentPackets = netTotal(TotalSentPackets);
+                        statsReceivedPackets = netTotal(TotalReceivedPackets);
                         std::cout << std::setprecision(1) << "; network ms/s:";
                         for (int part = 0; part < NetworkPartCount; part++) {
                             std::cout << " " << netPartNames[part] << " " << micros[part] * 1e-3 / statsSeconds;
@@ -660,8 +703,8 @@ namespace {
                 }
                 statsStart = now;
                 statsTick = simulation.getTick();
-                statsIn = host->totalReceivedData;
-                statsOut = host->totalSentData;
+                statsIn = netTotal(TotalReceivedData);
+                statsOut = netTotal(TotalSentData);
                 statsDropped = simulation.getDroppedSteps();
                 busySeconds = 0.0;
                 busiestSeconds = 0.0;
@@ -744,14 +787,16 @@ namespace {
         // Stop and join the network thread before touching the host directly again (shutdownClients below
         // calls enet_host_service itself, which must not run concurrently with networkLoop).
         networkRunning = false;
-        if (networkThread.joinable()) {
-            networkThread.join();
+        for (auto& net : netHosts) {
+            if (net->thread.joinable()) {
+                net->thread.join();
+            }
         }
-        {
-            std::lock_guard<std::mutex> handedLock(handedMutex);
-            std::lock_guard<std::mutex> lock(enetMutex);
-            deliver(handed);
-            enet_host_flush(host);
+        for (auto& net : netHosts) {
+            std::lock_guard<std::mutex> handedLock(net->handedMutex);
+            std::lock_guard<std::mutex> lock(*net->mutex);
+            deliver(*net, net->handed);
+            enet_host_flush(net->host);
         }
         stopLogins();
         // Saved first, then the clients let go (that waits up to a second): a closed console window gives the program only
@@ -966,25 +1011,90 @@ namespace {
         auto found = peerConnections.find(peer);
         return {peer, found != peerConnections.end() ? found->second : 0u};
     }
+    Server::NetHost& Server::netHostOf(ENetPeer* peer) const {
+        for (const auto& net : netHosts) {
+            if (peer->host == net->host) {
+                return *net;
+            }
+        }
+        return *netHosts[0];
+    }
+    uint32_t Server::netTotal(NetTotal which) const {
+        uint32_t total = 0;
+        for (const auto& net : netHosts) {
+            total += which == TotalSentData ? net->host->totalSentData : which == TotalReceivedData ? net->host->totalReceivedData
+                     : which == TotalSentPackets ? net->host->totalSentPackets : net->host->totalReceivedPackets;
+        }
+        return total;
+    }
     bool Server::backlogged(ENetPeer* peer) const {
-        const size_t slot = static_cast<size_t>(peer - host->peers);
-        return slot < host->peerCount && peerBacklog[slot].load(std::memory_order_relaxed) != 0;
+        const NetHost& net = netHostOf(peer);
+        const size_t slot = static_cast<size_t>(peer - net.host->peers);
+        return slot < net.host->peerCount && net.backlog[slot].load(std::memory_order_relaxed) != 0;
     }
     void Server::handOutbox() {
         if (outbox.empty()) {
             return;
         }
-        std::lock_guard<std::mutex> lock(handedMutex);
-        if (handed.empty()) {
-            handed.swap(outbox);
-        } else {
-            for (Outgoing& out : outbox) {
-                handed.push_back(std::move(out));
+        // Each host's thread gets what goes to its own peers: a message to peers on several hosts goes to each with its share.
+        std::vector<std::vector<Outgoing>> shares(netHosts.size());
+        for (Outgoing& out : outbox) {
+            if (netHosts.size() == 1) {
+                shares[0].push_back(std::move(out));
+                continue;
             }
-            outbox.clear();
+            size_t first = netHosts.size();
+            bool mixed = false;
+            for (const auto& [peer, connection] : out.peers) {
+                const size_t index = static_cast<size_t>(&netHostOf(peer) - netHosts[0].get());
+                (void)connection;
+                if (first == netHosts.size()) {
+                    first = index;
+                } else if (index != first) {
+                    mixed = true;
+                    break;
+                }
+            }
+            if (!mixed) {
+                shares[first == netHosts.size() ? 0 : first].push_back(std::move(out));
+                continue;
+            }
+            std::vector<Outgoing> split(netHosts.size());
+            for (const auto& target : out.peers) {
+                for (size_t i = 0; i < netHosts.size(); i++) {
+                    if (target.first->host == netHosts[i]->host) {
+                        split[i].peers.push_back(target);
+                        break;
+                    }
+                }
+            }
+            for (size_t i = 0; i < netHosts.size(); i++) {
+                if (!split[i].peers.empty()) {
+                    split[i].bytes = out.bytes;
+                    split[i].channel = out.channel;
+                    split[i].reliable = out.reliable;
+                    split[i].disconnect = out.disconnect;
+                    shares[i].push_back(std::move(split[i]));
+                }
+            }
+        }
+        outbox.clear();
+        for (size_t i = 0; i < netHosts.size(); i++) {
+            if (shares[i].empty()) {
+                continue;
+            }
+            NetHost& net = *netHosts[i];
+            std::lock_guard<std::mutex> lock(net.handedMutex);
+            if (net.handed.empty()) {
+                net.handed.swap(shares[i]);
+            } else {
+                for (Outgoing& out : shares[i]) {
+                    net.handed.push_back(std::move(out));
+                }
+            }
         }
     }
-    void Server::deliver(std::vector<Outgoing>& items) {
+    void Server::deliver(NetHost& net, std::vector<Outgoing>& items) {
         const auto queueStart = std::chrono::steady_clock::now();
         uint64_t sends = 0;
         bool any = false;
@@ -1014,7 +1124,7 @@ namespace {
         items.clear();
         const auto flushStart = std::chrono::steady_clock::now();
         if (any) {
-            enet_host_flush(host);
+            enet_host_flush(net.host);
         }
         networkSends += sends;
         networkPartMicros[NetQueue] += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(flushStart - queueStart).count());
@@ -9465,11 +9575,13 @@ namespace {
     }
     void Server::shutdownClients() {
         size_t pending = 0;
-        for (size_t i = 0; i < host->peerCount; i++) {
-            ENetPeer* peer = &host->peers[i];
-            if (peer->state == ENET_PEER_STATE_CONNECTED) {
-                enet_peer_disconnect(peer, Net::ReasonServerShutdown);
-                pending++;
+        for (auto& net : netHosts) {
+            for (size_t i = 0; i < net->host->peerCount; i++) {
+                ENetPeer* peer = &net->host->peers[i];
+                if (peer->state == ENET_PEER_STATE_CONNECTED) {
+                    enet_peer_disconnect(peer, Net::ReasonServerShutdown);
+                    pending++;
+                }
             }
         }
         if (pending == 0) {
@@ -9478,11 +9590,20 @@ namespace {
         std::cout << "[server] disconnecting " << pending << " client(s)" << std::endl;
         auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(1000);
         ENetEvent event;
-        while (pending > 0 && std::chrono::steady_clock::now() < deadline && enet_host_service(host, &event, 50) >= 0) {
-            if (event.type == ENET_EVENT_TYPE_RECEIVE) {
-                enet_packet_destroy(event.packet);
-            } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
-                pending--;
+        while (pending > 0 && std::chrono::steady_clock::now() < deadline) {
+            bool failed = false;
+            for (auto& net : netHosts) {
+                while (enet_host_service(net->host, &event, netHosts.size() == 1 ? 50 : 10) > 0) {
+                    if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                        enet_packet_destroy(event.packet);
+                    } else if (event.type == ENET_EVENT_TYPE_DISCONNECT && pending > 0) {
+                        pending--;
+                    }
+                }
+                failed = failed || enet_host_service(net->host, &event, 0) < 0;
+            }
+            if (failed) {
+                break;
             }
         }
     }

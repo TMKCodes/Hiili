@@ -56,6 +56,9 @@ namespace Tomulo {
         // Bytes a second (all players together) for sending the world's areas (Server::streamAreas, --area-rate in kB/s):
         // what players joining or walking into new ground take, besides the snapshots and the edits.
         size_t areaRate = 6000 * 1024;
+        // ENet hosts, each a socket on the port and a thread of its own (--network-threads; 0: one for every 8 of the
+        // machine's threads, at most 16). Several only on Linux (SO_REUSEPORT: the kernel keeps each client on one).
+        int networkThreads = 0;
         // Running water is told to the players when a column's surface has moved this much (cm, --water-step) since they
         // were last told of it (wetting and drying at once, and where it comes to rest exactly): smaller waves than that
         // are not sent while it runs. Twice this stays under Terrain::FallDrop (no falls seen that are not there).
@@ -166,7 +169,6 @@ namespace Tomulo {
             // peer (service, send, flush, disconnect...) is made only while holding enetMutex, by whichever
             // thread is doing it; see networkLoop() and Server::send/broadcast/run.
             std::mutex enetMutex;
-            std::thread networkThread;
             std::atomic<bool> networkRunning{false};
             // Logins: a password's hash takes a while on purpose (Accounts::stretch), so it is made on these threads, not
             // the tick's; the tick takes the answers (finishLogins) and lets the players in (joinPlayer).
@@ -215,22 +217,41 @@ namespace Tomulo {
                 uint32_t disconnect = ~0u;
             };
             std::vector<Outgoing> outbox;
-            std::mutex handedMutex;
-            std::vector<Outgoing> handed;
+            // The ENet hosts (sockets on the port) and the threads that service them, each with its share of the clients
+            // (ServerConfig::networkThreads): netHosts[0]'s is host, its lock enetMutex (the cluster's links are made on
+            // it). Each gets the outbox's packets for its own peers (handOutbox).
+            struct NetHost {
+                _ENetHost* host = nullptr;
+                std::mutex ownMutex;
+                std::mutex* mutex = nullptr;
+                std::mutex handedMutex;
+                std::vector<Outgoing> handed;
+                // Which of its peers still have reliable data waiting to go out (by slot): area streaming gives a player
+                // more only once it has sent what it had.
+                std::unique_ptr<std::atomic<uint8_t>[]> backlog;
+                std::chrono::steady_clock::time_point lastPeerScan;
+                // As of its last look: its connected peers ENet has throttled to (almost) no unreliable data, not heard
+                // from for a second, and with reliable data unacknowledged for a second.
+                std::atomic<uint32_t> throttled{0};
+                std::atomic<uint32_t> silent{0};
+                std::atomic<uint32_t> unacked{0};
+                std::thread thread;
+            };
+            std::vector<std::unique_ptr<NetHost>> netHosts;
+            NetHost& netHostOf(_ENetPeer* peer) const;
+            // The hosts' traffic added up (ENetHost's totalSentData, totalReceivedData, totalSentPackets, totalReceivedPackets).
+            enum NetTotal { TotalSentData, TotalReceivedData, TotalSentPackets, TotalReceivedPackets };
+            uint32_t netTotal(NetTotal which) const;
             void handOutbox();
-            // (Network thread, or the tick once it has stopped: enetMutex held.)
-            void deliver(std::vector<Outgoing>& items);
+            // (A host's network thread, or the tick once they have stopped: the host's mutex held.)
+            void deliver(NetHost& net, std::vector<Outgoing>& items);
             // The connection in each peer slot, as the tick knows it (from the connect and disconnect events).
             std::unordered_map<_ENetPeer*, uint32_t> peerConnections;
             std::pair<_ENetPeer*, uint32_t> target(_ENetPeer* peer) const;
-            // The network thread's word on which peers still have reliable data waiting to go out (by slot): area streaming
-            // gives a player more only once it has sent what it had.
-            std::unique_ptr<std::atomic<uint8_t>[]> peerBacklog;
             bool backlogged(_ENetPeer* peer) const;
-            // The network thread's own numbers for --stats ("network:"): time it spent working (not waiting for the socket)
-            // and turns that still had a full load to read after every pass, since the last stats line; and, as of its last
-            // look, the connected peers ENet has throttled to (almost) no unreliable data, not heard from for a second, and
-            // with reliable data unacknowledged for a second.
+            // The network threads' own numbers for --stats ("network:", all of them together): time they spent working (not
+            // waiting for the socket) and turns that still had a full load to read after every pass, since the last stats
+            // line (their peers' state: NetHost).
             std::atomic<uint64_t> networkBusyMicros{0};
             // Where the network thread's time goes (--stats, microseconds): handing the packets to ENet (enet_peer_send),
             // ENet putting them in datagrams and sending those (enet_host_flush), receiving (enet_host_service: reading the
@@ -239,17 +260,12 @@ namespace Tomulo {
             enum NetworkPart { NetQueue, NetFlush, NetService, NetPeers, NetEvents, NetworkPartCount };
             std::array<std::atomic<uint64_t>, NetworkPartCount> networkPartMicros{};
             std::atomic<uint64_t> networkSends{0};
-            // (The network thread's: when it last looked over the peers.)
-            std::chrono::steady_clock::time_point lastPeerScan;
             uint32_t statsSentPackets = 0;
             uint32_t statsReceivedPackets = 0;
             std::atomic<uint32_t> networkBehind{0};
-            std::atomic<uint32_t> peersThrottled{0};
-            std::atomic<uint32_t> peersSilent{0};
-            std::atomic<uint32_t> peersUnacked{0};
             std::mutex eventQueueMutex;
             std::deque<QueuedNetEvent> eventQueue;
-            void networkLoop();
+            void networkLoop(size_t index);
 
             Server(const ServerConfig& config);
             ~Server();
@@ -608,7 +624,8 @@ namespace Tomulo {
             static constexpr double SlowTickSeconds = 0.1;
             // enetMutex on the tick thread: how long it waited for it is counted (PartEnetWait).
             struct EnetLock {
-                explicit EnetLock(Server& server) : lock(server.enetMutex, std::defer_lock) {
+                // (The lock of the host the peer is on; without one, the first host's.)
+                explicit EnetLock(Server& server, _ENetPeer* peer = nullptr) : lock(peer != nullptr ? *server.netHostOf(peer).mutex : server.enetMutex, std::defer_lock) {
                     if (!lock.try_lock()) {
                         const auto start = std::chrono::steady_clock::now();
                         lock.lock();

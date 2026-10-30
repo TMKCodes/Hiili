@@ -357,6 +357,24 @@ enet_socket_send (ENetSocket socket,
     return (int) sentLength;
 }
 
+/* TerraForge: no batching here (enet.h). */
+int
+enet_socket_send_batched (ENetSocket socket, const ENetAddress * address, const ENetBuffer * buffers, size_t bufferCount)
+{
+    return enet_socket_send (socket, address, buffers, bufferCount);
+}
+
+void
+enet_socket_send_flush (void)
+{
+}
+
+int
+enet_socket_receive_batched (ENetSocket socket, ENetAddress * address, ENetBuffer * buffer)
+{
+    return enet_socket_receive (socket, address, buffer, 1);
+}
+
 int
 enet_socket_receive (ENetSocket socket,
                      ENetAddress * address,

@@ -4,6 +4,11 @@
 */
 #ifndef _WIN32
 
+/* (TerraForge: sendmmsg and recvmmsg.) */
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+#include <stdlib.h>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <sys/ioctl.h>
@@ -318,6 +323,12 @@ enet_socket_set_option (ENetSocket socket, ENetSocketOption option, int value)
             result = setsockopt (socket, SOL_SOCKET, SO_REUSEADDR, (char *) & value, sizeof (int));
             break;
 
+        case ENET_SOCKOPT_REUSEPORT:
+#ifdef SO_REUSEPORT
+            result = setsockopt (socket, SOL_SOCKET, SO_REUSEPORT, (char *) & value, sizeof (int));
+#endif
+            break;
+
         case ENET_SOCKOPT_RCVBUF:
             result = setsockopt (socket, SOL_SOCKET, SO_RCVBUF, (char *) & value, sizeof (int));
             break;
@@ -429,9 +440,53 @@ enet_socket_shutdown (ENetSocket socket, ENetSocketShutdown how)
     return shutdown (socket, (int) how);
 }
 
+#ifdef __linux__
+/* TerraForge: batched datagrams (enet.h). */
+#define ENET_BATCH 64
+
+typedef struct
+{
+    ENetSocket socket;
+    unsigned int count;
+    unsigned int next;
+    struct mmsghdr messages [ENET_BATCH];
+    struct iovec vectors [ENET_BATCH];
+    struct sockaddr_in addresses [ENET_BATCH];
+    enet_uint8 data [ENET_BATCH] [ENET_PROTOCOL_MAXIMUM_MTU];
+} ENetBatch;
+
+static __thread ENetBatch * sendBatch = NULL;
+static __thread ENetBatch * receiveBatch = NULL;
+
+static ENetBatch *
+enet_batch_get (ENetBatch ** batch)
+{
+    if (* batch == NULL)
+    {
+        * batch = (ENetBatch *) malloc (sizeof (ENetBatch));
+        if (* batch != NULL)
+        {
+            (* batch) -> count = 0;
+            (* batch) -> next = 0;
+            (* batch) -> socket = -1;
+        }
+    }
+    return * batch;
+}
+
+#endif
+
 void
 enet_socket_destroy (ENetSocket socket)
 {
+#ifdef __linux__
+    /* (TerraForge: what this thread read for it and did not hand on yet goes with it; a new socket may get its number.) */
+    if (receiveBatch != NULL && receiveBatch -> socket == socket)
+    {
+        receiveBatch -> count = 0;
+        receiveBatch -> next = 0;
+    }
+#endif
     if (socket != -1)
       close (socket);
 }
@@ -523,6 +578,172 @@ enet_socket_receive (ENetSocket socket,
 
     return recvLength;
 }
+
+#ifdef __linux__
+void
+enet_socket_send_flush (void)
+{
+    ENetBatch * batch = sendBatch;
+    unsigned int done = 0;
+
+    if (batch == NULL || batch -> count == 0)
+      return;
+
+    while (done < batch -> count)
+    {
+        int sent = sendmmsg (batch -> socket, & batch -> messages [done], batch -> count - done, MSG_NOSIGNAL);
+
+        if (sent < 0)
+        {
+            if (errno == EINTR)
+              continue;
+            /* The first left could not go (a full buffer, as enet_socket_send's ENOBUFS): it is lost like any datagram
+               (reliable data goes again), and the rest are tried. */
+            ++ done;
+            continue;
+        }
+        done += (unsigned int) sent;
+    }
+
+    batch -> count = 0;
+}
+
+int
+enet_socket_send_batched (ENetSocket socket,
+                          const ENetAddress * address,
+                          const ENetBuffer * buffers,
+                          size_t bufferCount)
+{
+    ENetBatch * batch = enet_batch_get (& sendBatch);
+    size_t length = 0, i;
+    unsigned int slot;
+
+    if (batch == NULL || address == NULL)
+      return enet_socket_send (socket, address, buffers, bufferCount);
+
+    for (i = 0; i < bufferCount; ++ i)
+      length += buffers [i].dataLength;
+    if (length > ENET_PROTOCOL_MAXIMUM_MTU)
+      return enet_socket_send (socket, address, buffers, bufferCount);
+
+    if (batch -> count > 0 && (batch -> socket != socket || batch -> count == ENET_BATCH))
+      enet_socket_send_flush ();
+
+    slot = batch -> count;
+    length = 0;
+    for (i = 0; i < bufferCount; ++ i)
+    {
+        memcpy (& batch -> data [slot] [length], buffers [i].data, buffers [i].dataLength);
+        length += buffers [i].dataLength;
+    }
+
+    memset (& batch -> addresses [slot], 0, sizeof (struct sockaddr_in));
+    batch -> addresses [slot].sin_family = AF_INET;
+    batch -> addresses [slot].sin_port = ENET_HOST_TO_NET_16 (address -> port);
+    batch -> addresses [slot].sin_addr.s_addr = address -> host;
+
+    batch -> vectors [slot].iov_base = batch -> data [slot];
+    batch -> vectors [slot].iov_len = length;
+
+    memset (& batch -> messages [slot], 0, sizeof (struct mmsghdr));
+    batch -> messages [slot].msg_hdr.msg_name = & batch -> addresses [slot];
+    batch -> messages [slot].msg_hdr.msg_namelen = sizeof (struct sockaddr_in);
+    batch -> messages [slot].msg_hdr.msg_iov = & batch -> vectors [slot];
+    batch -> messages [slot].msg_hdr.msg_iovlen = 1;
+
+    batch -> socket = socket;
+    batch -> count ++;
+
+    return (int) length;
+}
+
+int
+enet_socket_receive_batched (ENetSocket socket,
+                             ENetAddress * address,
+                             ENetBuffer * buffer)
+{
+    ENetBatch * batch = enet_batch_get (& receiveBatch);
+    unsigned int slot, i;
+    size_t length;
+
+    if (batch == NULL)
+      return enet_socket_receive (socket, address, buffer, 1);
+
+    /* What was read for another socket waits for it (a thread servicing several hosts, as a client's load test does):
+       this one is read one datagram at a time meanwhile. */
+    if (batch -> next < batch -> count && batch -> socket != socket)
+      return enet_socket_receive (socket, address, buffer, 1);
+
+    if (batch -> next >= batch -> count)
+    {
+        int got;
+
+        for (i = 0; i < ENET_BATCH; ++ i)
+        {
+            batch -> vectors [i].iov_base = batch -> data [i];
+            batch -> vectors [i].iov_len = ENET_PROTOCOL_MAXIMUM_MTU;
+            memset (& batch -> messages [i], 0, sizeof (struct mmsghdr));
+            batch -> messages [i].msg_hdr.msg_name = & batch -> addresses [i];
+            batch -> messages [i].msg_hdr.msg_namelen = sizeof (struct sockaddr_in);
+            batch -> messages [i].msg_hdr.msg_iov = & batch -> vectors [i];
+            batch -> messages [i].msg_hdr.msg_iovlen = 1;
+        }
+
+        got = recvmmsg (socket, batch -> messages, ENET_BATCH, MSG_DONTWAIT, NULL);
+        batch -> socket = socket;
+        batch -> count = 0;
+        batch -> next = 0;
+
+        if (got < 0)
+        {
+            if (errno == EWOULDBLOCK || errno == EAGAIN || errno == EINTR)
+              return 0;
+
+            return -1;
+        }
+        if (got == 0)
+          return 0;
+
+        batch -> count = (unsigned int) got;
+    }
+
+    slot = batch -> next ++;
+
+    if (batch -> messages [slot].msg_hdr.msg_flags & MSG_TRUNC)
+      return -2;
+
+    length = batch -> messages [slot].msg_len;
+    if (length > buffer -> dataLength)
+      return -2;
+
+    memcpy (buffer -> data, batch -> data [slot], length);
+
+    if (address != NULL)
+    {
+        address -> host = (enet_uint32) batch -> addresses [slot].sin_addr.s_addr;
+        address -> port = ENET_NET_TO_HOST_16 (batch -> addresses [slot].sin_port);
+    }
+
+    return (int) length;
+}
+#else
+int
+enet_socket_send_batched (ENetSocket socket, const ENetAddress * address, const ENetBuffer * buffers, size_t bufferCount)
+{
+    return enet_socket_send (socket, address, buffers, bufferCount);
+}
+
+void
+enet_socket_send_flush (void)
+{
+}
+
+int
+enet_socket_receive_batched (ENetSocket socket, ENetAddress * address, ENetBuffer * buffer)
+{
+    return enet_socket_receive (socket, address, buffer, 1);
+}
+#endif
 
 int
 enet_socketset_select (ENetSocket maxSocket, ENetSocketSet * readSet, ENetSocketSet * writeSet, enet_uint32 timeout)

@@ -25,8 +25,23 @@
     the window size of a connection which limits the amount of reliable packets that may be in transit
     at any given time.
 */
+static ENetHost *
+enet_host_create_with (const ENetAddress * address, size_t peerCount, size_t channelLimit, enet_uint32 incomingBandwidth, enet_uint32 outgoingBandwidth, int shared);
+
 ENetHost *
 enet_host_create (const ENetAddress * address, size_t peerCount, size_t channelLimit, enet_uint32 incomingBandwidth, enet_uint32 outgoingBandwidth)
+{
+    return enet_host_create_with (address, peerCount, channelLimit, incomingBandwidth, outgoingBandwidth, 0);
+}
+
+ENetHost *
+enet_host_create_shared (const ENetAddress * address, size_t peerCount, size_t channelLimit, enet_uint32 incomingBandwidth, enet_uint32 outgoingBandwidth)
+{
+    return enet_host_create_with (address, peerCount, channelLimit, incomingBandwidth, outgoingBandwidth, 1);
+}
+
+static ENetHost *
+enet_host_create_with (const ENetAddress * address, size_t peerCount, size_t channelLimit, enet_uint32 incomingBandwidth, enet_uint32 outgoingBandwidth, int shared)
 {
     ENetHost * host;
     ENetPeer * currentPeer;
@@ -49,6 +64,11 @@ enet_host_create (const ENetAddress * address, size_t peerCount, size_t channelL
     memset (host -> peers, 0, peerCount * sizeof (ENetPeer));
 
     host -> socket = enet_socket_create (ENET_SOCKET_TYPE_DATAGRAM);
+    if (host -> socket != ENET_SOCKET_NULL && shared && enet_socket_set_option (host -> socket, ENET_SOCKOPT_REUSEPORT, 1) < 0)
+    {
+       enet_socket_destroy (host -> socket);
+       host -> socket = ENET_SOCKET_NULL;
+    }
     if (host -> socket == ENET_SOCKET_NULL || (address != NULL && enet_socket_bind (host -> socket, address) < 0))
     {
        if (host -> socket != ENET_SOCKET_NULL)

@@ -377,14 +377,14 @@ namespace Tomulo {
                     clusterLinkDown(link);
                 }
                 clusterPeers.erase(old);
-                EnetLock lock(*this);
+                EnetLock lock(*this, old);
                 enet_peer_reset(old);
             }
             link.peer = peer;
             link.ready = false;
             clusterPeers[peer] = link.node;
             {
-                EnetLock lock(*this);
+                EnetLock lock(*this, peer);
                 enet_peer_timeout(peer, 0, 4000, 8000);
             }
             Cluster::WelcomeMessage welcome;

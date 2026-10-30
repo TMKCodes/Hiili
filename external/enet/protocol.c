@@ -1241,10 +1241,10 @@ enet_protocol_receive_incoming_commands (ENetHost * host, ENetEvent * event)
        buffer.data = host -> packetData [0];
        buffer.dataLength = sizeof (host -> packetData [0]);
 
-       receivedLength = enet_socket_receive (host -> socket,
-                                             & host -> receivedAddress,
-                                             & buffer,
-                                             1);
+       /* (TerraForge: read in batches, enet.h.) */
+       receivedLength = enet_socket_receive_batched (host -> socket,
+                                                     & host -> receivedAddress,
+                                                     & buffer);
 
        if (receivedLength == -2)
          continue;
@@ -1633,7 +1633,10 @@ enet_protocol_send_outgoing_commands (ENetHost * host, ENetEvent * event, int ch
             enet_protocol_check_timeouts (host, currentPeer, event) == 1)
         {
             if (event != NULL && event -> type != ENET_EVENT_TYPE_NONE)
+            {
+              enet_socket_send_flush ();
               return 1;
+            }
             else
               goto nextPeer;
         }
@@ -1724,12 +1727,16 @@ enet_protocol_send_outgoing_commands (ENetHost * host, ENetEvent * event, int ch
 
         currentPeer -> lastSendTime = host -> serviceTime;
 
-        sentLength = enet_socket_send (host -> socket, & currentPeer -> address, host -> buffers, host -> bufferCount);
+        /* (TerraForge: the datagrams go out together at the end, enet.h.) */
+        sentLength = enet_socket_send_batched (host -> socket, & currentPeer -> address, host -> buffers, host -> bufferCount);
 
         enet_protocol_remove_sent_unreliable_commands (currentPeer, & sentUnreliableCommands);
 
         if (sentLength < 0)
+        {
+          enet_socket_send_flush ();
           return -1;
+        }
 
         host -> totalSentData += sentLength;
         host -> totalSentPackets ++;
@@ -1738,7 +1745,8 @@ enet_protocol_send_outgoing_commands (ENetHost * host, ENetEvent * event, int ch
         if (currentPeer -> flags & ENET_PEER_FLAG_CONTINUE_SENDING)
           continueSending = sendPass + 1;
     }
-   
+
+    enet_socket_send_flush ();
     return 0;
 }
 

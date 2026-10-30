@@ -63,7 +63,9 @@ typedef enum _ENetSocketOption
    ENET_SOCKOPT_SNDTIMEO  = 7,
    ENET_SOCKOPT_ERROR     = 8,
    ENET_SOCKOPT_NODELAY   = 9,
-   ENET_SOCKOPT_TTL       = 10
+   ENET_SOCKOPT_TTL       = 10,
+   /* TerraForge: several sockets on one port (Linux SO_REUSEPORT; the kernel keeps each client on one of them). */
+   ENET_SOCKOPT_REUSEPORT = 11
 } ENetSocketOption;
 
 typedef enum _ENetSocketShutdown
@@ -504,6 +506,12 @@ ENET_API ENetSocket enet_socket_accept (ENetSocket, ENetAddress *);
 ENET_API int        enet_socket_connect (ENetSocket, const ENetAddress *);
 ENET_API int        enet_socket_send (ENetSocket, const ENetAddress *, const ENetBuffer *, size_t);
 ENET_API int        enet_socket_receive (ENetSocket, ENetAddress *, ENetBuffer *, size_t);
+/* TerraForge: datagrams sent and received in batches (Linux sendmmsg and recvmmsg: one system call for up to 64 of them, not
+   one each; elsewhere one at a time as before). A batched send is copied and goes out at enet_socket_send_flush (or when the
+   batch is full); a batched receive takes the next of the datagrams read at once. Each thread has its own batches. */
+ENET_API int        enet_socket_send_batched (ENetSocket, const ENetAddress *, const ENetBuffer *, size_t);
+ENET_API void       enet_socket_send_flush (void);
+ENET_API int        enet_socket_receive_batched (ENetSocket, ENetAddress *, ENetBuffer *);
 ENET_API int        enet_socket_wait (ENetSocket, enet_uint32 *, enet_uint32);
 ENET_API int        enet_socket_set_option (ENetSocket, ENetSocketOption, int);
 ENET_API int        enet_socket_get_option (ENetSocket, ENetSocketOption, int *);
@@ -565,6 +573,8 @@ ENET_API int          enet_packet_resize  (ENetPacket *, size_t);
 ENET_API enet_uint32  enet_crc32 (const ENetBuffer *, size_t);
                 
 ENET_API ENetHost * enet_host_create (const ENetAddress *, size_t, size_t, enet_uint32, enet_uint32);
+/* TerraForge: as enet_host_create, its socket bound to an address other hosts' sockets may share (ENET_SOCKOPT_REUSEPORT). */
+ENET_API ENetHost * enet_host_create_shared (const ENetAddress *, size_t, size_t, enet_uint32, enet_uint32);
 ENET_API void       enet_host_destroy (ENetHost *);
 ENET_API ENetPeer * enet_host_connect (ENetHost *, const ENetAddress *, size_t, enet_uint32);
 ENET_API int        enet_host_check_events (ENetHost *, ENetEvent *);
