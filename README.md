@@ -557,7 +557,8 @@ Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 20
 least 1, so 20 snapshots per second at 20 Hz and 30 at 60 Hz), `--max-clients N` (connections at once, default
 and at most 4095), `--area-rate KB` (kB/s for sending players the world around them, all players together, default
 6000: see below), `--water-step CM` (running water is sent to the players when a column's surface has moved this
-much since they were last told, default 1; smaller waves are not sent), `--threads N` (threads that move the players besides the tick's own, default all the machine's other
+much since they were last told, default 20; smaller waves are not sent while it runs, and where it comes to rest
+its exact level is), `--threads N` (threads that move the players besides the tick's own, default all the machine's other
 threads; 0 moves them all on the tick thread), `--bots N` (server-controlled players walking in circles), `--duration SECONDS` (stop by itself), `--stats`
 (once a second: simulation rate, how busy the tick thread is and its longest tick, players, terrain edits and areas sent, traffic, and
 the tick thread's milliseconds a second on each part of its work: receiving, moving the players, their vitals, the animals, loot

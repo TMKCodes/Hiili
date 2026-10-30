@@ -4434,6 +4434,9 @@ namespace Tomulo {
         size_t Field::sleepingWater() const {
             return waterAsleepCount;
         }
+        bool Field::waterMoving(ColumnIndex column) const {
+            return waterQueued.count(column) != 0;
+        }
         void Field::wakeColumn(int x, int z) {
             if (!waterFlow || !columnInside(x, z)) {
                 return;

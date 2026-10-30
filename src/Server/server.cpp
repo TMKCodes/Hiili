@@ -2706,11 +2706,29 @@ namespace {
         for (const Terrain::WaterChange& change : edit.water) {
             water[change.column] = change.surface;
         }
+        // (Running: the columns left untold that have come to rest since, at their level now.)
+        if (running) {
+            for (auto it = waterUntold.begin(); it != waterUntold.end();) {
+                if (water.count(*it) == 0 && !terrain.waterMoving(*it)) {
+                    water[*it] = terrain.waterSurfaceUnits(static_cast<int>(*it % Terrain::SizeX), static_cast<int>(*it / Terrain::SizeX));
+                    it = waterUntold.erase(it);
+                } else {
+                    ++it;
+                }
+            }
+        }
         std::vector<Terrain::WaterChange> waterChanges;
         for (const auto& entry : water) {
             auto told = waterTold.find(entry.first);
-            if (running && told != waterTold.end() && entry.second != 0
+            if (running && told != waterTold.end() && entry.second != 0 && terrain.waterMoving(entry.first)
                 && (entry.second > told->second ? entry.second - told->second : told->second - entry.second) < waterToldStep) {
+                waterUntold.insert(entry.first);
+                continue;
+            }
+            if (running) {
+                waterUntold.erase(entry.first);
+            }
+            if (told != waterTold.end() && told->second == entry.second && running) {
                 continue;
             }
             if (entry.second == 0) {
@@ -2737,16 +2755,19 @@ namespace {
             part.water.assign(waterChanges.begin() + static_cast<std::ptrdiff_t>(waterStart), waterChanges.begin() + static_cast<std::ptrdiff_t>(waterEnd));
             voxelStart = voxelEnd;
             waterStart = waterEnd;
-            std::vector<uint8_t> bytes = Net::encode(part);
+            // (Running water alone goes as the shorter WaterFlow; the other servers of a cluster take TerrainEdits.)
+            const bool flowOnly = running && part.changes.empty();
+            std::vector<uint8_t> bytes = flowOnly ? Net::encodeWaterFlow(part) : Net::encode(part);
             terrainBytes += bytes.size() * sendTerrainMessage(part, bytes, playerId);
             terrainVoxels += part.changes.size();
             terrainWater += part.water.size();
             total += bytes.size();
             if (clustered()) {
+                const std::vector<uint8_t> clusterBytes = flowOnly ? Net::encode(part) : bytes;
                 if (worldClock()) {
-                    clusterBroadcast(Cluster::wrap(Cluster::Type::TerrainEdit, bytes));
+                    clusterBroadcast(Cluster::wrap(Cluster::Type::TerrainEdit, clusterBytes));
                 } else {
-                    clusterSend(0, Cluster::wrap(Cluster::Type::TerrainEdit, bytes));
+                    clusterSend(0, Cluster::wrap(Cluster::Type::TerrainEdit, clusterBytes));
                 }
             }
         } while (voxelStart < message.changes.size() || waterStart < waterChanges.size());

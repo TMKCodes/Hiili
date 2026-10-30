@@ -408,7 +408,8 @@ namespace Tomulo {
                     return false;
                 }
             }
-            message.snapshotAck = r.u32();
+            // (A client from before the delta snapshots sends none: it is told everything whole.)
+            message.snapshotAck = r.atEnd() ? 0 : r.u32();
             return finish(r) && message.firstSequence > 0;
         }
         // Snapshots: the own player exact, the others and the animals in steps of SnapshotUnit and their angles in 256ths of a
@@ -1222,6 +1223,20 @@ namespace Tomulo {
             if (!readVoxels(r, Tomulo::Terrain::VoxelCount, message.changes)) return false;
             if (!readWater(r, static_cast<uint64_t>(Tomulo::Terrain::SizeX) * static_cast<uint64_t>(Tomulo::Terrain::SizeZ), message.water)) return false;
             return finish(r) && message.kind <= static_cast<uint8_t>(Tomulo::Terrain::EditKind::Flow);
+        }
+        std::vector<uint8_t> encodeWaterFlow(const TerrainEditMessage& message) {
+            Writer w = begin(MessageType::WaterFlow);
+            writeWater(w, message.water);
+            return w.data();
+        }
+        bool decodeWaterFlow(const uint8_t* data, size_t size, TerrainEditMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::WaterFlow)) return false;
+            message = TerrainEditMessage();
+            message.kind = static_cast<uint8_t>(Tomulo::Terrain::EditKind::Flow);
+            message.material = Tomulo::Terrain::Water;
+            if (!readWater(r, static_cast<uint64_t>(Tomulo::Terrain::SizeX) * static_cast<uint64_t>(Tomulo::Terrain::SizeZ), message.water)) return false;
+            return finish(r);
         }
         namespace {
             // An area's voxels by their index in it (x + AreaVoxels (z + AreaVoxels y), x and z from its corner), and back.

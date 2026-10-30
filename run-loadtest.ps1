@@ -61,6 +61,13 @@ if (-not $SkipBuild) {
 }
 
 if (-not (Test-Path $exe)) { throw "$exe not found; run without -SkipBuild first" }
+# An old build speaks an older protocol than the server built from the same code (its inputs may not be read at all):
+# not run when the sources are newer.
+$newestSource = Get-ChildItem -Path (Join-Path $root 'src'), (Join-Path $root 'tools') -Recurse -Include *.cpp, *.hpp |
+    Sort-Object LastWriteTime -Descending | Select-Object -First 1
+if ($newestSource -and $newestSource.LastWriteTime -gt (Get-Item $exe).LastWriteTime) {
+    throw "$exe is older than $($newestSource.FullName): run without -SkipBuild to build it"
+}
 
 $arguments = @('--host', $Ip, '--port', "$Port", '--bots', "$Bots", '--join-rate', "$JoinRate",
     '--duration', "$Duration", '--name', $Name, '--password', $Password) + $LoadtestArgs

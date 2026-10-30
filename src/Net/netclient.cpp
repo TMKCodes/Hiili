@@ -383,6 +383,15 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::WaterFlow: {
+                WorldEvent event;
+                if (Net::decodeWaterFlow(data, size, event.terrain)) {
+                    event.type = WorldEvent::Type::TerrainEdit;
+                    event.bytes = size;
+                    worldEvents.push_back(std::move(event));
+                }
+                break;
+            }
             case Net::MessageType::AreaSync: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.area)) {

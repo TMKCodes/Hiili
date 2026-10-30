@@ -57,8 +57,9 @@ namespace Tomulo {
         // what players joining or walking into new ground take, besides the snapshots and the edits.
         size_t areaRate = 6000 * 1024;
         // Running water is told to the players when a column's surface has moved this much (cm, --water-step) since they
-        // were last told of it (wetting and drying at once): smaller waves than that are not sent.
-        double waterStepCm = 1.0;
+        // were last told of it (wetting and drying at once, and where it comes to rest exactly): smaller waves than that
+        // are not sent while it runs. Twice this stays under Terrain::FallDrop (no falls seen that are not there).
+        double waterStepCm = 20.0;
         // Threads that move the players besides the tick's own (--threads), -1: all the machine's other threads.
         int threads = -1;
         // World file with the objects players placed: loaded at start, saved after changes (at most
@@ -620,7 +621,9 @@ namespace Tomulo {
             // stream by the spawn sent all of that to everyone there).
             size_t broadcastTerrainEdit(const Terrain::Edit& edit, uint32_t requestId, uint32_t playerId, bool running = false);
             // config.waterStepCm in fine water units (Terrain::WaterFine; 82 are about 1 cm).
-            uint32_t waterToldStep = 82;
+            uint32_t waterToldStep = 1632;
+            // The running columns whose last change was not told (under waterToldStep): told exactly once they come to rest.
+            std::unordered_set<Terrain::ColumnIndex> waterUntold;
             // The water surface of each wet column as the players were last told it (TerrainEdit; a newcomer's AreaSync has
             // it as it is), for running.
             std::unordered_map<Terrain::ColumnIndex, uint32_t> waterTold;

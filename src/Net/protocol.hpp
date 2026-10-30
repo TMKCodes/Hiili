@@ -76,6 +76,7 @@ namespace Tomulo {
     //   Rejected       server -> client  reliable    requestId u32, result u8 (Building::Result)
     //   TerrainRequest client -> server  reliable    requestId u32, action u8 (0 dig, 1 place), tool u8,
     //                                                material u8, point vec3, normal vec3, dumpTenths u8
+    //   WaterFlow      server -> client  reliable    water (as in TerrainEdit): running water alone (a TerrainEdit of kind Flow)
     //   TerrainEdit    server -> client  reliable    requestId u32, playerId u32, kind u8 (Terrain::EditKind),
     //                                                material u8, center vec3, voxels, water (the voxels and the columns in order,
     //                                                each once):
@@ -388,7 +389,9 @@ namespace Tomulo {
             Quests = 88,
             QuestOffer = 89,
             // A sign's text (Terrain::PieceSign), both ways like Door.
-            Sign = 90
+            Sign = 90,
+            // Running water: a TerrainEdit of kind Flow with only water, without the parts that say nothing for it.
+            WaterFlow = 91
         };
 
         // Sent as ENet disconnect data.
@@ -1547,6 +1550,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const RejectedMessage& message);
         std::vector<uint8_t> encode(const TerrainRequestMessage& message);
         std::vector<uint8_t> encode(const TerrainEditMessage& message);
+        // A TerrainEdit with only water (running water) as WaterFlow; decoded back as kind Flow, material Water.
+        std::vector<uint8_t> encodeWaterFlow(const TerrainEditMessage& message);
         std::vector<uint8_t> encode(const AreaSyncMessage& message);
         std::vector<uint8_t> encode(const InventoryMessage& message);
         std::vector<uint8_t> encode(const TreeFelledMessage& message);
@@ -1629,6 +1634,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, RejectedMessage& message);
         bool decode(const uint8_t* data, size_t size, TerrainRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, TerrainEditMessage& message);
+        bool decodeWaterFlow(const uint8_t* data, size_t size, TerrainEditMessage& message);
         bool decode(const uint8_t* data, size_t size, AreaSyncMessage& message);
         bool decode(const uint8_t* data, size_t size, InventoryMessage& message);
         bool decode(const uint8_t* data, size_t size, TreeFelledMessage& message);

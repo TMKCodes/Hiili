@@ -1035,6 +1035,8 @@ namespace Tomulo {
                 void wakeWaterArea(uint32_t area);
                 // Columns asleep that way.
                 size_t sleepingWater() const;
+                // Is the water of a column still moving (in the queue for the next step)?
+                bool waterMoving(ColumnIndex column) const;
                 // Puts every column with water, and every dug column (a lake may run into it), in the queue.
                 void wakeAllWater();
                 size_t activeWater() const;
