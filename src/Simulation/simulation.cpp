@@ -40,13 +40,20 @@ namespace Tomulo {
     void Simulation::setStepCallback(std::function<void(float)> callback) {
         stepCallback = callback;
     }
+    void Simulation::setSceneSteps(bool on) {
+        sceneSteps = on;
+    }
     void Simulation::step() {
         // Previous transforms first, so objects moved by the step callback interpolate too.
-        scene->beginStep();
+        if (sceneSteps) {
+            scene->beginStep();
+        }
         if (stepCallback) {
             stepCallback(static_cast<float>(stepSeconds));
         }
-        scene->update(static_cast<float>(stepSeconds));
+        if (sceneSteps) {
+            scene->update(static_cast<float>(stepSeconds));
+        }
         tick++;
     }
     float Simulation::interpolationAlpha() const {

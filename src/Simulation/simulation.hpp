@@ -26,6 +26,10 @@ namespace Tomulo {
             // Game logic run at the start of every step, before the scene updates, with the step
             // length in seconds. E.g. the server applies player input here.
             void setStepCallback(std::function<void(float)> callback);
+            // Whether each step keeps the objects' previous transforms and turns the spinning ones (Scene::beginStep,
+            // Scene::update). A headless server draws nothing and spins nothing: there that was two passes over every
+            // object a tick for nobody.
+            void setSceneSteps(bool on);
             // How far real time is between the last two steps, 0..1. Renderers draw
             // previous + (current - previous) * alpha for smooth motion at any frame rate.
             float interpolationAlpha() const;
@@ -40,6 +44,7 @@ namespace Tomulo {
             double stepSeconds;
             int maxStepsPerFrame;
             double accumulator = 0.0;
+            bool sceneSteps = true;
             uint64_t tick = 0;
             uint64_t droppedSteps = 0;
     };

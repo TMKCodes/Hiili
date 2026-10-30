@@ -291,6 +291,8 @@ namespace {
         setupParcels();
         Net::initialize();
         simulation.setStepCallback([this](float deltaTime) { step(deltaTime); });
+        // (Nothing here reads the previous transforms or spins.)
+        simulation.setSceneSteps(false);
 
         ENetAddress address;
         address.host = ENET_HOST_ANY;
@@ -690,6 +692,14 @@ namespace {
                     std::cout << std::setprecision(0) << "; ms/s:";
                     for (int part = 0; part < PartCount; part++) {
                         std::cout << " " << partNames[part] << " " << partSeconds[static_cast<size_t>(part)] * 1000.0 / statsSeconds;
+                    }
+                    {
+                        // (The busy time none of them covers: the step's own work between them, handing out, the cluster.)
+                        double covered = 0.0;
+                        for (int part = 0; part < PartColliders; part++) {
+                            covered += partSeconds[static_cast<size_t>(part)];
+                        }
+                        std::cout << " rest " << std::max(0.0, busySeconds - covered) * 1000.0 / statsSeconds;
                     }
                     {
                         static const char* const snapshotPartNames[SnapshotPartCount] = {"players", "animals", "build", "after"};
