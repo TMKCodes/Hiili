@@ -162,6 +162,8 @@ namespace {
         if (this->config.snapshotInterval == 0) {
             this->config.snapshotInterval = static_cast<uint8_t>(std::clamp(std::lround(config.tickRate / 30.0), 1L, 255L));
         }
+        // (Fine water units in a centimeter of depth: 255 * WaterFine to a voxel.)
+        waterToldStep = static_cast<uint32_t>(std::lround(config.waterStepCm * Terrain::FullFill * Terrain::WaterFine / (Terrain::VoxelSize * 100.0)));
         Tomulo::World::build(scene);
         world.setTerrain(&terrain);
         // (Which objects' boxes change, for the players' colliders: updateColliderGrid.)
@@ -580,7 +582,7 @@ namespace {
                                                     + " on other servers, " + std::to_string(std::count_if(links.begin(), links.end(), [](const ClusterLink& link) { return link.ready; }))
                                                     + " linked)" : std::string())
                               << ", objects " << world.getObjects().size()
-                              << ", terrain edits " << terrainEdits << " (" << slumpEdits << " slumping, " << terrainBytes / 1024.0 / statsSeconds << " kB/s, " << terrainVoxels << " voxels " << terrainWater << " water columns)"
+                              << ", terrain edits " << terrainEdits << " (" << slumpEdits << " slumping, " << terrainBytes / 1024.0 / statsSeconds << " kB/s, " << terrainVoxels << " voxels " << terrainWater << " water columns; water columns running " << terrain.activeWater() << " asleep " << terrain.sleepingWater() << ")"
                               << ", areas " << areasSent / statsSeconds << "/s (" << areaBytes / 1024.0 / statsSeconds << " kB/s, "
                               << std::accumulate(players.begin(), players.end(), size_t(0), [](size_t sum, const auto& entry) { return sum + entry.second.areaQueue.size(); })
                               << " waiting)"
@@ -1718,6 +1720,10 @@ namespace {
             return;
         }
         std::cout << "[server] " << it->second.name << " left" << std::endl;
+        for (uint32_t area : it->second.knownAreas) {
+            unwatchArea(area);
+        }
+        it->second.knownAreas.clear();
         // A boat being rowed stays where it is, on the water.
         if (Tomulo::GameObject* body = scene.findById(id)) {
             leavePassenger(it->second, *body);
@@ -2437,7 +2443,10 @@ namespace {
         if (flowClock >= Terrain::FlowInterval) {
             flowClock = 0.0f;
             Terrain::Edit flow;
-            const bool moved = terrain.flow(Terrain::FlowBudget, flow);
+            // (Only where someone has the area; in a cluster the other servers' players see this server's water too, so
+            // it all runs.)
+            const std::function<bool(uint32_t)> watched = [this](uint32_t area) { return areaWatchers.count(area) != 0; };
+            const bool moved = terrain.flow(Terrain::FlowBudget, flow, clustered() ? nullptr : &watched);
             if (moved) {
                 // (Two steps in one message: a column that moved twice goes once, and the messages are fewer.)
                 pendingFlow.kind = flow.kind;
@@ -2697,7 +2706,7 @@ namespace {
         for (const auto& entry : water) {
             auto told = waterTold.find(entry.first);
             if (running && told != waterTold.end() && entry.second != 0
-                && (entry.second > told->second ? entry.second - told->second : told->second - entry.second) < WaterToldStep) {
+                && (entry.second > told->second ? entry.second - told->second : told->second - entry.second) < waterToldStep) {
                 continue;
             }
             if (entry.second == 0) {

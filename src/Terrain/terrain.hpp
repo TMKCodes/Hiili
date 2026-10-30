@@ -1027,7 +1027,14 @@ namespace Tomulo {
                 // in a queue that flow() works through.
                 void setWaterFlow(bool on);
                 // One step of running water: up to budget columns from the queue. Fills edit (kind Flow, only water).
-                bool flow(size_t budget, Edit& edit);
+                // watched (the server's): whether anyone sees an area (Terrain::areaOfColumn); the water of the others
+                // sleeps where it is until wakeWaterArea, so water nobody sees costs neither the step nor the players'
+                // bandwidth (a stream from a lake kept running into a dungeon by the spawn).
+                bool flow(size_t budget, Edit& edit, const std::function<bool(uint32_t)>* watched = nullptr);
+                // The water put to sleep in an area goes back in the queue (someone sees the area now).
+                void wakeWaterArea(uint32_t area);
+                // Columns asleep that way.
+                size_t sleepingWater() const;
                 // Puts every column with water, and every dug column (a lake may run into it), in the queue.
                 void wakeAllWater();
                 size_t activeWater() const;
@@ -1597,6 +1604,9 @@ namespace Tomulo {
                 // Columns whose water may move (flow works on them, and drops the ones that came to rest).
                 std::deque<ColumnIndex> waterQueue;
                 std::unordered_set<ColumnIndex> waterQueued;
+                // By area, the columns flow() took off the queue while nobody watched their area (flow's watched).
+                std::unordered_map<uint32_t, std::unordered_set<ColumnIndex>> waterAsleep;
+                size_t waterAsleepCount = 0;
                 // What one column taken off the queue cost a flow step lately (ms; the columns water reached on the way
                 // counted in), for FlowStepMs.
                 double flowColumnMs = 0.02;

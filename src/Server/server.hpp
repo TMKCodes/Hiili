@@ -56,6 +56,9 @@ namespace Tomulo {
         // Bytes a second (all players together) for sending the world's areas (Server::streamAreas, --area-rate in kB/s):
         // what players joining or walking into new ground take, besides the snapshots and the edits.
         size_t areaRate = 6000 * 1024;
+        // Running water is told to the players when a column's surface has moved this much (cm, --water-step) since they
+        // were last told of it (wetting and drying at once): smaller waves than that are not sent.
+        double waterStepCm = 1.0;
         // Threads that move the players besides the tick's own (--threads), -1: all the machine's other threads.
         int threads = -1;
         // World file with the objects players placed: loaded at start, saved after changes (at most
@@ -291,6 +294,8 @@ namespace Tomulo {
                 // near it still to send (the nearest last), and the area it stood in when those were last looked for
                 // (Server::streamAreas).
                 std::unordered_set<uint32_t> knownAreas;
+                // Those it was let go of in refreshAreas (on the movers), for the tick to count off areaWatchers.
+                std::vector<uint32_t> forgottenAreas;
                 std::vector<uint32_t> areaQueue;
                 uint32_t areaHere = ~0u;
                 // The tick it was last given areas (the network thread's word on its backlog comes a tick later).
@@ -589,15 +594,20 @@ namespace Tomulo {
             void handleTerrain(Player& player, const Net::TerrainRequestMessage& request);
             // Sends a terrain edit to the players that have its areas (and to the player who asked for it); returns the bytes
             // per player.
-            // running: the flow's step, whose water columns go only when they have wet, dried or moved WaterToldStep since
+            // running: the flow's step, whose water columns go only when they have wet, dried or moved waterToldStep since
             // the players were last told of them (running water stirs its surface a few fine units every step, and a
             // stream by the spawn sent all of that to everyone there).
             size_t broadcastTerrainEdit(const Terrain::Edit& edit, uint32_t requestId, uint32_t playerId, bool running = false);
-            // Fine water units (Terrain::WaterFine; 82 are about 1 cm).
-            static constexpr uint32_t WaterToldStep = 82;
+            // config.waterStepCm in fine water units (Terrain::WaterFine; 82 are about 1 cm).
+            uint32_t waterToldStep = 82;
             // The water surface of each wet column as the players were last told it (TerrainEdit; a newcomer's AreaSync has
             // it as it is), for running.
             std::unordered_map<Terrain::ColumnIndex, uint32_t> waterTold;
+            // How many players have each area (Player::knownAreas): running water sleeps in the areas nobody has
+            // (Field::flow's watched) and wakes when someone gets the area.
+            std::unordered_map<uint32_t, uint32_t> areaWatchers;
+            void watchArea(uint32_t area);
+            void unwatchArea(uint32_t area);
             // ---- The world in areas (Terrain::AreaChunks, Server/serverareas.cpp): each player is sent the ones around it
             // whole (AreaSync), nearest first, as fast as its connection takes them and within config.areaRate for all; then
             // what changes in the ones it has. ----

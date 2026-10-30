@@ -36,7 +36,12 @@ namespace Tomulo {
     void Server::refreshAreas(Player& player, const glm::dvec3& position) {
         player.areaHere = Terrain::areaAt(position.x, position.z);
         for (auto it = player.knownAreas.begin(); it != player.knownAreas.end();) {
-            it = areaDistance(*it, position) > Net::AreaForgetRange ? player.knownAreas.erase(it) : std::next(it);
+            if (areaDistance(*it, position) > Net::AreaForgetRange) {
+                player.forgottenAreas.push_back(*it);
+                it = player.knownAreas.erase(it);
+            } else {
+                ++it;
+            }
         }
         player.areaQueue.clear();
         const int x0 = Terrain::areaAlongX(position.x - Net::AreaKnownRange);
@@ -119,7 +124,9 @@ namespace Tomulo {
                 send(player.peer, encoded, Net::ReliableChannel, true);
             }
         }
-        player.knownAreas.insert(area);
+        if (player.knownAreas.insert(area).second) {
+            watchArea(area);
+        }
         areasSent++;
         areaBytes += total;
         return total;
@@ -157,6 +164,12 @@ namespace Tomulo {
                 look(i);
             }
         }
+        for (const auto& entry : refresh) {
+            for (uint32_t area : entry.first->forgottenAreas) {
+                unwatchArea(area);
+            }
+            entry.first->forgottenAreas.clear();
+        }
         std::vector<Player*> waiting;
         for (auto& entry : players) {
             if (!entry.second.areaQueue.empty() && entry.second.peer != nullptr && !entry.second.remote() && !entry.second.bot) {
@@ -188,6 +201,18 @@ namespace Tomulo {
                 given += bytes;
                 areaBudget -= static_cast<double>(bytes);
             }
+        }
+    }
+
+    void Server::watchArea(uint32_t area) {
+        if (++areaWatchers[area] == 1) {
+            terrain.wakeWaterArea(area);
+        }
+    }
+    void Server::unwatchArea(uint32_t area) {
+        auto found = areaWatchers.find(area);
+        if (found != areaWatchers.end() && --found->second == 0) {
+            areaWatchers.erase(found);
         }
     }
 

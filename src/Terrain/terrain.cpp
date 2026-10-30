@@ -2567,6 +2567,8 @@ namespace Tomulo {
             markedColumns.clear();
             waterQueue.clear();
             waterQueued.clear();
+            waterAsleep.clear();
+            waterAsleepCount = 0;
             waterFlux.clear();
             water.clear();
             waterTiles.clear();
@@ -4413,8 +4415,24 @@ namespace Tomulo {
             if (!on) {
                 waterQueue.clear();
                 waterQueued.clear();
+                waterAsleep.clear();
+                waterAsleepCount = 0;
                 waterFlux.clear();
             }
+        }
+        void Field::wakeWaterArea(uint32_t area) {
+            auto found = waterAsleep.find(area);
+            if (found == waterAsleep.end()) {
+                return;
+            }
+            waterAsleepCount -= found->second.size();
+            for (ColumnIndex column : found->second) {
+                wakeColumn(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX));
+            }
+            waterAsleep.erase(found);
+        }
+        size_t Field::sleepingWater() const {
+            return waterAsleepCount;
         }
         void Field::wakeColumn(int x, int z) {
             if (!waterFlow || !columnInside(x, z)) {
@@ -5442,7 +5460,7 @@ namespace Tomulo {
         // and its surface: into a cave under a roof, onto the cave's floor, not over the roof; never through a wall. Thin
         // leftovers soak away, and lava under water boils it. Columns whose water has stopped moving sleep until something
         // next to them changes (setSurface wakes them).
-        bool Field::flow(size_t budget, Edit& edit) {
+        bool Field::flow(size_t budget, Edit& edit, const std::function<bool(uint32_t)>* watched) {
             edit.clear();
             edit.kind = EditKind::Flow;
             edit.material = Water;
@@ -5463,6 +5481,15 @@ namespace Tomulo {
                 const ColumnIndex column = waterQueue.front();
                 waterQueue.pop_front();
                 waterQueued.erase(column);
+                if (watched != nullptr) {
+                    const uint32_t area = areaOfColumn(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX));
+                    if (!(*watched)(area)) {
+                        if (waterAsleep[area].insert(column).second) {
+                            waterAsleepCount++;
+                        }
+                        continue;
+                    }
+                }
                 if (inStep.insert(column).second) {
                     cells.push_back(column);
                 }
