@@ -389,6 +389,7 @@ namespace {
             {
                 std::lock_guard<std::mutex> lock(enetMutex);
                 deliver(toSend);
+                const auto serviceStart = std::chrono::steady_clock::now();
                 // Polls without blocking: a waiting enet_host_service holds enetMutex for the whole wait,
                 // which would starve the tick thread's send()/flush() of the lock almost completely (they
                 // need it every tick). The wait for the socket below, outside the lock, paces this loop instead.
@@ -418,6 +419,8 @@ namespace {
                 if (more) {
                     networkBehind++;
                 }
+                const auto peersStart = std::chrono::steady_clock::now();
+                networkPartMicros[NetService] += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(peersStart - serviceStart).count());
                 uint32_t throttled = 0, silent = 0, unacked = 0;
                 // Milliseconds since an ENet time stamp (as ENET_TIME_DIFFERENCE, 0 for one just after the service time).
                 const auto since = [this](enet_uint32 time) {
@@ -440,13 +443,16 @@ namespace {
                 peersThrottled.store(throttled, std::memory_order_relaxed);
                 peersSilent.store(silent, std::memory_order_relaxed);
                 peersUnacked.store(unacked, std::memory_order_relaxed);
+                networkPartMicros[NetPeers] += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - peersStart).count());
             }
+            const auto eventsStart = std::chrono::steady_clock::now();
             if (!batch.empty()) {
                 std::lock_guard<std::mutex> lock(eventQueueMutex);
                 for (auto& queued : batch) {
                     eventQueue.push_back(std::move(queued));
                 }
             }
+            networkPartMicros[NetEvents] += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - eventsStart).count());
             networkBusyMicros += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - turnStart).count());
             if (!more) {
                 // Until something arrives, at most a millisecond (ENet also has resends and timeouts to look after).
@@ -599,6 +605,26 @@ namespace {
                     uint64_t queued = 0, drops = 0;
                     if (udpQueue(config.port, queued, drops)) {
                         std::cout << ", socket queue " << queued / 1024 << " kB (" << drops << " dropped)";
+                    }
+                    {
+                        // The network thread's parts, and the datagrams: the flush's microseconds per one sent tell ENet's
+                        // own work from the system's (a send call is a few microseconds).
+                        static const char* const netPartNames[NetworkPartCount] = {"queue", "flush", "service", "peers", "events"};
+                        uint64_t micros[NetworkPartCount];
+                        for (int part = 0; part < NetworkPartCount; part++) {
+                            micros[part] = networkPartMicros[static_cast<size_t>(part)].exchange(0);
+                        }
+                        const uint32_t sentPackets = host->totalSentPackets - statsSentPackets;
+                        const uint32_t receivedPackets = host->totalReceivedPackets - statsReceivedPackets;
+                        statsSentPackets = host->totalSentPackets;
+                        statsReceivedPackets = host->totalReceivedPackets;
+                        std::cout << std::setprecision(1) << "; network ms/s:";
+                        for (int part = 0; part < NetworkPartCount; part++) {
+                            std::cout << " " << netPartNames[part] << " " << micros[part] * 1e-3 / statsSeconds;
+                        }
+                        std::cout << " (datagrams out " << sentPackets / statsSeconds << "/s, " << (sentPackets > 0 ? static_cast<double>(micros[NetFlush]) / sentPackets : 0.0)
+                                  << " us each in the flush; in " << receivedPackets / statsSeconds << "/s, " << (receivedPackets > 0 ? static_cast<double>(micros[NetService]) / receivedPackets : 0.0)
+                                  << " us each in the service; packets handed to ENet " << networkSends.exchange(0) / statsSeconds << "/s)";
                     }
                     std::cout << std::setprecision(0) << "; ms/s:";
                     for (int part = 0; part < PartCount; part++) {
@@ -951,6 +977,8 @@ namespace {
         }
     }
     void Server::deliver(std::vector<Outgoing>& items) {
+        const auto queueStart = std::chrono::steady_clock::now();
+        uint64_t sends = 0;
         bool any = false;
         for (Outgoing& out : items) {
             if (out.disconnect != ~0u) {
@@ -967,6 +995,7 @@ namespace {
                 // (Not to another connection that took the slot meanwhile.)
                 if (peer->state == ENET_PEER_STATE_CONNECTED && (connection == 0 || peer->connectID == connection)) {
                     enet_peer_send(peer, out.channel, packet);
+                    sends++;
                 }
             }
             if (packet->referenceCount == 0) {
@@ -975,9 +1004,13 @@ namespace {
             any = true;
         }
         items.clear();
+        const auto flushStart = std::chrono::steady_clock::now();
         if (any) {
             enet_host_flush(host);
         }
+        networkSends += sends;
+        networkPartMicros[NetQueue] += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(flushStart - queueStart).count());
+        networkPartMicros[NetFlush] += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - flushStart).count());
     }
     void Server::handleReceive(ENetPeer* peer, const uint8_t* data, size_t size) {
         if (handleClusterReceive(peer, data, size)) {

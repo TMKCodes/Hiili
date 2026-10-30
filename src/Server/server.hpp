@@ -232,6 +232,15 @@ namespace Tomulo {
             // look, the connected peers ENet has throttled to (almost) no unreliable data, not heard from for a second, and
             // with reliable data unacknowledged for a second.
             std::atomic<uint64_t> networkBusyMicros{0};
+            // Where the network thread's time goes (--stats, microseconds): handing the packets to ENet (enet_peer_send),
+            // ENet putting them in datagrams and sending those (enet_host_flush), receiving (enet_host_service: reading the
+            // socket, the acks and resends, and the events copied out), looking over the peers, and handing the events to
+            // the tick; and how many packets it handed ENet.
+            enum NetworkPart { NetQueue, NetFlush, NetService, NetPeers, NetEvents, NetworkPartCount };
+            std::array<std::atomic<uint64_t>, NetworkPartCount> networkPartMicros{};
+            std::atomic<uint64_t> networkSends{0};
+            uint32_t statsSentPackets = 0;
+            uint32_t statsReceivedPackets = 0;
             std::atomic<uint32_t> networkBehind{0};
             std::atomic<uint32_t> peersThrottled{0};
             std::atomic<uint32_t> peersSilent{0};
