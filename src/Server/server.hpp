@@ -601,9 +601,9 @@ namespace Tomulo {
             enum SnapshotPart { SnapPlayers, SnapAnimals, SnapBuild, SnapAfter, SnapshotPartCount };
             std::array<double, SnapshotPartCount> snapshotSplit{};
             // The build's own parts (seconds of all the movers' time together): looking for the bodies near the client,
-            // taking in its acks (and choosing the nearest when there are too many), the players near it, the animals, and
-            // encoding (with what is kept of it for the acks).
-            enum BuildPart { BuildSearch, BuildAcks, BuildPlayers, BuildAnimals, BuildEncode, BuildPartCount };
+            // choosing the nearest when there are too many (and putting them in order), taking in its acks, the players near
+            // it, the animals, and encoding (with what is kept of it for the acks).
+            enum BuildPart { BuildSearch, BuildChoose, BuildAcks, BuildPlayers, BuildAnimals, BuildEncode, BuildPartCount };
             std::array<double, BuildPartCount> buildSplit{};
             // The water of the flow steps not yet sent (every FlowSendEvery-th step goes, all together).
             Terrain::Edit pendingFlow;

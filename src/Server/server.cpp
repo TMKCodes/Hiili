@@ -691,7 +691,7 @@ namespace {
                             std::cout << " " << snapshotPartNames[part] << " " << snapshotSplit[static_cast<size_t>(part)] * 1000.0 / statsSeconds;
                         }
                         snapshotSplit.fill(0.0);
-                        static const char* const buildPartNames[BuildPartCount] = {"search", "acks", "players", "animals", "encode"};
+                        static const char* const buildPartNames[BuildPartCount] = {"search", "choose", "acks", "players", "animals", "encode"};
                         std::cout << " (build, all " << movers->threads() + 1 << " threads' ms/s:";
                         for (int part = 0; part < BuildPartCount; part++) {
                             std::cout << " " << buildPartNames[part] << " " << buildSplit[static_cast<size_t>(part)] * 1000.0 / statsSeconds;
@@ -9365,6 +9365,7 @@ namespace {
                 nearby.resize(Net::MaxSnapshotPlayers);
             }
             std::sort(nearby.begin(), nearby.end(), [](const Near& a, const Near& b) { return a.distance2 != b.distance2 ? a.distance2 < b.distance2 : a.index < b.index; });
+            lapBuild(BuildChoose);
             // The far ones (and in a crowd, those past the nearest few) go in every second or fourth snapshot
             // (Net::SnapshotNearRange), each in another one so the snapshots stay about the same size; one coming into
             // view goes in at once.
