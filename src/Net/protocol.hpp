@@ -1527,6 +1527,9 @@ namespace Tomulo {
                 void dvec3(const glm::dvec3& value);
                 void transform(const Tomulo::Transform& value);
                 const std::vector<uint8_t>& data() const;
+                // The bytes, moved out (the writer is empty after): a message is not copied on its way out.
+                std::vector<uint8_t> take() { return std::move(bytes); }
+                void reserve(size_t count) { bytes.reserve(count); }
             private:
                 std::vector<uint8_t> bytes;
         };

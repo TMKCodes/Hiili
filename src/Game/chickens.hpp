@@ -636,6 +636,11 @@ namespace Tomulo {
                 // The update's time by part since the server last took it (seconds): stepping the animals, keeping them
                 // apart, the despawns, pets and lairs, the new ones.
                 std::array<double, 4> partSeconds{};
+                // The stepping's own (seconds): what comes before it, the animals stepped on the threads together, and those
+                // stepped here one after another; how many were stepped together, and those in turn by species.
+                std::array<double, 3> stepSplit{};
+                uint64_t steppedTogether = 0;
+                std::array<uint64_t, 256> inTurnSpecies{};
                 const std::vector<Chicken>& all() const;
                 Chicken* find(uint32_t id);
                 // A hit of this much health taken by this player (standing at from; an arrow or not); true if it killed the animal.

@@ -320,6 +320,8 @@ namespace Tomulo {
                 // How far (squared, as the choice weighs it) the snapshot before took the nearest ones to, a little more: in a
                 // crowd only those within it are looked at for the next (all of them again if that left too few).
                 float chooseCutoff = std::numeric_limits<float>::infinity();
+                // The same of the animals.
+                float animalCutoff = std::numeric_limits<float>::infinity();
                 // And the animals in it (sorted ids).
                 std::vector<uint32_t> animalsInSnapshot;
                 // What the others are told of this player (as of the last snapshot) and for how many snapshots it has stood
@@ -675,6 +677,10 @@ namespace Tomulo {
             std::unordered_map<int64_t, std::pair<uint32_t, uint32_t>> snapshotCellSpans;
             std::vector<float> snapshotCellX, snapshotCellY, snapshotCellZ;
             std::vector<uint32_t> snapshotCellBody;
+            // The same of the animals' cells (snapshotAnimalGrid).
+            std::unordered_map<int64_t, std::pair<uint32_t, uint32_t>> snapshotAnimalSpans;
+            std::vector<float> snapshotAnimalX, snapshotAnimalY, snapshotAnimalZ;
+            std::vector<uint32_t> snapshotAnimalIndex;
             // Where the snapshots' time goes (--stats, seconds since the last line): the players' states and grid, the animals'
             // (those near a client), the clients' snapshots made (on the movers), and the rest (introductions, pet names, the
             // outbox).

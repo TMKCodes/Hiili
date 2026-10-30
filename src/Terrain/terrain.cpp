@@ -4118,8 +4118,8 @@ namespace Tomulo {
                 }
                 return static_cast<float>(here);
             }
-            float columnDensityAt(const Field& field, int x, int y, int z) {
-                auto fill = [&](int vy) { return static_cast<int>(field.get(x, vy, z).fill); };
+            template <typename Fill>
+            float columnDensityWith(int y, Fill&& fill) {
                 const int here = fill(y);
                 if (here == 255) {
                     const int above = fill(y + 1);
@@ -4138,6 +4138,26 @@ namespace Tomulo {
                 }
                 return columnDensity(0, fill(y - 1), here, fill(y + 1), 0);
             }
+            float columnDensityAt(const Field& field, int x, int y, int z) {
+                return field.densityAt(x, y, z);
+            }
+        }
+        float Field::densityAt(int x, int y, int z) const {
+            // (As get: beyond the sides the edge voxel, below the grid rock, above it air, water no ground.)
+            x = std::clamp<int>(x, 0, SizeX - 1);
+            z = std::clamp<int>(z, 0, SizeZ - 1);
+            Local& mine = local();
+            return columnDensityWith(y, [&](int vy) {
+                if (vy < 0) {
+                    return FullFill;
+                }
+                if (vy >= SizeY) {
+                    return 0;
+                }
+                const Chunk* chunk = chunkIn(mine, chunkOf(x, vy, z));
+                const Voxel voxel = chunk != nullptr ? chunk->voxels[static_cast<size_t>(localIndex(x, vy, z))] : generatedIn(mine, x, vy, z);
+                return voxel.material == Water ? 0 : static_cast<int>(voxel.fill);
+            });
         }
 
         namespace {

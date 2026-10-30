@@ -1312,6 +1312,9 @@ namespace Tomulo {
                 // Voxel at grid coordinates. Outside: below the grid is rock, above it air, beyond
                 // the sides the edge voxel continues.
                 Voxel get(int x, int y, int z) const;
+                // The fill of get(x, y, z) for the voxels up and down one column (the density of a voxel reads up to five of
+                // them): the thread's own caches taken once for them all.
+                float densityAt(int x, int y, int z) const;
                 Voxel at(VoxelIndex index) const;
                 // The voxel as generated, before any edits.
                 Voxel base(VoxelIndex index) const;

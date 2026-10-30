@@ -262,7 +262,7 @@ namespace Tomulo {
             w.str(message.password);
             w.u8(message.registerAccount ? 1 : 0);
             w.u32(message.birth);
-            return w.data();
+            return w.take();
         }
         std::vector<uint8_t> encode(const WelcomeMessage& message) {
             Writer w = begin(MessageType::Welcome);
@@ -271,7 +271,7 @@ namespace Tomulo {
             w.u8(message.snapshotInterval);
             w.u32(message.terrainSeed);
             w.u8(message.hasLook ? 1 : 0);
-            return w.data();
+            return w.take();
         }
         static void writeLook(Writer& w, const Tomulo::Appearance::Look& look) {
             w.u8(look.skin);
@@ -311,12 +311,12 @@ namespace Tomulo {
             if (scaled) {
                 w.vec3(transform.scale);
             }
-            return w.data();
+            return w.take();
         }
         std::vector<uint8_t> encode(const DespawnMessage& message) {
             Writer w = begin(MessageType::Despawn);
             w.u32(message.id);
-            return w.data();
+            return w.take();
         }
         static uint16_t packYaw(float degrees) {
             float turn = std::fmod(degrees, 360.0f);
@@ -353,7 +353,7 @@ namespace Tomulo {
                 w.f32(message.claim.verticalSpeed);
             }
             w.u16(static_cast<uint16_t>(message.snapshotAck));
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, HelloMessage& message) {
             Reader r(data, size);
@@ -782,6 +782,8 @@ namespace Tomulo {
         }
         std::vector<uint8_t> encode(const SnapshotMessage& message) {
             Writer w = begin(MessageType::Snapshot);
+            // (Room for a crowd's at once: grown a byte at a time it was allocated again and again.)
+            w.reserve(512);
             // The tick whole only until the client has acked one (then it knows the tick near enough for the low 16 bits).
             const uint32_t baseBack = message.baseTick != 0 && message.baseTick < message.tick && message.tick - message.baseTick <= 255 ? message.tick - message.baseTick : 0;
             w.u8(static_cast<uint8_t>(baseBack));
@@ -817,13 +819,15 @@ namespace Tomulo {
             // each, not three).
             const size_t count = std::min<size_t>(message.players.size(), MaxSnapshotEntities - 1);
             w.u8(static_cast<uint8_t>(count));
-            std::vector<size_t> order(count);
+            // (By id with the index beside it: sorting indices that looked up the ids went all over the entries.)
+            thread_local std::vector<std::pair<uint32_t, uint32_t>> order;
+            order.resize(count);
             for (size_t i = 0; i < count; i++) {
-                order[i] = i;
+                order[i] = {message.players[i].id, static_cast<uint32_t>(i)};
             }
-            std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return message.players[a].id < message.players[b].id; });
+            std::sort(order.begin(), order.end());
             uint32_t previous = 0;
-            for (size_t i : order) {
+            for (const auto& [orderId, i] : order) {
                 const PlayerWire& now = message.players[i];
                 const void* basePointer = i < message.playerBases.size() ? message.playerBases[i] : nullptr;
                 uint32_t back = 0;
@@ -859,13 +863,14 @@ namespace Tomulo {
             }
             const size_t animals = std::min<size_t>(message.animals.size(), MaxChickensPerMessage);
             w.u8(static_cast<uint8_t>(animals));
-            std::vector<size_t> animalOrder(animals);
+            thread_local std::vector<std::pair<uint32_t, uint32_t>> animalOrder;
+            animalOrder.resize(animals);
             for (size_t i = 0; i < animals; i++) {
-                animalOrder[i] = i;
+                animalOrder[i] = {message.animals[i].id, static_cast<uint32_t>(i)};
             }
-            std::sort(animalOrder.begin(), animalOrder.end(), [&](size_t a, size_t b) { return message.animals[a].id < message.animals[b].id; });
+            std::sort(animalOrder.begin(), animalOrder.end());
             previous = 0;
-            for (size_t i : animalOrder) {
+            for (const auto& [orderId, i] : animalOrder) {
                 const AnimalWire& now = message.animals[i];
                 const void* basePointer = i < message.animalBases.size() ? message.animalBases[i] : nullptr;
                 if (basePointer != nullptr && !sameLasting(now, *static_cast<const AnimalWire*>(basePointer))) {
@@ -916,7 +921,7 @@ namespace Tomulo {
                 w.var(id - ChickenIdBase - previous);
                 previous = id - ChickenIdBase;
             }
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, SnapshotMessage& message, const SnapshotHistory* history) {
             Reader r(data, size);
@@ -1079,12 +1084,12 @@ namespace Tomulo {
             w.dvec3(message.position);
             w.vec3(message.rotation);
             w.str(message.owner);
-            return w.data();
+            return w.take();
         }
         std::vector<uint8_t> encode(const ObjectRemoveMessage& message) {
             Writer w = begin(MessageType::ObjectRemove);
             w.u32(message.id);
-            return w.data();
+            return w.take();
         }
         std::vector<uint8_t> encode(const PlaceRequestMessage& message) {
             Writer w = begin(MessageType::PlaceRequest);
@@ -1092,19 +1097,19 @@ namespace Tomulo {
             w.str(message.asset);
             w.dvec3(message.position);
             w.vec3(message.rotation);
-            return w.data();
+            return w.take();
         }
         std::vector<uint8_t> encode(const RemoveRequestMessage& message) {
             Writer w = begin(MessageType::RemoveRequest);
             w.u32(message.requestId);
             w.u32(message.objectId);
-            return w.data();
+            return w.take();
         }
         std::vector<uint8_t> encode(const RejectedMessage& message) {
             Writer w = begin(MessageType::Rejected);
             w.u32(message.requestId);
             w.u8(message.result);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, ObjectAddMessage& message) {
             Reader r(data, size);
@@ -1156,7 +1161,7 @@ namespace Tomulo {
             w.vec3(message.normal);
             w.u8(message.dumpTenths);
             w.f32(message.level);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, TerrainRequestMessage& message) {
             Reader r(data, size);
@@ -1268,7 +1273,7 @@ namespace Tomulo {
             w.dvec3(message.center);
             writeVoxels(w, message.changes);
             writeWater(w, message.water);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, TerrainEditMessage& message) {
             Reader r(data, size);
@@ -1285,7 +1290,7 @@ namespace Tomulo {
         std::vector<uint8_t> encodeWaterFlow(const TerrainEditMessage& message) {
             Writer w = begin(MessageType::WaterFlow);
             writeWater(w, message.water);
-            return w.data();
+            return w.take();
         }
         bool decodeWaterFlow(const uint8_t* data, size_t size, TerrainEditMessage& message) {
             Reader r(data, size);
@@ -1375,7 +1380,7 @@ namespace Tomulo {
                 change.column = x + static_cast<uint32_t>(Tomulo::Terrain::AreaVoxels) * z;
             }
             writeWater(w, water);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, AreaSyncMessage& message) {
             Reader r(data, size);
@@ -1433,7 +1438,7 @@ namespace Tomulo {
             w.u32(message.requestId);
             w.u32(static_cast<uint32_t>(message.xMm));
             w.u32(static_cast<uint32_t>(message.zMm));
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, ChopRequestMessage& message) {
             Reader r(data, size);
@@ -1454,7 +1459,7 @@ namespace Tomulo {
                 w.f32(message.trees[i].direction);
                 w.u32(message.trees[i].age);
             }
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, TreeFelledMessage& message) {
             Reader r(data, size);
@@ -1580,7 +1585,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const InventoryMessage& message) {
             Writer w = begin(MessageType::Inventory);
             writeInventory(w, message.inventory);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, InventoryMessage& message) {
             Reader r(data, size);
@@ -1595,7 +1600,7 @@ namespace Tomulo {
             w.u8(message.toChest ? 1 : 0);
             w.u16(message.kind);
             w.u32(message.items);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, StorageRequestMessage& message) {
             Reader r(data, size);
@@ -1613,7 +1618,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::Storage);
             w.u32(message.chest);
             writeInventory(w, message.contents);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, StorageMessage& message) {
             Reader r(data, size);
@@ -1626,7 +1631,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::Door);
             w.u32(message.door);
             w.u8(message.open ? 1 : 0);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, DoorMessage& message) {
             Reader r(data, size);
@@ -1641,7 +1646,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::Sign);
             w.u32(message.sign);
             w.str(message.text);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, SignMessage& message) {
             Reader r(data, size);
@@ -1653,7 +1658,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const SeatMessage& message) {
             Writer w = begin(MessageType::Seat);
             w.u32(message.object);
-            return w.data();
+            return w.take();
         }
         std::vector<uint8_t> encode(const SculptRequestMessage& message) {
             Writer w = begin(MessageType::SculptRequest);
@@ -1663,7 +1668,7 @@ namespace Tomulo {
             w.u16(message.empty);
             w.u8(message.radius);
             w.u8(message.material);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, SculptRequestMessage& message) {
             Reader r(data, size);
@@ -1686,7 +1691,7 @@ namespace Tomulo {
                 w.u16(list[i].first);
                 w.u8(list[i].second);
             }
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, SculptMessage& message) {
             Reader r(data, size);
@@ -1710,7 +1715,7 @@ namespace Tomulo {
             w.u32(message.table);
             w.u8(message.slot);
             w.u8(message.behavior);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, SculptConfigMessage& message) {
             Reader r(data, size);
@@ -1723,7 +1728,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const SculptUseMessage& message) {
             Writer w = begin(MessageType::SculptUse);
             w.u32(message.table);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, SculptUseMessage& message) {
             Reader r(data, size);
@@ -1738,7 +1743,7 @@ namespace Tomulo {
             w.u8(message.state.behaviors[1]);
             w.u8(message.state.lit ? 1 : 0);
             w.u8(message.state.spinning ? 1 : 0);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, SculptStateMessage& message) {
             Reader r(data, size);
@@ -1753,7 +1758,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const StatuePackMessage& message) {
             Writer w = begin(MessageType::StatuePack);
             w.u32(message.table);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, StatuePackMessage& message) {
             Reader r(data, size);
@@ -1765,7 +1770,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::Clone);
             w.u32(message.machine);
             w.u8(message.place);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, CloneMessage& message) {
             Reader r(data, size);
@@ -1777,7 +1782,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const BirthDateMessage& message) {
             Writer w = begin(MessageType::BirthDate);
             w.u32(message.birth);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, BirthDateMessage& message) {
             Reader r(data, size);
@@ -1789,7 +1794,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::Dismantle);
             w.u32(message.machine);
             w.u16(message.kind);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, DismantleMessage& message) {
             Reader r(data, size);
@@ -1801,7 +1806,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const StatuesMessage& message) {
             Writer w = begin(MessageType::Statues);
             w.u16(message.count);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, StatuesMessage& message) {
             Reader r(data, size);
@@ -1823,7 +1828,7 @@ namespace Tomulo {
                 w.u8(message.runs[i].second);
             }
             w.u8(message.blueprint ? 1 : 0);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, StatueInfoMessage& message) {
             Reader r(data, size);
@@ -1849,7 +1854,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::StatueName);
             w.u8(message.place);
             w.str(message.name);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, StatueNameMessage& message) {
             Reader r(data, size);
@@ -1862,7 +1867,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::Destroy);
             w.u16(message.kind);
             w.u32(message.items);
-            return w.data();
+            return w.take();
         }
         std::vector<uint8_t> encode(const FishMessage& message) {
             Writer w = begin(MessageType::Fish);
@@ -1870,7 +1875,7 @@ namespace Tomulo {
             w.dvec3(message.point);
             w.f32(message.seconds);
             w.u8(message.kind);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, FishMessage& message) {
             Reader r(data, size);
@@ -1892,7 +1897,7 @@ namespace Tomulo {
             w.u16(message.payKind);
             w.u32(message.payCount);
             w.str(message.text);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, NoticeRequestMessage& message) {
             Reader r(data, size);
@@ -1924,7 +1929,7 @@ namespace Tomulo {
                 w.str(notice.filler);
                 w.str(notice.text);
             }
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, NoticesMessage& message) {
             Reader r(data, size);
@@ -1953,7 +1958,7 @@ namespace Tomulo {
             w.u8(message.weapon);
             w.f32(message.yaw);
             w.u8(message.style);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, SkillRequestMessage& message) {
             Reader r(data, size);
@@ -1968,7 +1973,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::Skill);
             w.u32(message.id);
             w.u8(message.skill);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, SkillMessage& message) {
             Reader r(data, size);
@@ -1981,7 +1986,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::Equip);
             w.u8(message.piece);
             w.u16(message.kind);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, EquipMessage& message) {
             Reader r(data, size);
@@ -1995,7 +2000,7 @@ namespace Tomulo {
             w.f32(message.draw);
             w.vec3(message.direction);
             w.u16(message.bow);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, ShootRequestMessage& message) {
             Reader r(data, size);
@@ -2014,7 +2019,7 @@ namespace Tomulo {
             w.u8(message.hasTarget);
             w.f64(message.targetX);
             w.f64(message.targetZ);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, CastRequestMessage& message) {
             Reader r(data, size);
@@ -2035,7 +2040,7 @@ namespace Tomulo {
             w.u8(message.kind);
             w.dvec3(message.position);
             w.dvec3(message.from);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, SpellEffectMessage& message) {
             Reader r(data, size);
@@ -2055,7 +2060,7 @@ namespace Tomulo {
             w.dvec3(message.position);
             w.var(message.amount);
             w.u8(message.kind);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, HitSplatMessage& message) {
             Reader r(data, size);
@@ -2076,7 +2081,7 @@ namespace Tomulo {
             w.dvec3(message.position);
             w.vec3(message.velocity);
             w.u8(message.spell);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, ArrowMessage& message) {
             Reader r(data, size);
@@ -2100,7 +2105,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::Drop);
             w.u16(message.kind);
             w.u32(message.items);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, DropMessage& message) {
             Reader r(data, size);
@@ -2112,7 +2117,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const PickUpMessage& message) {
             Writer w = begin(MessageType::PickUp);
             w.u32(message.object);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, PickUpMessage& message) {
             Reader r(data, size);
@@ -2127,7 +2132,7 @@ namespace Tomulo {
             w.u32(message.cook);
             w.u16(message.kind);
             w.f32(message.seconds);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, CookMessage& message) {
             Reader r(data, size);
@@ -2143,7 +2148,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const EatMessage& message) {
             Writer w = begin(MessageType::Eat);
             w.u16(message.kind);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, EatMessage& message) {
             Reader r(data, size);
@@ -2154,7 +2159,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const CutGemMessage& message) {
             Writer w = begin(MessageType::CutGem);
             w.u16(message.kind);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, CutGemMessage& message) {
             Reader r(data, size);
@@ -2167,7 +2172,7 @@ namespace Tomulo {
             w.u8(message.potion);
             w.var(message.boost);
             w.f32(message.seconds);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, PotionMessage& message) {
             Reader r(data, size);
@@ -2181,7 +2186,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::HerbPick);
             w.u32(static_cast<uint32_t>(message.cellX));
             w.u32(static_cast<uint32_t>(message.cellZ));
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, HerbPickMessage& message) {
             Reader r(data, size);
@@ -2199,7 +2204,7 @@ namespace Tomulo {
                 w.u32(static_cast<uint32_t>(message.plants[i].cellZ));
                 w.u32(message.plants[i].seconds);
             }
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, HerbPlantsMessage& message) {
             Reader r(data, size);
@@ -2219,7 +2224,7 @@ namespace Tomulo {
             w.u16(message.kind);
             w.u32(static_cast<uint32_t>(message.xMm));
             w.u32(static_cast<uint32_t>(message.zMm));
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, FarmPlantMessage& message) {
             Reader r(data, size);
@@ -2243,7 +2248,7 @@ namespace Tomulo {
                 w.u16(entry.waterLiters);
                 w.u32(entry.seconds);
             }
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, FarmMessage& message) {
             Reader r(data, size);
@@ -2268,7 +2273,7 @@ namespace Tomulo {
             w.u8(message.action);
             w.u32(message.person);
             w.u8(message.offer);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, NpcRequestMessage& message) {
             Reader r(data, size);
@@ -2283,7 +2288,7 @@ namespace Tomulo {
             w.u8(message.event);
             w.u32(message.person);
             w.u8(message.offer);
-            return w.data();
+            return w.take();
         }
         namespace {
             void writeQuest(Writer& w, const Tomulo::Quests::Quest& q) {
@@ -2325,7 +2330,7 @@ namespace Tomulo {
             w.u8(message.action);
             w.u32(message.person);
             w.u32(message.quest);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, QuestRequestMessage& message) {
             Reader r(data, size);
@@ -2343,7 +2348,7 @@ namespace Tomulo {
             for (size_t i = 0; i < count; i++) {
                 writeQuest(w, message.quests[i]);
             }
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, QuestsMessage& message) {
             Reader r(data, size);
@@ -2366,7 +2371,7 @@ namespace Tomulo {
             if (message.has) {
                 writeQuest(w, message.quest);
             }
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, QuestOfferMessage& message) {
             Reader r(data, size);
@@ -2389,7 +2394,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::Experience);
             w.u8(message.skill);
             w.u32(message.xp);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, ExperienceMessage& message) {
             Reader r(data, size);
@@ -2432,7 +2437,7 @@ namespace Tomulo {
             w.u8(message.action);
             w.u32(message.partner);
             writeOffer(w, message.offer);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, TradeRequestMessage& message) {
             Reader r(data, size);
@@ -2452,7 +2457,7 @@ namespace Tomulo {
             w.u8(message.partnerConfirmed ? 1 : 0);
             writeOffer(w, message.yourOffer);
             writeOffer(w, message.partnerOffer);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, TradeStateMessage& message) {
             Reader r(data, size);
@@ -2472,7 +2477,7 @@ namespace Tomulo {
             w.u32(message.target);
             w.u8(message.weapon);
             w.u8(message.style);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, AttackRequestMessage& message) {
             Reader r(data, size);
@@ -2486,7 +2491,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const LootRequestMessage& message) {
             Writer w = begin(MessageType::LootRequest);
             w.u32(message.target);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, LootRequestMessage& message) {
             Reader r(data, size);
@@ -2500,7 +2505,7 @@ namespace Tomulo {
             for (Tomulo::Terrain::ItemKind kind : message.cells) {
                 w.u16(kind);
             }
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, CraftRequestMessage& message) {
             Reader r(data, size);
@@ -2515,7 +2520,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const SwingMessage& message) {
             Writer w = begin(MessageType::Swing);
             w.u32(message.id);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, SwingMessage& message) {
             Reader r(data, size);
@@ -2530,7 +2535,7 @@ namespace Tomulo {
                 w.str(message.name);
             }
             w.str(message.text);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, ChatMessage& message, MessageType type) {
             Reader r(data, size);
@@ -2549,7 +2554,7 @@ namespace Tomulo {
             if (type == MessageType::PetName) {
                 w.str(message.owner);
             }
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, PetTagMessage& message, MessageType type) {
             Reader r(data, size);
@@ -2565,7 +2570,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::Held);
             w.u32(message.id);
             w.var(message.kind);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, HeldMessage& message) {
             Reader r(data, size);
@@ -2579,7 +2584,7 @@ namespace Tomulo {
             w.u32(message.id);
             w.u16(message.kills);
             w.u32(message.victim);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, KillsMessage& message) {
             Reader r(data, size);
@@ -2597,7 +2602,7 @@ namespace Tomulo {
             w.u8(message.event);
             w.u8(message.mana);
             w.u8(message.maxHitpoints);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, VitalsMessage& message) {
             Reader r(data, size);
@@ -2656,7 +2661,7 @@ namespace Tomulo {
                     w.u16(length);
                 }
             }
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, WeatherMessage& message) {
             Reader r(data, size);
@@ -2701,7 +2706,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const LookRequestMessage& message) {
             Writer w = begin(MessageType::LookRequest);
             writeLook(w, message.look);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, LookRequestMessage& message) {
             Reader r(data, size);
@@ -2713,7 +2718,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::Appearance);
             w.u32(message.id);
             writeLook(w, message.look);
-            return w.data();
+            return w.take();
         }
         bool decode(const uint8_t* data, size_t size, AppearanceMessage& message) {
             Reader r(data, size);

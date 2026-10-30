@@ -2456,10 +2456,34 @@ namespace Tomulo {
             // animals) are stepped on several threads at once when there are many (runner: the server's); the rest after
             // them, here, in turn (a bird's flock, a hunt's prey, a raid's searches, a pet's leader are others').
             // (The people read the traders' walks, which visitPeople adds to: stepped here.)
-            auto alone = [](const Chicken& chicken) {
-                return !chicken.dead && !bird(chicken.species) && chicken.species != Net::Species::Griffin && chicken.species != Net::Species::Krikkenkakkelkookel
-                       && chicken.raid == 0 && !tagged(chicken) && !huntsAnimals(chicken.species) && !Tomulo::Npc::person(chicken.species);
+            // (A hunter of animals only when it may go for one this update (huntAnimals): not a wolf by day, nor one without
+            // prey whose pause between hunts lasts past this step. Hunters stepped here all day were most of those in turn.)
+            auto huntsNow = [&](const Chicken& chicken) {
+                if (!huntsAnimals(chicken.species)) {
+                    return false;
+                }
+                const Fighting* fighting = fightingOf(chicken.species);
+                if (fighting == nullptr || chicken.rage > 0.0f || chicken.calm > 0.0f || (chicken.species == Net::Species::Wolf && !night)) {
+                    return false;
+                }
+                return chicken.animalTarget != 0 || chicken.huntClock <= wholeStep;
             };
+            auto alone = [&](const Chicken& chicken) {
+                return !chicken.dead && !bird(chicken.species) && chicken.species != Net::Species::Griffin && chicken.species != Net::Species::Krikkenkakkelkookel
+                       && chicken.raid == 0 && !tagged(chicken) && !huntsNow(chicken) && !Tomulo::Npc::person(chicken.species);
+            };
+            // (For --stats: the time before the stepping, on the threads together, and in turn here, with what was stepped here.)
+            using StepClock = std::chrono::steady_clock;
+            auto stepLap = StepClock::now();
+            auto lapStep = [&](int part) {
+                const auto now = StepClock::now();
+                stepSplit[static_cast<size_t>(part)] += std::chrono::duration<double>(now - stepLap).count();
+                stepLap = now;
+            };
+            auto countInTurn = [&](const Chicken& chicken) {
+                inTurnSpecies[chicken.species]++;
+            };
+            lapStep(0);
             std::vector<uint32_t> together;
             if (runner) {
                 for (uint32_t i = 0; i < chickens.size(); i++) {
@@ -2475,20 +2499,26 @@ namespace Tomulo {
                 for (const std::vector<Ram>& blows : struck) {
                     rams.insert(rams.end(), blows.begin(), blows.end());
                 }
+                steppedTogether += together.size();
+                lapStep(1);
                 std::vector<char> stepped(chickens.size(), 0);
                 for (uint32_t i : together) {
                     stepped[i] = 1;
                 }
                 for (size_t i = 0; i < chickens.size(); i++) {
                     if (!stepped[i]) {
+                        countInTurn(chickens[i]);
                         stepOne(chickens[i], rams);
                     }
                 }
             } else {
+                lapStep(1);
                 for (Chicken& chicken : chickens) {
+                    countInTurn(chicken);
                     stepOne(chicken, rams);
                 }
             }
+            lapStep(2);
             deltaTime = wholeStep;
             // Who struck whom this update (a led hybrid defends its leader: defend).
             for (size_t i = ramsBefore; i < rams.size(); i++) {

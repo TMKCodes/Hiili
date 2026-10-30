@@ -551,11 +551,11 @@ namespace {
             sectionFrom = woke;
             {
                 PartTimer timer(*this, PartReceive);
-                std::vector<QueuedNetEvent> batch;
+                // (Swapped out, not copied: a copy of every packet under the lock held the network threads up meanwhile.)
+                std::deque<QueuedNetEvent> batch;
                 {
                     std::lock_guard<std::mutex> lock(eventQueueMutex);
-                    batch.assign(eventQueue.begin(), eventQueue.end());
-                    eventQueue.clear();
+                    batch.swap(eventQueue);
                 }
                 for (QueuedNetEvent& queued : batch) {
                     switch (queued.type) {
@@ -705,9 +705,31 @@ namespace {
                               << animalSplit[2] * 1000.0 / statsSeconds << " flock " << animalSplit[3] * 1000.0 / statsSeconds << " raids " << animalSplit[4] * 1000.0 / statsSeconds
                               << " pets " << animalSplit[5] * 1000.0 / statsSeconds << " (flock: stepping " << flock.partSeconds[0] * 1000.0 / statsSeconds << " apart "
                               << flock.partSeconds[1] * 1000.0 / statsSeconds << " gone/lairs " << flock.partSeconds[2] * 1000.0 / statsSeconds << " new ones "
-                              << flock.partSeconds[3] * 1000.0 / statsSeconds << ")";
+                              << flock.partSeconds[3] * 1000.0 / statsSeconds << "; stepping: before " << flock.stepSplit[0] * 1000.0 / statsSeconds << " together "
+                              << flock.stepSplit[1] * 1000.0 / statsSeconds << " in turn " << flock.stepSplit[2] * 1000.0 / statsSeconds << ", "
+                              << static_cast<double>(flock.steppedTogether) / statsSeconds << "/s together";
+                    {
+                        // (The kinds stepped in turn the most, per second.)
+                        std::vector<std::pair<uint64_t, int>> kinds;
+                        uint64_t inTurn = 0;
+                        for (int species = 0; species < 256; species++) {
+                            if (flock.inTurnSpecies[static_cast<size_t>(species)] > 0) {
+                                kinds.emplace_back(flock.inTurnSpecies[static_cast<size_t>(species)], species);
+                                inTurn += flock.inTurnSpecies[static_cast<size_t>(species)];
+                            }
+                        }
+                        std::sort(kinds.rbegin(), kinds.rend());
+                        std::cout << ", " << static_cast<double>(inTurn) / statsSeconds << "/s in turn:";
+                        for (size_t i = 0; i < kinds.size() && i < 6; i++) {
+                            std::cout << " " << Tomulo::Chickens::speciesName(static_cast<uint8_t>(kinds[i].second)) << " " << static_cast<double>(kinds[i].first) / statsSeconds;
+                        }
+                    }
+                    std::cout << ")";
                     animalSplit.fill(0.0);
                     flock.partSeconds.fill(0.0);
+                    flock.stepSplit.fill(0.0);
+                    flock.steppedTogether = 0;
+                    flock.inTurnSpecies.fill(0);
                     std::cout << "; tiles waiting " << terrain.tilesWaiting() << ", made where read " << static_cast<double>(terrain.takeTilesMadeOnRead()) / statsSeconds << "/s";
                     std::cout << "; longest tick ms:";
                     for (int part = 0; part < PartCount; part++) {
@@ -2192,6 +2214,42 @@ namespace {
                 animals.push_back({animal.position, Tomulo::Chickens::bodyRadius(animal.species), Tomulo::Chickens::bodyHeight(animal.species)});
             }
         }
+        // And by squares of AnimalCell, so each walker is given only those near it (every player going through every
+        // animal, two or three times a step, grew with both). One so big it could reach past the squares round a player
+        // (BigAnimal) is given to all.
+        constexpr float AnimalCell = 8.0f;
+        constexpr float BigAnimal = 5.0f;
+        auto animalCellOf = [&](const glm::dvec3& position) {
+            return std::make_pair(static_cast<int>(std::floor(position.x / AnimalCell)), static_cast<int>(std::floor(position.z / AnimalCell)));
+        };
+        std::unordered_map<int64_t, std::vector<uint32_t>> animalGrid;
+        std::vector<uint32_t> bigAnimals;
+        for (uint32_t i = 0; i < animals.size(); i++) {
+            if (animals[i].radius > BigAnimal) {
+                bigAnimals.push_back(i);
+            } else {
+                const auto [cx, cz] = animalCellOf(animals[i].feet);
+                animalGrid[cellKey(cx, cz)].push_back(i);
+            }
+        }
+        auto animalsNear = [&](const glm::dvec3& at, std::vector<Tomulo::World::Body>& out) {
+            out.clear();
+            const auto [cx, cz] = animalCellOf(at);
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    auto it = animalGrid.find(cellKey(cx + dx, cz + dz));
+                    if (it == animalGrid.end()) {
+                        continue;
+                    }
+                    for (uint32_t i : it->second) {
+                        out.push_back(animals[i]);
+                    }
+                }
+            }
+            for (uint32_t i : bigAnimals) {
+                out.push_back(animals[i]);
+            }
+        };
         // Material put onto the player (buried in the ground): hurt once, by how far it has to be pushed out.
         auto checkBuried = [&](Player& player, const Tomulo::GameObject& object) {
             const float shift = Tomulo::World::buriedDistance(terrain, object.transform.position);
@@ -2211,13 +2269,13 @@ namespace {
         // With another player or an animal close enough to bump into, it is always stepped (the client's prediction
         // sees the others where it draws them, not where they are). Prediction and server run the same code, so a step
         // taken from the client is where the server would have put it.
-        auto crowded = [&](const glm::dvec3& at, const std::vector<glm::dvec3>& others) {
+        auto crowded = [&](const glm::dvec3& at, const std::vector<glm::dvec3>& others, const std::vector<Tomulo::World::Body>& nearAnimals) {
             for (const glm::dvec3& other : others) {
                 if (glm::length(glm::dvec2(other.x - at.x, other.z - at.z)) < 1.2 && std::fabs(other.y - at.y) < 2.5) {
                     return true;
                 }
             }
-            for (const Tomulo::World::Body& animal : animals) {
+            for (const Tomulo::World::Body& animal : nearAnimals) {
                 if (glm::length(glm::dvec2(animal.feet.x - at.x, animal.feet.z - at.z)) < animal.radius + Tomulo::World::PlayerRadius + 0.6f
                     && std::fabs(animal.feet.y - at.y) < animal.height + 2.0f) {
                     return true;
@@ -2244,7 +2302,9 @@ namespace {
                                       | Tomulo::PlayerInput::Jump | Tomulo::PlayerInput::Crouch;
             const glm::dvec3 before = object.transform.position;
             const bool still = (input.buttons & Moves) == 0 && player.verticalSpeed == 0.0f && player.push == glm::vec3(0.0f);
-            const bool alone = !crowded(before, others);
+            thread_local std::vector<Tomulo::World::Body> nearAnimals;
+            animalsNear(before, nearAnimals);
+            const bool alone = !crowded(before, others, nearAnimals);
             if (still && alone && player.atRest && player.restKey == restKeyAt(before)) {
                 object.transform.rotation.y = -input.yaw;
                 movesIdle++;
@@ -2262,7 +2322,7 @@ namespace {
                         float verticalSpeed = player.verticalSpeed;
                         glm::vec3 push = player.push;
                         bool crouched = player.crouched;
-                        Tomulo::World::applyInput(stepped, verticalSpeed, input, deltaTime, &terrain, &boxes, &others, &push, &animals, &crouched);
+                        Tomulo::World::applyInput(stepped, verticalSpeed, input, deltaTime, &terrain, &boxes, &others, &push, &nearAnimals, &crouched);
                         if (glm::distance(stepped.position, queued.claim.position) > 0.005f || verticalSpeed != 0.0f || crouched != queued.claim.crouched) {
                             wrong = true;
                             object.transform = stepped;
@@ -2298,7 +2358,7 @@ namespace {
                 }
                 claimsRefused++;
             }
-            Tomulo::World::applyInput(object, player.verticalSpeed, input, deltaTime, &terrain, &boxes, &others, &player.push, &animals, &player.crouched);
+            Tomulo::World::applyInput(object, player.verticalSpeed, input, deltaTime, &terrain, &boxes, &others, &player.push, &nearAnimals, &player.crouched);
             movesStepped++;
             player.atRest = still && object.transform.position == before && player.verticalSpeed == 0.0f && player.push == glm::vec3(0.0f);
             player.restKey = player.atRest ? restKeyAt(before) : 0;
@@ -2379,7 +2439,9 @@ namespace {
                 const std::vector<glm::dvec3> nearby = othersOf(player.id, object->transform.position);
                 std::vector<Tomulo::World::Box> boxes;
                 nearColliders(object->transform.position, boxes);
-                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &boxes, &nearby, &player.push, &animals, &player.crouched);
+                std::vector<Tomulo::World::Body> nearAnimals;
+                animalsNear(object->transform.position, nearAnimals);
+                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &boxes, &nearby, &player.push, &nearAnimals, &player.crouched);
                 continue;
             }
             // On a seat the body stays where it is held, unless the seat is gone or a strike throws the player off.
@@ -9177,19 +9239,33 @@ namespace {
         auto snapLap = snapStart;
         std::vector<Shown> bodies;
         bodies.reserve(players.size());
+        std::vector<const Tomulo::GameObject*> bodyObjects;
+        bodyObjects.reserve(players.size());
         for (auto& entry : players) {
-            Tomulo::GameObject* object = scene.findById(entry.first);
-            if (object != nullptr) {
-                bodies.push_back({&entry.second, object->transform.position, stateOf(entry.second, *object), Net::PlayerWire()});
-                bodies.back().wire = Net::wireOf(bodies.back().state);
-                // How many snapshots it has stood unchanged (what the others are told of it; Net::SnapshotIdleTicks).
-                Player& body = entry.second;
-                if (sameLook(body.lastState, bodies.back().state)) {
-                    body.stillTicks = std::min<uint32_t>(body.stillTicks + 1, 255);
-                } else {
-                    body.lastState = bodies.back().state;
-                    body.stillTicks = 0;
-                }
+            if (const Tomulo::GameObject* object = scene.findById(entry.first)) {
+                bodies.push_back({&entry.second, object->transform.position, Net::EntityState(), Net::PlayerWire()});
+                bodyObjects.push_back(object);
+            }
+        }
+        // Each one's state (on the movers' threads with many: each reads its own player and writes its own body).
+        auto showBody = [&](size_t i) {
+            Shown& shown = bodies[i];
+            Player& body = *shown.player;
+            shown.state = stateOf(body, *bodyObjects[i]);
+            shown.wire = Net::wireOf(shown.state);
+            // How many snapshots it has stood unchanged (what the others are told of it; Net::SnapshotIdleTicks).
+            if (sameLook(body.lastState, shown.state)) {
+                body.stillTicks = std::min<uint32_t>(body.stillTicks + 1, 255);
+            } else {
+                body.lastState = shown.state;
+                body.stillTicks = 0;
+            }
+        };
+        if (bodies.size() >= 128 && movers->threads() > 0) {
+            movers->run(bodies.size(), showBody);
+        } else {
+            for (size_t i = 0; i < bodies.size(); i++) {
+                showBody(i);
             }
         }
         auto cellKey = [](int cx, int cz) {
@@ -9277,6 +9353,27 @@ namespace {
                 it = it->second.seen != animalStamp ? animalRest.erase(it) : std::next(it);
             }
         }
+        snapshotAnimalSpans.clear();
+        snapshotAnimalX.clear();
+        snapshotAnimalY.clear();
+        snapshotAnimalZ.clear();
+        snapshotAnimalIndex.clear();
+        for (const auto& cell : chickenGrid) {
+            if (cell.second.empty()) {
+                continue;
+            }
+            const auto from = static_cast<uint32_t>(snapshotAnimalIndex.size());
+            const auto [cx, cz] = cellOf(animals[cell.second.front()].position, Net::ChickenRange);
+            const double cornerX = static_cast<double>(cx) * Net::ChickenRange;
+            const double cornerZ = static_cast<double>(cz) * Net::ChickenRange;
+            for (uint32_t index : cell.second) {
+                snapshotAnimalX.push_back(static_cast<float>(animals[index].position.x - cornerX));
+                snapshotAnimalY.push_back(static_cast<float>(animals[index].position.y));
+                snapshotAnimalZ.push_back(static_cast<float>(animals[index].position.z - cornerZ));
+                snapshotAnimalIndex.push_back(index);
+            }
+            snapshotAnimalSpans[cell.first] = {from, static_cast<uint32_t>(snapshotAnimalIndex.size())};
+        }
         lapSnapshot(SnapAnimals, snapLap);
         // Each client's snapshot is made on the movers' threads (it reads the lists above and changes only its own player's
         // inSnapshot), then they all go to ENet at once.
@@ -9343,7 +9440,24 @@ namespace {
                 buildTimes[k][part] += std::chrono::duration<double>(now - buildLap).count();
                 buildLap = now;
             };
-            Net::SnapshotMessage snapshot;
+            // (What a client's build works in is each thread's own, kept from one client to the next: made anew for each, it was
+            // a dozen allocations a client.)
+            thread_local Net::SnapshotMessage reusedSnapshot;
+            Net::SnapshotMessage& snapshot = reusedSnapshot;
+            snapshot.entities.clear();
+            snapshot.gone.clear();
+            snapshot.chickens.clear();
+            snapshot.chickensGone.clear();
+            snapshot.players.clear();
+            snapshot.playerBases.clear();
+            snapshot.playerBaseTicks.clear();
+            snapshot.animals.clear();
+            snapshot.animalBases.clear();
+            snapshot.animalBaseTicks.clear();
+            snapshot.baseTick = 0;
+            snapshot.missingBases = 0;
+            snapshot.ownAsClaimed = false;
+            snapshot.ownAsBase = false;
             snapshot.tick = tick;
             // The bodies near it: in, closer than SnapshotRange; already in its view, until beyond SnapshotLeaveRange (only
             // those in between need looking up in it).
@@ -9352,13 +9466,18 @@ namespace {
                 float distance2 = 0.0f;
                 uint32_t index = 0;
             };
-            std::vector<Near> nearby;
-            nearby.reserve(Net::MaxSnapshotPlayers * 2);
-            std::vector<uint32_t> seen;
+            thread_local std::vector<Near> reusedNearby;
+            std::vector<Near>& nearby = reusedNearby;
+            nearby.clear();
+            thread_local std::vector<uint32_t> reusedSeen;
+            std::vector<uint32_t>& seen = reusedSeen;
+            seen.clear();
             const uint32_t selfIndex = receivers[k];
             // The bodies in its last view, marked (the search, the choice and the tiers ask of each body: a mark, not a search
             // of the list each time).
-            std::vector<uint8_t> had(bodies.size(), 0);
+            thread_local std::vector<uint8_t> reusedHad;
+            std::vector<uint8_t>& had = reusedHad;
+            had.assign(bodies.size(), 0);
             for (uint32_t id : player.inSnapshot) {
                 if (id < snapshotBodySlots.size() && snapshotBodySlots[id].first == slotStamp) {
                     had[snapshotBodySlots[id].second] = 1;
@@ -9427,7 +9546,18 @@ namespace {
             } else {
                 player.chooseCutoff = std::numeric_limits<float>::infinity();
             }
-            std::sort(nearby.begin(), nearby.end(), [](const Near& a, const Near& b) { return a.distance2 != b.distance2 ? a.distance2 < b.distance2 : a.index < b.index; });
+            // (In order only as far as the tiers ask, the nearest SnapshotNearPlayers and SnapshotMidPlayers: the encoding puts
+            // them in id order anyway.)
+            {
+                auto nearer = [](const Near& a, const Near& b) { return a.distance2 != b.distance2 ? a.distance2 < b.distance2 : a.index < b.index; };
+                const size_t mid = std::min(nearby.size(), Net::SnapshotMidPlayers);
+                if (nearby.size() > mid) {
+                    std::nth_element(nearby.begin(), nearby.begin() + static_cast<std::ptrdiff_t>(mid), nearby.end(), nearer);
+                }
+                if (mid > Net::SnapshotNearPlayers) {
+                    std::nth_element(nearby.begin(), nearby.begin() + static_cast<std::ptrdiff_t>(Net::SnapshotNearPlayers), nearby.begin() + static_cast<std::ptrdiff_t>(mid), nearer);
+                }
+            }
             lapBuild(BuildChoose);
             // The far ones (and in a crowd, those past the nearest few) go in every second or fourth snapshot
             // (Net::SnapshotNearRange), each in another one so the snapshots stay about the same size; one coming into
@@ -9496,18 +9626,25 @@ namespace {
                 if (bodyStill[index] >= Net::SnapshotIdleTicks) {
                     every = std::max(every, Net::SnapshotIdleEvery);
                 }
-                if ((snapshotsSent + otherId) % every == 0 || had[index] == 0) {
+                const bool was = (had[index] & 1) != 0;
+                if ((snapshotsSent + otherId) % every == 0 || !was) {
                     addPlayer(other.wire);
                 }
                 seen.push_back(otherId);
+                // (In this view: marked beside the last view's mark.)
+                had[index] |= 2;
                 // (One in its last view was introduced then.)
-                if (had[index] == 0 && player.knownPlayers.count(otherId) == 0) {
+                if (!was && player.knownPlayers.count(otherId) == 0) {
                     strangers[k].push_back(index);
                 }
             }
-            std::sort(seen.begin(), seen.end());
+            // Those of its last view not in this one (by the marks: the views in no order, the encoding sorts what goes).
             snapshot.gone.clear();
-            std::set_difference(player.inSnapshot.begin(), player.inSnapshot.end(), seen.begin(), seen.end(), std::back_inserter(snapshot.gone));
+            for (uint32_t id : player.inSnapshot) {
+                if (id >= snapshotBodySlots.size() || snapshotBodySlots[id].first != slotStamp || (had[snapshotBodySlots[id].second] & 2) == 0) {
+                    snapshot.gone.push_back(id);
+                }
+            }
             player.inSnapshot.swap(seen);
 
             lapBuild(BuildPlayers);
@@ -9515,33 +9652,76 @@ namespace {
             // The nearest ones when there are more than a message takes (a full dungeon has a hundred beasts): before, the
             // first found were sent, in no order, so beasts right by the player could be left out and vanish now and then.
             snapshot.chickens.clear();
-            std::vector<std::pair<float, uint32_t>> closest;
+            // (By the squares of their distances, from the cells' bodies side by side as the players'.)
+            thread_local std::vector<std::pair<float, uint32_t>> reusedClosest;
+            std::vector<std::pair<float, uint32_t>>& closest = reusedClosest;
+            closest.clear();
             const auto [ax, az] = cellOf(self.position, Net::ChickenRange);
-            for (int dz = -1; dz <= 1; dz++) {
-                for (int dx = -1; dx <= 1; dx++) {
-                    auto cell = chickenGrid.find(cellKey(ax + dx, az + dz));
-                    if (cell == chickenGrid.end()) {
-                        continue;
-                    }
-                    for (uint32_t index : cell->second) {
-                        const float distance = static_cast<float>(glm::distance(animals[index].position, self.position));
-                        if (distance <= Net::ChickenRange) closest.push_back({distance, index});
+            constexpr float AnimalRange2 = Net::ChickenRange * Net::ChickenRange;
+            // (Within about how far the snapshot before took them to, as the players: all again if that left too few.)
+            size_t animalsInRange = 0;
+            auto searchAnimals = [&](float cutoff) {
+                animalsInRange = 0;
+                closest.clear();
+                for (int dz = -1; dz <= 1; dz++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        auto span = snapshotAnimalSpans.find(cellKey(ax + dx, az + dz));
+                        if (span == snapshotAnimalSpans.end()) {
+                            continue;
+                        }
+                        const float hx = static_cast<float>(here.x - static_cast<double>(ax + dx) * Net::ChickenRange);
+                        const float hy = static_cast<float>(here.y);
+                        const float hz = static_cast<float>(here.z - static_cast<double>(az + dz) * Net::ChickenRange);
+                        for (uint32_t i = span->second.first; i < span->second.second; i++) {
+                            const float ox = snapshotAnimalX[i] - hx;
+                            const float oy = snapshotAnimalY[i] - hy;
+                            const float oz = snapshotAnimalZ[i] - hz;
+                            const float distance2 = ox * ox + oy * oy + oz * oz;
+                            if (distance2 <= AnimalRange2) {
+                                animalsInRange++;
+                                if (distance2 <= cutoff) {
+                                    closest.push_back({distance2, snapshotAnimalIndex[i]});
+                                }
+                            }
+                        }
                     }
                 }
+            };
+            searchAnimals(player.animalCutoff);
+            if (closest.size() < Net::MaxChickensPerMessage && animalsInRange > closest.size()) {
+                searchAnimals(std::numeric_limits<float>::infinity());
             }
             if (closest.size() > Net::MaxChickensPerMessage) {
                 std::nth_element(closest.begin(), closest.begin() + Net::MaxChickensPerMessage, closest.end());
                 closest.resize(Net::MaxChickensPerMessage);
             }
-            std::sort(closest.begin(), closest.end());
+            if (animalsInRange > Net::MaxChickensPerMessage) {
+                float farthest = 0.0f;
+                for (const auto& entry : closest) {
+                    farthest = std::max(farthest, entry.first);
+                }
+                player.animalCutoff = farthest * 1.3f;
+            } else {
+                player.animalCutoff = std::numeric_limits<float>::infinity();
+            }
+            // (As the players: in order only at the tiers' edges.)
+            {
+                const size_t mid = std::min(closest.size(), Net::AnimalMidCount);
+                if (closest.size() > mid) {
+                    std::nth_element(closest.begin(), closest.begin() + static_cast<std::ptrdiff_t>(mid), closest.end());
+                }
+                if (mid > Net::AnimalNearCount) {
+                    std::nth_element(closest.begin(), closest.begin() + static_cast<std::ptrdiff_t>(Net::AnimalNearCount), closest.begin() + static_cast<std::ptrdiff_t>(mid));
+                }
+            }
             seen.clear();
             for (size_t rank = 0; rank < closest.size(); rank++) {
-                const float distance = closest[rank].first;
+                const float distance2 = closest[rank].first;
                 const Net::ChickenEntry& animal = animals[closest[rank].second];
                 seen.push_back(animal.id);
                 uint32_t every = animal.species == Net::Species::Krikkenkakkelkookel ? 1
-                                 : distance >= Net::AnimalMidRange || rank >= Net::AnimalMidCount ? 4
-                                 : distance >= Net::AnimalNearRange || rank >= Net::AnimalNearCount ? 2 : 1;
+                                 : distance2 >= Net::AnimalMidRange * Net::AnimalMidRange || rank >= Net::AnimalMidCount ? 4
+                                 : distance2 >= Net::AnimalNearRange * Net::AnimalNearRange || rank >= Net::AnimalNearCount ? 2 : 1;
                 if (animal.species != Net::Species::Krikkenkakkelkookel && animalStill[closest[rank].second] >= Net::SnapshotIdleTicks) {
                     every = std::max(every, Net::SnapshotIdleEvery);
                 }
