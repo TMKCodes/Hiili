@@ -239,6 +239,8 @@ namespace Tomulo {
             enum NetworkPart { NetQueue, NetFlush, NetService, NetPeers, NetEvents, NetworkPartCount };
             std::array<std::atomic<uint64_t>, NetworkPartCount> networkPartMicros{};
             std::atomic<uint64_t> networkSends{0};
+            // (The network thread's: when it last looked over the peers.)
+            std::chrono::steady_clock::time_point lastPeerScan;
             uint32_t statsSentPackets = 0;
             uint32_t statsReceivedPackets = 0;
             std::atomic<uint32_t> networkBehind{0};
@@ -550,6 +552,8 @@ namespace Tomulo {
             // Terrain traffic: edits and bytes broadcast (per player sent to), for --stats.
             uint32_t terrainEdits = 0;
             uint32_t slumpEdits = 0;
+            // Where the last slump was (--stats: ground that keeps sliding is worth a look).
+            glm::dvec3 lastSlumpAt = glm::dvec3(0.0);
             uint64_t terrainBytes = 0;
             // The voxels and water columns in those edits (once each, not per player), for --stats.
             uint64_t terrainVoxels = 0;

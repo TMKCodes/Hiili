@@ -549,6 +549,11 @@ namespace Tomulo {
                 static constexpr float GridCell = 16.0f;
                 std::unordered_map<int64_t, std::vector<uint32_t>> grid;
                 uint64_t revision = 0;
+                // The torches among the objects (ids), found again when the objects changed (revision): looseTorches looks
+                // at these, not at every object (it runs after each slump and each step of running water, and a world has
+                // tens of thousands of objects).
+                mutable std::vector<uint32_t> torchIds;
+                mutable uint64_t torchRevision = ~0ull;
                 // The objects by area (Terrain::areaAt of their position), and each area's count (see areaRevision), with
                 // one for all of them (clear).
                 std::unordered_map<uint32_t, std::vector<uint32_t>> areaObjects;

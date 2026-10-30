@@ -421,13 +421,19 @@ namespace {
                 }
                 const auto peersStart = std::chrono::steady_clock::now();
                 networkPartMicros[NetService] += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(peersStart - serviceStart).count());
+                // The peers looked over at most every 10 ms (the tick reads their backlog once a tick; this loop goes round
+                // thousands of times a second, and there are as many peers as --max-clients).
+                const bool scanPeers = peersStart - lastPeerScan >= std::chrono::milliseconds(10);
+                if (scanPeers) {
+                    lastPeerScan = peersStart;
+                }
                 uint32_t throttled = 0, silent = 0, unacked = 0;
                 // Milliseconds since an ENet time stamp (as ENET_TIME_DIFFERENCE, 0 for one just after the service time).
                 const auto since = [this](enet_uint32 time) {
                     const enet_uint32 ahead = time - host->serviceTime;
                     return ahead < 86400000u ? 0u : host->serviceTime - time;
                 };
-                for (size_t i = 0; i < host->peerCount; i++) {
+                for (size_t i = 0; scanPeers && i < host->peerCount; i++) {
                     ENetPeer& peer = host->peers[i];
                     peerBacklog[i].store(enet_list_empty(&peer.outgoingSendReliableCommands) ? 0 : 1, std::memory_order_relaxed);
                     if (peer.state != ENET_PEER_STATE_CONNECTED) {
@@ -440,9 +446,11 @@ namespace {
                         unacked += since(oldest->sentTime) > 1000 ? 1 : 0;
                     }
                 }
-                peersThrottled.store(throttled, std::memory_order_relaxed);
-                peersSilent.store(silent, std::memory_order_relaxed);
-                peersUnacked.store(unacked, std::memory_order_relaxed);
+                if (scanPeers) {
+                    peersThrottled.store(throttled, std::memory_order_relaxed);
+                    peersSilent.store(silent, std::memory_order_relaxed);
+                    peersUnacked.store(unacked, std::memory_order_relaxed);
+                }
                 networkPartMicros[NetPeers] += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - peersStart).count());
             }
             const auto eventsStart = std::chrono::steady_clock::now();
@@ -588,7 +596,7 @@ namespace {
                                                     + " on other servers, " + std::to_string(std::count_if(links.begin(), links.end(), [](const ClusterLink& link) { return link.ready; }))
                                                     + " linked)" : std::string())
                               << ", objects " << world.getObjects().size()
-                              << ", terrain edits " << terrainEdits << " (" << slumpEdits << " slumping, " << terrainBytes / 1024.0 / statsSeconds << " kB/s, " << terrainVoxels << " voxels " << terrainWater << " water columns; water columns running " << terrain.activeWater() << " asleep " << terrain.sleepingWater() << ")"
+                              << ", terrain edits " << terrainEdits << " (" << slumpEdits << " slumping" << (slumpEdits > 0 ? " last at (" + std::to_string(std::lround(lastSlumpAt.x)) + ", " + std::to_string(std::lround(lastSlumpAt.y)) + ", " + std::to_string(std::lround(lastSlumpAt.z)) + ")" : std::string()) << ", " << terrainBytes / 1024.0 / statsSeconds << " kB/s, " << terrainVoxels << " voxels " << terrainWater << " water columns; water columns running " << terrain.activeWater() << " asleep " << terrain.sleepingWater() << ")"
                               << ", areas " << areasSent / statsSeconds << "/s (" << areaBytes / 1024.0 / statsSeconds << " kB/s, "
                               << std::accumulate(players.begin(), players.end(), size_t(0), [](size_t sum, const auto& entry) { return sum + entry.second.areaQueue.size(); })
                               << " waiting)"
@@ -2333,6 +2341,7 @@ namespace {
         } else {
             PartTimer timer(*this, PartGround);
             if (terrain.slump(SlumpBudget, slump)) {
+                lastSlumpAt = slump.center;
                 broadcastTerrainEdit(slump, 0, 0);
                 fellTrees(slump);
                 reclaimLooseTorches();
