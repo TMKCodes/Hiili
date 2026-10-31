@@ -695,12 +695,16 @@ namespace Tomulo {
             // Crouch is stateless: key held, or the standing box does not fit (can't stand up under a low ceiling).
             // Same on client and server so prediction matches. Sprint is forward only and not while crouched or swimming.
             const bool wantCrouch = (input.buttons & PlayerInput::Crouch) != 0;
+            // (Whether the body fits where it starts, when that was just asked with its height.)
+            bool startFree = false;
             if (riding) {
                 // On horseback: the rider and the animal, or where that does not fit the rider ducks.
                 crouched = false;
-                bodyHeight = bodyFree(world, start, 0.0f, gait->height) ? gait->height : PlayerHeight;
+                startFree = bodyFree(world, start, 0.0f, gait->height);
+                bodyHeight = startFree ? gait->height : PlayerHeight;
             } else {
-                crouched = wantCrouch || !bodyFree(world, start, 0.0f, PlayerHeight);
+                startFree = !wantCrouch && bodyFree(world, start, 0.0f, PlayerHeight);
+                crouched = !startFree;
                 bodyHeight = crouched ? CrouchHeight : PlayerHeight;
             }
             if (crouched) {
@@ -738,7 +742,7 @@ namespace Tomulo {
             // something blocks. Standing on the ground (not rising) it can jump; walking it follows
             // the ground down at most MaxStepDown. Only position and verticalSpeed carry over, so the
             // client predicts this exactly from the inputs.
-            if (!bodyFree(world, start, 0.0f, bodyHeight)) {
+            if (!startFree && !bodyFree(world, start, 0.0f, bodyHeight)) {
                 // Inside the ground (material put or slumped onto the player): out to the nearest
                 // free spot, not up to the surface.
                 const glm::dvec3 shift = nearestFree(world, start, bodyHeight) - start;

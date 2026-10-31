@@ -2510,7 +2510,8 @@ namespace {
         lapMove(0);
         if (walkers.size() >= 16 && movers->threads() > 0) {
             terrain.beginParallel();
-            movers->run(walkers.size(), walk);
+            // (One at a time: a step is some 150 us in a crowd.)
+            movers->run(walkers.size(), walk, 1);
             terrain.endParallel();
         } else {
             for (size_t i = 0; i < walkers.size(); i++) {
@@ -9891,7 +9892,8 @@ namespace {
             lapBuild(BuildEncode);
         };
         if (receivers.size() >= 32 && movers->threads() > 0) {
-            movers->run(receivers.size(), build);
+            // (One at a time: a snapshot is some 250 us in a crowd.)
+            movers->run(receivers.size(), build, 1);
         } else {
             for (size_t k = 0; k < receivers.size(); k++) {
                 build(k);

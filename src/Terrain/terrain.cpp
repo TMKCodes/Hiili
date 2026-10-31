@@ -2484,8 +2484,10 @@ namespace Tomulo {
             std::array<ChunkIndex, ChunkSlots> chunkIds;
             std::array<const Chunk*, ChunkSlots> chunkPtrs{};
             // Bricks copied out of the shared table, by their key hashed (with 8 by its low bits, the bricks round a
-            // player pushed each other out, and each miss took a lock in the shared table).
-            static constexpr int SlotBits = 6;
+            // player pushed each other out, and each miss took a lock in the shared table; with 64, a thread moving a dozen
+            // players of a crowd, others each tick, missed most of them, and the threads fought over the shared table's
+            // locks: some 70 kB a thread now).
+            static constexpr int SlotBits = 9;
             static constexpr size_t Slots = size_t(1) << SlotBits;
             std::array<uint64_t, Slots> brickKeys;
             std::array<std::array<Voxel, BrickVoxels * BrickVoxels * BrickVoxels>, Slots> bricks;
@@ -3728,7 +3730,11 @@ namespace Tomulo {
                 }
                 brick->key = key;
             }
-            brick->used = newest + 1;
+            // (Not written when it is the newest already: in a crowd every thread reads the same few, and each write took
+            // the line from the others.)
+            if (brick->used != newest || newest == 0) {
+                brick->used = newest + 1;
+            }
             mine.bricks[slot] = brick->voxels;
             mine.brickKeys[slot] = key;
             lock.store(0, std::memory_order_release);

@@ -20,8 +20,9 @@ namespace Tomulo {
             Workers(const Workers&) = delete;
             Workers& operator=(const Workers&) = delete;
             // Calls job(i) once for every i in [0, count), on any of the threads. Each item must touch only its own data
-            // (and read what no item writes).
-            void run(size_t count, const std::function<void(size_t)>& job);
+            // (and read what no item writes). batch: the items a thread takes at once (1 for items of a hundred us or more:
+            // four of them were the last thread's tail while the others waited).
+            void run(size_t count, const std::function<void(size_t)>& job, size_t batch = 4);
             int threads() const;
         private:
             std::vector<std::thread> pool;
@@ -36,6 +37,7 @@ namespace Tomulo {
             std::atomic<bool> stopping{false};
             const std::function<void(size_t)>* job = nullptr;
             size_t count = 0;
+            size_t batch = 4;
             std::atomic<size_t> next{0};
             // Threads in this run() (a thread counts itself in before it takes one of the places, out when done), and how
             // many more may join it (none once the caller has taken the last item).

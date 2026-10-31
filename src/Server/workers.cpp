@@ -7,8 +7,6 @@
 
 namespace Tomulo {
     namespace {
-        // Items taken at once: few enough to share the work out evenly, enough not to fight over the counter.
-        constexpr size_t Batch = 4;
         // A thread is woken for every this many items (and the caller works too): waking all of a big machine's threads
         // for a few hundred items cost more than it saved.
         constexpr size_t ItemsPerThread = 16;
@@ -44,17 +42,17 @@ namespace Tomulo {
     }
     void Workers::take() {
         while (true) {
-            const size_t first = next.fetch_add(Batch, std::memory_order_relaxed);
+            const size_t first = next.fetch_add(batch, std::memory_order_relaxed);
             if (first >= count) {
                 return;
             }
-            const size_t last = std::min(count, first + Batch);
+            const size_t last = std::min(count, first + batch);
             for (size_t i = first; i < last; i++) {
                 (*job)(i);
             }
         }
     }
-    void Workers::run(size_t items, const std::function<void(size_t)>& work) {
+    void Workers::run(size_t items, const std::function<void(size_t)>& work, size_t taken) {
         if (items == 0) {
             return;
         }
@@ -68,6 +66,8 @@ namespace Tomulo {
         // (No thread is in take() now: the run() before waited for them all. The job first, then the places to join it.)
         job = &work;
         count = items;
+        // (Items taken at once: few enough to share the work out evenly, enough not to fight over the counter.)
+        batch = std::max<size_t>(1, taken);
         next.store(0, std::memory_order_relaxed);
         wanted.store(helpers);
         generation.fetch_add(1);
