@@ -2486,31 +2486,60 @@ namespace Tomulo {
 #endif
             return true;
         }
-        PlacedObjects PlacedObjects::saveCopy() const {
+        PlacedObjects PlacedObjects::saveCopy(const std::function<void(size_t, const std::function<void(size_t)>&)>& runner) const {
             PlacedObjects copy(maxObjects);
             copy.nextUid = nextUid;
-            copy.objects = objects;
-            copy.inventories = inventories;
-            copy.geared = geared;
-            copy.looks = looks;
-            copy.shortfalls = shortfalls;
-            copy.coinDeliveries = coinDeliveries;
-            copy.sculpts = sculpts;
-            copy.carried = carried;
-            copy.chestStatues = chestStatues;
-            copy.statueNames = statueNames;
-            copy.sculptStates = sculptStates;
-            copy.chests = chests;
-            copy.notices = notices;
-            copy.positions = positions;
-            copy.spawnBeds = spawnBeds;
-            copy.experience = experience;
-            copy.quests = quests;
-            copy.questLogs = questLogs;
-            copy.herbPicked = herbPicked;
-            copy.farmSeedMap = farmSeedMap;
-            copy.farmGrownMap = farmGrownMap;
-            copy.pets = pets;
+            // The objects in ranges of ids, each copied into a map of its own, then their nodes moved over into one (in order,
+            // at its end: nothing copied or searched for again); each of the other tables a job beside them.
+            using Objects = std::map<uint32_t, PlacedObject>;
+            constexpr size_t ObjectParts = 64;
+            std::vector<Objects::const_iterator> bounds;
+            const size_t perPart = objects.size() / ObjectParts + 1;
+            size_t counted = 0;
+            for (auto it = objects.begin(); it != objects.end(); ++it, counted++) {
+                if (counted % perPart == 0) {
+                    bounds.push_back(it);
+                }
+            }
+            bounds.push_back(objects.end());
+            std::vector<Objects> objectParts(bounds.size() - 1);
+            std::vector<std::function<void()>> jobs;
+            for (size_t part = 0; part < objectParts.size(); part++) {
+                jobs.push_back([&, part] { objectParts[part].insert(bounds[part], bounds[part + 1]); });
+            }
+            jobs.push_back([&] { copy.inventories = inventories; });
+            jobs.push_back([&] { copy.geared = geared; });
+            jobs.push_back([&] { copy.looks = looks; });
+            jobs.push_back([&] { copy.shortfalls = shortfalls; });
+            jobs.push_back([&] { copy.coinDeliveries = coinDeliveries; });
+            jobs.push_back([&] { copy.sculpts = sculpts; });
+            jobs.push_back([&] { copy.carried = carried; });
+            jobs.push_back([&] { copy.chestStatues = chestStatues; });
+            jobs.push_back([&] { copy.statueNames = statueNames; });
+            jobs.push_back([&] { copy.sculptStates = sculptStates; });
+            jobs.push_back([&] { copy.chests = chests; });
+            jobs.push_back([&] { copy.notices = notices; });
+            jobs.push_back([&] { copy.positions = positions; });
+            jobs.push_back([&] { copy.spawnBeds = spawnBeds; });
+            jobs.push_back([&] { copy.experience = experience; });
+            jobs.push_back([&] { copy.quests = quests; });
+            jobs.push_back([&] { copy.questLogs = questLogs; });
+            jobs.push_back([&] { copy.herbPicked = herbPicked; });
+            jobs.push_back([&] { copy.farmSeedMap = farmSeedMap; });
+            jobs.push_back([&] { copy.farmGrownMap = farmGrownMap; });
+            jobs.push_back([&] { copy.pets = pets; });
+            if (runner) {
+                runner(jobs.size(), [&](size_t i) { jobs[i](); });
+            } else {
+                for (const std::function<void()>& job : jobs) {
+                    job();
+                }
+            }
+            for (Objects& part : objectParts) {
+                while (!part.empty()) {
+                    copy.objects.insert(copy.objects.end(), part.extract(part.begin()));
+                }
+            }
             return copy;
         }
 

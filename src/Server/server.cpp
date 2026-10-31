@@ -9199,7 +9199,17 @@ namespace {
         if (saveTerrain) {
             terrainParts = terrain.takeSave();
         }
-        Building::PlacedObjects worldCopy = saveWorld_ ? world.saveCopy() : Building::PlacedObjects();
+        // (On the movers' threads, the copying shared out: one job each.)
+        auto runner = [this](size_t count, const std::function<void(size_t)>& job) {
+            if (movers->threads() > 0) {
+                movers->run(count, job, 1);
+            } else {
+                for (size_t i = 0; i < count; i++) {
+                    job(i);
+                }
+            }
+        };
+        Building::PlacedObjects worldCopy = saveWorld_ ? world.saveCopy(runner) : Building::PlacedObjects();
         const double copyMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - copyStarted).count();
 
         saveRunning.store(true);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <set>
 #include <unordered_map>
@@ -343,7 +344,10 @@ namespace Tomulo {
                 std::string encode() const;
                 // A copy of what encode writes, and nothing else (no scene ids, grid or areas): taken on the simulation's thread,
                 // it is encoded on the save thread (encoding a big world with many players took the tick 300 ms and more).
-                PlacedObjects saveCopy() const;
+                // runner(count, job), when given, calls job(i) for each i on several threads at once: the copying (with 80k
+                // objects some hundred thousand allocations, 50 to 110 ms of the tick) is shared out, and the parts are put
+                // together after without copying them again.
+                PlacedObjects saveCopy(const std::function<void(size_t, const std::function<void(size_t)>&)>& runner = {}) const;
                 // Material each player carries, by player name (saved in the world file).
                 Tomulo::Terrain::Inventory getInventory(const std::string& name) const;
                 void setInventory(const std::string& name, const Tomulo::Terrain::Inventory& inventory);
