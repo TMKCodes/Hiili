@@ -3749,7 +3749,12 @@ namespace Tomulo {
                 if (net != nullptr && mine != cookViews.end() && mine->second.fire == aimedId) {
                     net->sendCookCancel();
                 } else {
-                    showMessage("Select raw meat or fish on the hotbar and left click the fire to cook it (a stove burns less)", 3.0);
+                    const Tomulo::Building::PlacedObject* fire = placed.find(aimedId);
+                    if (fire != nullptr && Tomulo::Cooking::isStove(fire->asset)) {
+                        showMessage("Select raw meat or fish on the hotbar and left click the stove to cook it (it burns less), or a log to make charcoal", 3.5);
+                    } else {
+                        showMessage("Select raw meat or fish on the hotbar and left click the fire to cook it (a stove burns less)", 3.0);
+                    }
                 }
             } else if (aimed == Aimed::Seat) {
                 net->sendSeat(aimedId);
@@ -4025,7 +4030,8 @@ namespace Tomulo {
         }
         // Raw meat or fish in hand: a left click on a campfire or a stove within reach puts one on the fire (and strikes
         // nothing). Sitting on a bench or a chair by it works too (the cook stays seated; the server measures from the seat).
-        if (leftPressed && heldRaw() != 0 && net != nullptr && (net->ownPose() == 0 || net->ownPose() == 1)) {
+        // A log in hand goes in a stove the same way and comes out charcoal.
+        if (leftPressed && (heldRaw() != 0 || heldLog() != 0) && net != nullptr && (net->ownPose() == 0 || net->ownPose() == 1)) {
             uint32_t fire = 0;
             if (interactAimed(fire) == Aimed::Campfire) {
                 cookAt(fire);
@@ -5608,12 +5614,30 @@ namespace Tomulo {
         return 0;
     }
 
+    Tomulo::Terrain::ItemKind Application::heldLog() const {
+        const size_t at = hotbar.getSelectedIndex();
+        if (at < barCells.size() && barCells[at].count > 0 && barCells[at].type == 3 && Tomulo::Cooking::charsInStove(barCells[at].material)) {
+            return barCells[at].material;
+        }
+        return 0;
+    }
+
     void Application::cookAt(uint32_t fire) {
         if (net == nullptr) {
             return;
         }
         if (cookViews.count(net->getPlayerId()) != 0) {
             showMessage("Already cooking: wait for it", 1.5);
+            return;
+        }
+        if (const Tomulo::Terrain::ItemKind log = heldLog(); log != 0) {
+            const Tomulo::Building::PlacedObject* object = placed.find(fire);
+            if (object == nullptr || !Tomulo::Cooking::isStove(object->asset)) {
+                showMessage("A log only burns into charcoal in a stove", 2.5);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
+                return;
+            }
+            net->sendCook(fire, log);
             return;
         }
         const Tomulo::Terrain::ItemKind raw = heldRaw();
@@ -5638,7 +5662,8 @@ namespace Tomulo {
             view.kind = message.kind;
             // Already on the fire for a while when we hear of it late (a newcomer): its time is what is left.
             const double now = glfwGetTime();
-            const float total = std::max(message.seconds, Tomulo::Cooking::cookSeconds(Tomulo::Terrain::lootOf(message.kind)));
+            const float total = std::max(message.seconds, Tomulo::Cooking::charsInStove(message.kind) ? Tomulo::Cooking::CharcoalSeconds
+                                                                                                         : Tomulo::Cooking::cookSeconds(Tomulo::Terrain::lootOf(message.kind)));
             view.end = now + message.seconds;
             view.start = view.end - total;
             if (own) {
@@ -5649,6 +5674,16 @@ namespace Tomulo {
         }
         removeCookView(message.cook);
         if (!own) {
+            return;
+        }
+        if (Tomulo::Cooking::charsInStove(message.kind)) {
+            if (message.state == Net::CookMessage::Done) {
+                showMessage("Charcoal: 1 coal from the " + Tomulo::Crafting::kindName(message.kind), 3.0);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.6f);
+            } else if (message.state == Net::CookMessage::Cancelled) {
+                showMessage("Took the " + Tomulo::Crafting::kindName(message.kind) + " out of the stove", 3.0);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
+            }
             return;
         }
         const int cooked = Tomulo::Cooking::cookedOf(Tomulo::Terrain::lootOf(message.kind));
@@ -5692,10 +5727,15 @@ namespace Tomulo {
             }
             const double length = std::max(0.1, view.end - view.start);
             const float done = static_cast<float>(std::clamp((now - view.start) / length, 0.0, 1.0));
-            // Raw at first, browned for the last part.
+            // Raw at first, browned for the last part (a log blackened into coal).
             std::string model, material;
-            const int cooked = Tomulo::Cooking::cookedOf(Tomulo::Terrain::lootOf(view.kind));
-            itemKindVisual(done >= 0.65f && cooked >= 0 ? Tomulo::Terrain::lootItem(cooked) : view.kind, model, material);
+            const bool log = Tomulo::Cooking::charsInStove(view.kind);
+            const int cooked = log ? -1 : Tomulo::Cooking::cookedOf(Tomulo::Terrain::lootOf(view.kind));
+            const Tomulo::Terrain::ItemKind shown = done < 0.65f ? view.kind
+                                                  : log          ? Tomulo::Terrain::materialItem(Tomulo::Terrain::Coal)
+                                                  : cooked >= 0  ? Tomulo::Terrain::lootItem(cooked)
+                                                                 : view.kind;
+            itemKindVisual(shown, model, material);
             Tomulo::GameObject* object = view.objectId != 0 ? scene->findById(view.objectId) : nullptr;
             if (object == nullptr) {
                 object = &scene->addObject("cooking", resolveModel(model), renderer->getAssets()->loadMaterial(material));
@@ -5703,22 +5743,29 @@ namespace Tomulo {
                 object->materialName = material;
                 object->solid = false;
                 view.objectId = object->id;
-            } else if (object->modelName != model) {
+            } else if (object->modelName != model || object->materialName != material) {
                 object->modelName = model;
                 object->model = resolveModel(model);
+                object->materialName = material;
+                object->material = renderer->getAssets()->loadMaterial(material);
             }
-            // Over the flames, turning as on a spit; a second piece on the same fire beside the first.
+            // Over the flames (on a stove's hob), turning as on a spit; a second piece on the same fire beside the first.
+            // A log or a lump of coal is a block: smaller.
             const int place = onFire[view.fire]++;
             const glm::vec3 beside(place % 2 == 0 ? 0.0f : 0.22f, 0.0f, place == 0 ? 0.0f : (place % 2 == 0 ? 0.22f : -0.22f));
             const float turn = static_cast<float>(std::fmod(now * 70.0, 360.0));
-            object->transform = Tomulo::Transform(fire->position + glm::dvec3(beside + glm::vec3(0.0f, 0.36f, 0.0f)), glm::vec3(0.0f, turn, 0.0f), glm::vec3(0.75f));
+            const Tomulo::Building::Asset* fireAsset = Tomulo::Building::findAsset(fire->asset);
+            const float above = (fireAsset != nullptr ? 0.5f * fireAsset->size.y : 0.25f) + 0.11f;
+            object->transform = Tomulo::Transform(fire->position + glm::dvec3(beside + glm::vec3(0.0f, above, 0.0f)), glm::vec3(0.0f, turn, 0.0f), glm::vec3(log ? 0.22f : 0.75f));
             object->snap();
             object->visible = true;
             if (it->first == self) {
                 const int left = static_cast<int>(std::ceil(std::max(0.0, view.end - now)));
                 if (left != cookShownSeconds) {
                     cookShownSeconds = left;
-                    showMessage(std::string("Cooking ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(view.kind)) + ": " + std::to_string(left) + " s (stay by the fire)", 1.5);
+                    showMessage(log ? "Charring " + Tomulo::Crafting::kindName(view.kind) + ": " + std::to_string(left) + " s (stay by the stove)"
+                                    : std::string("Cooking ") + Tomulo::Terrain::lootName(Tomulo::Terrain::lootOf(view.kind)) + ": " + std::to_string(left) + " s (stay by the fire)",
+                                1.5);
                 }
             }
             ++it;

@@ -44,6 +44,15 @@ namespace Tomulo {
         // Burns one raw piece of that kind in the bag (it is gone, nothing comes of it). False when there is none.
         bool burnOne(Tomulo::Terrain::Inventory& inventory, Tomulo::Terrain::ItemKind raw);
 
+        // Charcoal: a log of any wood (Terrain::woodItem) put in a stove (not on a campfire) the same way as raw food comes
+        // out after CharcoalSeconds as one coal (Terrain::Coal), the fuel of every smelting recipe. It never burns away and
+        // trains nothing.
+        constexpr float CharcoalSeconds = 5.0f;
+        bool charsInStove(Tomulo::Terrain::ItemKind kind);
+        // Turns one log of that wood in the bag into one coal. False (the bag unchanged) when there is none of it, it is not
+        // wood, or the coal has no room (the log is taken out first, so its slot counts).
+        bool charOne(Tomulo::Terrain::Inventory& inventory, Tomulo::Terrain::ItemKind wood);
+
         // The meats of the beasts (Terrain::rawMeatLoot): a ladder of MeatTiers by the beast's level, as OSRS's fish and meats
         // go, each needing a Cooking level, giving more xp and healing more (up to 240 of a level 99's 990 hit points).
         struct MeatTier {

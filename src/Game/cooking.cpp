@@ -150,6 +150,28 @@ namespace Tomulo {
             return true;
         }
 
+        bool charsInStove(Tomulo::Terrain::ItemKind kind) {
+            return Tomulo::Terrain::isWoodItem(kind);
+        }
+
+        bool charOne(Tomulo::Terrain::Inventory& inventory, Tomulo::Terrain::ItemKind wood) {
+            if (!charsInStove(wood)) {
+                return false;
+            }
+            uint32_t& logs = inventory.woods[static_cast<size_t>(Tomulo::Terrain::woodOfItem(wood))];
+            if (logs == 0) {
+                return false;
+            }
+            const uint32_t coal = Tomulo::Terrain::itemUnits(Tomulo::Terrain::Coal);
+            logs -= 1;
+            if (inventory.roomFor(Tomulo::Terrain::materialItem(Tomulo::Terrain::Coal)) < coal) {
+                logs += 1;
+                return false;
+            }
+            inventory.units[Tomulo::Terrain::Coal] += coal;
+            return true;
+        }
+
         bool cooks(Tomulo::Terrain::ItemKind kind) {
             return Tomulo::Terrain::isLoot(kind) && cookedOf(Tomulo::Terrain::lootOf(kind)) >= 0;
         }

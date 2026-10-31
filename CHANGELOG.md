@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Game
+- Fix: the stove could not be cooked on. The aim went through it (and so did players and other pieces); it is solid now, like the campfire.
+- Charcoal: a log of any wood on the hotbar, left click a stove, and some seconds later it is one coal, the fuel of bricks, glass, torches and all smelting. Only a stove does it, not a campfire; it never burns away.
+
 ## 0.41.0 (31.10.2026)
 
 Network protocol 173: clients and servers of 0.40.0 do not talk to this one (nor the servers of a cluster). Worlds saved by 0.40.0 load as they are.

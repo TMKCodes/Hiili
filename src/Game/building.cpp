@@ -229,7 +229,7 @@ namespace Tomulo {
             return Tomulo::Terrain::woodPieceItem(asset->woodPiece, asset->wood);
         }
         bool occupiesBox(const std::string& model) {
-            return model == CubeModel || model == TableModel || model == StatueModel || model == CampfireModel || model == "primitive:roof" || model.rfind("primitive:gable", 0) == 0 || model.rfind("primitive:wood_", 0) == 0;
+            return model == CubeModel || model == TableModel || model == StatueModel || model == CampfireModel || model == StoveModel || model == "primitive:roof" || model.rfind("primitive:gable", 0) == 0 || model.rfind("primitive:wood_", 0) == 0;
         }
         bool isDoor(const std::string& assetId) {
             const Asset* asset = findAsset(assetId);

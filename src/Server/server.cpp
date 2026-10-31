@@ -6191,7 +6191,9 @@ namespace {
             reject(player, 0, Building::Result::AlreadyCooking);
             return;
         }
-        if (!Cooking::cooks(request.kind)) {
+        // A log burns into charcoal, in a stove only (Cooking::charsInStove).
+        const bool charcoal = Cooking::charsInStove(request.kind) && Cooking::isStove(fire->asset);
+        if (!charcoal && !Cooking::cooks(request.kind)) {
             reject(player, 0, Building::Result::NothingToCook);
             return;
         }
@@ -6201,7 +6203,7 @@ namespace {
             return;
         }
         // The better meats need a Cooking level (Cooking::MeatLadder); the client says so first.
-        if (const int need = Cooking::cookLevel(Terrain::lootOf(request.kind)); player.experience.level(Skills::Cooking) < need) {
+        if (const int need = charcoal ? 1 : Cooking::cookLevel(Terrain::lootOf(request.kind)); player.experience.level(Skills::Cooking) < need) {
             if (player.peer != nullptr) {
                 Net::ChatMessage chat;
                 chat.name = "Cooking";
@@ -6219,9 +6221,10 @@ namespace {
         player.cookFire = fire->id;
         player.cookKind = request.kind;
         // A higher Cooking level has food ready sooner.
-        player.cookDoneAt = steadySeconds() + Cooking::cookSeconds(Terrain::lootOf(request.kind)) * Skills::reductionFactor(player.experience.level(Skills::Cooking));
+        player.cookDoneAt = steadySeconds() + (charcoal ? Cooking::CharcoalSeconds
+                                                        : Cooking::cookSeconds(Terrain::lootOf(request.kind)) * Skills::reductionFactor(player.experience.level(Skills::Cooking)));
         broadcast(Net::encode(cookMessage(player, Net::CookMessage::Cooking)), Net::ReliableChannel, true);
-        std::cout << "[server] " << player.name << " put " << Crafting::kindName(request.kind) << " on campfire " << fire->id << std::endl;
+        std::cout << "[server] " << player.name << " put " << Crafting::kindName(request.kind) << " on " << fire->asset << " " << fire->id << std::endl;
     }
     Net::CookMessage Server::cookMessage(const Player& player, uint8_t state) const {
         Net::CookMessage message;
@@ -6250,6 +6253,19 @@ namespace {
             return;
         }
         if (steadySeconds() < player.cookDoneAt) {
+            return;
+        }
+        // A log in a stove comes out as charcoal: it never burns away and trains nothing.
+        if (Cooking::charsInStove(player.cookKind)) {
+            if (!Cooking::isStove(fire->asset) || !Cooking::charOne(player.inventory, player.cookKind)) {
+                reject(player, 0, Building::Result::NoRoom);
+                endCooking(player, Net::CookMessage::Cancelled);
+                return;
+            }
+            world.setInventory(player.name, player.inventory);
+            sendInventory(player);
+            std::cout << "[server] " << player.name << " burned " << Crafting::kindName(player.cookKind) << " into charcoal" << std::endl;
+            endCooking(player, Net::CookMessage::Done);
             return;
         }
         // It may burn: less often the higher the Cooking level over what it needs (Cooking::burnChance).

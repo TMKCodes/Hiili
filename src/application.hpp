@@ -1132,6 +1132,8 @@ namespace Tomulo {
             void eatHeld();
             // The raw meat or fish selected on the hotbar (its item kind), 0 for none. A left click on a campfire puts one on it (cookAt).
             Tomulo::Terrain::ItemKind heldRaw() const;
+            // The log (Terrain::woodItem) selected on the hotbar, 0 for none. A left click on a stove burns one into charcoal (cookAt).
+            Tomulo::Terrain::ItemKind heldLog() const;
             void cookAt(uint32_t fire);
             void useSkills();
             void applySkill(const Net::SkillMessage& message);
