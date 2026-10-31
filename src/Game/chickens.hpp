@@ -643,6 +643,12 @@ namespace Tomulo {
                 std::array<double, 3> stepSplit{};
                 uint64_t steppedTogether = 0;
                 std::array<uint64_t, 256> inTurnSpecies{};
+                // The new ones' own (for --stats): the time before the places' turns (seconds), and each kind's tries (the camps'
+                // herds as kind 255): their time, how many, how many brought one.
+                double spawnPlacesSeconds = 0.0;
+                std::array<double, 256> spawnSeconds{};
+                std::array<uint32_t, 256> spawnTries{};
+                std::array<uint32_t, 256> spawnMade{};
                 const std::vector<Chicken>& all() const;
                 Chicken* find(uint32_t id);
                 // A hit of this much health taken by this player (standing at from; an arrow or not); true if it killed the animal.

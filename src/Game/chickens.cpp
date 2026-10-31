@@ -2613,6 +2613,7 @@ namespace Tomulo {
             if (hurry) {
                 return;
             }
+            const auto spawnStarted = std::chrono::steady_clock::now();
             // (By squares, so many players do not each go through all the others and every animal.)
             auto squareOf = [](const glm::dvec3& at, float size) {
                 return std::make_pair(static_cast<int64_t>(std::floor(at.x / size)), static_cast<int64_t>(std::floor(at.z / size)));
@@ -2703,6 +2704,17 @@ namespace Tomulo {
                 }
             };
             const bool preparing = terrain.preparing();
+            // (For --stats: the tries' time by kind.)
+            using SpawnClock = std::chrono::steady_clock;
+            auto spawnLap = SpawnClock::now();
+            auto lapSpawn = [&](uint8_t kind, bool made) {
+                const auto now = SpawnClock::now();
+                spawnSeconds[kind] += std::chrono::duration<double>(now - spawnLap).count();
+                spawnTries[kind]++;
+                spawnMade[kind] += made ? 1 : 0;
+                spawnLap = now;
+            };
+            spawnPlacesSeconds += std::chrono::duration<double>(spawnLap - spawnStarted).count();
             for (size_t visit = 0; visit < visits; visit++) {
                 const Target& player = *places[(from + visit) % places.size()];
                 // (Nine of the tiles, the middle, the edges' and the corners': all 121 a place every turn was many lookups.)
@@ -2783,7 +2795,9 @@ namespace Tomulo {
                 if (!beastsCrowded) {
                     const size_t before = chickens.size();
                     spawningNear = true;
+                    spawnLap = SpawnClock::now();
                     const bool camped = spawnAtCamp(player.position);
+                    lapSpawn(255, camped);
                     spawningNear = false;
                     if (camped) {
                         for (size_t i = before; i < chickens.size(); i++) {
@@ -2801,7 +2815,9 @@ namespace Tomulo {
                     const size_t before = chickens.size();
                     // (Only on ground made: groundMade.)
                     spawningNear = true;
+                    spawnLap = SpawnClock::now();
                     const bool spawnedOne = spawnNear(player.position, chosen);
+                    lapSpawn(chosen, spawnedOne);
                     spawningNear = false;
                     if (spawnedOne) {
                         // (Counted for the places after this one.)

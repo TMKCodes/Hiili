@@ -745,6 +745,28 @@ namespace {
                             std::cout << " " << Tomulo::Chickens::speciesName(static_cast<uint8_t>(kinds[i].second)) << " " << static_cast<double>(kinds[i].first) / statsSeconds;
                         }
                     }
+                    {
+                        // (The new ones: before the places' turns, then the kinds whose tries took the most, ms/s with tries and
+                        // those that brought one per second; "camps" the beasts' herds at their camps.)
+                        std::cout << "; new ones: places " << flock.spawnPlacesSeconds * 1000.0 / statsSeconds;
+                        std::vector<std::pair<double, int>> kinds;
+                        for (int kind = 0; kind < 256; kind++) {
+                            if (flock.spawnTries[static_cast<size_t>(kind)] > 0) {
+                                kinds.emplace_back(flock.spawnSeconds[static_cast<size_t>(kind)], kind);
+                            }
+                        }
+                        std::sort(kinds.rbegin(), kinds.rend());
+                        for (size_t i = 0; i < kinds.size() && i < 6; i++) {
+                            const size_t kind = static_cast<size_t>(kinds[i].second);
+                            std::cout << " " << (kind == 255 ? std::string("camps") : Tomulo::Chickens::speciesName(static_cast<uint8_t>(kind))) << " "
+                                      << kinds[i].first * 1000.0 / statsSeconds << " (" << static_cast<double>(flock.spawnTries[kind]) / statsSeconds << "/s, "
+                                      << static_cast<double>(flock.spawnMade[kind]) / statsSeconds << " made)";
+                        }
+                        flock.spawnPlacesSeconds = 0.0;
+                        flock.spawnSeconds.fill(0.0);
+                        flock.spawnTries.fill(0);
+                        flock.spawnMade.fill(0);
+                    }
                     std::cout << ")";
                     animalSplit.fill(0.0);
                     flock.partSeconds.fill(0.0);
