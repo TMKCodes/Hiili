@@ -1417,7 +1417,7 @@ namespace Tomulo {
         }
         Tomulo::Terrain::Inventory PlacedObjects::getChest(uint64_t uid) const {
             auto found = chests.find(uid);
-            Tomulo::Terrain::Inventory contents = found != chests.end() ? found->second : Tomulo::Terrain::Inventory();
+            Tomulo::Terrain::Inventory contents = found != chests.end() ? *found->second : Tomulo::Terrain::Inventory();
             contents.statues.fill(0);
             if (const std::map<int, Tomulo::Sculpt::Carried>* inside = chestStatuesOf(uid)) {
                 for (const auto& entry : *inside) {
@@ -1541,7 +1541,7 @@ namespace Tomulo {
             if (contents.slotsUsed() == 0 && contents.loot[static_cast<size_t>(Tomulo::Terrain::CoinLoot)] == 0) {
                 chests.erase(uid);
             } else {
-                chests[uid] = contents;
+                chests[uid] = std::make_shared<const Tomulo::Terrain::Inventory>(contents);
             }
             dirty = true;
             touchObject(uid);
@@ -2342,12 +2342,15 @@ namespace Tomulo {
                     }
                     return;
                 }
-                Tomulo::Terrain::Inventory& contents = chests[uid];
+                // (A new one in its place: a save may be reading the old one.)
+                std::shared_ptr<const Tomulo::Terrain::Inventory>& kept = chests[uid];
+                Tomulo::Terrain::Inventory contents = kept != nullptr ? *kept : Tomulo::Terrain::Inventory();
                 for (size_t i = 0; i < contents.units.size(); i++) contents.units[i] += one.units[i];
                 for (size_t i = 0; i < contents.woods.size(); i++) contents.woods[i] += one.woods[i];
                 for (size_t i = 0; i < contents.loot.size(); i++) contents.loot[i] += one.loot[i];
                 for (size_t i = 0; i < contents.tools.size(); i++) contents.tools[i] += one.tools[i];
                 for (size_t i = 0; i < contents.built.size(); i++) contents.built[i] += one.built[i];
+                kept = std::make_shared<const Tomulo::Terrain::Inventory>(contents);
             } else if (keyword == "player") {
                 glm::dvec3 position;
                 in >> position.x >> position.y >> position.z;
@@ -2493,15 +2496,18 @@ namespace Tomulo {
             PlacedObjects copy(maxObjects);
             copy.nextUid = nextUid;
             // The objects in ranges of ids, each copied into a map of its own, then their nodes moved over into one (in order,
-            // at its end: nothing copied or searched for again); each of the other tables a job beside them.
+            // at its end: nothing copied or searched for again); each of the other tables a job beside them. (The ranges
+            // split the ids from the first to the last evenly, each found by a search: walking all the objects to cut them
+            // into equal parts took 10 to 35 ms.)
             using Objects = std::map<uint32_t, PlacedObject>;
             constexpr size_t ObjectParts = 64;
             std::vector<Objects::const_iterator> bounds;
-            const size_t perPart = objects.size() / ObjectParts + 1;
-            size_t counted = 0;
-            for (auto it = objects.begin(); it != objects.end(); ++it, counted++) {
-                if (counted % perPart == 0) {
-                    bounds.push_back(it);
+            if (!objects.empty()) {
+                const uint64_t first = objects.begin()->first;
+                const uint64_t span = static_cast<uint64_t>(objects.rbegin()->first) - first + 1;
+                bounds.push_back(objects.begin());
+                for (size_t part = 1; part < ObjectParts; part++) {
+                    bounds.push_back(objects.lower_bound(static_cast<uint32_t>(first + span * part / ObjectParts)));
                 }
             }
             bounds.push_back(objects.end());
@@ -2652,7 +2658,7 @@ namespace Tomulo {
                     writeSculptStateLine(file, entry.first, entry.second);
                 }
                 for (const auto& entry : chests) {
-                    writeChestLines(file, entry.first, entry.second);
+                    writeChestLines(file, entry.first, *entry.second);
                 }
                 for (const auto& entry : notices) {
                     writeNoticeLines(file, entry.first, entry.second);
@@ -2890,7 +2896,7 @@ namespace Tomulo {
             std::ostringstream out;
             out.imbue(std::locale::classic());
             if (auto found = chests.find(uid); found != chests.end()) {
-                writeChestLines(out, uid, found->second);
+                writeChestLines(out, uid, *found->second);
             }
             if (auto found = chestStatues.find(uid); found != chestStatues.end()) {
                 for (const auto& held : found->second) {

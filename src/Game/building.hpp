@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <set>
 #include <unordered_map>
 #include <string>
@@ -576,7 +577,9 @@ namespace Tomulo {
                 // so a search through them finds what a search through all of them found first.
                 void nearbyObjects(const glm::dvec3& point, float radius, std::vector<const Entry*>& found) const;
                 std::map<std::string, Tomulo::Terrain::Inventory> inventories;
-                std::map<uint64_t, Tomulo::Terrain::Inventory> chests;
+                // (Each chest's contents shared, never changed in place: a change puts a new one. The save's copy takes the
+                // pointers, not 3.3 kB a chest, and the save thread reads the old ones while the tick goes on.)
+                std::map<uint64_t, std::shared_ptr<const Tomulo::Terrain::Inventory>> chests;
                 std::map<uint64_t, std::vector<Tomulo::Notices::Notice>> notices;
                 std::map<uint64_t, Tomulo::Sculpt::Block> sculpts;
                 std::map<uint64_t, Tomulo::Sculpt::State> sculptStates;
