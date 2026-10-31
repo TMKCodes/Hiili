@@ -576,7 +576,11 @@ namespace Tomulo {
                 // The objects whose position is within radius (horizontally) of a point, in the order of objects (by id),
                 // so a search through them finds what a search through all of them found first.
                 void nearbyObjects(const glm::dvec3& point, float radius, std::vector<const Entry*>& found) const;
-                std::map<std::string, Tomulo::Terrain::Inventory> inventories;
+                // (Each player's bag shared with a save's copy until the tick changes it: bagOf makes it its own first. The
+                // save copies pointers, not 3.3 kB a player.)
+                std::map<std::string, std::shared_ptr<Tomulo::Terrain::Inventory>> inventories;
+                // name's bag to change (a new, empty one for a name not seen; its own copy when a save still holds it).
+                Tomulo::Terrain::Inventory& bagOf(const std::string& name);
                 // (Each chest's contents shared, never changed in place: a change puts a new one. The save's copy takes the
                 // pointers, not 3.3 kB a chest, and the save thread reads the old ones while the tick goes on.)
                 std::map<uint64_t, std::shared_ptr<const Tomulo::Terrain::Inventory>> chests;

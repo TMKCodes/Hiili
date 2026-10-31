@@ -1277,7 +1277,7 @@ namespace Tomulo {
         }
         Tomulo::Terrain::Inventory PlacedObjects::getInventory(const std::string& name) const {
             auto found = inventories.find(name);
-            Tomulo::Terrain::Inventory inventory = found != inventories.end() ? found->second : Tomulo::Terrain::Inventory();
+            Tomulo::Terrain::Inventory inventory = found != inventories.end() ? *found->second : Tomulo::Terrain::Inventory();
             inventory.statues.fill(0);
             if (const std::map<int, Tomulo::Sculpt::Carried>* mine = statuesOf(name)) {
                 for (const auto& entry : *mine) {
@@ -1286,8 +1286,19 @@ namespace Tomulo {
             }
             return inventory;
         }
+        Tomulo::Terrain::Inventory& PlacedObjects::bagOf(const std::string& name) {
+            std::shared_ptr<Tomulo::Terrain::Inventory>& bag = inventories[name];
+            // (Only the tick copies these pointers, so a count of 1 stays 1 while it writes; one the save thread is letting
+            // go of may still count, and is copied for nothing.)
+            if (bag == nullptr) {
+                bag = std::make_shared<Tomulo::Terrain::Inventory>();
+            } else if (bag.use_count() > 1) {
+                bag = std::make_shared<Tomulo::Terrain::Inventory>(*bag);
+            }
+            return *bag;
+        }
         void PlacedObjects::setInventory(const std::string& name, const Tomulo::Terrain::Inventory& inventory) {
-            inventories[name] = inventory;
+            inventories[name] = std::make_shared<Tomulo::Terrain::Inventory>(inventory);
             dirty = true;
             touchPlayer(name);
         }
@@ -1678,7 +1689,7 @@ namespace Tomulo {
             }
             for (const HeldBack& item : reading.heldBack) {
                 if (item.kind >= 0 && item.kind < Tomulo::Terrain::LootKinds) {
-                    inventories[item.owner].loot[static_cast<size_t>(item.kind)] += item.count;
+                    bagOf(item.owner).loot[static_cast<size_t>(item.kind)] += item.count;
                 }
             }
             // Players saved before tools were items: they start with one shovel, one pickaxe, one axe and one crafting table.
@@ -1690,7 +1701,7 @@ namespace Tomulo {
                 if (geared.count(name) != 0) {
                     continue;
                 }
-                inventories[name].giveStarterTools();
+                bagOf(name).giveStarterTools();
                 geared.insert(name);
                 reading.droppedTorch = true;
             }
@@ -1809,15 +1820,15 @@ namespace Tomulo {
                 }
                 // Armour lines may come before this one (saves made before they moved after it): what is worn stays.
                 if (auto known = inventories.find(name); known != inventories.end()) {
-                    inventory.worn = known->second.worn;
-                    inventory.wornLeft = known->second.wornLeft;
-                    inventory.wear = known->second.wear;
-                    inventory.shield = known->second.shield;
-                    inventory.shieldLeft = known->second.shieldLeft;
-                    inventory.shieldWear = known->second.shieldWear;
-                    inventory.jewellery = known->second.jewellery;
+                    inventory.worn = known->second->worn;
+                    inventory.wornLeft = known->second->wornLeft;
+                    inventory.wear = known->second->wear;
+                    inventory.shield = known->second->shield;
+                    inventory.shieldLeft = known->second->shieldLeft;
+                    inventory.shieldWear = known->second->shieldWear;
+                    inventory.jewellery = known->second->jewellery;
                 }
-                inventories[name] = inventory;
+                inventories[name] = std::make_shared<Tomulo::Terrain::Inventory>(inventory);
             } else if (keyword == "water") {
                 // Water a player carries (a line of its own, so older files and programs read the rest).
                 uint32_t units = 0;
@@ -1832,7 +1843,7 @@ namespace Tomulo {
                 if (in.fail() || name.empty()) {
                     return;
                 }
-                Tomulo::Terrain::Inventory& inventory = inventories[name];
+                Tomulo::Terrain::Inventory& inventory = bagOf(name);
                 Tomulo::Terrain::Inventory withWater = inventory;
                 withWater.units[Tomulo::Terrain::Water] = units;
                 if (withWater.slotsUsed() <= Tomulo::Terrain::CarrySlots) {
@@ -1849,7 +1860,7 @@ namespace Tomulo {
                 if (in.fail() || name.empty() || kind < 1 || kind >= Tomulo::Terrain::WoodKinds) {
                     return;
                 }
-                inventories[name].woods[static_cast<size_t>(kind)] = pieces;
+                bagOf(name).woods[static_cast<size_t>(kind)] = pieces;
             } else if (keyword == "armour" || keyword == "armour-wear") {
                 // armour <piece> <item kind> <hits left> <name>: worn. armour-wear <index> <hits used> <name>: on a spare.
                 int first = 0, second = 0, third = 0;
@@ -1864,7 +1875,7 @@ namespace Tomulo {
                 if (in.fail() || name.empty() || first < 0) {
                     return;
                 }
-                Tomulo::Terrain::Inventory& bag = inventories[name];
+                Tomulo::Terrain::Inventory& bag = bagOf(name);
                 if (keyword == "armour" && first < Tomulo::Terrain::ArmourPieces && second > 0 && second < Tomulo::Terrain::ItemKindEnd && third > 0) {
                     bag.worn[static_cast<size_t>(first)] = static_cast<Tomulo::Terrain::ItemKind>(second);
                     bag.wornLeft[static_cast<size_t>(first)] = static_cast<uint16_t>(std::min(third, 65535));
@@ -1882,7 +1893,7 @@ namespace Tomulo {
                 if (in.fail() || name.empty() || first < 0 || second <= 0) {
                     return;
                 }
-                Tomulo::Terrain::Inventory& bag = inventories[name];
+                Tomulo::Terrain::Inventory& bag = bagOf(name);
                 if (keyword == "shield" && first < Tomulo::Terrain::ItemKindEnd) {
                     bag.shield = static_cast<Tomulo::Terrain::ItemKind>(first);
                     bag.shieldLeft = static_cast<uint16_t>(std::min(second, 65535));
@@ -1900,7 +1911,7 @@ namespace Tomulo {
                 if (in.fail() || name.empty() || slot < 0 || slot >= Tomulo::Terrain::JewellerySlots || kind <= 0 || kind >= Tomulo::Terrain::ItemKindEnd) {
                     return;
                 }
-                inventories[name].jewellery[static_cast<size_t>(slot)] = static_cast<Tomulo::Terrain::ItemKind>(kind);
+                bagOf(name).jewellery[static_cast<size_t>(slot)] = static_cast<Tomulo::Terrain::ItemKind>(kind);
             } else if (keyword == "herb-picked") {
                 // herb-picked <cell x> <cell z> <unix seconds it grows back>: a wild herb plant picked (Game/herbplants.hpp).
                 int32_t cellX = 0, cellZ = 0;
@@ -1994,7 +2005,7 @@ namespace Tomulo {
                 if (in.fail() || name.empty() || kind < 0 || kind >= Tomulo::Terrain::LootKinds) {
                     return;
                 }
-                inventories[name].loot[static_cast<size_t>(kind)] = pieces;
+                bagOf(name).loot[static_cast<size_t>(kind)] = pieces;
             } else if (keyword == "built") {
                 int piece = 0, wood = 0;
                 uint32_t count = 0;
@@ -2006,7 +2017,7 @@ namespace Tomulo {
                 if (in.fail() || name.empty() || piece < 0 || piece >= Tomulo::Terrain::WoodPieceCount || wood < 0 || wood >= Tomulo::Terrain::WoodKinds) {
                     return;
                 }
-                inventories[name].built[static_cast<size_t>(piece * Tomulo::Terrain::WoodKinds + wood)] = count;
+                bagOf(name).built[static_cast<size_t>(piece * Tomulo::Terrain::WoodKinds + wood)] = count;
             } else if (keyword == "gear") {
                 // Tools and the one crafting table: gear <shovel> <pickaxe> <axe> <table> <name>.
                 uint32_t shovel = 0, pickaxe = 0, axe = 0, table = 0;
@@ -2018,7 +2029,7 @@ namespace Tomulo {
                 if (in.fail() || name.empty()) {
                     return;
                 }
-                Tomulo::Terrain::Inventory& inventory = inventories[name];
+                Tomulo::Terrain::Inventory& inventory = bagOf(name);
                 inventory.tools[Tomulo::Terrain::ToolShovel] = shovel;
                 inventory.tools[Tomulo::Terrain::ToolPickaxe] = pickaxe;
                 inventory.tools[Tomulo::Terrain::ToolAxe] = axe;
@@ -2040,7 +2051,7 @@ namespace Tomulo {
                 if (in.fail() || name.empty()) {
                     return;
                 }
-                Tomulo::Terrain::Inventory& target = inventories[name];
+                Tomulo::Terrain::Inventory& target = bagOf(name);
                 target.pickaxeTiers = inventory.pickaxeTiers;
                 target.axeTiers = inventory.axeTiers;
                 target.chisels = inventory.chisels;
@@ -2054,7 +2065,7 @@ namespace Tomulo {
                 const size_t start = name.find_first_not_of(" \t");
                 name = start == std::string::npos ? std::string() : name.substr(start);
                 if (!in.fail() && !name.empty()) {
-                    inventories[name].levellers = count;
+                    bagOf(name).levellers = count;
                 }
             } else if (keyword == "stash") {
                 // Another material a player carries (sand, gravel, ores, lava): stash <material id> <units> <name>.
@@ -2068,7 +2079,7 @@ namespace Tomulo {
                 if (in.fail() || name.empty() || material <= Tomulo::Terrain::Water || material >= Tomulo::Terrain::MaterialCount) {
                     return;
                 }
-                inventories[name].units[static_cast<size_t>(material)] = units;
+                bagOf(name).units[static_cast<size_t>(material)] = units;
             } else if (keyword == "look" || keyword == "look2") {
                 // "look2" starts with the body (0 male, 1 female); an older "look" line is a male body.
                 int body = 0, skin = 0, style = 0, hair = 0, shirt = 0, trousers = 0;
@@ -2495,29 +2506,42 @@ namespace Tomulo {
             const auto started = Clock::now();
             PlacedObjects copy(maxObjects);
             copy.nextUid = nextUid;
-            // The objects in ranges of ids, each copied into a map of its own, then their nodes moved over into one (in order,
-            // at its end: nothing copied or searched for again); each of the other tables a job beside them. (The ranges
-            // split the ids from the first to the last evenly, each found by a search: walking all the objects to cut them
-            // into equal parts took 10 to 35 ms.)
-            using Objects = std::map<uint32_t, PlacedObject>;
-            constexpr size_t ObjectParts = 64;
-            std::vector<Objects::const_iterator> bounds;
-            if (!objects.empty()) {
-                const uint64_t first = objects.begin()->first;
-                const uint64_t span = static_cast<uint64_t>(objects.rbegin()->first) - first + 1;
-                bounds.push_back(objects.begin());
-                for (size_t part = 1; part < ObjectParts; part++) {
-                    bounds.push_back(objects.lower_bound(static_cast<uint32_t>(first + span * part / ObjectParts)));
-                }
-            }
-            bounds.push_back(objects.end());
-            std::vector<Objects> objectParts(bounds.size() - 1);
+            // The objects (and the chests) in ranges of their keys, each copied into a map of its own, then their nodes moved
+            // over into one (in order, at its end: nothing copied or searched for again); each of the other tables a job
+            // beside them. (The keys from the first to the last cut evenly, each cut found by a search: walking all the
+            // objects to cut them into equal parts took 10 to 35 ms. Many ranges: the movers wake a thread for every 16 jobs,
+            // and with 64 the ranges waited in line on six.)
             std::vector<std::function<void()>> jobs;
             std::vector<const char*> names;
-            for (size_t part = 0; part < objectParts.size(); part++) {
-                jobs.push_back([&, part] { objectParts[part].insert(bounds[part], bounds[part + 1]); });
-                names.push_back("objects");
-            }
+            auto inRanges = [&](const auto& from, auto& parts, size_t count, const char* name) {
+                using Map = std::decay_t<decltype(from)>;
+                std::vector<typename Map::const_iterator> bounds;
+                if (!from.empty()) {
+                    const uint64_t first = from.begin()->first;
+                    const uint64_t span = static_cast<uint64_t>(from.rbegin()->first) - first;
+                    bounds.push_back(from.begin());
+                    for (size_t part = 1; part < count; part++) {
+                        bounds.push_back(from.lower_bound(static_cast<typename Map::key_type>(first + span / count * part + span % count * part / count)));
+                    }
+                }
+                bounds.push_back(from.end());
+                parts.resize(bounds.size() - 1);
+                for (size_t part = 0; part < parts.size(); part++) {
+                    jobs.push_back([&parts, part, low = bounds[part], high = bounds[part + 1]] { parts[part].insert(low, high); });
+                    names.push_back(name);
+                }
+            };
+            auto splice = [](auto& parts, auto& into) {
+                for (auto& part : parts) {
+                    while (!part.empty()) {
+                        into.insert(into.end(), part.extract(part.begin()));
+                    }
+                }
+            };
+            std::vector<std::map<uint32_t, PlacedObject>> objectParts;
+            inRanges(objects, objectParts, 512, "objects");
+            std::vector<std::map<uint64_t, std::shared_ptr<const Tomulo::Terrain::Inventory>>> chestParts;
+            inRanges(chests, chestParts, 64, "chests");
             auto table = [&](const char* name, std::function<void()> job) {
                 jobs.push_back(std::move(job));
                 names.push_back(name);
@@ -2532,7 +2556,6 @@ namespace Tomulo {
             table("chestStatues", [&] { copy.chestStatues = chestStatues; });
             table("statueNames", [&] { copy.statueNames = statueNames; });
             table("sculptStates", [&] { copy.sculptStates = sculptStates; });
-            table("chests", [&] { copy.chests = chests; });
             table("notices", [&] { copy.notices = notices; });
             table("positions", [&] { copy.positions = positions; });
             table("spawnBeds", [&] { copy.spawnBeds = spawnBeds; });
@@ -2559,13 +2582,10 @@ namespace Tomulo {
                 }
             }
             const auto spliceFrom = Clock::now();
-            for (Objects& part : objectParts) {
-                while (!part.empty()) {
-                    copy.objects.insert(copy.objects.end(), part.extract(part.begin()));
-                }
-            }
+            splice(objectParts, copy.objects);
+            splice(chestParts, copy.chests);
             if (timings != nullptr) {
-                // The ranges of objects together, then the slowest tables.
+                // The ranges of objects together, then the slowest tables (the chests' ranges each as one).
                 auto ms = [](double value) { return std::to_string(static_cast<int>(value + 0.5)); };
                 auto since = [](Clock::time_point from, Clock::time_point to) { return std::chrono::duration<double, std::milli>(to - from).count(); };
                 double objectsLongest = 0.0, objectsAll = 0.0;
@@ -2621,11 +2641,11 @@ namespace Tomulo {
                     writeObjectLine(file, *object);
                 }
                 for (const auto& entry : inventories) {
-                    writeInventoryLines(file, entry.first, entry.second);
+                    writeInventoryLines(file, entry.first, *entry.second);
                 }
                 for (const std::string& name : geared) {
                     auto found = inventories.find(name);
-                    writeGearLines(file, name, found != inventories.end() ? found->second : Tomulo::Terrain::Inventory());
+                    writeGearLines(file, name, found != inventories.end() ? *found->second : Tomulo::Terrain::Inventory());
                 }
                 for (const auto& entry : looks) {
                     writeLookLine(file, entry.first, entry.second);
@@ -2952,10 +2972,10 @@ namespace Tomulo {
             out << std::setprecision(17);
             auto inventory = inventories.find(name);
             if (inventory != inventories.end()) {
-                writeInventoryLines(out, name, inventory->second);
+                writeInventoryLines(out, name, *inventory->second);
             }
             if (geared.count(name) != 0) {
-                writeGearLines(out, name, inventory != inventories.end() ? inventory->second : Tomulo::Terrain::Inventory());
+                writeGearLines(out, name, inventory != inventories.end() ? *inventory->second : Tomulo::Terrain::Inventory());
             }
             if (auto look = looks.find(name); look != looks.end()) {
                 writeLookLine(out, name, look->second);
