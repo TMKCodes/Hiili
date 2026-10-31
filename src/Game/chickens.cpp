@@ -1444,8 +1444,7 @@ namespace Tomulo {
 
         bool Flock::seaRoom(uint8_t species, double x, double z) const {
             float height = 0.0f;
-            const float surface = terrain.waterLevelAt(x, z);
-            if (!seaSpot(species, x, z, height) || surface - terrain.drawnGround(x, z) < seaDepth(species)) {
+            if (!seaSpot(species, x, z, height) || terrain.waterLevelAt(x, z) - terrain.drawnGround(x, z) < seaDepth(species)) {
                 return false;
             }
             const float room = species == Net::Species::Whale ? 7.0f : species == Net::Species::Octopus ? 1.5f : 3.0f;
@@ -1637,9 +1636,11 @@ namespace Tomulo {
                     const float distance = uniform(20.0f, 70.0f);
                     const double x = player.x + std::cos(angle) * distance;
                     const double z = player.z + std::sin(angle) * distance;
+                    // (The water first: away from it that fails at once, and the coldness noise was most of a try.)
                     if (std::fabs(x) > -Tomulo::Terrain::OriginX - 10.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 10.0f
-                        || !groundMade(x, z, 8.0f) || Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), terrain.getSeed()) > 600
-                        || !seaRoom(species, x, z) || !apartFromKinds(species, glm::dvec3(x, terrain.waterLevelAt(x, z), z), KindsApart)) {
+                        || !groundMade(x, z, 8.0f) || !seaRoom(species, x, z)
+                        || Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), terrain.getSeed()) > 600
+                        || !apartFromKinds(species, glm::dvec3(x, terrain.waterLevelAt(x, z), z), KindsApart)) {
                         continue;
                     }
                     const int pod = species == Net::Species::Dolphin ? static_cast<int>(uniform(2.0f, 4.99f)) : 1;
@@ -1677,10 +1678,11 @@ namespace Tomulo {
                     const float distance = uniform(10.0f, 50.0f);
                     const double x = player.x + std::cos(angle) * distance;
                     const double z = player.z + std::sin(angle) * distance;
-                    if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f || !groundMade(x, z, 3.0f)
-                        || Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), terrain.getSeed()) > 600) {
+                    if (std::fabs(x) > -Tomulo::Terrain::OriginX - 2.0f || std::fabs(z) > -Tomulo::Terrain::OriginZ - 2.0f || !groundMade(x, z, 3.0f)) {
                         continue;
                     }
+                    // (The water before anything else: away from it a try fails at once. The coldness noise and the frog's and
+                    // crocodile's search down for the ground were some ms a try where none is near.)
                     float height = 0.0f, other = 0.0f;
                     if (species == Net::Species::Duck) {
                         if (!swimmable(x, z, height) || !swimmable(x + 1.5f, z, other) || !swimmable(x - 1.5f, z, other)
@@ -1688,6 +1690,19 @@ namespace Tomulo {
                             continue;
                         }
                     } else {
+                        // Water within a couple of metres.
+                        bool water = false;
+                        for (const glm::vec2& offset : {glm::vec2(2.0f, 0.0f), glm::vec2(-2.0f, 0.0f), glm::vec2(0.0f, 2.0f), glm::vec2(0.0f, -2.0f)}) {
+                            water = water || swimmable(x + offset.x, z + offset.y, other);
+                        }
+                        if (!water) {
+                            continue;
+                        }
+                    }
+                    if (Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0f), static_cast<int32_t>(z * 1000.0f), terrain.getSeed()) > 600) {
+                        continue;
+                    }
+                    if (species != Net::Species::Duck) {
                         // (Looked for from over the player as well: from by the lake's level under a hill it went down through
                         // all the rock, some ms a try.)
                         const float ground = terrain.groundHeight(x, z, std::max(lake + 5.0f, static_cast<float>(player.y) + 30.0f));
@@ -1697,14 +1712,6 @@ namespace Tomulo {
                         // A crocodile comes out of sight of the player, and needs room to lie.
                         if (crocodile && (glm::distance(glm::dvec2(x, z), glm::dvec2(player.x, player.z)) < 25.0f
                                           || !Tomulo::Terrain::Trees::around(terrain, x, z, 1.5f).empty() || inLight(glm::dvec3(x, height + 1.0f, z)))) {
-                            continue;
-                        }
-                        // Water within a couple of metres.
-                        bool water = false;
-                        for (const glm::vec2& offset : {glm::vec2(2.0f, 0.0f), glm::vec2(-2.0f, 0.0f), glm::vec2(0.0f, 2.0f), glm::vec2(0.0f, -2.0f)}) {
-                            water = water || swimmable(x + offset.x, z + offset.y, other);
-                        }
-                        if (!water) {
                             continue;
                         }
                     }
