@@ -1631,6 +1631,11 @@ namespace Tomulo {
                 if (species == Net::Species::Whale && static_cast<int>(uniform(0.0f, static_cast<float>(WhaleOdds))) != 0) {
                     return false;
                 }
+                // (No lake column within reach of any spot below, 70 m and a whale's room: none of them can be one. A crowd
+                // away from water tried its 16 spots one by one, about a ms a try.)
+                if (!terrain.mayHaveLakeColumns(player.x, player.z, 78.0f)) {
+                    return false;
+                }
                 for (int attempt = 0; attempt < 16; attempt++) {
                     const float angle = uniform(0.0f, 6.2831853f);
                     const float distance = uniform(20.0f, 70.0f);
@@ -1672,6 +1677,10 @@ namespace Tomulo {
             const bool crocodile = species == Net::Species::Crocodile;
             if (species == Net::Species::Duck || species == Net::Species::Frog || crocodile) {
                 // On open water (a duck) or at the shore of a lake, a pond or a river (a frog), not on frozen water.
+                // (None of the spots below, 50 m out and water 2 m from them, can be one with no lake column within reach.)
+                if (!terrain.mayHaveLakeColumns(player.x, player.z, 53.0f)) {
+                    return false;
+                }
                 const float lake = terrain.lakeLevel();
                 for (int attempt = 0; attempt < 16; attempt++) {
                     const float angle = uniform(0.0f, 6.2831853f);

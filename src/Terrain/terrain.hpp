@@ -1235,6 +1235,10 @@ namespace Tomulo {
                 // build something far from the players asks for them first (prepareTiles), and builds once they are here,
                 // rather than make them on its tick.
                 bool tilesReady(double x, double z, float radius) const;
+                // Could a column within radius of a point be a lake column (isLakeColumn)? False only when all the tiles there
+                // are made and their lowest ground is at the lakes' level or over it (a lake column's is under it): the
+                // water animals' spawn tries ask before trying spots one by one.
+                bool mayHaveLakeColumns(double x, double z, float radius) const;
                 // Whether tiles are made ahead on other threads at all (startPreparing).
                 bool preparing() const;
                 size_t takePreparedTiles();
