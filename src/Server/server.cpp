@@ -9642,8 +9642,43 @@ namespace {
             }
             lapBuild(BuildSearch);
             if (nearby.size() > Net::MaxSnapshotPlayers) {
-                std::nth_element(nearby.begin(), nearby.begin() + Net::MaxSnapshotPlayers, nearby.end(), [](const Near& a, const Near& b) { return a.key < b.key; });
-                nearby.resize(Net::MaxSnapshotPlayers);
+                // The nearest MaxSnapshotPlayers by key: counted into buckets of key first, then all of those in the buckets
+                // under the one where the count passes it, and the nearest of that one's few. (A key is under Leave2. One
+                // nth_element over the whole view was a tenth of the build with 1500 in it.)
+                constexpr size_t Buckets = 1024;
+                constexpr float BucketScale = static_cast<float>(Buckets) / Leave2;
+                auto bucketOf = [](float key) { return std::min(Buckets - 1, static_cast<size_t>(key * BucketScale)); };
+                thread_local std::array<uint32_t, Buckets> reusedCounts;
+                std::array<uint32_t, Buckets>& counts = reusedCounts;
+                counts.fill(0);
+                for (const Near& candidate : nearby) {
+                    counts[bucketOf(candidate.key)]++;
+                }
+                size_t edge = 0;
+                size_t below = 0;
+                while (below + counts[edge] < Net::MaxSnapshotPlayers) {
+                    below += counts[edge++];
+                }
+                thread_local std::vector<Near> reusedEdge;
+                std::vector<Near>& atEdge = reusedEdge;
+                atEdge.clear();
+                size_t kept = 0;
+                for (size_t i = 0; i < nearby.size(); i++) {
+                    const size_t bucket = bucketOf(nearby[i].key);
+                    if (bucket < edge) {
+                        nearby[kept++] = nearby[i];
+                    } else if (bucket == edge) {
+                        atEdge.push_back(nearby[i]);
+                    }
+                }
+                const size_t wanted = Net::MaxSnapshotPlayers - kept;
+                if (wanted < atEdge.size()) {
+                    std::nth_element(atEdge.begin(), atEdge.begin() + static_cast<std::ptrdiff_t>(wanted), atEdge.end(), [](const Near& a, const Near& b) { return a.key < b.key; });
+                }
+                for (size_t i = 0; i < wanted; i++) {
+                    nearby[kept++] = atEdge[i];
+                }
+                nearby.resize(kept);
             }
             if (inRange > Net::MaxSnapshotPlayers) {
                 // (A little past the farthest taken: from one snapshot to the next a crowd moves little.)
