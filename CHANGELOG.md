@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.41.0 (31.10.2026)
+
+Network protocol 173: clients and servers of 0.40.0 do not talk to this one (nor the servers of a cluster). Worlds saved by 0.40.0 load as they are.
+
+### Game
+- Up to 1,024 other players in view at once (was 64), within the same 150 m. The nearest ones move every snapshot, the farther ones and those standing still every second or fourth, as before.
+- Far animals are sent less often, and the client keeps them going between snapshots.
+- Running water is sent when its surface has moved 20 cm (the server's --water-step), and water no player is near rests until one comes.
+
+### Server
+- Big crowds: the server's tick, snapshots and network were reworked for a thousand players and more in one place. With load-test bots all at the spawn on an 80-thread machine: 1,000 bots take about 55% of the tick, 1,500 about 65%, at 20 ticks a second.
+- Less bandwidth: snapshots tell each client only what changed since one it acknowledged, its own position is left out when it has it, ids go as steps from the one before. Spread out (some 30 players in view) a player costs about 45 kbit/s; in a crowd of 1,000 all in view, about 180 kbit/s.
+- On Linux several network threads share the port (--network-threads, one per 20 threads of the machine by default), sending and receiving in batches; --max-clients goes up to 4,095 per network thread.
+- World saves: the copy taken on the tick shares the chests and the players' bags with the save instead of copying them, and copies the rest on the worker threads: 14 to 57 ms with 80,000 placed objects (was 50 to 200).
+- No more stutter after slumps and running water: finding loose torches went through every object in the world; now only the torches.
+- --stats tells much more: the tick by part, the snapshot build, the animals and their spawning by kind, the network threads, and the time no part covers.
+
+### Tools
+- run-loadtest.ps1: builds hiili_loadtest and runs its bots against a server (1,000 bots by default).
+
 ## 0.40.0 (28.10.2026)
 
 Network protocol 170: clients and servers of 0.39.0 do not talk to this one (nor the servers of a cluster). Worlds saved by 0.39.0 load as they are.
