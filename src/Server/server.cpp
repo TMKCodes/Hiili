@@ -9209,11 +9209,12 @@ namespace {
                 }
             }
         };
-        Building::PlacedObjects worldCopy = saveWorld_ ? world.saveCopy(runner) : Building::PlacedObjects();
+        std::string copyTimings;
+        Building::PlacedObjects worldCopy = saveWorld_ ? world.saveCopy(runner, &copyTimings) : Building::PlacedObjects();
         const double copyMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - copyStarted).count();
 
         saveRunning.store(true);
-        saveThread = std::thread([this, saveTerrain, saveWorld_, tPath, wPath, copyMs, terrainParts = std::move(terrainParts), worldCopy = std::move(worldCopy)]() {
+        saveThread = std::thread([this, saveTerrain, saveWorld_, tPath, wPath, copyMs, copyTimings, terrainParts = std::move(terrainParts), worldCopy = std::move(worldCopy)]() {
             std::string error;
             const auto encodeStarted = std::chrono::steady_clock::now();
             const std::string worldText = saveWorld_ ? worldCopy.encode() : std::string();
@@ -9230,8 +9231,8 @@ namespace {
             }
             if (saveWorld_) {
                 if (writeAtomic(wPath, worldText, error))
-                    std::cout << "[server] saved the world to " << wPath << " (taken on the tick in " << static_cast<int>(copyMs) << " ms, encoded in "
-                              << static_cast<int>(encodeMs) << " ms on the save thread)" << std::endl;
+                    std::cout << "[server] saved the world to " << wPath << " (taken on the tick in " << static_cast<int>(copyMs) << " ms: " << copyTimings
+                              << "; encoded in " << static_cast<int>(encodeMs) << " ms on the save thread)" << std::endl;
                 else
                     std::cout << "[server] saving the world failed: " << error << std::endl;
             }

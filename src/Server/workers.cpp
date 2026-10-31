@@ -8,7 +8,8 @@
 namespace Tomulo {
     namespace {
         // A thread is woken for every this many items (and the caller works too): waking all of a big machine's threads
-        // for a few hundred items cost more than it saved. (Not for those taken one at a time: run's batch.)
+        // for a few hundred items cost more than it saved. (Even for heavy ones taken one at a time: with a thread for each
+        // of a thousand players' snapshots and steps, the threads' time went up a tenth and the tick's not down.)
         constexpr size_t ItemsPerThread = 16;
         // How long a thread looks for the next run() before it sleeps (pauses of some tens of cycles each: some tens of
         // microseconds, about what lies between the runs of one tick).
@@ -56,8 +57,7 @@ namespace Tomulo {
         if (items == 0) {
             return;
         }
-        // (Items taken one at a time are heavy ones: a thread for each.)
-        const int helpers = static_cast<int>(std::min(pool.size(), taken <= 1 ? items - 1 : items / ItemsPerThread));
+        const int helpers = static_cast<int>(std::min(pool.size(), items / ItemsPerThread));
         if (helpers == 0) {
             for (size_t i = 0; i < items; i++) {
                 work(i);

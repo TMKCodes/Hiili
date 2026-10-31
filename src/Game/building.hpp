@@ -346,8 +346,8 @@ namespace Tomulo {
                 // it is encoded on the save thread (encoding a big world with many players took the tick 300 ms and more).
                 // runner(count, job), when given, calls job(i) for each i on several threads at once: the copying (with 80k
                 // objects some hundred thousand allocations, 50 to 110 ms of the tick) is shared out, and the parts are put
-                // together after without copying them again.
-                PlacedObjects saveCopy(const std::function<void(size_t, const std::function<void(size_t)>&)>& runner = {}) const;
+                // together after without copying them again. timings, when given: where the time went (for the log).
+                PlacedObjects saveCopy(const std::function<void(size_t, const std::function<void(size_t)>&)>& runner = {}, std::string* timings = nullptr) const;
                 // Material each player carries, by player name (saved in the world file).
                 Tomulo::Terrain::Inventory getInventory(const std::string& name) const;
                 void setInventory(const std::string& name, const Tomulo::Terrain::Inventory& inventory);

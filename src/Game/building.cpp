@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -2486,7 +2487,9 @@ namespace Tomulo {
 #endif
             return true;
         }
-        PlacedObjects PlacedObjects::saveCopy(const std::function<void(size_t, const std::function<void(size_t)>&)>& runner) const {
+        PlacedObjects PlacedObjects::saveCopy(const std::function<void(size_t, const std::function<void(size_t)>&)>& runner, std::string* timings) const {
+            using Clock = std::chrono::steady_clock;
+            const auto started = Clock::now();
             PlacedObjects copy(maxObjects);
             copy.nextUid = nextUid;
             // The objects in ranges of ids, each copied into a map of its own, then their nodes moved over into one (in order,
@@ -2504,41 +2507,79 @@ namespace Tomulo {
             bounds.push_back(objects.end());
             std::vector<Objects> objectParts(bounds.size() - 1);
             std::vector<std::function<void()>> jobs;
+            std::vector<const char*> names;
             for (size_t part = 0; part < objectParts.size(); part++) {
                 jobs.push_back([&, part] { objectParts[part].insert(bounds[part], bounds[part + 1]); });
+                names.push_back("objects");
             }
-            jobs.push_back([&] { copy.inventories = inventories; });
-            jobs.push_back([&] { copy.geared = geared; });
-            jobs.push_back([&] { copy.looks = looks; });
-            jobs.push_back([&] { copy.shortfalls = shortfalls; });
-            jobs.push_back([&] { copy.coinDeliveries = coinDeliveries; });
-            jobs.push_back([&] { copy.sculpts = sculpts; });
-            jobs.push_back([&] { copy.carried = carried; });
-            jobs.push_back([&] { copy.chestStatues = chestStatues; });
-            jobs.push_back([&] { copy.statueNames = statueNames; });
-            jobs.push_back([&] { copy.sculptStates = sculptStates; });
-            jobs.push_back([&] { copy.chests = chests; });
-            jobs.push_back([&] { copy.notices = notices; });
-            jobs.push_back([&] { copy.positions = positions; });
-            jobs.push_back([&] { copy.spawnBeds = spawnBeds; });
-            jobs.push_back([&] { copy.experience = experience; });
-            jobs.push_back([&] { copy.quests = quests; });
-            jobs.push_back([&] { copy.questLogs = questLogs; });
-            jobs.push_back([&] { copy.herbPicked = herbPicked; });
-            jobs.push_back([&] { copy.farmSeedMap = farmSeedMap; });
-            jobs.push_back([&] { copy.farmGrownMap = farmGrownMap; });
-            jobs.push_back([&] { copy.pets = pets; });
+            auto table = [&](const char* name, std::function<void()> job) {
+                jobs.push_back(std::move(job));
+                names.push_back(name);
+            };
+            table("inventories", [&] { copy.inventories = inventories; });
+            table("geared", [&] { copy.geared = geared; });
+            table("looks", [&] { copy.looks = looks; });
+            table("shortfalls", [&] { copy.shortfalls = shortfalls; });
+            table("coinDeliveries", [&] { copy.coinDeliveries = coinDeliveries; });
+            table("sculpts", [&] { copy.sculpts = sculpts; });
+            table("carried", [&] { copy.carried = carried; });
+            table("chestStatues", [&] { copy.chestStatues = chestStatues; });
+            table("statueNames", [&] { copy.statueNames = statueNames; });
+            table("sculptStates", [&] { copy.sculptStates = sculptStates; });
+            table("chests", [&] { copy.chests = chests; });
+            table("notices", [&] { copy.notices = notices; });
+            table("positions", [&] { copy.positions = positions; });
+            table("spawnBeds", [&] { copy.spawnBeds = spawnBeds; });
+            table("experience", [&] { copy.experience = experience; });
+            table("quests", [&] { copy.quests = quests; });
+            table("questLogs", [&] { copy.questLogs = questLogs; });
+            table("herbPicked", [&] { copy.herbPicked = herbPicked; });
+            table("farmSeedMap", [&] { copy.farmSeedMap = farmSeedMap; });
+            table("farmGrownMap", [&] { copy.farmGrownMap = farmGrownMap; });
+            table("pets", [&] { copy.pets = pets; });
+            // (For timings: how long each job took.)
+            std::vector<double> took(jobs.size(), 0.0);
+            auto run = [&](size_t i) {
+                const auto from = Clock::now();
+                jobs[i]();
+                took[i] = std::chrono::duration<double, std::milli>(Clock::now() - from).count();
+            };
+            const auto jobsFrom = Clock::now();
             if (runner) {
-                runner(jobs.size(), [&](size_t i) { jobs[i](); });
+                runner(jobs.size(), run);
             } else {
-                for (const std::function<void()>& job : jobs) {
-                    job();
+                for (size_t i = 0; i < jobs.size(); i++) {
+                    run(i);
                 }
             }
+            const auto spliceFrom = Clock::now();
             for (Objects& part : objectParts) {
                 while (!part.empty()) {
                     copy.objects.insert(copy.objects.end(), part.extract(part.begin()));
                 }
+            }
+            if (timings != nullptr) {
+                // The ranges of objects together, then the slowest tables.
+                auto ms = [](double value) { return std::to_string(static_cast<int>(value + 0.5)); };
+                auto since = [](Clock::time_point from, Clock::time_point to) { return std::chrono::duration<double, std::milli>(to - from).count(); };
+                double objectsLongest = 0.0, objectsAll = 0.0;
+                std::vector<std::pair<double, size_t>> tables;
+                for (size_t i = 0; i < jobs.size(); i++) {
+                    if (i < objectParts.size()) {
+                        objectsLongest = std::max(objectsLongest, took[i]);
+                        objectsAll += took[i];
+                    } else {
+                        tables.push_back({took[i], i});
+                    }
+                }
+                std::sort(tables.begin(), tables.end(), [](const std::pair<double, size_t>& a, const std::pair<double, size_t>& b) { return a.first > b.first; });
+                const auto done = Clock::now();
+                *timings = "ranges " + ms(since(started, jobsFrom)) + " ms, jobs " + ms(since(jobsFrom, spliceFrom)) + " ms (" + std::to_string(objects.size())
+                           + " objects: longest range " + ms(objectsLongest) + ", all " + ms(objectsAll);
+                for (size_t t = 0; t < tables.size() && t < 4; t++) {
+                    *timings += "; " + std::string(names[tables[t].second]) + " " + ms(tables[t].first);
+                }
+                *timings += "), spliced " + ms(since(spliceFrom, done)) + " ms";
             }
             return copy;
         }
