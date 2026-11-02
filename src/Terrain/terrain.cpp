@@ -8079,6 +8079,29 @@ namespace Tomulo {
                 }
                 return glm::vec3(1.0f, 0.0f, 1.0f);
             }
+            // shader.frag maps the ground from where the point is in the world. This uv marks it as ground (v above 2048), and
+            // says which detail of the texture it wears, blending as it runs between two points: the corners of a square, grass
+            // (0, 0), lumps (1, 0), cracks (0, 1) and grains (1, 1), in u and in v from 4096. u below 0 is lava, which the shader
+            // makes glow, as far as it reaches.
+            // v stays near a constant. It used to follow position.z, and north of about z = -6827 that fell back through 2048:
+            // the snow there sampled one column of the texture and drew it in long streaks.
+            const glm::vec2 GrassUv(0.0f, 4096.0f);
+            glm::vec2 groundUv(uint8_t material) {
+                switch (material) {
+                    case Soil:
+                    case Clay:
+                    case Gravel:
+                        return glm::vec2(1.0f, 4096.0f);
+                    case Sand:
+                    case Snow:
+                    case Ice:
+                        return glm::vec2(1.0f, 4097.0f);
+                    case Lava:
+                        return glm::vec2(-1.0f, 4097.0f);
+                    default:
+                        return glm::vec2(0.0f, 4097.0f);
+                }
+            }
         }
 
         namespace {
@@ -8348,11 +8371,7 @@ namespace Tomulo {
                             }
                         }
                         color *= 1.0f - 0.07f * static_cast<float>(occluders);
-                        // shader.frag maps the ground from where the point is in the world. This uv only marks it as ground
-                        // (v above 2048), and u marks lava (-1; 0 is any other ground) so the shader makes it glow.
-                        // v stays a constant. It used to follow position.z, and north of about z = -6827 that fell back
-                        // through 2048: the snow there sampled one column of the texture and drew it in long streaks.
-                        glm::vec2 uv(material == Lava ? -1.0f : 0.0f, 4096.0f);
+                        const glm::vec2 uv = groundUv(material);
                         cellVertex[(static_cast<size_t>(z) * dims[1] + y) * dims[0] + x] = static_cast<int32_t>(vertices.size());
                         grassy.push_back(static_cast<uint8_t>(canGrass ? 1 : 0));
                         meshRims.push_back(rimOf(x, z, 0, dims[0] - 1, 0, dims[2] - 1));
@@ -8433,6 +8452,7 @@ namespace Tomulo {
                 vertices[i].normal = length > 1.0e-8f ? vertices[i].normal / length : glm::vec3(0.0f, 1.0f, 0.0f);
                 if (grassy[i] != 0 && vertices[i].normal.y > 0.6f) {
                     vertices[i].color *= toGrass;
+                    vertices[i].uv = GrassUv;
                 }
             }
         }
@@ -8630,7 +8650,7 @@ namespace Tomulo {
                             }
                         }
                         color *= 1.0f - 0.07f * static_cast<float>(occluders);
-                        const glm::vec2 uv(material == Lava ? -1.0f : 0.0f, 4096.0f);
+                        const glm::vec2 uv = groundUv(material);
                         cellVertex[(static_cast<size_t>(k) * cells[1] + j) * cells[0] + i] = static_cast<int32_t>(vertices.size());
                         grassy.push_back(static_cast<uint8_t>(canGrass ? 1 : 0));
                         meshRims.push_back(rimOf(i, k, 0, (ownHi[0] - base[0]) / s, 0, (ownHi[2] - base[2]) / s));
@@ -8709,6 +8729,7 @@ namespace Tomulo {
                 vertices[i].normal = length > 1.0e-8f ? vertices[i].normal / length : glm::vec3(0.0f, 1.0f, 0.0f);
                 if (grassy[i] != 0 && vertices[i].normal.y > 0.6f) {
                     vertices[i].color *= toGrass;
+                    vertices[i].uv = GrassUv;
                 }
             }
             addSkirts(vertices, indices, skirts, skirtDepth);

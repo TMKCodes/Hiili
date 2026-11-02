@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Generate original terrain and digging textures for the Tomulo engine (CC0).
 
-textures/terrain.png     grayscale detail for the terrain mesh (128x128, tiles seamlessly); the
-                         mesh's vertex colors give the material color (grass, soil, clay, rock)
+textures/terrain.png     detail for the terrain mesh (512x512, tiles seamlessly), the height of the surface
+                         of a kind of ground in each channel: red grass, green lumps (soil, clay, gravel),
+                         blue cracks (rock, ores), alpha grains (sand, snow, ice; the mesh's uv says which,
+                         see shader.frag); the mesh's vertex colors give the material color
 textures/mat_soil.png    material swatches (32x32) for dig debris and the HUD material icons
 textures/mat_clay.png
 textures/mat_rock.png
@@ -13,6 +15,7 @@ textures/hud_font.png    a 5x7 pixel font for HUD messages, one 24x32 cell per c
 
 Pure Python, no dependencies, deterministic. Run: python3 tools/generate_terrain_textures.py
 """
+import math
 import os
 import random
 import struct
@@ -79,9 +82,141 @@ def detail(size, rng, low, high, speckles):
     return px
 
 
+def layered(size, rng, layers):
+    """Several tiling noises added up: layers are (cells, weight)."""
+    octaves = [(tiling_noise(size, cells, rng), weight) for cells, weight in layers]
+    return [[sum(o[y][x] * w for o, w in octaves) for x in range(size)] for y in range(size)]
+
+
+def worley(size, cells, rng, warp, warp_amount):
+    """Stones of a tiling Voronoi pattern: per pixel the distance to the nearest point, to the next one, and a number of that stone."""
+    points = [[(rng.random(), rng.random(), rng.random()) for _ in range(cells)] for _ in range(cells)]
+    out = []
+    for y in range(size):
+        row = []
+        for x in range(size):
+            fx = x * cells / size + (warp[y][x] - 0.5) * warp_amount
+            fy = y * cells / size + (warp[(y + size // 3) % size][(x + size // 3) % size] - 0.5) * warp_amount
+            cx, cy = math.floor(fx), math.floor(fy)
+            near, next_near, mark = 9.0, 9.0, 0.0
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    px, py, m = points[(cy + dy) % cells][(cx + dx) % cells]
+                    ddx, ddy = cx + dx + px - fx, cy + dy + py - fy
+                    d = ddx * ddx + ddy * ddy
+                    if d < near:
+                        near, next_near, mark = d, near, m
+                    elif d < next_near:
+                        next_near = d
+            row.append((near ** 0.5, next_near ** 0.5, mark))
+        out.append(row)
+    return out
+
+
+def normalized(height, spread):
+    """Mean 0.5 and the given standard deviation, within 0..1: every kind is as bright on average, however far off it is seen."""
+    values = [v for row in height for v in row]
+    mean = sum(values) / len(values)
+    deviation = (sum((v - mean) ** 2 for v in values) / len(values)) ** 0.5
+    return [[max(0.0, min(1.0, 0.5 + (v - mean) / deviation * spread)) for v in row] for row in height]
+
+
+def grass_height(size, rng):
+    """Blades lying every way, lighter towards the tip: the gaps between them are the dark of the roots."""
+    clumps = layered(size, rng, [(5, 0.6), (13, 0.4)])
+    lean = layered(size, rng, [(4, 1.0)])
+    height = [[0.12 + 0.3 * c for c in row] for row in clumps]
+    for _ in range(9000):
+        x, y = rng.uniform(0, size), rng.uniform(0, size)
+        angle = lean[int(y)][int(x)] * 12.6 + rng.gauss(0.0, 0.55)
+        length = rng.randint(14, 38)
+        bright = 0.42 + 0.58 * rng.random() * (0.55 + 0.75 * clumps[int(y)][int(x)])
+        dx, dy = math.cos(angle), math.sin(angle)
+        for step in range(length):
+            along = step / length
+            # Wide at the foot, a point at the tip.
+            half = 2.0 * (1.0 - along) + 0.6
+            for across in range(-2, 3):
+                edge = 1.0 - min(1.0, abs(across) / half)
+                if edge > 0.0:
+                    px, py = int(x + dx * step - dy * across) % size, int(y + dy * step + dx * across) % size
+                    height[py][px] = bright * (0.45 + 0.55 * along) * (0.7 + 0.3 * edge)
+    return normalized(height, 0.2)
+
+
+def lumps_height(size, rng):
+    """Clods and pebbles of two sizes on a fine crumble."""
+    warp = layered(size, rng, [(16, 0.7), (41, 0.3)])
+    big = worley(size, 11, rng, warp, 1.1)
+    small = worley(size, 29, rng, warp, 1.3)
+    crumble = layered(size, rng, [(64, 0.45), (128, 0.35), (256, 0.2)])
+    height = []
+    for y in range(size):
+        row = []
+        for x in range(size):
+            a, _, mark_a = big[y][x]
+            b, _, mark_b = small[y][x]
+            dome_a = max(0.0, 1.0 - (a / 0.62) ** 2) * (0.35 + 0.65 * mark_a)
+            dome_b = max(0.0, 1.0 - (b / 0.6) ** 2) * (0.25 + 0.55 * mark_b)
+            row.append(max(dome_a, dome_b) * 0.75 + crumble[y][x] * 0.55)
+        height.append(row)
+    return normalized(height, 0.2)
+
+
+def cracks_height(size, rng):
+    """Slabs of rock that differ a little, with a net of dark cracks between them and smaller ones across them."""
+    warp = layered(size, rng, [(7, 0.55), (19, 0.3), (47, 0.15)])
+    slabs = worley(size, 6, rng, warp, 0.9)
+    chips = worley(size, 17, rng, warp, 1.1)
+    rough = layered(size, rng, [(24, 0.4), (64, 0.35), (160, 0.25)])
+    height = []
+    for y in range(size):
+        row = []
+        for x in range(size):
+            near, far, mark = slabs[y][x]
+            near2, far2, mark2 = chips[y][x]
+            crack = min(1.0, (far - near) / 0.07)
+            crack2 = min(1.0, (far2 - near2) / 0.11)
+            face = 0.45 + 0.3 * mark + 0.14 * mark2 + (rough[y][x] - 0.5) * 0.95
+            row.append(face * (0.3 + 0.7 * crack) * (0.72 + 0.28 * crack2))
+        height.append(row)
+    return normalized(height, 0.2)
+
+
+def grains_height(size, rng):
+    """Low ripples the wind leaves, grain on grain, and now and then a darker or lighter speck."""
+    warp = layered(size, rng, [(4, 0.65), (11, 0.35)])
+    fine = layered(size, rng, [(128, 0.45), (256, 0.55)])
+    height = []
+    for y in range(size):
+        row = []
+        for x in range(size):
+            wave = math.sin(2.0 * math.pi * ((21 * x + 12 * y) / size + warp[y][x] * 3.0))
+            row.append(wave * 0.13 + (fine[y][x] - 0.5) * 0.75 + (rng.random() - 0.5) * 0.3)
+        height.append(row)
+    for _ in range(2200):
+        x, y, shade = rng.randrange(size), rng.randrange(size), rng.choice((-0.55, -0.4, 0.4))
+        for dx, dy in ((0, 0), (1, 0), (0, 1), (1, 1)):
+            height[(y + dy) % size][(x + dx) % size] += shade
+    return normalized(height, 0.17)
+
+
+def srgb_encoded(linear):
+    """The byte a texture read as sRGB (as the game's are) gives back as this value."""
+    encoded = 12.92 * linear if linear <= 0.0031308 else 1.055 * linear ** (1.0 / 2.4) - 0.055
+    return int(encoded * 255.0 + 0.5)
+
+
 def terrain(rng):
-    gray = detail(128, rng, 175, 255, 260)
-    return [[(int(v), int(v), int(v)) for v in row] for row in gray]
+    size = 512
+    grass = grass_height(size, rng)
+    lumps = lumps_height(size, rng)
+    cracks = cracks_height(size, rng)
+    grains = grains_height(size, rng)
+    # Alpha is read as it is, and stays above 0.2: shader.frag throws away what is under 0.1 before it knows what it is
+    # drawing, and the water is drawn with this texture too.
+    return [[(srgb_encoded(grass[y][x]), srgb_encoded(lumps[y][x]), srgb_encoded(cracks[y][x]), int((0.2 + 0.8 * grains[y][x]) * 255.0 + 0.5))
+             for x in range(size)] for y in range(size)]
 
 
 def swatch(rng, color, speckles):
@@ -334,7 +469,9 @@ def font_strip():
 def main():
     rng = random.Random(20261005)
     out = os.path.join(ROOT, "textures")
-    write_png(os.path.join(out, "terrain.png"), terrain(rng))
+    write_png_rgba(os.path.join(out, "terrain.png"), terrain(random.Random(20261102)))
+    # (What the terrain's old texture drew from this stream, so the textures below do not change.)
+    detail(128, rng, 175, 255, 260)
     write_png(os.path.join(out, "mat_soil.png"), swatch(rng, (138, 98, 62), 40))
     write_png(os.path.join(out, "mat_clay.png"), swatch(rng, (196, 120, 78), 20))
     write_png(os.path.join(out, "mat_rock.png"), swatch(rng, (140, 140, 146), 60))

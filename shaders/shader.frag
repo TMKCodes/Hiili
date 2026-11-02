@@ -469,22 +469,63 @@ void main() {
         texCoord.x -= 3072.0;
     }
     vec4 texel;
-    if (fragTexCoord.y > 2048.0) {
-        vec3 weights = pow(abs(normalize(fragNormal)), vec3(4.0));
-        weights /= weights.x + weights.y + weights.z;
-        const float groundScale = 0.3;
-        texel = texture(texSampler, fragWorld.zy * groundScale) * weights.x
-              + texture(texSampler, fragWorld.xz * groundScale) * weights.y
-              + texture(texSampler, fragWorld.xy * groundScale) * weights.z;
-    } else {
-        texel = texture(texSampler, texCoord);
-    }
     // A torch flame marks itself with red in (1.42, 1.5). Leaves stay at or under 1.4, the sky is above 1.5.
     vec3 tint = fragColor;
     float flame = 0.0;
     if (fragColor.r > 1.42 && fragColor.r < 1.5 && fragColor.g < 1.5 && fragColor.b < 2.5) {
         flame = 1.0;
         tint.r = 1.0;
+    }
+    vec3 litNormal = fragNormal;
+    if (fragTexCoord.y > 2048.0) {
+        vec3 weights = pow(abs(normalize(fragNormal)), vec3(4.0));
+        weights /= weights.x + weights.y + weights.z;
+        // (Both scales are whole numbers of repeats in Renderer::PatternStep, and so are the turned ones below.)
+        const float groundScale = 0.3125;
+        const float broadScale = 0.078125;
+        vec4 fine = texture(texSampler, fragWorld.zy * groundScale) * weights.x
+                  + texture(texSampler, fragWorld.xz * groundScale) * weights.y
+                  + texture(texSampler, fragWorld.xy * groundScale) * weights.z;
+        // The same texture four times as large and turned, once, on a slant through the world so no wall streaks: what
+        // repeats every 3.2 m never lines up with itself.
+        vec2 slanted = vec2(fragWorld.x + 0.7 * fragWorld.y, fragWorld.z - 0.4 * fragWorld.y);
+        vec4 broad = texture(texSampler, vec2(0.8 * slanted.x + 0.6 * slanted.y, 0.8 * slanted.y - 0.6 * slanted.x) * broadScale);
+        // Which kind of ground this is (the mesh's uv, see Terrain::groundUv): grass, lumps, cracks or grains. Each channel of
+        // the texture is the height of the surface of one (tools/generate_terrain_textures.py; alpha from 0.2).
+        vec2 kindMark = vec2(max(fragTexCoord.x, 0.0), fragTexCoord.y - 4096.0);
+        vec4 kinds = vec4((1.0 - kindMark.x) * (1.0 - kindMark.y), kindMark.x * (1.0 - kindMark.y), (1.0 - kindMark.x) * kindMark.y, kindMark.x * kindMark.y);
+        vec4 heights = fine * 0.6 + broad * 0.4;
+        heights.a = (heights.a - 0.2) / 0.8;
+        float height = dot(heights, kinds);
+        // Patches of tens of meters and of a few: nothing repeats in them, so a meadow seen from afar is not one flat colour.
+        // Grass goes from lush to dry, anything else a little lighter or darker.
+        float patches = tiledNoise(slanted / 16.0, 5120.0, 5.3) * 0.62 + tiledNoise(slanted / 5.0, 16384.0, 6.7) * 0.38;
+        patches = smoothstep(0.22, 0.78, patches);
+        tint *= mix(vec3(mix(0.9, 1.1, patches)), mix(vec3(0.86, 1.0, 0.9), vec3(1.1, 1.03, 0.84), patches) * mix(vec3(0.84, 1.0, 0.92), vec3(1.08, 1.02, 0.92), height), kinds.x);
+        // Blade tips and the tops of stones are lighter than what lies between them (the old texture's mean, so the ground
+        // is as bright as before from afar). Snow is white all over: it keeps only a little of it.
+        float pale = smoothstep(0.72, 0.9, min(tint.r, min(tint.g, tint.b)));
+        texel = vec4(vec3(mix(0.69, mix(0.36, 1.02, height), mix(1.0, 0.3, pale))), 1.0);
+        // The light falls on those heights too (near by; afar they are smaller than a pixel). The slope is read off the screen,
+        // as far as the height changes from pixel to pixel, against how far the ground moves (the mesh's own numbers, which
+        // are small anywhere in the world; a chunk's mesh is only moved).
+        float reliefHere = (1.0 - smoothstep(14.0, 48.0, fragDistance)) * mix(1.0, 0.4, pale);
+        if (reliefHere > 0.0 && dot(fragNormal, fragNormal) > 0.0001) {
+            const float reliefMeters = 0.05;
+            vec3 n = normalize(fragNormal);
+            vec3 stepX = dFdx(fragDirection);
+            vec3 stepY = dFdy(fragDirection);
+            vec3 acrossX = cross(stepY, n);
+            vec3 acrossY = cross(n, stepX);
+            float area = dot(stepX, acrossX);
+            vec3 slope = sign(area) * (dFdx(height) * acrossX + dFdy(height) * acrossY);
+            litNormal = abs(area) * n - slope * reliefMeters * reliefHere;
+            if (dot(litNormal, litNormal) < 1.0e-16) {
+                litNormal = n;
+            }
+        }
+    } else {
+        texel = texture(texSampler, texCoord);
     }
     vec4 albedo = texel * vec4(tint, 1.0);
     // Fully transparent texels (the background of names in the world) draw nothing, not even depth.
@@ -617,7 +658,7 @@ void main() {
         vec3 light = mix(moonLight * 0.45, sunLight * 0.65, day);
         // Moonlight is dimmer than the sun and goes out when the moon is under the horizon too.
         float source = sunHeight > -0.03 ? 1.0 : smoothstep(0.03, 0.2, -sunHeight);
-        float diffuse = max(dot(normalize(fragNormal), lightDirection), 0.0);
+        float diffuse = max(dot(normalize(litNormal), lightDirection), 0.0);
         // Shadows from things in the light's way: the ground over a dungeon keeps the sun out, a hole lets it in.
         // The light goes out before it grazes the horizon (its shadows would be streaks).
         diffuse *= smoothstep(0.0, 0.1, lightDirection.y);
@@ -637,7 +678,7 @@ void main() {
         light *= 1.0 - 0.6 * ubo.water.z;
         vec3 lighting = ambient + light * diffuse * source;
         if (fragOverlay < 0.5) {
-            lighting += pointLight(fragWorld, fragNormal);
+            lighting += pointLight(fragWorld, normalize(litNormal));
         }
         // The flame itself stays bright at night, and flickers. On the hotbar it is only a hint.
         vec3 emission = vec3(0.0);

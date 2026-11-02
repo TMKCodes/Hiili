@@ -144,8 +144,8 @@ namespace Tomulo {
             // Where the shaders' world is counted from (shader.frag's fragWorld, the camera, the torches and the shadow map
             // in the frame uniform): a whole number of PatternStep from the world's origin, moved by a step when the camera
             // gets far from it. Every pattern the shaders paint by world position (the clouds every 16384 m, the ground's
-            // texture every 10/3 m) repeats within a step, so moving it changes nothing on screen, and the numbers there stay
-            // small enough for float anywhere in the world.
+            // texture every 3.2 m and 12.8 m, its patches in cells of 16 m and 5 m) repeats within a step, so moving it changes
+            // nothing on screen, and the numbers there stay small enough for float anywhere in the world.
             static constexpr double PatternStep = 81920.0;
             glm::dvec3 patternOrigin{0.0};
             Tomulo::Assets* assets;
