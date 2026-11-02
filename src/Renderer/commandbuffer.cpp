@@ -19,6 +19,13 @@ namespace Tomulo {
     static_assert(sizeof(DrawInstance) == 128, "color instance stride");
     static_assert(offsetof(DrawInstance, normal) == 64, "normal matrix follows the model");
 
+    struct GrassDraw {
+        Model* model = nullptr;
+        // Its corner from the camera, and the segments of its blades.
+        glm::vec4 corner{0.0f};
+        uint32_t blades = 0;
+    };
+
     struct ColorDraw {
         Model* model = nullptr;
         Material* material = nullptr;
@@ -42,6 +49,14 @@ namespace Tomulo {
                 return modelHash ^ (materialHash + 0x9e3779b97f4a7c15ull + (modelHash << 6) + (modelHash >> 2));
             }
         };
+        // The share of a column's blades drawn at a distance from the camera. Must match kept in shaders/grass.vert.
+        float grassKept(float distance) {
+            const auto smooth = [](float low, float high, float x) {
+                const float t = std::clamp((x - low) / (high - low), 0.0f, 1.0f);
+                return t * t * (3.0f - 2.0f * t);
+            };
+            return (1.0f + (0.14f - 1.0f) * smooth(10.0f, 46.0f, distance)) * (1.0f - smooth(50.0f, 60.0f, distance));
+        }
         struct Single {
             Model* model = nullptr;
             Material* material = nullptr;
@@ -139,6 +154,8 @@ namespace Tomulo {
         VkBuffer shadowBuffer = VK_NULL_HANDLE;
         std::vector<ColorDraw> opaqueDraws;
         std::vector<ColorDraw> otherDraws;
+        std::vector<GrassDraw> grassDraws;
+        float grassReach = 1.0f;
         std::vector<Shadows::ShadowDraw> shadowDraws;
         std::unordered_map<MeshKey, std::vector<DrawInstance>, MeshKeyHash> batches;
         std::unordered_map<Model*, std::vector<glm::mat4>> shadowItems;
@@ -160,6 +177,7 @@ namespace Tomulo {
         color.clear();
         opaqueDraws.clear();
         otherDraws.clear();
+        grassDraws.clear();
         shadowMatrices.clear();
         shadowDraws.clear();
 
@@ -170,6 +188,24 @@ namespace Tomulo {
             }
             GameObject& object = *objectPtr;
             if (!object.visible || object.model == nullptr) {
+                continue;
+            }
+            if (object.grass) {
+                // From its nearest point: how many of its blades (in order of their rank), with how many segments. The
+                // shader looks at each blade's own distance; these are only as many as it can want. (A column is 16 m.)
+                const glm::vec3 corner(object.transform.position - eye);
+                if (!frustum.contains(corner + object.model->boundsCenter(), object.model->boundsRadius())) {
+                    continue;
+                }
+                const glm::vec2 nearest = glm::max(glm::abs(glm::vec2(corner.x + 8.0f, corner.z + 8.0f)) - glm::vec2(8.0f), glm::vec2(0.0f));
+                const float distance = std::hypot(glm::length(nearest), object.model->boundsCenter().y + corner.y);
+                const float share = grassKept(distance / grassReach);
+                if (share > 0.0f) {
+                    const uint32_t all = object.model->vertexCount();
+                    const uint32_t blades = std::min(all, static_cast<uint32_t>(static_cast<float>(all) * (share * 1.08f + 0.01f)));
+                    const float segments = distance < 12.0f ? 4.0f : distance < 28.0f ? 2.0f : 1.0f;
+                    grassDraws.push_back(GrassDraw{object.model, glm::vec4(corner, segments), blades});
+                }
                 continue;
             }
             const bool still = object.previous.position == object.transform.position && object.previous.rotation == object.transform.rotation && object.previous.scale == object.transform.scale;
@@ -326,6 +362,9 @@ namespace Tomulo {
     VkCommandBuffer CommandBuffers::get(uint32_t currentFrame) {
         return commandBuffers[currentFrame];
     }
+    void CommandBuffers::setGrassReach(float reach) {
+        gather->grassReach = reach;
+    }
     void CommandBuffers::reset(uint32_t currentFrame) {
         vkResetCommandBuffer(commandBuffers[currentFrame], 0);
     }
@@ -465,6 +504,28 @@ namespace Tomulo {
                 clearRect.rect.extent = sceneExtent;
                 clearRect.layerCount = 1;
                 vkCmdClearAttachments(commandBuffers[currentFrame], 1, &clearDepth, 1, &clearRect);
+            }
+            if (pass == 1 && !gather->grassDraws.empty()) {
+                // The grass, on what is solid and under the water. It uses set 0 of its own layout, so all of it is bound again after.
+                vkCmdBindPipeline(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getGrass());
+                vkCmdBindDescriptorSets(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getGrassLayout(), 0, 1, &frameSet, 0, nullptr);
+                for (const GrassDraw& draw : gather->grassDraws) {
+                    const VkBuffer blades = draw.model->getBuffer();
+                    const VkDeviceSize start = 0;
+                    vkCmdBindVertexBuffers(commandBuffers[currentFrame], 0, 1, &blades, &start);
+                    const struct {
+                        glm::vec4 corner;
+                        float reach;
+                    } column{draw.corner, gather->grassReach};
+                    vkCmdPushConstants(commandBuffers[currentFrame], pipeline->getGrassLayout(), VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(glm::vec4) + sizeof(float), &column);
+                    // Two points a segment and one for the tip.
+                    vkCmdDraw(commandBuffers[currentFrame], static_cast<uint32_t>(draw.corner.w) * 2u + 1u, draw.blades, 0, 0);
+                }
+                vkCmdBindPipeline(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->get());
+                vkCmdBindDescriptorSets(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getLayout(), 0, 1, &frameSet, 0, nullptr);
+                bindInstances();
+                boundMaterial = nullptr;
+                boundModel = nullptr;
             }
             drawPass(pass);
             }

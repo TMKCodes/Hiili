@@ -10,6 +10,7 @@
 #include "Renderer/primitives.hpp"
 #include "Client/treemesh.hpp"
 #include <cmath>
+#include <limits>
 #include <thread>
 
 namespace Tomulo {
@@ -143,23 +144,10 @@ namespace Tomulo {
                 const glm::vec3 foot(static_cast<float>(x - minX) * 0.001f, ground - 0.04f, static_cast<float>(z - minZ) * 0.001f);
                 const float tall = 0.7f + 0.5f * static_cast<float>(meadow) / 1000.0f;
                 const bool flower = (h >> 4) % 100u < 22u && meadow > 450;
-                // A full clump: wide short blades fanning out of one spot.
-                // Bare patches here and there, dry (yellowish) patches in others, clumps of every size.
+                // (The grass itself is blades of their own, plantBlades. Here the flowers in it, none on the bare patches.)
                 const int32_t patch = Tomulo::Terrain::noiseMm(x, z, 9000, seed + 31);
                 if (patch < 300 && random() < 0.85f) {
                     continue;
-                }
-                const float dry = std::clamp(static_cast<float>(Tomulo::Terrain::noiseMm(x, z, 14000, seed + 555) - 600) / 300.0f, 0.0f, 1.0f);
-                const float clump = 0.55f + 1.0f * random() * random();
-                const float lean = 0.8f + 0.5f * random();
-                const int blades = 3 + static_cast<int>(random() * 10.0f * clump);
-                const glm::vec3 clumpColor = glm::mix(glm::vec3(0.5f, 0.66f, 0.22f) * (0.8f + 0.45f * random()) * glm::vec3(1.0f, 1.0f, 0.9f + 0.2f * random()), glm::vec3(0.78f, 0.68f, 0.3f), dry * (0.6f + 0.4f * random()));
-                for (int b = 0; b < blades; b++) {
-                    float angle = random() * 6.2832f;
-                    float reach = random() * 0.12f * clump;
-                    glm::vec3 at = foot + glm::vec3(std::cos(angle) * reach, 0.0f, std::sin(angle) * reach);
-                    blade(at, angle, (0.08f + 0.08f * random()) * clump, (0.12f + 0.2f * random()) * tall * clump, (0.03f + 0.12f * random()) * lean,
-                          clumpColor * (0.85f + 0.3f * random()));
                 }
                 if (flower) {
                     // A flower in the middle of some grass, in one of a few colors.
@@ -334,8 +322,88 @@ namespace Tomulo {
         }
     }
 
-    // One tree column: all trees whose trunk stands in the 16 x 16 m column, its grass and the things lying about, as one
-    // mesh. Which trees stand there, and what only the game's field can say about the grass (water, placed things), are
+    // The blades of grass of one column (shaders/grass.vert), in the order of their rank. grounds: for each corner of a 1 m
+    // grid over the column (17 x 17), the height of the ground or NaN where nothing grows; a blade stands only in a square with
+    // all its four. The numbers follow from the terrain seed alone, and the blades of a smaller share are the first of the
+    // same blades: what is there does not move when a column gets all of them.
+    static constexpr float BladesFarShare = 0.36f;
+    static void plantBlades(std::vector<Tomulo::GrassBlade>& blades, const std::vector<float>& grounds, int32_t minX, int32_t minZ, uint32_t seed, float share) {
+        constexpr int Side = 16;
+        // Blades a square meter, where the meadow is thickest.
+        constexpr int Attempts = 110 * Side * Side;
+        const auto corner = [&grounds](int x, int z) {
+            return grounds[static_cast<size_t>(z) * (Side + 1) + x];
+        };
+        // Thick in meadows, thinner elsewhere, and short where it is thin (per square: noise is slower than a blade).
+        std::array<float, Side * Side> thick;
+        std::array<float, Side * Side> tall;
+        for (int z = 0; z < Side; z++) {
+            for (int x = 0; x < Side; x++) {
+                const int32_t xMm = minX + x * 1000 + 500;
+                const int32_t zMm = minZ + z * 1000 + 500;
+                const float meadow = static_cast<float>(Tomulo::Terrain::noiseMm(xMm, zMm, 30000, seed + 4141)) / 1000.0f;
+                const float patch = static_cast<float>(Tomulo::Terrain::noiseMm(xMm, zMm, 9000, seed + 31)) / 1000.0f;
+                thick[static_cast<size_t>(z) * Side + x] = std::clamp(0.45f + meadow * 0.7f, 0.0f, 1.0f) * std::clamp((patch - 0.08f) / 0.2f, 0.1f, 1.0f);
+                tall[static_cast<size_t>(z) * Side + x] = 0.55f + 0.6f * meadow;
+            }
+        }
+        // As Terrain::buildChunkMesh's grass (materialColor, biomeTint).
+        const Tomulo::Terrain::BiomeTint tint = Tomulo::Terrain::biomeTint(minX + Side * 500, minZ + Side * 500, seed);
+        const glm::vec3 green = glm::vec3(0.40f, 0.62f, 0.26f) * glm::vec3(tint.grass[0], tint.grass[1], tint.grass[2]);
+        const auto byte = [](float value) {
+            return static_cast<uint8_t>(std::clamp(value, 0.0f, 1.0f) * 255.0f + 0.5f);
+        };
+        uint32_t state = Tomulo::Terrain::cellHash(minX, minZ, seed ^ 0x6A77u) | 1u;
+        const auto random = [&state]() {
+            state = state * 1664525u + 1013904223u;
+            return static_cast<float>((state >> 8) & 0xFFFFu) / 65536.0f;
+        };
+        const int attempts = static_cast<int>(static_cast<float>(Attempts) * share);
+        blades.reserve(attempts);
+        for (int i = 0; i < attempts; i++) {
+            const float x = random() * Side;
+            const float z = random() * Side;
+            const float own = random();
+            const float shade = random();
+            const float hue = random();
+            const float yaw = random();
+            const float length = random();
+            const int ix = static_cast<int>(x);
+            const int iz = static_cast<int>(z);
+            const float a = corner(ix, iz), b = corner(ix + 1, iz), c = corner(ix, iz + 1), d = corner(ix + 1, iz + 1);
+            if (std::isnan(a) || std::isnan(b) || std::isnan(c) || std::isnan(d) || own > thick[static_cast<size_t>(iz) * Side + ix]) {
+                continue;
+            }
+            const float fx = x - static_cast<float>(ix);
+            const float fz = z - static_cast<float>(iz);
+            const float front = a + (b - a) * fx;
+            const float back = c + (d - c) * fx;
+            const glm::vec3 normal = glm::normalize(glm::vec3((a - b) * (1.0f - fz) + (c - d) * fz, 1.0f, front - back));
+            // (Steeper than this the ground is drawn as bare soil.)
+            if (normal.y <= 0.6f) {
+                continue;
+            }
+            // Some blades drier or darker than the rest.
+            const glm::vec3 color = glm::mix(green * (0.8f + 0.42f * shade), glm::vec3(0.6f, 0.6f, 0.26f), hue * hue * hue * hue * 0.4f);
+            Tomulo::GrassBlade blade{};
+            blade.x = static_cast<uint16_t>(x / Side * 65535.0f);
+            blade.z = static_cast<uint16_t>(z / Side * 65535.0f);
+            blade.y = front + (back - front) * fz;
+            blade.height = byte((0.25f + 0.75f * length) * tall[static_cast<size_t>(iz) * Side + ix]);
+            blade.yaw = byte(yaw);
+            // The attempts came in no order at all: this keeps them spread, whatever the distance keeps.
+            blade.rank = byte(static_cast<float>(i) / static_cast<float>(Attempts));
+            blade.normalX = byte(normal.x * 0.5f + 0.5f);
+            blade.normalZ = byte(normal.z * 0.5f + 0.5f);
+            blade.red = byte(color.r);
+            blade.green = byte(color.g);
+            blade.blue = byte(color.b);
+            blades.push_back(blade);
+        }
+    }
+
+    // One tree column: all trees whose trunk stands in the 16 x 16 m column, its flowers and the things lying about, as one
+    // mesh. Which trees stand there, and what only the game's field can say about what grows (water, placed things), are
     // worked out here; the ground at each spot (from the voxels around it, a few milliseconds a column) and the mesh on
     // the workers. applyTrees puts it in; a column already drawn keeps its old mesh until then.
     void TerrainView::plantTrees(const Tomulo::Terrain::Field& field, TileIndex column, bool urgent, bool detailOnly) {
@@ -369,16 +437,7 @@ namespace Tomulo {
             };
             appendGrass(none, noIndices, field, minX, minZ, sizeMm, lake, ask, lodStep);
         }
-        // The ground at a spot reads the voxels a little around it: the column's chunks and the neighbours', all the way up
-        // (the edited ones: the others are generated in the worker too).
-        std::vector<ChunkIndex> chunks;
-        for (int cz = std::max(columnZ - 1, 0); cz <= std::min<int>(columnZ + 1, Tomulo::Terrain::ChunksZ - 1); cz++) {
-            for (int cx = std::max(columnX - 1, 0); cx <= std::min<int>(columnX + 1, Tomulo::Terrain::ChunksX - 1); cx++) {
-                for (int cy : field.editedChunkLevels(cx, cz)) {
-                    chunks.push_back((cy * Tomulo::Terrain::ChunksZ + cz) * Tomulo::Terrain::ChunksX + cx);
-                }
-            }
-        }
+        const std::vector<ChunkIndex> chunks = editedChunksAround(field, columnX, columnZ);
         const uint64_t stamp = ++nextStamp;
         planting[column] = stamp;
         Work& job = work[stamp];
@@ -410,6 +469,108 @@ namespace Tomulo {
                 out->model = models->makeModel(vertices, indices, out->upload);
             }
         }, stamp, urgent);
+    }
+
+    std::vector<Tomulo::Terrain::ChunkIndex> TerrainView::editedChunksAround(const Tomulo::Terrain::Field& field, int columnX, int columnZ) {
+        // The ground at a spot reads the voxels a little around it: the column's chunks and the neighbours', all the way up
+        // (the edited ones: the others are generated in the worker too).
+        std::vector<ChunkIndex> chunks;
+        for (int cz = std::max(columnZ - 1, 0); cz <= std::min<int>(columnZ + 1, Tomulo::Terrain::ChunksZ - 1); cz++) {
+            for (int cx = std::max(columnX - 1, 0); cx <= std::min<int>(columnX + 1, Tomulo::Terrain::ChunksX - 1); cx++) {
+                for (int cy : field.editedChunkLevels(cx, cz)) {
+                    chunks.push_back((cy * Tomulo::Terrain::ChunksZ + cz) * Tomulo::Terrain::ChunksX + cx);
+                }
+            }
+        }
+        return chunks;
+    }
+
+    void TerrainView::plantGrass(const Tomulo::Terrain::Field& field, TileIndex column, bool urgent) {
+        namespace Clutter = Tomulo::Terrain::Clutter;
+        auto found = treeColumns.find(column);
+        if (found == treeColumns.end()) {
+            return;
+        }
+        const int columnX = static_cast<int>(column % Tomulo::Terrain::ChunksX);
+        const int columnZ = static_cast<int>(column / Tomulo::Terrain::ChunksX);
+        const int kinds = bladesOf(columnX, columnZ);
+        found->second.grassDetail = kinds;
+        // (What was asked for before is old now.)
+        plantingGrass.erase(column);
+        if (kinds == 0) {
+            setBlades(column, found->second, nullptr);
+            return;
+        }
+        const int32_t sizeMm = static_cast<int32_t>(Tomulo::Terrain::ChunkVoxels * 500);
+        const int32_t minX = static_cast<int32_t>(Tomulo::Terrain::OriginX * 1000.0f) + columnX * sizeMm;
+        const int32_t minZ = static_cast<int32_t>(Tomulo::Terrain::OriginZ * 1000.0f) + columnZ * sizeMm;
+        // The corners of the 1 m squares blades can stand in. (Down to the lake as it is now: when it rises they stand in the
+        // water until the column is built again, which looks like what it is.)
+        auto corners = std::make_shared<std::vector<uint8_t>>(17 * 17);
+        const int32_t lake = static_cast<int32_t>(field.lakeLevel() * 1000.0f);
+        for (int z = 0; z <= 16; z++) {
+            for (int x = 0; x <= 16; x++) {
+                (*corners)[static_cast<size_t>(z) * 17 + x] = Clutter::bladeMayStandAt(field, minX + x * 1000, minZ + z * 1000, lake) ? 1 : 0;
+            }
+        }
+        const float share = kinds == 2 ? 1.0f : BladesFarShare;
+        const std::vector<ChunkIndex> chunks = editedChunksAround(field, columnX, columnZ);
+        const uint64_t stamp = ++nextStamp;
+        plantingGrass[column] = stamp;
+        Work& job = work[stamp];
+        job.column = column;
+        job.grass = true;
+        job.made = std::make_shared<Made>();
+        std::shared_ptr<Made> out = job.made;
+        Tomulo::Assets* const models = assets;
+        workers->submit(field, chunks, [out, models, corners, share, minX, minZ](const Tomulo::Terrain::Field& own) {
+            std::vector<float> grounds(corners->size(), std::numeric_limits<float>::quiet_NaN());
+            float low = std::numeric_limits<float>::max();
+            float high = std::numeric_limits<float>::lowest();
+            for (int z = 0; z <= 16; z++) {
+                for (int x = 0; x <= 16; x++) {
+                    const size_t i = static_cast<size_t>(z) * 17 + x;
+                    float ground = 0.0f;
+                    if ((*corners)[i] != 0 && Clutter::bladeGroundAt(own, minX + x * 1000, minZ + z * 1000, ground)) {
+                        grounds[i] = ground;
+                        low = std::min(low, ground);
+                        high = std::max(high, ground);
+                    }
+                }
+            }
+            std::vector<Tomulo::GrassBlade> blades;
+            if (high >= low) {
+                plantBlades(blades, grounds, minX, minZ, own.getSeed(), share);
+            }
+            if (!blades.empty()) {
+                // (The blades reach about 0.7 m from their feet.)
+                const float middle = 0.5f * (low + high) + 0.35f;
+                const float reach = std::sqrt(8.0f * 8.0f * 2.0f + (0.5f * (high - low) + 0.35f) * (0.5f * (high - low) + 0.35f)) + 0.7f;
+                out->model = models->makeGrass(blades, glm::vec3(8.0f, middle, 8.0f), reach, out->upload);
+            }
+        }, stamp, urgent);
+    }
+
+    void TerrainView::setBlades(TileIndex column, TreeColumn& entry, Tomulo::Model* model) {
+        // New at once: they have gone with distance before they change by themselves, and after an edit they should.
+        Tomulo::Model* old = entry.grassModel;
+        entry.grassModel = model;
+        Tomulo::GameObject* object = entry.grassObjectId != 0 ? scene->findById(entry.grassObjectId) : nullptr;
+        if (object == nullptr && model != nullptr) {
+            object = &scene->addObject("grass:" + std::to_string(column), model, treeMaterial);
+            object->materialName = TreeMaterial;
+            object->solid = false;
+            object->grass = true;
+            placeAt(*object, columnCorner(column));
+            entry.grassObjectId = object->id;
+        }
+        if (object != nullptr) {
+            object->model = model;
+            object->visible = model != nullptr;
+        }
+        if (old != nullptr) {
+            assets->retireModel(old);
+        }
     }
 
     void TerrainView::applyTrees(TileIndex column, Made& made, bool detailOnly) {
@@ -669,8 +830,10 @@ namespace Tomulo {
         work.clear();
         meshing.clear();
         planting.clear();
+        plantingGrass.clear();
         finished.clear();
         treeQueue.clear();
+        grassQueue.clear();
         columnChunks.clear();
         lakeDirty.clear();
         waterPending.clear();
@@ -690,6 +853,28 @@ namespace Tomulo {
         }
         const int rings = std::max(std::abs(cx - lodCx), std::abs(cz - lodCz));
         return rings <= lodFull ? 1 : rings <= lodHalf ? 2 : 4;
+    }
+
+    int TerrainView::bladesOf(int cx, int cz) const {
+        if (grassReach <= 0.0f) {
+            return 0;
+        }
+        // (In rings of 16 m around the detail centre. Where a share of 0.36 is all that is kept: 34 m at reach 1, see grass.vert.)
+        const int rings = lodCx < 0 ? 0 : std::max(std::abs(cx - lodCx), std::abs(cz - lodCz));
+        const auto ringsTo = [](float meters) {
+            return static_cast<int>((meters + 24.0f) / 16.0f) + 1;
+        };
+        return rings <= ringsTo(34.0f * grassReach) ? 2 : rings <= ringsTo(60.0f * grassReach) ? 1 : 0;
+    }
+
+    void TerrainView::setGrassReach(float reach) {
+        if (reach == grassReach) {
+            return;
+        }
+        grassReach = reach;
+        if (lodCx >= 0) {
+            queueRedetail();
+        }
     }
 
     int TerrainView::getDetailFull() const {
@@ -746,8 +931,13 @@ namespace Tomulo {
         for (const auto& entry : treeColumns) {
             const int cx = static_cast<int>(entry.first % Tomulo::Terrain::ChunksX);
             const int cz = static_cast<int>(entry.first / Tomulo::Terrain::ChunksX);
+            const int distance = (cx - lodCx) * (cx - lodCx) + (cz - lodCz) * (cz - lodCz);
             if (entry.second.detail != stepOf(cx, cz)) {
-                found.push_back({(cx - lodCx) * (cx - lodCx) + (cz - lodCz) * (cz - lodCz), Redetail{entry.first, true}});
+                found.push_back({distance, Redetail{entry.first, true, false}});
+            }
+            // (One whose blades were not asked for yet gets them as they are then: grassQueue.)
+            if (entry.second.grassDetail >= 0 && entry.second.grassDetail != bladesOf(cx, cz)) {
+                found.push_back({distance, Redetail{entry.first, true, true}});
             }
         }
         // Farthest first, so the nearest is at the back.
@@ -930,6 +1120,7 @@ namespace Tomulo {
 
     void TerrainView::dropTreeColumn(TileIndex column) {
         planting.erase(column);
+        plantingGrass.erase(column);
         auto found = treeColumns.find(column);
         if (found == treeColumns.end()) {
             return;
@@ -946,6 +1137,12 @@ namespace Tomulo {
         }
         if (found->second.waterObjectId != 0) {
             scene->removeObject(found->second.waterObjectId);
+        }
+        if (found->second.grassModel != nullptr) {
+            assets->retireModel(found->second.grassModel);
+        }
+        if (found->second.grassObjectId != 0) {
+            scene->removeObject(found->second.grassObjectId);
         }
         treeColumns.erase(found);
     }
@@ -972,6 +1169,7 @@ namespace Tomulo {
         for (TileIndex column : columns) {
             if (treeColumns.count(column) != 0) {
                 treeQueue.push_back(column);
+                grassQueue.push_back(column);
                 lakeDirty.insert(column);
             }
         }
@@ -1156,6 +1354,7 @@ namespace Tomulo {
             TileIndex column = cz * Tomulo::Terrain::ChunksX + cx;
             if (columnChunks[column]++ == 0) {
                 treeQueue.push_back(column);
+                grassQueue.push_back(column);
                 if (treeColumns.count(column) == 0) {
                     TreeColumn& trees = treeColumns[column];
                     trees.detail = stepOf(cx, cz);
@@ -1435,25 +1634,35 @@ namespace Tomulo {
         // Trees of the columns whose ground is drawn and of changed ones (sooner: urgent), nearest first, to the workers
         // like the chunks and ahead of the new ones: after a teleport hundreds of chunks wait, and trees asked for after
         // them all came only once the whole view was there.
-        if (!treeQueue.empty()) {
+        const auto nearestLast = [&](std::vector<TileIndex>& queue) {
             auto distance = [&](TileIndex column) {
                 const int x = static_cast<int>(column % Tomulo::Terrain::ChunksX - cx);
                 const int z = static_cast<int>(column / Tomulo::Terrain::ChunksX - cz);
                 return x * x + z * z;
             };
             // Farthest first, so the nearest is at the back (and each column once).
-            std::sort(treeQueue.begin(), treeQueue.end(), [&](int a, int b) {
+            std::sort(queue.begin(), queue.end(), [&](int a, int b) {
                 const int da = distance(a), db = distance(b);
                 return da > db || (da == db && a > b);
             });
-            treeQueue.erase(std::unique(treeQueue.begin(), treeQueue.end()), treeQueue.end());
-        }
+            queue.erase(std::unique(queue.begin(), queue.end()), queue.end());
+        };
+        nearestLast(treeQueue);
+        nearestLast(grassQueue);
         while (!treeQueue.empty() && workers->pending() + finished.size() < ahead) {
             TileIndex column = treeQueue.back();
             treeQueue.pop_back();
             if (columnChunks.count(column) != 0) {
                 auto found = treeColumns.find(column);
                 plantTrees(field, column, found != treeColumns.end() && found->second.planted);
+            }
+        }
+        while (!grassQueue.empty() && workers->pending() + finished.size() < ahead) {
+            TileIndex column = grassQueue.back();
+            grassQueue.pop_back();
+            if (columnChunks.count(column) != 0) {
+                auto found = treeColumns.find(column);
+                plantGrass(field, column, found != treeColumns.end() && found->second.grassDetail >= 0);
             }
         }
         // New chunks, nearest first, only a few ahead of the workers: the nearest are then the ones meshed next even as
@@ -1475,9 +1684,17 @@ namespace Tomulo {
             redetail.pop_back();
             if (next.column) {
                 auto found = treeColumns.find(next.id);
+                const int columnX = static_cast<int>(next.id % Tomulo::Terrain::ChunksX);
+                const int columnZ = static_cast<int>(next.id / Tomulo::Terrain::ChunksX);
+                if (found == treeColumns.end() || columnChunks.count(next.id) == 0) {
+                    continue;
+                }
+                if (next.grass) {
+                    if (found->second.grassDetail >= 0 && found->second.grassDetail != bladesOf(columnX, columnZ)) {
+                        plantGrass(field, next.id, false);
+                    }
                 // (One whose trees were not asked for yet gets them at the detail of when they are: treeQueue.)
-                if (found != treeColumns.end() && columnChunks.count(next.id) != 0 && (found->second.planted || planting.count(next.id) != 0)
-                    && found->second.detail != stepOf(static_cast<int>(next.id % Tomulo::Terrain::ChunksX), static_cast<int>(next.id / Tomulo::Terrain::ChunksX))) {
+                } else if ((found->second.planted || planting.count(next.id) != 0) && found->second.detail != stepOf(columnX, columnZ)) {
                     plantTrees(field, next.id, false, true);
                 }
             } else {
@@ -1508,6 +1725,17 @@ namespace Tomulo {
                 apply(field, done.chunk, *done.made, done.detail, done.detailOnly, uploadMs);
                 meshMs += done.made->ms;
                 built++;
+                applied++;
+            } else if (done.grass) {
+                auto wanted = plantingGrass.find(done.column);
+                if (wanted == plantingGrass.end() || wanted->second != finished[used]) {
+                    continue;
+                }
+                plantingGrass.erase(wanted);
+                auto column = treeColumns.find(done.column);
+                if (column != treeColumns.end()) {
+                    setBlades(done.column, column->second, done.made->adopt(assets));
+                }
                 applied++;
             } else {
                 auto wanted = planting.find(done.column);
@@ -1543,7 +1771,7 @@ namespace Tomulo {
     bool TerrainView::settled() const {
         // (What only changes what is already drawn, an edit or running water, is left out: a flood near the spawn changes
         // it every step, and the old mesh shows until then.)
-        if (rescan || !waiting.empty() || !redetail.empty()) {
+        if (rescan || !waiting.empty() || !redetail.empty() || !grassQueue.empty() || !plantingGrass.empty()) {
             return false;
         }
         for (const auto& entry : meshing) {

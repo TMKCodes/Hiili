@@ -61,6 +61,9 @@ namespace Tomulo {
             void recreateSwapchain();
             // Graphics options: vsync caps the frame rate to the display's refresh rate. Changing it
             // rebuilds the swap chain (same work as a resize), so it is a deliberate choice, not a per-frame one.
+            // How far the grass goes, as a share of its 60 m (the options menu's grass distance; which columns have blades
+            // goes with it: TerrainView::setGrassReach).
+            void setGrassReach(float reach);
             bool getVsync() const;
             void setVsync(bool enabled);
             // Shadows off skips the shadow depth pass entirely (see CommandBuffers::record) and tells the

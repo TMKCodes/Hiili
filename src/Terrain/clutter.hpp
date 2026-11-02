@@ -45,6 +45,12 @@ namespace Tomulo {
             // lake, poured water, what players placed), groundGrowsAt what needs only the voxels around the spot.
             bool mayGrowAt(const Field& field, int32_t xMm, int32_t zMm, int32_t lakeMm);
             bool groundGrowsAt(const Field& field, int32_t xMm, int32_t zMm, float& ground);
+            // The blades of the grass stand wherever the ground is drawn green, more widely than the things above: mayGrowAt
+            // without its tree line and its deep soil, and bladeGroundAt: the top of the ground drawn there (its height in
+            // ground) is untouched soil. (How steep it may be is left to who has the heights around: the normal's y above 0.6,
+            // as Terrain::buildChunkMesh.)
+            bool bladeMayStandAt(const Field& field, int32_t xMm, int32_t zMm, int32_t lakeMm);
+            bool bladeGroundAt(const Field& field, int32_t xMm, int32_t zMm, float& ground);
             // Something that answers growsAt (field, x, z, ground, lakeMm) in its place.
             using Grows = std::function<bool(int32_t xMm, int32_t zMm, int32_t lakeMm, float& ground)>;
             // Items lie only above the highest the lakes rise (Server::updateWeather keeps them within -3.2 to -0.9 m), so

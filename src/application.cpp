@@ -837,6 +837,7 @@ namespace Tomulo {
         if (pendingDetailFull > 0 && pendingDetailHalf > 0) {
             terrainView->setDetailRings(pendingDetailFull, pendingDetailHalf);
         }
+        applyGrass();
         digEffects = new Tomulo::DigEffects(renderer->getAssets(), scene);
         chickenView = new Tomulo::ChickenView(renderer->getAssets(), scene);
         waterLife = new Tomulo::WaterLife(renderer->getAssets(), scene, digEffects);
@@ -8916,6 +8917,7 @@ namespace Tomulo {
         constexpr int TerrainDetailHalf[] = {6, 10, 14, 1000};
         constexpr const char* TerrainDetailNames[] = {"LOW", "MEDIUM", "HIGH", "FULL"};
         constexpr int TerrainDetailLevelCount = 4;
+        constexpr const char* GrassDistanceNames[] = {"SHORT", "MEDIUM", "FAR"};
         // Shadow map resolution presets, in texels. The default (Tomulo::Shadows::DefaultSize) is Medium.
         constexpr uint32_t ShadowQualityLevels[] = {512, 1024, 2048, 4096};
         constexpr const char* ShadowQualityNames[] = {"LOW", "MEDIUM", "HIGH", "ULTRA"};
@@ -9336,7 +9338,8 @@ namespace Tomulo {
         put(menuPanelId, 0.0f, 0.0f, 1.3f, 1.3f, -0.02f);
         label(0.0f, 0.56f, 0.08f, menuPage == 9 ? "GRAPHICS" : menuPage == 10 ? "DISPLAY" : "SOUND", true);
 
-        const float rowX = -0.62f, valueX = 0.38f, valueW = 0.46f, rowH = 0.088f, rowStep = 0.125f;
+        // (The graphics page has the most rows.)
+        const float rowX = -0.62f, valueX = 0.38f, valueW = 0.46f, rowH = menuPage == 9 ? 0.08f : 0.088f, rowStep = menuPage == 9 ? 0.1f : 0.125f;
         float rowY = 0.36f;
         auto row = [&](const char* name) {
             label(rowX, rowY, 0.036f, name, false);
@@ -9382,6 +9385,20 @@ namespace Tomulo {
             if (button(valueX, rowY, valueW, rowH, TerrainDetailNames[terrainDetailLevel], 0.045f)) {
                 terrainDetailLevel = (terrainDetailLevel + 1) % TerrainDetailLevelCount;
                 terrainView->setDetailRings(TerrainDetailFull[terrainDetailLevel], TerrainDetailHalf[terrainDetailLevel]);
+            }
+            rowY -= rowStep;
+
+            row("GRASS");
+            if (button(valueX, rowY, valueW, rowH, grassOn ? "ON" : "OFF", 0.045f)) {
+                grassOn = !grassOn;
+                applyGrass();
+            }
+            rowY -= rowStep;
+
+            row("GRASS DISTANCE");
+            if (button(valueX, rowY, valueW, rowH, GrassDistanceNames[grassDistanceLevel], 0.045f)) {
+                grassDistanceLevel = (grassDistanceLevel + 1) % 3;
+                applyGrass();
             }
             rowY -= rowStep;
 
@@ -9570,6 +9587,8 @@ namespace Tomulo {
             else if (key == "renderDistance") pendingRenderDistanceChunks = static_cast<int>(value);
             else if (key == "detailFull") pendingDetailFull = static_cast<int>(value);
             else if (key == "detailHalf") pendingDetailHalf = static_cast<int>(value);
+            else if (key == "grass") grassOn = value != 0.0;
+            else if (key == "grassDistance") grassDistanceLevel = std::clamp(static_cast<int>(value), 0, 2);
             else if (key == "shadows") renderer->setShadowsEnabled(value != 0.0);
             else if (key == "shadowQuality") renderer->setShadowSize(static_cast<uint32_t>(value));
             else if (key == "shadowDistance") renderer->setShadowDistance(static_cast<float>(value));
@@ -9590,6 +9609,16 @@ namespace Tomulo {
         renderer->setDisplayMode(fullscreen, resWidth, resHeight);
     }
 
+    void Application::applyGrass() {
+        // About 33 m, 60 m and 100 m.
+        constexpr float Reaches[] = {0.55f, 1.0f, 1.7f};
+        const float reach = Reaches[grassDistanceLevel];
+        renderer->setGrassReach(reach);
+        if (terrainView != nullptr) {
+            terrainView->setGrassReach(grassOn ? reach : 0.0f);
+        }
+    }
+
     void Application::saveOptions() {
         int resWidth = 0, resHeight = 0;
         renderer->getResolution(resWidth, resHeight);
@@ -9598,6 +9627,8 @@ namespace Tomulo {
              << "renderDistance " << (terrainView != nullptr ? terrainView->getViewChunks() : pendingRenderDistanceChunks) << "\n"
              << "detailFull " << (terrainView != nullptr ? terrainView->getDetailFull() : pendingDetailFull) << "\n"
              << "detailHalf " << (terrainView != nullptr ? terrainView->getDetailHalf() : pendingDetailHalf) << "\n"
+             << "grass " << (grassOn ? 1 : 0) << "\n"
+             << "grassDistance " << grassDistanceLevel << "\n"
              << "shadows " << (renderer->getShadowsEnabled() ? 1 : 0) << "\n"
              << "shadowQuality " << renderer->getShadowSize() << "\n"
              << "shadowDistance " << renderer->getShadowDistance() << "\n"

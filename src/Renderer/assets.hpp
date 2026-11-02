@@ -46,6 +46,8 @@ namespace Tomulo {
             // one) can run on another thread: makeModel may be called from any thread, and touches nothing here; the render
             // thread then hands what it made to adoptModel before drawing it, or to discardModel.
             Tomulo::Model* makeModel(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices, Tomulo::Model::PendingUpload& upload) const;
+            // The same for a column's blades of grass (Model's constructor for them).
+            Tomulo::Model* makeGrass(const std::vector<GrassBlade>& blades, const glm::vec3& boundsCenter, float boundsRadius, Tomulo::Model::PendingUpload& upload) const;
             void adoptModel(Tomulo::Model* model, const Tomulo::Model::PendingUpload& upload);
             static void discardModel(Tomulo::Model* model, const Tomulo::Model::PendingUpload& upload);
             // Records the copies of the models and textures made since the last call into commandBuffer, and a barrier after

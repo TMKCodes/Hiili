@@ -770,6 +770,10 @@ namespace Tomulo {
             // The terrain detail option (TerrainView::setDetailRings) as loaded, until the terrain view is made.
             int pendingDetailFull = -1;
             int pendingDetailHalf = -1;
+            // The grass options, and what they come to in the renderer and the terrain view.
+            bool grassOn = true;
+            int grassDistanceLevel = 1;
+            void applyGrass();
             // The monitor's actual video modes (Renderer::getSupportedResolutions), cached the first time
             // the display options page asks for it: picking one of these is what makes a fullscreen
             // resolution change actually take effect, rather than silently keeping the current mode.

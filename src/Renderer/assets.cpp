@@ -74,6 +74,12 @@ namespace Tomulo {
         upload = pending.front();
         return model;
     }
+    Tomulo::Model* Assets::makeGrass(const std::vector<GrassBlade>& blades, const glm::vec3& boundsCenter, float boundsRadius, Tomulo::Model::PendingUpload& upload) const {
+        std::vector<Tomulo::Model::PendingUpload> pending;
+        Tomulo::Model* model = new Tomulo::Model(device, blades, boundsCenter, boundsRadius, pending);
+        upload = pending.front();
+        return model;
+    }
     void Assets::adoptModel(Tomulo::Model* model, const Tomulo::Model::PendingUpload& upload) {
         dynamicModels.push_back(model);
         pendingUploads.push_back(upload);

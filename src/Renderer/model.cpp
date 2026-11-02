@@ -29,6 +29,22 @@ namespace Tomulo {
     Model::Model(Tomulo::Device* device, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices, std::vector<PendingUpload>& pending) {
         upload(device, nullptr, vertices, indices, &pending);
     }
+    Model::Model(Tomulo::Device* device, const std::vector<GrassBlade>& blades, const glm::vec3& boundsCenter, float boundsRadius, std::vector<PendingUpload>& pending) {
+        if (blades.empty()) {
+            throw std::runtime_error("Grass needs at least one blade!");
+        }
+        vertices = static_cast<uint32_t>(blades.size());
+        center = boundsCenter;
+        radius = boundsRadius;
+        const VkDeviceSize total = sizeof(GrassBlade) * blades.size();
+        Tomulo::Buffer* staging = new Tomulo::Buffer(device, total, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+        void* data;
+        vkMapMemory(device->logical(), staging->getMemory(), 0, total, 0, &data);
+        memcpy(data, blades.data(), static_cast<size_t>(total));
+        vkUnmapMemory(device->logical(), staging->getMemory());
+        buffer = new Tomulo::Buffer(device, total, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+        pending.push_back({staging, buffer->getBuffer(), total});
+    }
     void Model::upload(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertexData, const std::vector<uint32_t>& indexData,
                        std::vector<PendingUpload>* pending) {
         if (vertexData.empty() || indexData.empty()) {

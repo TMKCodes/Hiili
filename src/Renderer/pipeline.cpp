@@ -1,5 +1,7 @@
 #include "pipeline.hpp"
 
+#include <cstddef>
+
 namespace Tomulo {
     Pipeline::Pipeline(Tomulo::Device* device, Tomulo::Descriptors* descriptors, Tomulo::Renderpass* renderpass) : device{device}, descriptors{descriptors}, renderpass{renderpass} {
         auto vertShaderCode = readShader("shaders/vert.spv");
@@ -163,8 +165,50 @@ namespace Tomulo {
         if (vkCreateGraphicsPipelines(device->logical(), VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &veilPipeline) != VK_SUCCESS) {
             throw std::runtime_error("Failed to create the veil pipeline!");
         }
+        // The grass.
+        grassVertModule = createShaderModule(readShader("shaders/grass.vert.spv"));
+        grassFragModule = createShaderModule(readShader("shaders/grass.frag.spv"));
+        shaderStages[0].module = grassVertModule;
+        shaderStages[1].module = grassFragModule;
+        VkVertexInputBindingDescription bladeBinding{};
+        bladeBinding.binding = 0;
+        bladeBinding.stride = sizeof(GrassBlade);
+        bladeBinding.inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
+        std::array<VkVertexInputAttributeDescription, 4> bladeAttributes{};
+        bladeAttributes[0] = {0, 0, VK_FORMAT_R16G16_UNORM, static_cast<uint32_t>(offsetof(GrassBlade, x))};
+        bladeAttributes[1] = {1, 0, VK_FORMAT_R32_SFLOAT, static_cast<uint32_t>(offsetof(GrassBlade, y))};
+        bladeAttributes[2] = {2, 0, VK_FORMAT_R8G8B8A8_UNORM, static_cast<uint32_t>(offsetof(GrassBlade, height))};
+        bladeAttributes[3] = {3, 0, VK_FORMAT_R8G8B8A8_UNORM, static_cast<uint32_t>(offsetof(GrassBlade, red))};
+        vertexInputInfo.vertexBindingDescriptionCount = 1;
+        vertexInputInfo.vertexAttributeDescriptionCount = static_cast<uint32_t>(bladeAttributes.size());
+        vertexInputInfo.pVertexBindingDescriptions = &bladeBinding;
+        vertexInputInfo.pVertexAttributeDescriptions = bladeAttributes.data();
+        inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+        depthStencil.depthWriteEnable = VK_TRUE;
+        colorBlendAttachment.blendEnable = VK_FALSE;
+        VkPushConstantRange columnConstant{};
+        columnConstant.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+        columnConstant.size = sizeof(glm::vec4) + sizeof(float);
+        VkDescriptorSetLayout frameLayout = descriptors->getFrameLayout();
+        VkPipelineLayoutCreateInfo grassLayoutInfo{};
+        grassLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        grassLayoutInfo.setLayoutCount = 1;
+        grassLayoutInfo.pSetLayouts = &frameLayout;
+        grassLayoutInfo.pushConstantRangeCount = 1;
+        grassLayoutInfo.pPushConstantRanges = &columnConstant;
+        if (vkCreatePipelineLayout(device->logical(), &grassLayoutInfo, nullptr, &grassLayout) != VK_SUCCESS) {
+            throw std::runtime_error("Failed to create the grass pipeline layout!");
+        }
+        pipelineInfo.layout = grassLayout;
+        if (vkCreateGraphicsPipelines(device->logical(), VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &grassPipeline) != VK_SUCCESS) {
+            throw std::runtime_error("Failed to create the grass pipeline!");
+        }
     }
     Pipeline::~Pipeline() {
+        vkDestroyPipeline(device->logical(), grassPipeline, nullptr);
+        vkDestroyPipelineLayout(device->logical(), grassLayout, nullptr);
+        vkDestroyShaderModule(device->logical(), grassVertModule, nullptr);
+        vkDestroyShaderModule(device->logical(), grassFragModule, nullptr);
         vkDestroyPipeline(device->logical(), veilPipeline, nullptr);
         vkDestroyPipeline(device->logical(), graphicsPipeline, nullptr);
         vkDestroyPipelineLayout(device->logical(), pipelineLayout, nullptr);
@@ -196,6 +240,12 @@ namespace Tomulo {
     }
     VkPipeline Pipeline::get() {
         return graphicsPipeline;
+    }
+    VkPipeline Pipeline::getGrass() {
+        return grassPipeline;
+    }
+    VkPipelineLayout Pipeline::getGrassLayout() {
+        return grassLayout;
     }
     VkPipeline Pipeline::getVeil() {
         return veilPipeline;

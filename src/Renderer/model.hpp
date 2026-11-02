@@ -26,6 +26,9 @@ namespace Tomulo {
             // This one does not: the copy goes into pending, to be recorded on the queue before anything draws the model
             // (Assets::recordUploads), and the staging buffer freed once that has run.
             Model(Tomulo::Device* device, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices, std::vector<PendingUpload>& pending);
+            // A column's blades of grass: no mesh, only what is drawn per instance (getBuffer, vertexCount; see Pipeline::getGrass).
+            // bounds: a sphere around them, for culling.
+            Model(Tomulo::Device* device, const std::vector<GrassBlade>& blades, const glm::vec3& boundsCenter, float boundsRadius, std::vector<PendingUpload>& pending);
             ~Model();
             void bind(VkCommandBuffer commandBuffer);
             void draw(VkCommandBuffer commandBuffer);

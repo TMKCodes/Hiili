@@ -78,6 +78,44 @@ namespace Tomulo {
                 }
                 return !field.treeBlocked(x, z);
             }
+            bool bladeMayStandAt(const Field& field, int32_t x, int32_t z, int32_t lake) {
+                const int32_t originX = static_cast<int32_t>(OriginX * 1000.0f);
+                const int32_t originZ = static_cast<int32_t>(OriginZ * 1000.0f);
+                int32_t vx = floorDiv(x - originX, 500);
+                int32_t vz = floorDiv(z - originZ, 500);
+                int32_t surface = 0, rock = 0;
+                if (!field.columnAt(vx, vz, surface, rock) || surface < lake + 150) {
+                    return false;
+                }
+                for (int dz = -1; dz <= 1; dz++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        if (field.isLakeColumn(vx + dx, vz + dz) || field.waterDepth(vx + dx, vz + dz) > 0) {
+                            return false;
+                        }
+                    }
+                }
+                return !field.treeBlocked(x, z);
+            }
+            bool bladeGroundAt(const Field& field, int32_t x, int32_t z, float& ground) {
+                ground = field.drawnGround(x * 0.001, z * 0.001);
+                // The voxel the surface passes through, as Terrain::buildChunkMesh: a voxel filled to its top is no cap of the
+                // ground, and that draws as bare rock.
+                const int vx = floorDiv(x - static_cast<int32_t>(OriginX * 1000.0f), 500);
+                const int vz = floorDiv(z - static_cast<int32_t>(OriginZ * 1000.0f), 500);
+                const int high = static_cast<int>(std::floor((ground + 0.25f - OriginY) / VoxelSize));
+                const int low = static_cast<int>(std::floor((ground - 1.0f - OriginY) / VoxelSize));
+                for (int y = high; y >= low; y--) {
+                    const Voxel voxel = field.get(vx, y, vz);
+                    if (voxel.fill > 0) {
+                        if (voxel.material != Soil || voxel.fill >= FullFill || !Field::inside(vx, y, vz)) {
+                            return false;
+                        }
+                        const VoxelIndex index = Field::index(vx, y, vz);
+                        return field.at(index) == field.base(index);
+                    }
+                }
+                return false;
+            }
             bool groundGrowsAt(const Field& field, int32_t x, int32_t z, float& ground) {
                 const int32_t originX = static_cast<int32_t>(OriginX * 1000.0f);
                 const int32_t originZ = static_cast<int32_t>(OriginZ * 1000.0f);

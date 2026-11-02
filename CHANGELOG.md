@@ -9,6 +9,8 @@
 ### Graphics
 - The ground has real surfaces now, not one grey noise under every colour: grass has blades, soil, clay and gravel have clods and pebbles, rock has slabs and cracks, sand and snow have wind ripples and grain. The light of the sun, the moon and torches falls on these near you. The pattern is sharper and no longer repeats every few meters, and meadows have lusher and drier patches, so a far hill is not one flat colour. No change for the server or the protocol.
 
+- Grass: meadows are thick with blades of their own, wherever the ground is green, and the wind goes over them in waves (harder in a storm). Esc, GRAPHICS: GRASS on or off, and GRASS DISTANCE short, medium or far (about 33, 60 and 100 m).
+
 ### Sound
 - Walking made over: a foot comes down heel first and rolls off the toe, and every ground has its own step: grass, bare soil, clay, sand, gravel, rock, snow, ice, wooden floors (which now and then creak) and shallow water. Crouching is quiet, a sprint heavy and quick, and no two steps are the same.
 - Fix: much of the grass sounded like clay or rock, and thin snow like the ground under it. A step reads the top of the ground now, not what lies beneath it.

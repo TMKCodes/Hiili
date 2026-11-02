@@ -111,6 +111,8 @@ namespace Tomulo {
             int getDetailFull() const;
             int getDetailHalf() const;
             void setDetailRings(int full, int half);
+            // How far the grass goes, as a share of its 60 m (Renderer::setGrassReach), and 0 for none: the options menu.
+            void setGrassReach(float reach);
             // How far the drawn ground reaches around the camera, meters (the fog ends there: shaders/shader.frag).
             float getViewDistance() const;
             // The bottom of the view, meters: high over the ground the view reaches down to it (the chunks around the line from
@@ -143,9 +145,10 @@ namespace Tomulo {
             // Chunks and tree columns to build again at a new detail (the centre moved), farthest first: the old mesh stays
             // until then.
             struct Redetail {
-                // A chunk, or a column of chunks (column).
+                // A chunk, or a column of chunks (column): its trees, or (grass) its blades.
                 int64_t id = 0;
                 bool column = false;
+                bool grass = false;
             };
             std::vector<Redetail> redetail;
             // Finds what is to be built again since the centre moved.
@@ -170,6 +173,10 @@ namespace Tomulo {
                 // The sheet of water over the lakes in the column (a mesh of 2 m squares), if there is any.
                 uint32_t waterObjectId = 0;
                 Tomulo::Model* waterModel = nullptr;
+                // Its blades of grass, if there are any, and which it asked for last (bladesOf; -1: none yet).
+                uint32_t grassObjectId = 0;
+                Tomulo::Model* grassModel = nullptr;
+                int grassDetail = -1;
                 // The step (stepOf) its newest trees were asked for at, and whether any of its trees came yet (applyTrees).
                 int detail = 0;
                 bool planted = false;
@@ -179,7 +186,21 @@ namespace Tomulo {
             // Columns whose trees are to be made: new in view, or changed (a tree fell or grew, the ground under them
             // changed; their old mesh stays until the new one is there).
             std::vector<TileIndex> treeQueue;
+            // Columns whose blades are to be made: new in view, or the ground under them changed. Not when a tree does: the
+            // blades do not care, and a tree growing asks for nine columns.
+            std::vector<TileIndex> grassQueue;
+            float grassReach = 1.0f;
+            // Which of its blades a column has: 0 none, 1 those of the first ranks (farther off they are all that is drawn:
+            // BladesFarShare), 2 all. It has them before they can come into the view: the detail centre is up to a chunk and a
+            // half from the camera. Follows the rings of chunks around the detail centre.
+            int bladesOf(int cx, int cz) const;
             void plantTrees(const Tomulo::Terrain::Field& field, TileIndex column, bool urgent, bool detailOnly = false);
+            // A column's blades, on the workers (none: gone at once). Its trees are not touched, nor the blades by plantTrees.
+            void plantGrass(const Tomulo::Terrain::Field& field, TileIndex column, bool urgent);
+            // The blades of a column drawn are model from now on (null: none).
+            void setBlades(TileIndex column, TreeColumn& entry, Tomulo::Model* model);
+            // The edited chunks whose voxels the ground at a spot of a column can read.
+            static std::vector<ChunkIndex> editedChunksAround(const Tomulo::Terrain::Field& field, int columnX, int columnZ);
             void buildWaterColumn(const Tomulo::Terrain::Field& field, TileIndex column, TreeColumn& entry);
             // The lake's sheet of a column built again (the old one dropped).
             void rebuildLake(const Tomulo::Terrain::Field& field, TileIndex column, TreeColumn& entry);
@@ -212,7 +233,7 @@ namespace Tomulo {
             bool rescan = true;
             std::vector<ChunkIndex> touched;
             std::unique_ptr<Tomulo::TerrainWorkers> workers;
-            // What the workers make: a chunk's mesh, or a column's trees, grass and things lying about, already in a model of
+            // What the workers make: a chunk's mesh, a column's trees and things lying about, or its blades, already in a model of
             // its own (Assets::makeModel; null when there is nothing to draw). One that never goes into the view is freed
             // with it, by whichever holds it last.
             struct Made {
@@ -227,9 +248,10 @@ namespace Tomulo {
                 Tomulo::Model* adopt(Tomulo::Assets* assets);
             };
             struct Work {
-                // The chunk meshed, or (-1) the column whose trees were made.
+                // The chunk meshed, or (-1) the column whose trees were made, or (grass) its blades.
                 ChunkIndex chunk = -1;
                 TileIndex column = -1;
+                bool grass = false;
                 // The chunk's detail (detailOf) it was meshed at, and whether only that changed (its water stays as it is).
                 int detail = 0;
                 bool detailOnly = false;
@@ -238,10 +260,11 @@ namespace Tomulo {
             // Handed to the workers and not back yet, by stamp.
             std::unordered_map<uint64_t, Work> work;
             uint64_t nextStamp = 0;
-            // Chunks being meshed and columns whose trees are being made, with the stamp of the work they wait for: work
-            // with another stamp is old (the chunk changed since, or went out of view) and is dropped.
+            // Chunks being meshed and columns whose trees or blades are being made, with the stamp of the work they wait for:
+            // work with another stamp is old (the chunk changed since, or went out of view) and is dropped.
             std::unordered_map<ChunkIndex, uint64_t> meshing;
             std::unordered_map<TileIndex, uint64_t> planting;
+            std::unordered_map<TileIndex, uint64_t> plantingGrass;
             // Work back from the workers, not on the GPU yet.
             std::vector<uint64_t> finished;
             Stats second;

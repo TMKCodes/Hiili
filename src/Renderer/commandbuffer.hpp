@@ -24,6 +24,8 @@ namespace Tomulo {
             ~CommandBuffers();
             VkCommandBuffer get(uint32_t currentFrame);
             void reset(uint32_t currentFrame);
+            // How far the grass goes (Renderer::setGrassReach).
+            void setGrassReach(float reach);
             // Draws the scene into sceneFramebuffer at sceneExtent (the render scale option's target, which
             // may be smaller than the window), then blits it up into presentImage at presentExtent (the
             // swapchain image actually being presented this frame).

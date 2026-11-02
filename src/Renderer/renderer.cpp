@@ -226,6 +226,9 @@ namespace Tomulo {
     bool Renderer::getVsync() const {
         return vsyncEnabled;
     }
+    void Renderer::setGrassReach(float reach) {
+        commandbuffers->setGrassReach(reach);
+    }
     void Renderer::setVsync(bool enabled) {
         if (enabled == vsyncEnabled) {
             return;

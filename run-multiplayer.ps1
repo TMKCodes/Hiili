@@ -91,6 +91,8 @@ if (-not $SkipBuild) {
     Invoke-Checked $glslc @((Join-Path $root 'shaders\shader.vert'), '-o', (Join-Path $buildDir 'shaders\vert.spv'))
     Invoke-Checked $glslc @((Join-Path $root 'shaders\shader.frag'), '-o', (Join-Path $buildDir 'shaders\frag.spv'))
     Invoke-Checked $glslc @((Join-Path $root 'shaders\shadow.vert'), '-o', (Join-Path $buildDir 'shaders\shadow.vert.spv'))
+    Invoke-Checked $glslc @((Join-Path $root 'shaders\grass.vert'), '-o', (Join-Path $buildDir 'shaders\grass.vert.spv'))
+    Invoke-Checked $glslc @((Join-Path $root 'shaders\grass.frag'), '-o', (Join-Path $buildDir 'shaders\grass.frag.spv'))
 
     Write-Host '== Configuring' -ForegroundColor Cyan
     Invoke-Checked 'cmake' @('-S', $root, '-B', $buildDir, '-G', 'MinGW Makefiles')

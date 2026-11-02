@@ -16,6 +16,25 @@
 #include "singletimecommands.hpp"
 
 namespace Tomulo {
+    // One blade of grass (shaders/grass.vert, per instance; Pipeline::getGrass). 16 bytes: a meadow has hundreds of thousands.
+    struct GrassBlade {
+        // Where its foot is in the column, over its 16 m.
+        uint16_t x;
+        uint16_t z;
+        float y;
+        // How tall, which way it leans, and its rank (the blades go in order of it: the first are the last to go with
+        // distance). 0 to 255, as are normalX and normalZ: the ground's normal under it (128 is 0).
+        uint8_t height;
+        uint8_t yaw;
+        uint8_t rank;
+        uint8_t normalX;
+        uint8_t red;
+        uint8_t green;
+        uint8_t blue;
+        uint8_t normalZ;
+    };
+    static_assert(sizeof(GrassBlade) == 16, "grass instance stride");
+
     struct Vertex {
         glm::vec3 pos;
         glm::vec3 color;

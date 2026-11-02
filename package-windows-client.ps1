@@ -107,6 +107,8 @@ if (Get-Command strip -ErrorAction SilentlyContinue) { & strip $exe }
 Invoke-Checked $glslc @((Join-Path $root 'shaders\shader.vert'), '-o', (Join-Path $packageDir 'shaders\vert.spv'))
 Invoke-Checked $glslc @((Join-Path $root 'shaders\shader.frag'), '-o', (Join-Path $packageDir 'shaders\frag.spv'))
 Invoke-Checked $glslc @((Join-Path $root 'shaders\shadow.vert'), '-o', (Join-Path $packageDir 'shaders\shadow.vert.spv'))
+Invoke-Checked $glslc @((Join-Path $root 'shaders\grass.vert'), '-o', (Join-Path $packageDir 'shaders\grass.vert.spv'))
+Invoke-Checked $glslc @((Join-Path $root 'shaders\grass.frag'), '-o', (Join-Path $packageDir 'shaders\grass.frag.spv'))
 Copy-Item (Join-Path $root 'textures\*') (Join-Path $packageDir 'textures') -Include '*.png', '*.jpg'
 Copy-Item (Join-Path $root 'models\*') (Join-Path $packageDir 'models') -Include '*.obj', '*.mtl', '*.gltf', '*.glb', '*.bin'
 

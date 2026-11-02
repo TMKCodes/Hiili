@@ -53,6 +53,9 @@ namespace Tomulo {
             // A see-through veil (the wall around a land parcel): drawn after the transparent things, from both sides, without
             // writing depth, so its near and far sides blend the same whichever is drawn first. Set transparent too.
             bool veil = false;
+            // A column's blades of grass (model: Model's constructor for them; position: the column's corner): drawn with
+            // their own pipeline, after what is solid and before the water. Cast no shadow.
+            bool grass = false;
             // Dithered in or out (a terrain mesh changing its level of detail, TerrainView): above 0 it is drawn on that share
             // of the screen's pixels, under 0 on the rest of them (the old mesh, at minus the new one's share), so the two
             // fade into each other without blending. 0 is drawn whole. Casts its shadow whole either way.
