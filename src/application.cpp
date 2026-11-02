@@ -622,6 +622,25 @@ namespace Tomulo {
         }
     }
 
+    // The sound of a foot on what is under it. The pieces people stand on are wood, nearly all of them.
+    static Tomulo::Sfx stepSound(const Tomulo::Terrain::Field& terrain, const std::vector<Tomulo::World::Box>& colliders, const glm::dvec3& feet) {
+        if (Tomulo::World::standsOnBox(colliders, feet)) {
+            return Tomulo::Sfx::StepWood;
+        }
+        bool grass = false;
+        switch (terrain.materialUnderFoot(feet, grass)) {
+            case Tomulo::Terrain::Air: return Tomulo::Sfx::StepSoil;
+            case Tomulo::Terrain::Soil: return grass ? Tomulo::Sfx::StepGrass : Tomulo::Sfx::StepSoil;
+            case Tomulo::Terrain::Clay:
+            case Tomulo::Terrain::Lava: return Tomulo::Sfx::StepClay;
+            case Tomulo::Terrain::Sand: return Tomulo::Sfx::StepSand;
+            case Tomulo::Terrain::Gravel: return Tomulo::Sfx::StepGravel;
+            case Tomulo::Terrain::Snow: return Tomulo::Sfx::StepSnow;
+            case Tomulo::Terrain::Ice: return Tomulo::Sfx::StepIce;
+            default: return Tomulo::Sfx::StepRock;
+        }
+    }
+
     // What the bucket in the hand holds (Primitives::bucket's contents): lava (only an iron bucket holds it), else water,
     // else nothing.
     // It shows what it would pour (Application::bucketContents), so the plain bucket shows lava only when it would pour it.
@@ -2748,20 +2767,19 @@ namespace Tomulo {
                 const float advanced = dt * rig.speed * (2.0f * pi / 2.4f);
                 const float plant = rig.phase - pi * 0.5f;
                 if (std::floor(plant / pi) != std::floor((plant - advanced) / pi)) {
-                    const float volume = 0.22f + 0.08f * walk;
+                    const float pace = rig.speed / Tomulo::World::PlayerSpeed;
+                    float volume = 0.3f * std::pow(std::min(pace, 1.8f), 0.6f);
                     const bool wading = waterTop > -1.0e8f && waterTop - position.y > 0.15f;
                     if (wading) {
-                        playSound(Tomulo::Sfx::Stroke, position, own, volume * 0.45f);
+                        // The deeper, the more water the leg pushes.
+                        volume *= 0.5f + 0.5f * std::min(1.0f, (waterTop - static_cast<float>(position.y)) / 0.7f);
+                    }
+                    const Tomulo::Sfx sound = wading ? Tomulo::Sfx::StepWater : stepSound(terrain, colliders, position);
+                    const bool leftFoot = (static_cast<int>(std::floor(plant / pi)) & 1) == 0;
+                    if (own) {
+                        Tomulo::Audio::playUi(sound, volume, pace, leftFoot ? -0.12f : 0.12f);
                     } else {
-                        const uint8_t ground = terrain.materialAt(position, glm::vec3(0.0f, 1.0f, 0.0f));
-                        // The band, not a note. Rock is a short bright crunch, clay a longer dull one.
-                        float pitch = ground == Tomulo::Terrain::Rock ? 1.48f : ground == Tomulo::Terrain::Clay ? 0.70f : 1.0f;
-                        const bool leftFoot = (static_cast<int>(std::floor(plant / pi)) & 1) == 0;
-                        if (own) {
-                            Tomulo::Audio::playUi(Tomulo::Sfx::Footstep, volume, pitch, leftFoot ? -0.18f : 0.18f);
-                        } else {
-                            Tomulo::Audio::play(Tomulo::Sfx::Footstep, position, volume * 0.85f, pitch);
-                        }
+                        Tomulo::Audio::play(sound, position, volume * 0.85f, pace);
                     }
                 }
             }

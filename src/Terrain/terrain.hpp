@@ -1353,6 +1353,10 @@ namespace Tomulo {
                 bool snapToSurface(const glm::dvec3& point, const glm::vec3& normal, float range, glm::dvec3& snapped) const;
                 // Material of the voxel just below the surface at a ray hit.
                 uint8_t materialAt(const glm::dvec3& point, const glm::vec3& normal) const;
+                // What feet stand on: the top voxel of their column (materialAt takes the fullest around a point, which under a
+                // thin cover of snow is the ground beneath the snow). Air when there is none within a meter of them.
+                // grass: it is soil nobody has dug or filled, what the ground's mesh draws as grass on the level.
+                uint8_t materialUnderFoot(const glm::dvec3& feet, bool& grass) const;
                 // Is there lava where someone's feet are (the voxels of that column from just under the feet to the knees)?
                 bool lavaAt(const glm::dvec3& feet) const;
 

@@ -36,6 +36,9 @@ namespace Tomulo {
         constexpr float TwoPi = 6.2831853f;
         // Beyond this a one-shot is too faint to be worth a voice.
         constexpr float MaxDistance = 46.0f;
+        // Someone's steps are not heard as far as a shout, and in a crowd they leave the voices to everything else.
+        constexpr float StepDistance = 24.0f;
+        constexpr int StepVoices = MaxVoices * 2 / 3;
         constexpr int SfxCount = static_cast<int>(Sfx::Eat) + 1;
 
         // A sine by table: there can be a hundred oscillators going at once.
@@ -176,6 +179,10 @@ namespace Tomulo {
             // 0 white, 1 pink, 2 brown.
             float color = 0.0f;
             float grains = 120.0f;
+            // Grit: how much sounds between the grains, and how many grains stay silent. Low bed and many gaps is a crackle
+            // of separate bits (gravel, snow), not a hiss.
+            float bed = 0.22f;
+            float gaps = 0.0f;
             // Amplitude wobble: wing beats, a snort, a frog's pulses. A negative rate is that times the pitch (a rough throat).
             float flutter = 0.0f;
             float flutterRate = 0.0f;
@@ -233,6 +240,12 @@ namespace Tomulo {
             l.grains = grains;
             l.attack = 0.004f;
             l.release = std::min(0.05f, duration * 0.5f);
+            return l;
+        }
+
+        Layer crackle(Layer l) {
+            l.bed = 0.03f;
+            l.gaps = 0.55f;
             return l;
         }
 
@@ -473,6 +486,9 @@ namespace Tomulo {
                                 float u01 = 0.5f + 0.5f * white(rng);
                                 grainIn = (0.45f + 0.9f * u01) / std::max(24.0f, p.grains);
                                 grain = 0.12f + 0.88f * (0.5f + 0.5f * white(rng));
+                                if (p.gaps > 0.0f && 0.5f + 0.5f * white(rng) < p.gaps) {
+                                    grain = 0.0f;
+                                }
                             }
                             rough += grainFollow * (grain - rough);
                             float x = colored(white(rng));
@@ -480,7 +496,7 @@ namespace Tomulo {
                             if (p.hip > 0.0f) {
                                 y = hip.highpass(y);
                             }
-                            out[i] += y * (0.22f + 0.78f * rough) * 2.2f * wobble(freq) * env;
+                            out[i] += y * (p.bed + (1.0f - p.bed) * rough) * 2.2f * wobble(freq) * env;
                             env += de;
                         }
                         break;
@@ -810,7 +826,6 @@ namespace Tomulo {
             float vary(Sfx sfx) {
                 float u = unit();
                 switch (sfx) {
-                    case Sfx::Footstep: return 0.96f + 0.08f * u;
                     case Sfx::Ui:
                     case Sfx::Deny:
                     case Sfx::Chime: return 1.0f;
@@ -837,6 +852,10 @@ namespace Tomulo {
                 }
             }
 
+            static bool isStep(Sfx sfx) {
+                return sfx >= Sfx::StepGrass && sfx <= Sfx::StepWater;
+            }
+
             static bool voiced(Sfx sfx) {
                 switch (sfx) {
                     case Sfx::Cluck: case Sfx::Squawk: case Sfx::Moo: case Sfx::Bellow: case Sfx::Bleat:
@@ -860,7 +879,16 @@ namespace Tomulo {
                     case Sfx::Place: return 0.54f;
                     case Sfx::Dump: return 0.55f;
                     case Sfx::Dull: return 0.38f;
-                    case Sfx::Footstep: return 0.80f;
+                    case Sfx::StepGrass: return 0.80f;
+                    case Sfx::StepSoil: return 0.80f;
+                    case Sfx::StepClay: return 0.80f;
+                    case Sfx::StepSand: return 0.90f;
+                    case Sfx::StepGravel: return 0.80f;
+                    case Sfx::StepRock: return 0.90f;
+                    case Sfx::StepSnow: return 0.72f;
+                    case Sfx::StepIce: return 1.00f;
+                    case Sfx::StepWood: return 0.80f;
+                    case Sfx::StepWater: return 0.80f;
                     case Sfx::Jump: return 0.55f;
                     case Sfx::Land: return 0.60f;
                     case Sfx::Splash: return 0.70f;
@@ -899,6 +927,165 @@ namespace Tomulo {
                     case Sfx::Eat: return 0.73f;
                 }
                 return 1.0f;
+            }
+
+            // A foot comes down heel first and rolls off the toe, and the ground answers in its own way. pace is how fast the
+            // body goes (1 a walk, 0.45 crouched, 1.6 a sprint): the faster, the harder the heel and the sooner the toe, until a
+            // sprint is nearly one blow. Weight, roll and the moment itself differ a little each time, as a gait does.
+            int step(Sfx sfx, float pace, Layer* out) {
+                int n = 0;
+                auto add = [&](const Layer& l) -> Layer& {
+                    if (n < MaxLayers) {
+                        out[n++] = l;
+                    }
+                    return out[n - 1];
+                };
+                const float hard = smooth(std::clamp((pace - 0.45f) / 1.15f, 0.0f, 1.0f));
+                const float w = range(0.82f, 1.08f) * (0.8f + 0.3f * hard);
+                const float toe = range(0.55f, 0.8f) * (1.0f - 0.5f * hard);
+                const float roll = range(0.85f, 1.15f) * glide(0.13f, 0.035f, hard);
+                // How long the ground goes on giving way: less when the foot is off it again sooner.
+                const float give = 1.2f - 0.45f * hard;
+                switch (sfx) {
+                    case Sfx::StepGrass: {
+                        // A soft thump, and the blades brushing past it.
+                        add(thud(0.12f, 0.34f * w, range(72.0f, 92.0f), 380.0f, 0.03f));
+                        Layer& r = add(grit(0.15f * give, 0.34f * w, 1100.0f, range(4200.0f, 5200.0f), range(260.0f, 340.0f)));
+                        r.attack = 0.008f;
+                        r.decay = 13.0f;
+                        Layer& s = add(grit(0.1f * give, 0.22f * w * toe, 700.0f, range(2800.0f, 3600.0f), 220.0f));
+                        s.delay = roll;
+                        s.attack = 0.01f;
+                        s.decay = 16.0f;
+                        break;
+                    }
+                    case Sfx::StepSoil: {
+                        add(thud(0.11f, 0.32f * w, range(84.0f, 104.0f), 450.0f, 0.05f));
+                        Layer& g = add(grit(0.11f * give, 0.55f * w, range(320.0f, 400.0f), range(2000.0f, 2500.0f), range(120.0f, 160.0f)));
+                        g.decay = 12.0f;
+                        Layer& t = add(grit(0.08f * give, 0.3f * w * toe, 260.0f, 1500.0f, 100.0f));
+                        t.delay = roll;
+                        t.decay = 18.0f;
+                        break;
+                    }
+                    case Sfx::StepClay: {
+                        // Dull and damp, and the ground lets go of the sole with a little suck.
+                        add(thud(0.16f, 0.42f * w, range(60.0f, 72.0f), 320.0f, 0.03f));
+                        Layer& g = add(grit(0.1f * give, 0.26f * w, 150.0f, range(800.0f, 1000.0f), range(70.0f, 90.0f)));
+                        g.decay = 14.0f;
+                        Layer& s = add(noise(0.09f, 0.16f * w * toe, range(320.0f, 400.0f), range(800.0f, 1000.0f), Pass::Band, 2.2f));
+                        s.delay = roll + 0.015f;
+                        s.attack = 0.03f;
+                        s.release = 0.04f;
+                        break;
+                    }
+                    case Sfx::StepSand: {
+                        // Hardly a blow: a hush as it gives way, and fine grains sliding off the foot.
+                        add(thud(0.1f, 0.16f * w, range(58.0f, 68.0f), 260.0f, 0.02f));
+                        Layer& h = add(noise(0.17f * give, 0.34f * w, range(1700.0f, 2100.0f), 650.0f));
+                        h.color = 1.0f;
+                        h.attack = 0.012f;
+                        h.decay = 11.0f;
+                        Layer& g = add(grit(0.16f * give, 0.22f * w * toe, 1400.0f, range(5000.0f, 6000.0f), 460.0f));
+                        g.delay = roll * 0.5f;
+                        g.attack = 0.02f;
+                        g.decay = 12.0f;
+                        break;
+                    }
+                    case Sfx::StepGravel: {
+                        add(thud(0.1f, 0.26f * w, range(90.0f, 110.0f), 600.0f, 0.08f));
+                        Layer& g = add(crackle(grit(0.15f * give, 0.85f * w, 450.0f, range(3600.0f, 4400.0f), range(75.0f, 95.0f))));
+                        g.decay = 10.0f;
+                        Layer& t = add(crackle(grit(0.1f * give, 0.45f * w * toe, 600.0f, range(3000.0f, 3800.0f), 70.0f)));
+                        t.delay = roll;
+                        t.decay = 14.0f;
+                        // Stones knocked against each other.
+                        int pebbles = 2 + pick(2);
+                        for (int i = 0; i < pebbles; i++) {
+                            Layer& p = add(stone(0.04f, range(0.03f, 0.06f) * w, range(1700.0f, 3400.0f), 6000.0f, 0.12f));
+                            p.delay = range(0.0f, roll + 0.06f);
+                        }
+                        break;
+                    }
+                    case Sfx::StepRock: {
+                        // A hard heel and a tap of the toe, little of the ground in it but a scuff; a cave answers.
+                        Layer& h = add(thud(0.085f, 0.4f * w, range(125.0f, 150.0f), 2400.0f, 0.4f));
+                        h.send = 0.22f;
+                        Layer& k = add(stone(0.05f, 0.12f * w, range(780.0f, 1050.0f), 5000.0f, 0.3f));
+                        k.send = 0.22f;
+                        Layer& g = add(grit(0.045f, 0.2f * w, 1800.0f, range(6000.0f, 7500.0f), 420.0f));
+                        g.decay = 30.0f;
+                        Layer& t = add(thud(0.05f, 0.18f * w * toe, range(170.0f, 210.0f), 2600.0f, 0.3f));
+                        t.delay = roll;
+                        t.send = 0.22f;
+                        Layer& s = add(grit(0.06f * give, 0.12f * w * toe, 1200.0f, range(4500.0f, 5500.0f), 300.0f));
+                        s.delay = roll;
+                        s.decay = 26.0f;
+                        break;
+                    }
+                    case Sfx::StepSnow: {
+                        // Packed crystals breaking under the weight, a long crunch with a squeak in it.
+                        add(thud(0.12f, 0.22f * w, range(62.0f, 76.0f), 300.0f, 0.02f));
+                        Layer& c = add(crackle(grit(0.2f * give, 0.75f * w, 650.0f, range(3600.0f, 4400.0f), range(95.0f, 125.0f))));
+                        c.attack = 0.012f;
+                        c.decay = 7.0f;
+                        Layer& q = add(noise(0.12f * give, 0.055f * w, range(1150.0f, 1450.0f), range(1500.0f, 1800.0f), Pass::Band, 5.0f));
+                        q.delay = 0.015f;
+                        q.attack = 0.02f;
+                        Layer& t = add(crackle(grit(0.11f * give, 0.34f * w * toe, 900.0f, range(3200.0f, 3900.0f), 90.0f)));
+                        t.delay = roll + 0.02f;
+                        t.decay = 13.0f;
+                        break;
+                    }
+                    case Sfx::StepIce: {
+                        // Hard and glassy, with the sole slipping a little as it rolls.
+                        add(thud(0.07f, 0.28f * w, range(150.0f, 180.0f), 2000.0f, 0.3f));
+                        add(knock(0.06f, 0.1f * w, range(1500.0f, 2100.0f), {1.0f, 2.31f, 3.7f}, {90.0f, 130.0f, 180.0f}, {0.5f, 0.3f, 0.15f}, 7000.0f, 0.4f));
+                        Layer& s = add(noise(0.07f * give, 0.06f * w * toe, range(3200.0f, 3800.0f), range(1900.0f, 2300.0f), Pass::Band, 1.4f));
+                        s.delay = roll * 0.7f;
+                        s.attack = 0.008f;
+                        break;
+                    }
+                    case Sfx::StepWood: {
+                        // A hollow board, the beam under it, the toe on another spot of the board; now and then it creaks.
+                        add(wood(0.13f, 0.36f * w, range(150.0f, 185.0f), 2200.0f, 0.22f));
+                        add(thud(0.1f, 0.22f * w, range(84.0f, 100.0f), 700.0f, 0.06f));
+                        Layer& t = add(wood(0.08f, 0.18f * w * toe, range(205.0f, 250.0f), 1800.0f, 0.12f));
+                        t.delay = roll;
+                        if (unit() < 0.07f) {
+                            Layer& c = add(noise(0.16f, 0.035f, range(850.0f, 1050.0f), range(1100.0f, 1300.0f), Pass::Band, 9.0f));
+                            c.delay = roll * 0.5f;
+                            c.flutter = 0.85f;
+                            c.flutterRate = range(32.0f, 46.0f);
+                            c.attack = 0.03f;
+                            c.release = 0.05f;
+                        }
+                        break;
+                    }
+                    default: {
+                        // A leg through shallow water: in with a rush, a bubble or two, and out again.
+                        Layer& p = add(noise(0.12f, 0.3f * w, range(460.0f, 540.0f), 260.0f));
+                        p.color = 1.0f;
+                        p.decay = 14.0f;
+                        Layer& r = add(noise(0.2f * give, 0.42f * w, range(1500.0f, 1900.0f), 520.0f, Pass::Band, 0.8f));
+                        r.attack = 0.008f;
+                        r.decay = 9.0f;
+                        int bubbles = 1 + pick(2);
+                        for (int i = 0; i < bubbles; i++) {
+                            add(bubble(range(0.04f, 0.16f), range(0.06f, 0.11f), range(420.0f, 950.0f)));
+                        }
+                        Layer& l = add(noise(0.16f, 0.16f * w * toe, range(650.0f, 800.0f), range(1500.0f, 1800.0f), Pass::Band, 1.0f));
+                        l.color = 1.0f;
+                        l.delay = roll + 0.05f;
+                        l.attack = 0.05f;
+                        break;
+                    }
+                }
+                const float late = range(0.0f, 0.012f);
+                for (int i = 0; i < n; i++) {
+                    out[i].delay += late;
+                }
+                return n;
             }
 
             // One place the recipes live, so a new effect is a case here and a call site in the game.
@@ -978,19 +1165,10 @@ namespace Tomulo {
                         b.decay = 20.0f;
                         break;
                     }
-                    case Sfx::Footstep: {
-                        // Pitch is the ground, not a note: rock opens the band and shortens the step, clay does the opposite.
-                        float ground = std::clamp(pitch, 0.6f, 1.8f);
-                        Layer& a = add(grit(0.10f / ground, 0.8f, range(360.0f, 420.0f) * ground, range(2100.0f, 2600.0f) * ground, range(140.0f, 180.0f) * ground));
-                        a.decay = 12.0f;
-                        Layer& b = add(grit(0.08f / ground, 0.28f, 180.0f * ground, 1000.0f * ground, 90.0f));
-                        b.delay = 0.01f;
-                        add(thud(0.1f, 0.16f, range(88.0f, 104.0f), 400.0f, 0.04f));
-                        if (ground > 1.3f && unit() < 0.5f) {
-                            add(stone(0.09f, 0.05f, range(1900.0f, 2500.0f), 6000.0f, 0.1f));
-                        }
+                    case Sfx::StepGrass: case Sfx::StepSoil: case Sfx::StepClay: case Sfx::StepSand: case Sfx::StepGravel:
+                    case Sfx::StepRock: case Sfx::StepSnow: case Sfx::StepIce: case Sfx::StepWood: case Sfx::StepWater:
+                        n = step(sfx, pitch, out);
                         break;
-                    }
                     case Sfx::Jump: {
                         Layer& w = add(noise(0.17f, 0.3f, 500.0f, 1300.0f, Pass::Band, 0.8f));
                         w.color = 1.0f;
@@ -1630,7 +1808,8 @@ namespace Tomulo {
                 pitch = std::clamp(pitch, 0.25f, 4.0f);
                 Layer layers[MaxLayers];
                 int count = compose(sfx, pitch, layers);
-                float scale = sfx == Sfx::Footstep ? 1.0f : pitch * vary(sfx);
+                // (A step's pitch is its pace, and step() rolls its own differences.)
+                float scale = isStep(sfx) ? 1.0f : pitch * vary(sfx);
                 // Small voices are quick, big ones slow: a frog's croak is short, the boss's long.
                 float time = voiced(sfx) ? std::pow(scale, -0.35f) : 1.0f;
                 const float trim = level(sfx);
@@ -1669,6 +1848,18 @@ namespace Tomulo {
                     float distance = glm::length(offset);
                     if (distance > MaxDistance) {
                         return;
+                    }
+                    if (isStep(sfx)) {
+                        if (distance > StepDistance) {
+                            return;
+                        }
+                        int busy = 0;
+                        for (const Voice& voice : voices) {
+                            busy += voice.on ? 1 : 0;
+                        }
+                        if (busy >= StepVoices) {
+                            return;
+                        }
                     }
                     gain *= 1.0f / (1.0f + distance * 0.16f);
                     if (distance > 30.0f) {
@@ -2647,7 +2838,8 @@ int main(int argc, char** argv) {
     std::vector<int16_t> settle(static_cast<size_t>(4410) * 2);
     mix.render(settle.data(), 4410);
     const char* names[] = {
-        "dig-soil", "dig-clay", "dig-rock", "dig-water", "place", "dump", "dull", "footstep", "jump", "land",
+        "dig-soil", "dig-clay", "dig-rock", "dig-water", "place", "dump", "dull", "step-grass", "step-soil", "step-clay", "step-sand", "step-gravel", "step-rock", "step-snow", "step-ice",
+        "step-wood", "step-water", "jump", "land",
         "splash", "stroke", "chop", "tree", "build", "remove", "ui", "deny", "cluck", "squawk", "moo", "bellow",
         "ram", "bleat", "howl", "growl", "neigh", "oink", "squeal", "whistle", "whale", "hiss", "quack", "caw",
         "croak", "cry", "wings", "roar", "swing", "twang", "thunk", "hit", "chime", "eat"};
@@ -2687,6 +2879,59 @@ int main(int argc, char** argv) {
     }
     writeWav(folder + "/sfx-all.wav", demo);
 
+    // Walking on every ground, as the game plays it: two seconds each crouched, walking and sprinting, a file a ground and
+    // all of them in one. A harder pace must be louder, and no two steps the same.
+    {
+        const float paces[] = {0.45f, 1.0f, 1.6f};
+        std::vector<int16_t> walks;
+        std::vector<int16_t> slice(static_cast<size_t>(441) * 2);
+        for (int ground = static_cast<int>(Sfx::StepGrass); ground <= static_cast<int>(Sfx::StepWater); ground++) {
+            const Sfx sfx = static_cast<Sfx>(ground);
+            std::vector<int16_t> walk;
+            double loud[3] = {};
+            for (int p = 0; p < 3; p++) {
+                // One stride (two steps) every 2.4 m, at 4 m/s for a walk.
+                const float pace = paces[p];
+                const float spacing = 1.2f / (4.0f * pace);
+                const float volume = 0.3f * std::pow(pace, 0.6f);
+                std::vector<int16_t> part;
+                float next = 0.0f;
+                bool left = false;
+                for (int cs = 0; cs < 200; cs++) {
+                    if (static_cast<float>(cs) * 0.01f >= next) {
+                        Audio::playUi(sfx, volume, pace, left ? -0.12f : 0.12f);
+                        left = !left;
+                        next += spacing;
+                    }
+                    mix.render(slice.data(), 441);
+                    part.insert(part.end(), slice.begin(), slice.end());
+                }
+                // What one step puts out, however many a second there are.
+                loud[p] = measure(part).rms * std::sqrt(static_cast<double>(spacing));
+                walk.insert(walk.end(), part.begin(), part.end());
+            }
+            std::cout << names[ground] << " a step crouched " << static_cast<int>(loud[0]) << " walking " << static_cast<int>(loud[1])
+                      << " sprinting " << static_cast<int>(loud[2]) << std::endl;
+            if (!(loud[0] < loud[1] && loud[1] < loud[2])) {
+                std::cout << "  FAIL a harder pace should be louder" << std::endl;
+                ok = false;
+            }
+            writeWav(folder + "/walk-" + (names[ground] + 5) + ".wav", walk);
+            walks.insert(walks.end(), walk.begin(), walk.end());
+        }
+        writeWav(folder + "/walk-all.wav", walks);
+        std::vector<int16_t> first(static_cast<size_t>(11025) * 2);
+        std::vector<int16_t> again(first.size());
+        Audio::playUi(Sfx::StepGrass, 1.0f);
+        mix.render(first.data(), 11025);
+        Audio::playUi(Sfx::StepGrass, 1.0f);
+        mix.render(again.data(), 11025);
+        if (first == again) {
+            std::cout << "FAIL two steps the same" << std::endl;
+            ok = false;
+        }
+    }
+
     Audio::setListener(glm::vec3(0.0f), glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(1.0f, 0.0f, 0.0f));
     std::fill(clip.begin(), clip.end(), static_cast<int16_t>(0));
     Audio::play(Sfx::DigRock, glm::vec3(0.0f), 1.0f);
@@ -2711,6 +2956,28 @@ int main(int argc, char** argv) {
         ok = false;
     }
 
+    // Others' steps: not from far off, and a crowd of them leaves voices free.
+    std::fill(clip.begin(), clip.end(), static_cast<int16_t>(0));
+    Audio::play(Sfx::StepRock, glm::vec3(30.0f, 0.0f, 0.0f), 1.0f);
+    mix.render(clip.data(), frames / 4);
+    if (measure(clip).peak > 30) {
+        std::cout << "FAIL a step heard from too far" << std::endl;
+        ok = false;
+    }
+    for (int i = 0; i < 300; i++) {
+        Audio::play(Sfx::StepGravel, glm::vec3(2.0f, 0.0f, 0.0f), 0.3f);
+    }
+    int taken = 0;
+    for (const auto& voice : mix.voices) {
+        taken += voice.on ? 1 : 0;
+    }
+    std::cout << "a crowd's steps take " << taken << " voices of " << Tomulo::MaxVoices << std::endl;
+    if (taken >= Tomulo::MaxVoices) {
+        std::cout << "FAIL a crowd's steps took every voice" << std::endl;
+        ok = false;
+    }
+    mix.render(clip.data(), frames / 2);
+
     // A busy moment: digging four times a second while walking, with animals and splashes about.
     // The limiter should hold it under full scale without flattening it.
     const int second = 44100;
@@ -2721,8 +2988,8 @@ int main(int argc, char** argv) {
         for (int tick = 0; tick < 100; tick++) {
             if (tick % 2 == 0) Audio::play(Sfx::DigRock, glm::vec3(1.0f, 0.0f, -1.0f), 1.0f, 1.0f);
             if (tick % 2 == 1) Audio::play(Sfx::DigSoil, glm::vec3(1.0f, 0.0f, -1.0f), 1.0f, 1.0f);
-            if (tick % 4 == 0) Audio::playUi(Sfx::Footstep, 0.3f, 1.0f, -0.18f);
-            if (tick % 4 == 2) Audio::playUi(Sfx::Footstep, 0.3f, 1.0f, 0.18f);
+            if (tick % 4 == 0) Audio::playUi(Sfx::StepGrass, 0.3f, 1.0f, -0.12f);
+            if (tick % 4 == 2) Audio::playUi(Sfx::StepGrass, 0.3f, 1.0f, 0.12f);
             if (tick % 17 == 3) Audio::play(Sfx::Moo, glm::vec3(-4.0f, 0.0f, 2.0f), 0.8f);
             if (tick % 23 == 5) Audio::play(Sfx::Splash, glm::vec3(3.0f, 0.0f, 3.0f), 1.0f);
             if (tick % 9 == 4) Audio::playUi(Sfx::Ui, 0.3f);

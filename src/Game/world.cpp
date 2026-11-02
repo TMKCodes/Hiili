@@ -429,6 +429,21 @@ namespace Tomulo {
             return !feetFree(world, feet - glm::dvec3(0.0, reach, 0.0));
         }
 
+        bool standsOnBox(const std::vector<Box>& boxes, const glm::dvec3& feet) {
+            for (const Box& box : boxes) {
+                const float near = glm::length(box.half) + PlayerRadius;
+                if (std::fabs(box.center.x - feet.x) > near || std::fabs(box.center.z - feet.z) > near || std::fabs(box.center.y - feet.y) > near) {
+                    continue;
+                }
+                const glm::vec3 offset(feet - box.center);
+                if (std::fabs(glm::dot(offset, box.axes[1]) - box.half.y) <= 0.12f && std::fabs(glm::dot(offset, box.axes[0])) <= box.half.x + PlayerRadius &&
+                    std::fabs(glm::dot(offset, box.axes[2])) <= box.half.z + PlayerRadius) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
         float buriedDistance(const Tomulo::Terrain::Field& terrain, const glm::dvec3& feet) {
             Obstacles world{terrain, {}};
             if (bodyFree(world, feet, 0.0f)) {

@@ -100,6 +100,8 @@ namespace Tomulo {
         void stairBoxes(const Tomulo::Transform& stairs, std::vector<Box>& boxes);
         // The closed leaf of a door: what would hit a player standing in the doorway when it closes.
         Box doorLeafBox(const Tomulo::Transform& door);
+        // Do these feet stand on top of one of the boxes? (Off its edge too, as far as the body can be and still stand on it.)
+        bool standsOnBox(const std::vector<Box>& boxes, const glm::dvec3& feet);
         // Distance along the ray (unit direction) to the nearest box within maxDistance; false if none is hit.
         // A ray that starts inside a box ignores that box. For keeping the camera out of objects.
         bool raycastBoxes(const std::vector<Box>& boxes, const glm::dvec3& origin, const glm::vec3& direction, float maxDistance, float& distance);

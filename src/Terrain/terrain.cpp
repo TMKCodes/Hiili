@@ -4395,6 +4395,27 @@ namespace Tomulo {
             }
             return best.fill > 0 ? best.material : static_cast<uint8_t>(Air);
         }
+        uint8_t Field::materialUnderFoot(const glm::dvec3& feet, bool& grass) const {
+            grass = false;
+            if (!std::isfinite(feet.x) || !std::isfinite(feet.y) || !std::isfinite(feet.z)) {
+                return Air;
+            }
+            const int x = static_cast<int>(std::floor((feet.x - OriginX) / VoxelSize));
+            const int z = static_cast<int>(std::floor((feet.z - OriginZ) / VoxelSize));
+            const int high = static_cast<int>(std::floor((feet.y + 0.25f - OriginY) / VoxelSize));
+            const int low = static_cast<int>(std::floor((feet.y - 1.0f - OriginY) / VoxelSize));
+            for (int y = high; y >= low; y--) {
+                const Voxel voxel = get(x, y, z);
+                if (voxel.fill > 0) {
+                    if (voxel.material == Soil && inside(x, y, z)) {
+                        const VoxelIndex i = index(x, y, z);
+                        grass = at(i) == base(i);
+                    }
+                    return voxel.material;
+                }
+            }
+            return Air;
+        }
         bool Field::lavaAt(const glm::dvec3& feet) const {
             if (!std::isfinite(feet.x) || !std::isfinite(feet.y) || !std::isfinite(feet.z)) {
                 return false;

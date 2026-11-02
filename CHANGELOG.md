@@ -6,6 +6,11 @@
 - Fix: the stove could not be cooked on. The aim went through it (and so did players and other pieces); it is solid now, like the campfire.
 - Charcoal: a log of any wood on the hotbar, left click a stove, and some seconds later it is one coal, the fuel of bricks, glass, torches and all smelting. Only a stove does it, not a campfire; it never burns away.
 
+### Sound
+- Walking made over: a foot comes down heel first and rolls off the toe, and every ground has its own step: grass, bare soil, clay, sand, gravel, rock, snow, ice, wooden floors (which now and then creak) and shallow water. Crouching is quiet, a sprint heavy and quick, and no two steps are the same.
+- Fix: much of the grass sounded like clay or rock, and thin snow like the ground under it. A step reads the top of the ground now, not what lies beneath it.
+- Other players' steps are heard to 24 m, and in a big crowd they leave the sound's voices to everything else.
+
 ## 0.41.0 (31.10.2026)
 
 Network protocol 173: clients and servers of 0.40.0 do not talk to this one (nor the servers of a cluster). Worlds saved by 0.40.0 load as they are.
