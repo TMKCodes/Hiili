@@ -2777,7 +2777,8 @@ namespace Tomulo {
                     const Tomulo::Sfx sound = wading ? Tomulo::Sfx::StepWater : stepSound(terrain, colliders, position);
                     const bool leftFoot = (static_cast<int>(std::floor(plant / pi)) & 1) == 0;
                     if (own) {
-                        Tomulo::Audio::playUi(sound, volume, pace, leftFoot ? -0.12f : 0.12f);
+                        // Our own steps are heard all the time: well under everything else.
+                        Tomulo::Audio::playUi(sound, volume * 0.4f, pace, leftFoot ? -0.12f : 0.12f);
                     } else {
                         Tomulo::Audio::play(sound, position, volume * 0.85f, pace);
                     }
