@@ -346,7 +346,7 @@ void Application::parcelTick() {
     auto self = net->getEntities().find(net->getPlayerId());
     const std::string me = self != net->getEntities().end() ? self->second.name : config.playerName;
     // Link the wallet when the parcels are looked at (not before: the server learns our addresses).
-    const bool wanted = (menuOpen && menuPage >= 7) || parcelStep != ParcelStep::Idle;
+    const bool wanted = (menuOpen && (menuPage == 7 || menuPage == 8 || menuPage == 12)) || parcelStep != ParcelStep::Idle;
     if (htnWallet.unlocked() && htnWallet.address() != parcelLinkAddress) {
         // Another wallet (or the first unlock): three more tries.
         parcelLinkAddress = htnWallet.address();
