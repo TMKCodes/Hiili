@@ -8906,6 +8906,17 @@ namespace Tomulo {
         const Tomulo::Appearance::Part MenuParts[Tomulo::Appearance::PartCount] = {
             Tomulo::Appearance::Part::Body, Tomulo::Appearance::Part::Skin, Tomulo::Appearance::Part::HairStyle, Tomulo::Appearance::Part::Hair,
             Tomulo::Appearance::Part::Shirt, Tomulo::Appearance::Part::Trousers};
+        // The credits page (Esc, CREDITS): everyone who has worked on the game, in this order. The page has room for six.
+        struct Credit {
+            const char* name;
+            const char* work;
+        };
+        constexpr Credit Credits[] = {
+            {"Toni Lukkaroinen", "Game & Ai Prompts"},
+            {"Claude", "Game"},
+            {"Grok", "Game"},
+        };
+        constexpr int CreditCount = static_cast<int>(sizeof(Credits) / sizeof(Credits[0]));
         // Graphics options: render distance presets, in chunks around the camera (16 m each), from
         // lightest to heaviest. The default (Tomulo::TerrainView::DefaultViewChunks) is High.
         constexpr int RenderDistanceLevels[] = {4, 6, 10, 14, 20};
@@ -9004,7 +9015,7 @@ namespace Tomulo {
                 menuPage = 0;
             } else if (menuPage == 10) {
                 menuPage = 9;
-            } else if (menuPage == 11) {
+            } else if (menuPage == 11 || menuPage == 13) {
                 menuPage = 0;
             } else if (menuPage == 6 || menuPage == 1 || menuPage == 2) {
                 if (menuPage == 2) wipeWalletEntry();
@@ -9052,7 +9063,7 @@ namespace Tomulo {
             updateOptionsMenu();
             return;
         }
-        if (menuPage >= 2) {
+        if (menuPage >= 2 && menuPage != 13) {
             updateWalletMenu();
             return;
         }
@@ -9146,10 +9157,10 @@ namespace Tomulo {
         if (menuPage == 0) {
             put(menuPanelId, 0.0f, 0.0f, 1.1f, 1.6f, -0.02f);
             label(0.0f, 0.66f, 0.1f, "MENU", true);
-            if (button(0.0f, 0.42f, 0.8f, 0.11f, "RESUME", 0.055f)) {
+            if (button(0.0f, 0.48f, 0.8f, 0.11f, "RESUME", 0.055f)) {
                 menuOpen = false;
             }
-            if (button(0.0f, 0.27f, 0.8f, 0.11f, "CHARACTER", 0.055f)) {
+            if (button(0.0f, 0.33f, 0.8f, 0.11f, "CHARACTER", 0.055f)) {
                 const auto& entities = net->getEntities();
                 auto self = entities.find(net->getPlayerId());
                 menuLook = self != entities.end() ? self->second.look : Tomulo::Appearance::defaultLook(0);
@@ -9157,7 +9168,7 @@ namespace Tomulo {
                 menuRow = 0;
                 opened = true;
             }
-            if (button(0.0f, 0.12f, 0.8f, 0.11f, "WALLET", 0.055f)) {
+            if (button(0.0f, 0.18f, 0.8f, 0.11f, "WALLET", 0.055f)) {
                 menuPage = 2;
                 walletField = 0;
                 opened = true;
@@ -9166,26 +9177,44 @@ namespace Tomulo {
                     walletNextRefresh = glfwGetTime() + 15.0;
                 }
             }
-            if (button(0.0f, -0.03f, 0.8f, 0.11f, "OPTIONS", 0.055f)) {
+            if (button(0.0f, 0.03f, 0.8f, 0.11f, "OPTIONS", 0.055f)) {
                 menuPage = 9;
                 opened = true;
             }
-            if (button(0.0f, -0.18f, 0.8f, 0.11f, "SOUND", 0.055f)) {
+            if (button(0.0f, -0.12f, 0.8f, 0.11f, "SOUND", 0.055f)) {
                 menuPage = 11;
                 opened = true;
             }
-            if (videoRecorder.isRecording() ? button(0.0f, -0.33f, 0.8f, 0.11f, "STOP RECORDING " + recordingClock(), 0.05f)
-                                            : button(0.0f, -0.33f, 0.8f, 0.11f, "RECORD VIDEO", 0.055f)) {
+            if (videoRecorder.isRecording() ? button(0.0f, -0.27f, 0.8f, 0.11f, "STOP RECORDING " + recordingClock(), 0.05f)
+                                            : button(0.0f, -0.27f, 0.8f, 0.11f, "RECORD VIDEO", 0.055f)) {
                 if (videoRecorder.isRecording()) {
                     stopRecording();
                 } else {
                     startRecording();
                 }
             }
-            if (button(0.0f, -0.48f, 0.8f, 0.11f, "QUIT GAME", 0.055f)) {
+            if (button(0.0f, -0.42f, 0.8f, 0.11f, "CREDITS", 0.055f)) {
+                menuPage = 13;
+                opened = true;
+            }
+            if (button(0.0f, -0.57f, 0.8f, 0.11f, "QUIT GAME", 0.055f)) {
                 glfwSetWindowShouldClose(renderer->getWindow(), GLFW_TRUE);
             }
             label(0.0f, -0.72f, 0.03f, "ESC: BACK TO THE GAME", true);
+        } else if (menuPage == 13) {
+            put(menuPanelId, 0.0f, 0.0f, 1.5f, 1.5f, -0.02f);
+            label(0.0f, 0.6f, 0.08f, "CREDITS", true);
+            const float creditStep = 0.16f;
+            float creditY = 0.05f + creditStep * static_cast<float>(CreditCount - 1) * 0.5f;
+            for (const Credit& credit : Credits) {
+                label(0.0f, creditY, 0.05f, credit.name, true);
+                label(0.0f, creditY - 0.055f, 0.036f, credit.work, true);
+                creditY -= creditStep;
+            }
+            if (button(0.0f, -0.52f, 0.4f, 0.1f, "BACK", 0.05f)) {
+                menuPage = 0;
+            }
+            label(0.0f, -0.69f, 0.028f, "ESC: BACK", true);
         } else {
             put(menuPanelId, 0.0f, 0.0f, 1.5f, 1.5f, -0.02f);
             label(0.0f, 0.6f, 0.08f, "YOUR CHARACTER", true);

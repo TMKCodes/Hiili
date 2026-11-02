@@ -607,8 +607,8 @@ namespace Tomulo {
             Tomulo::GameObject* aimMarker();
             void showAimMarker(const glm::dvec3& point, bool valid, bool inReach);
             bool inventoryOpen = false;
-            // The menu (Esc): resume, character, wallet, sound, options, quit.
-            // Page 0 is the menu, page 1 the character, pages 2-6 the Hoosat wallet, 7-8 its land parcels, 9 the options.
+            // The menu (Esc): resume, character, wallet, sound, options, credits, quit.
+            // Page 0 is the menu, page 1 the character, pages 2-6 the Hoosat wallet, 7-8 its land parcels, 9 the options, 13 the credits.
             bool menuOpen = false;
             int menuPage = 0;
             int menuRow = 0;
