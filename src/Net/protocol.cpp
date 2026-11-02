@@ -1473,7 +1473,7 @@ namespace Tomulo {
                 w.u32(static_cast<uint32_t>(message.trees[i].xMm));
                 w.u32(static_cast<uint32_t>(message.trees[i].zMm));
                 w.f32(message.trees[i].direction);
-                w.u32(message.trees[i].age);
+                w.u32(static_cast<uint32_t>(message.trees[i].age));
             }
             return w.take();
         }
@@ -1488,9 +1488,9 @@ namespace Tomulo {
                 entry.xMm = static_cast<int32_t>(r.u32());
                 entry.zMm = static_cast<int32_t>(r.u32());
                 entry.direction = r.f32();
-                entry.age = r.u32();
+                entry.age = static_cast<int32_t>(r.u32());
             }
-            return finish(r) && message.animate <= 1;
+            return finish(r) && message.animate <= 2;
         }
         static void writeInventory(Writer& w, const Tomulo::Terrain::Inventory& inventory) {
             uint8_t kinds = 0;
@@ -2130,6 +2130,108 @@ namespace Tomulo {
             message.items = r.u32();
             return finish(r) && message.kind > 0 && message.kind < Tomulo::Terrain::ItemKindEnd && message.items > 0;
         }
+        std::vector<uint8_t> encode(const FireMessage& message) {
+            Writer w = begin(MessageType::Fire);
+            w.reserve(16 + message.added.size() * 22 + message.gone.size() * 4 + message.burnt.size() * 8);
+            w.u32(message.area);
+            w.var(static_cast<uint32_t>(message.added.size()));
+            for (const FireMessage::Added& flame : message.added) {
+                w.var(flame.id);
+                w.u8(flame.fuel);
+                w.u32(static_cast<uint32_t>(static_cast<int32_t>(std::llround(flame.at.x * 1000.0))));
+                w.u32(static_cast<uint32_t>(static_cast<int32_t>(std::llround(flame.at.z * 1000.0))));
+                w.f32(static_cast<float>(flame.at.y));
+                w.u8(static_cast<uint8_t>(std::clamp(std::lround(flame.height * 10.0f), 0L, 255L)));
+                w.u8(static_cast<uint8_t>(std::clamp(std::lround(flame.radius * 10.0f), 0L, 255L)));
+                w.u8(static_cast<uint8_t>(std::clamp(std::lround(std::ceil(flame.seconds)), 0L, 255L)));
+                if (flame.fuel == static_cast<uint8_t>(Tomulo::Fire::Fuel::Piece)) {
+                    for (int axis = 0; axis < 3; axis++) {
+                        w.u8(static_cast<uint8_t>(std::clamp(std::lround(flame.size[axis] * 10.0f), 1L, 255L)));
+                    }
+                    for (int axis = 0; axis < 3; axis++) {
+                        w.u8(static_cast<uint8_t>(std::lround(flame.rotation[axis] / 15.0f) % 24L));
+                    }
+                }
+            }
+            w.var(static_cast<uint32_t>(message.gone.size()));
+            for (const FireMessage::Gone& gone : message.gone) {
+                w.var64((static_cast<uint64_t>(gone.id) << 1) | (gone.doused ? 1u : 0u));
+            }
+            w.var(static_cast<uint32_t>(message.burnt.size()));
+            for (const FireMessage::Burnt& burnt : message.burnt) {
+                w.zigzag(burnt.x);
+                w.zigzag(burnt.z);
+                w.u16(burnt.seconds);
+            }
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, FireMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Fire)) return false;
+            message.area = r.u32();
+            const uint32_t added = r.var();
+            if (added > MaxFireEntries || added > r.left()) return false;
+            message.added.resize(added);
+            for (FireMessage::Added& flame : message.added) {
+                flame.id = r.var();
+                flame.fuel = r.u8();
+                const int32_t x = static_cast<int32_t>(r.u32());
+                const int32_t z = static_cast<int32_t>(r.u32());
+                const float y = r.f32();
+                flame.at = glm::dvec3(x * 0.001, y, z * 0.001);
+                flame.height = r.u8() * 0.1f;
+                flame.radius = r.u8() * 0.1f;
+                flame.seconds = r.u8();
+                if (flame.fuel >= Tomulo::Fire::FuelCount || !std::isfinite(y)) return false;
+                if (flame.fuel == static_cast<uint8_t>(Tomulo::Fire::Fuel::Piece)) {
+                    for (int axis = 0; axis < 3; axis++) {
+                        flame.size[axis] = r.u8() * 0.1f;
+                    }
+                    for (int axis = 0; axis < 3; axis++) {
+                        flame.rotation[axis] = r.u8() * 15.0f;
+                    }
+                }
+            }
+            const uint32_t gone = r.var();
+            if (gone > MaxFireEntries || gone > r.left()) return false;
+            message.gone.resize(gone);
+            for (FireMessage::Gone& each : message.gone) {
+                const uint64_t word = r.var64();
+                each.id = static_cast<uint32_t>(word >> 1);
+                each.doused = (word & 1u) != 0;
+            }
+            const uint32_t burnt = r.var();
+            if (burnt > MaxFireEntries || burnt > r.left()) return false;
+            message.burnt.resize(burnt);
+            for (FireMessage::Burnt& each : message.burnt) {
+                each.x = r.zigzag();
+                each.z = r.zigzag();
+                each.seconds = r.u16();
+            }
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const IgniteMessage& message) {
+            Writer w = begin(MessageType::Ignite);
+            w.dvec3(message.point);
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, IgniteMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Ignite)) return false;
+            message.point = r.dvec3();
+            return finish(r) && std::isfinite(message.point.x) && std::isfinite(message.point.y) && std::isfinite(message.point.z);
+        }
+        std::vector<uint8_t> encode(const DouseMessage& message) {
+            Writer w = begin(MessageType::Douse);
+            w.dvec3(message.point);
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, DouseMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Douse)) return false;
+            message.point = r.dvec3();
+            return finish(r) && std::isfinite(message.point.x) && std::isfinite(message.point.y) && std::isfinite(message.point.z);
+        }
         std::vector<uint8_t> encode(const PickUpMessage& message) {
             Writer w = begin(MessageType::PickUp);
             w.u32(message.object);
@@ -2628,7 +2730,7 @@ namespace Tomulo {
             message.event = r.u8();
             message.mana = r.u8();
             message.maxHitpoints = r.u8();
-            return finish(r) && message.event <= 11 && message.maxHitpoints >= 1;
+            return finish(r) && message.event <= 13 && message.maxHitpoints >= 1;
         }
 
         std::vector<uint8_t> encode(const WeatherMessage& message) {

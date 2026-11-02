@@ -36,7 +36,7 @@
 namespace Tomulo {
     namespace Cluster {
         // Bumped when these messages change (Net::ProtocolVersion must match too).
-        constexpr uint32_t Version = 4;
+        constexpr uint32_t Version = 5;
         constexpr int MaxNodes = 64;
         // The objects each server makes: uids in its own range (Building::PlacedObjects::setUidRange).
         constexpr uint64_t UidBits = 40;
@@ -74,7 +74,10 @@ namespace Tomulo {
             Animals = 250,
             AnimalHit = 251,
             Loot = 252,
-            LootGiven = 253
+            LootGiven = 253,
+            // Fire (Game/fire.hpp): what the first server's fire does, and a player's torch or bucket to the first server.
+            Fire = 254,
+            FireRequest = 255
         };
         bool isClusterType(uint8_t type);
 

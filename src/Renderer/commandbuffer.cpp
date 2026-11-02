@@ -226,7 +226,7 @@ namespace Tomulo {
             const glm::vec3 near(object.overlay ? object.transform.position : object.transform.position - eye);
             const bool keepColor = object.material != nullptr && (object.overlay || frustum.contains(near, cover + 0.5f) || object.modelName == "primitive:rain");
             if (!keepColor) {
-                bool keepShadow = shadowsEnabled && shadowRadius > 0.0f && !object.overlay && !object.transparent && !object.veil && object.model->isLit();
+                bool keepShadow = shadowsEnabled && shadowRadius > 0.0f && !object.overlay && !object.transparent && !object.veil && object.castShadow && object.model->isLit();
                 if (keepShadow) {
                     const glm::vec4 clip = lightViewProj * glm::vec4(near, 1.0f);
                     const float limit = 1.0f + cover / shadowRadius;
@@ -253,7 +253,7 @@ namespace Tomulo {
             const float colorRadius = object.model->boundsRadius() * columnScale + 0.5f;
             const bool inColor = keepColor && (object.overlay || frustum.contains(center, colorRadius) || object.modelName == "primitive:rain");
             bool inShadow = false;
-            if (shadowsEnabled && shadowRadius > 0.0f && !object.overlay && !object.transparent && !object.veil && object.model->isLit()) {
+            if (shadowsEnabled && shadowRadius > 0.0f && !object.overlay && !object.transparent && !object.veil && object.castShadow && object.model->isLit()) {
                 const glm::vec4 clip = lightViewProj * glm::vec4(center, 1.0f);
                 const float limit = 1.0f + object.model->boundsRadius() * columnScale / shadowRadius;
                 inShadow = std::fabs(clip.x) <= limit && std::fabs(clip.y) <= limit;

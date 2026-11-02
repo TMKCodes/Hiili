@@ -43,6 +43,7 @@ namespace Tomulo {
         Job job;
         job.stamp = stamp;
         job.seed = field.getSeed();
+        job.burnt = field.sharedBurnt();
         job.run = std::move(run);
         for (Tomulo::Terrain::ChunkIndex chunk : chunks) {
             if (field.copyEdits(chunk, copy)) {
@@ -102,6 +103,7 @@ namespace Tomulo {
                 field.generate(job.seed);
             }
             field.clearEdits();
+            field.shareBurnt(job.burnt);
             for (const auto& edit : job.edits) {
                 field.setEdits(edit.first, *edit.second);
             }

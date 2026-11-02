@@ -125,7 +125,9 @@ namespace Tomulo {
             static void bucket(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int contents, bool iron = false);
             // A tongue of fire about one unit tall (centered at the origin), three blocks narrowing upwards from orange to a
             // pale tip, marked as a flame for shader.frag like the torch's (draw it with the player atlas): DigEffects::flames.
-            static void flame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A lick of flame in the box -0.5 to 0.55 high, a unit wide: a leaning teardrop, yellow in the body and orange-red at
+            // its tip. shape: which of them (they lean and bulge differently).
+            static void flame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int shape = 0);
             // What a chicken drops: a raw drumstick (meat round the bone) and a feather, about 0.36 units tall, centered at the
             // origin. They sample the white cell of the player atlas (textures/player_base.png) and take their colours from the vertices.
             // Cooked (on a campfire, Game/cooking.hpp), the meat is browned.

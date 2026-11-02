@@ -172,7 +172,9 @@ namespace Tomulo {
             // A server of a cluster out of touch with its first server: nobody there changes the world for now.
             WorldAway = 36,
             // No sign within reach.
-            NoSign = 37
+            NoSign = 37,
+            // A torch aimed at what fire does not take (Game/fire.hpp).
+            WontBurn = 38
         };
         const char* resultText(Result result);
 
@@ -318,6 +320,8 @@ namespace Tomulo {
                 // Is any object's position closer than radius (horizontally) to the point (not counting drops, Game/drops.hpp)?
                 // Through a grid, not all the objects: the trees ask it for every spot they might grow on.
                 bool anyWithin(double x, double z, float radius) const;
+                // The objects whose position is closer than that (not counting drops), added to found.
+                void within(double x, double z, float radius, std::vector<const PlacedObject*>& found) const;
                 // Counts every change to the objects' boxes (added, removed, a door opened or shut, a statue fitted to its
                 // sculpture): World::collectColliders gives the same boxes as long as it stays the same.
                 uint64_t getRevision() const { return revision; }

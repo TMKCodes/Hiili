@@ -1607,6 +1607,22 @@ namespace {
                 handlePickUp(it->second, message);
                 break;
             }
+            case Net::MessageType::Ignite: {
+                Net::IgniteMessage message;
+                auto it = players.find(id);
+                if (it != players.end() && !it->second.bot && Net::decode(data, size, message)) {
+                    handleIgnite(it->second, message);
+                }
+                break;
+            }
+            case Net::MessageType::Douse: {
+                Net::DouseMessage message;
+                auto it = players.find(id);
+                if (it != players.end() && !it->second.bot && Net::decode(data, size, message)) {
+                    handleDouse(it->second, message);
+                }
+                break;
+            }
             case Net::MessageType::Cook: {
                 Net::CookMessage message;
                 auto it = players.find(id);
@@ -2603,6 +2619,7 @@ namespace {
                 lastSlumpAt = slump.center;
                 broadcastTerrainEdit(slump, 0, 0);
                 fellTrees(slump);
+                fireFromLava(slump);
                 reclaimLooseTorches();
                 terrainDirty = true;
                 slumpEdits++;
@@ -2669,6 +2686,7 @@ namespace {
                 flock.setLights(scene, world.getRevision());
                 lap(2);
             }
+            flock.setFlames(&flames);
             flock.hurry = simulation.behind();
             flock.update(deltaTime, targets, rams, others.empty() ? nullptr : &others);
             lap(3);
@@ -2727,6 +2745,11 @@ namespace {
                 }
                 showNear(shout.position, Net::ChickenRange, Net::encode(chat, Net::MessageType::Chat));
             }
+        }
+        // Fire: the first server decides what burns (the others are told, and keep their copy going).
+        {
+            PartTimer timer(*this, PartGround);
+            updateFire(static_cast<float>(deltaTime));
         }
         // The weather and the running water: the first server's (in a cluster it sends them to the others).
         if (!worldClock()) {
@@ -2978,6 +3001,19 @@ namespace {
         }
         size_t bytes = broadcastTerrainEdit(edit, request.requestId, player.id);
         fellTrees(edit);
+        // Water poured on a fire puts it out at once (what it soaks is looked at again by the flames themselves), and lava
+        // poured sets alight what it runs onto.
+        if (request.action != Net::TerrainRequestMessage::Dig && request.material == Terrain::Water && (!flames.empty() || !burntGrass.empty())) {
+            if (worldClock()) {
+                douseAround(edit.center, Fire::DouseRadius, Fire::DouseHeight);
+                waterOnBurnt(edit.center);
+            } else {
+                Net::DouseMessage douse;
+                douse.point = edit.center;
+                clusterSend(0, Cluster::wrap(Cluster::Type::FireRequest, Net::encode(douse)));
+            }
+        }
+        fireFromLava(edit);
         // Only the torches round this edit: walking every torch in the world on each swing stalled the server
         // once the towns brought hundreds of them. (Slumping stays within a few meters of the edit.)
         reclaimLooseTorches(&edit.center, 12.0f);
@@ -3161,6 +3197,7 @@ namespace {
         const glm::dvec3& feet = object.transform.position;
         probe.feetWet = terrain.waterTopAt(feet.x, feet.y + 0.4f, feet.z) > -1.0e8f;
         probe.lava = !player.riding && player.seat == 0 && terrain.lavaAt(feet);
+        probe.fire = !player.riding && player.seat == 0 && flames.burningAt(feet);
         return probe;
     }
     void Server::updateVitals(Player& player, Tomulo::GameObject& object, float deltaTime, const VitalsProbe& probe) {
@@ -3249,8 +3286,16 @@ namespace {
         if (burning) {
             player.health = std::max(0.0f, player.health - player.maxHealth() * deltaTime * Terrain::LavaBurnPerSecond);
         }
+        // A fire burns more slowly than lava does (Game/fire.hpp), and the same potion keeps it off.
+        const bool inFire = probe.fire && !player.potionOn(Herblore::FireResistance);
+        const bool caughtFire = inFire && !player.inFire;
+        player.inFire = inFire;
+        if (inFire) {
+            player.health = std::max(0.0f, player.health - player.maxHealth() * deltaTime * Fire::BurnPerSecond);
+        }
         const bool burned = burning && player.health <= 0.0f;
-        uint8_t event = hurt ? (crushed ? 4 : struck ? (player.hitByAnimal ? 8 : 6) : 3) : startedBurning ? 10 : 0;
+        const bool burnedInFire = !burned && inFire && player.health <= 0.0f;
+        uint8_t event = hurt ? (crushed ? 4 : struck ? (player.hitByAnimal ? 8 : 6) : 3) : startedBurning ? 10 : caughtFire ? 12 : 0;
         if (player.health <= 0.0f) {
             // Dead: back at the middle of the world (0, 0), with what the player carries. A boat stays on the water, a horse
             // where it is.
@@ -3272,9 +3317,10 @@ namespace {
             player.health = player.maxHealth();
             player.fallSpeed = 0.0f;
             player.burning = false;
+            player.inFire = false;
             // A spell's burn goes out.
             burns.erase(std::remove_if(burns.begin(), burns.end(), [&](const Burn& burn) { return burn.target == player.id; }), burns.end());
-            event = struck ? 7 : crushed ? 5 : fell ? 2 : burned ? 11 : 1;
+            event = struck ? 7 : crushed ? 5 : fell ? 2 : burned ? 11 : burnedInFire ? 13 : 1;
             if (struck) {
                 for (auto& killer : players) {
                     if (!player.hitByAnimal && killer.second.name == player.hitBy && killer.first != player.id && killer.second.kills < 65535) {
@@ -3295,7 +3341,7 @@ namespace {
                 player.kills = 0;
                 sendKills(player);
             }
-            std::cout << "[server] " << player.name << (struck ? (" was killed by " + player.hitBy + " and respawns at (") : crushed ? " was crushed by the ground and respawns at (" : fell ? " fell to death and respawns at (" : burned ? " burned to death in lava and respawns at (" : " drowned and respawns at (") << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
+            std::cout << "[server] " << player.name << (struck ? (" was killed by " + player.hitBy + " and respawns at (") : crushed ? " was crushed by the ground and respawns at (" : fell ? " fell to death and respawns at (" : burned ? " burned to death in lava and respawns at (" : burnedInFire ? " burned to death in a fire and respawns at (" : " drowned and respawns at (") << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
         }
         const int breathByte = std::clamp(static_cast<int>(std::lround(player.breath * 255.0f)), 0, 255);
         const int healthByte = player.healthByte();
@@ -4342,6 +4388,7 @@ namespace {
                 const int spell = arrow.spell - 1;
                 const Sorcery::Kind kind = Sorcery::spell(spell).kind;
                 if (shooter != players.end()) {
+                    spellFire(shooter->second, spell, arrow.position);
                     float took = 0.0f;
                     const bool landed = what != 1 && (what != 2 || !arrow.peaceful) && spellHit(shooter->second, spell, arrow.damage, cameFrom, victim, &took);
                     if (landed) {
@@ -6497,6 +6544,46 @@ namespace {
         }
         std::cout << "[server] " << player.name << " picked " << (gone ? "the last of " : "") << Terrain::lootName(Herblore::herbLoot(plant.herb)) << " (" << Herblore::Plants::landName(plant.land)
                   << ") at (" << spot.x << ", " << spot.z << ")" << std::endl;
+    }
+    void Server::burnHerbs(int32_t squareX, int32_t squareZ) {
+        namespace Plants = Herblore::Plants;
+        const int32_t size = static_cast<int32_t>(Fire::SquareSize * 1000.0f);
+        const int32_t minX = squareX * size;
+        const int32_t minZ = squareZ * size;
+        const int64_t now = static_cast<int64_t>(std::time(nullptr));
+        const uint32_t seconds = static_cast<uint32_t>(Fire::BurntSeconds);
+        // Grown from seeds: by the voxel column they stand on.
+        for (int32_t zMm = minZ; zMm < minZ + size; zMm += 500) {
+            for (int32_t xMm = minX; xMm < minX + size; xMm += 500) {
+                const uint64_t key = Plants::plantedKeyOf(xMm, zMm);
+                const Terrain::Field::PlantedHerb* planted = terrain.plantedHerb(key);
+                if (planted == nullptr) {
+                    continue;
+                }
+                const uint64_t grownKey = Terrain::Trees::keyOf(planted->xMm, planted->zMm);
+                auto found = world.farmGrown().find(grownKey);
+                if (found != world.farmGrown().end()) {
+                    Net::FarmMessage::Entry entry = grownEntry(found->second, now);
+                    entry.what = Net::FarmMessage::Gone;
+                    world.removeGrown(grownKey);
+                    broadcastFarm(entry);
+                }
+                world.regrowHerb(key);
+                terrain.unplantHerb(key);
+            }
+        }
+        // Wild: a cell's one plant, if it stands on this square.
+        for (int32_t cellZ = Plants::cellOf(minZ); cellZ <= Plants::cellOf(minZ + size - 1); cellZ++) {
+            for (int32_t cellX = Plants::cellOf(minX); cellX <= Plants::cellOf(minX + size - 1); cellX++) {
+                Plants::Plant plant;
+                const uint64_t key = Plants::keyOf(cellX, cellZ);
+                if (Plants::plantInCell(terrain, cellX, cellZ, plant) && world.herbsPicked().count(key) == 0 && plant.xMm >= minX && plant.xMm < minX + size
+                    && plant.zMm >= minZ && plant.zMm < minZ + size) {
+                    world.pickHerb(key, now + static_cast<int64_t>(seconds));
+                    broadcastHerbPlant(cellX, cellZ, seconds);
+                }
+            }
+        }
     }
     // Farming (Game/farming.hpp). A seed goes into the bag with Farming::DropChance when a tree is felled with the axe or a
     // herb plant picked (what does not fit is lost, like wood).
@@ -9153,7 +9240,7 @@ namespace {
             Net::TreeFelledMessage message;
             message.animate = 0;
             for (size_t i = start; i < std::min(keys.size(), start + Net::MaxFelledTrees); i++) {
-                message.trees.push_back({Terrain::Trees::keyX(keys[i]), Terrain::Trees::keyZ(keys[i]), 0.0f, static_cast<uint32_t>(std::max(0.0, terrain.treeAge(keys[i])))});
+                message.trees.push_back({Terrain::Trees::keyX(keys[i]), Terrain::Trees::keyZ(keys[i]), 0.0f, static_cast<int32_t>(terrain.treeSinceFell(keys[i]))});
             }
             send(peer, Net::encode(message), Net::ReliableChannel, true);
         }

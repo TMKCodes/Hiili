@@ -1472,7 +1472,10 @@ namespace Tomulo {
             } else {
                 can = standable(x, z, chicken.position.y, height);
             }
-            // An animal keeps off lava. (One already in it may cross more of it to get out: burnInLava.)
+            // An animal keeps off lava and fire. (One already in it may cross more of it to get out: burnInLava.)
+            if (can && inFlames(glm::dvec3(x, height, z)) && !inFlames(chicken.position)) {
+                return false;
+            }
             return can && (!terrain.lavaAt(glm::dvec3(x, height, z)) || terrain.lavaAt(chicken.position));
         }
 
@@ -3185,10 +3188,14 @@ namespace Tomulo {
         }
 
         bool Flock::burnInLava(Chicken& chicken, float deltaTime) {
-            if (seaAnimal(chicken.species) || !terrain.lavaAt(chicken.position)) {
+            if (seaAnimal(chicken.species)) {
                 return false;
             }
-            chicken.health -= Net::maxHealth(chicken.species) * Tomulo::Terrain::LavaBurnPerSecond * deltaTime;
+            const bool lava = terrain.lavaAt(chicken.position);
+            if (!lava && !inFlames(chicken.position)) {
+                return false;
+            }
+            chicken.health -= Net::maxHealth(chicken.species) * (lava ? Tomulo::Terrain::LavaBurnPerSecond : Tomulo::Fire::BurnPerSecond) * deltaTime;
             if (chicken.health <= 0.0f) {
                 chicken.dead = true;
                 chicken.burned = true;
@@ -3210,7 +3217,7 @@ namespace Tomulo {
                     const glm::vec2 dir(std::cos(angle), -std::sin(angle));
                     const glm::dvec2 to = here + glm::dvec2(dir * reach);
                     const float ground = terrain.groundHeight(to.x, to.y, chicken.position.y + 1.0f);
-                    if (ground > Tomulo::Terrain::NoGroundBelow && std::fabs(ground - chicken.position.y) < 1.0f && !terrain.lavaAt(glm::dvec3(to.x, ground, to.y))) {
+                    if (ground > Tomulo::Terrain::NoGroundBelow && std::fabs(ground - chicken.position.y) < 1.0f && !terrain.lavaAt(glm::dvec3(to.x, ground, to.y)) && !inFlames(glm::dvec3(to.x, ground, to.y))) {
                         way = dir;
                         found = true;
                     }

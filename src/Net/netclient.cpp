@@ -531,6 +531,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Fire: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.fire)) {
+                    event.type = WorldEvent::Type::Fire;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Cook: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.cook)) {
@@ -981,6 +989,16 @@ namespace Tomulo {
         message.state = Net::CookMessage::Start;
         message.fire = fire;
         message.kind = kind;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendIgnite(const glm::dvec3& point) {
+        Net::IgniteMessage message;
+        message.point = point;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendDouse(const glm::dvec3& point) {
+        Net::DouseMessage message;
+        message.point = point;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendCookCancel() {

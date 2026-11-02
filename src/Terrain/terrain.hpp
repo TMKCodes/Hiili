@@ -1172,6 +1172,9 @@ namespace Tomulo {
                 void fellTree(uint64_t key, double secondsAgo = 0.0);
                 // Seconds since it fell, -1 if it did not.
                 double treeAge(uint64_t key) const;
+                // The same as it was set, for telling others: under 0 when it was felled to count from a time still to come
+                // (a burnt tree: fellTree with secondsAgo under 0). 0 if it did not fall.
+                double treeSinceFell(uint64_t key) const;
                 const std::unordered_map<uint64_t, double>& getFelledTrees() const;
                 // The felled trees whose position is in an 8 x 8 m cell (null if none).
                 const std::vector<uint64_t>* felledInCell(int32_t cellX, int32_t cellZ) const;
@@ -1282,6 +1285,23 @@ namespace Tomulo {
                 // from the bag (the material under it first, else soil, sand, gravel, clay or stone), never past fillCap. (Stone
                 // taken so gives no Mining xp and turns up no gems: those are the pickaxe's.) False when nothing changed.
                 bool level(const glm::dvec3& point, float targetY, const Inventory& carrying, Edit& edit);
+                // Burnt grass (Game/fire.hpp), on a client: black ash and no blades, then bare soil and thin young grass (sprouts),
+                // until it has healed. By column of chunks (z * ChunksX + x), a bit for each square of 2 m in it (z * 8 + x, the
+                // squares counted from the column's corner). The map is never changed in place: the workers building meshes share
+                // it (shareBurnt) while a new one is made.
+                struct BurntColumn {
+                    uint64_t ash = 0;
+                    uint64_t sprouts = 0;
+                };
+                using BurntMap = std::unordered_map<uint32_t, BurntColumn>;
+                void shareBurnt(std::shared_ptr<const BurntMap> map) { burntSquares = std::move(map); }
+                const std::shared_ptr<const BurntMap>& sharedBurnt() const { return burntSquares; }
+                // Is the ground at a point burnt, at either stage? (Meters, world; false fast when nothing is.)
+                bool burntAt(double x, double z) const { return burntStageAt(x, z) != 0; }
+                // 0 not burnt, 1 sprouts, 2 ash.
+                int burntStageAt(double x, double z) const;
+                // The column and bit of a point in that map; false off the grid.
+                static bool burntPlace(double x, double z, uint32_t& column, uint32_t& bit);
                 // Bought land (Game/parcels.hpp): the parcel a column lies in (0: nobody's), told by whoever knows the parcels;
                 // none by default. dig() and place() change only the columns outside every parcel and those in the parcels
                 // setEditableParcels names (the digger's own): an edit that reaches into someone else's parcel is clipped there
@@ -1538,6 +1558,7 @@ namespace Tomulo {
                 uint64_t id = 0;
                 // Count up when tiles are dropped or chunks added, so no thread goes on with a pointer it kept.
                 mutable uint64_t tileEpoch = 0;
+                std::shared_ptr<const BurntMap> burntSquares;
                 uint64_t chunkEpoch = 0;
                 // The index the readers take (tileIndex).
                 mutable std::atomic<const TileIndexTable*> tileIndexNow{nullptr};

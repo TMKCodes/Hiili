@@ -1174,7 +1174,7 @@ namespace Tomulo {
         return true;
     }
 
-    std::vector<ChickenView::Burning> ChickenView::burning(const Tomulo::Terrain::Field& terrain) const {
+    std::vector<ChickenView::Burning> ChickenView::burning(const Tomulo::Terrain::Field& terrain, const Tomulo::Fire::Flames& flames) const {
         std::vector<Burning> found;
         for (const auto& entry : chickens) {
             const View& view = entry.second;
@@ -1183,7 +1183,7 @@ namespace Tomulo {
                 continue;
             }
             // Where the server has it (the drawn spot trails it a little).
-            if (terrain.lavaAt(view.target)) {
+            if (terrain.lavaAt(view.target) || flames.burningAt(view.target)) {
                 found.push_back({entry.first, view.position, Tomulo::Chickens::bodyHeight(view.species), Tomulo::Chickens::bodyRadius(view.species)});
             }
         }

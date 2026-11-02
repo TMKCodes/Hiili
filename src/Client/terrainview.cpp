@@ -69,6 +69,9 @@ namespace Tomulo {
         treeMaterial = assets->loadMaterial(TreeMaterial);
     }
 
+    // A tree burnt black (Game/fire.hpp).
+    static const glm::vec3 CharredTint(0.12f, 0.11f, 0.1f);
+
     // Grass tufts and flowers over the untouched soil of a column (the green ground of
     // Terrain::buildChunkMesh), part of the column's tree mesh. Like the trees they follow from the terrain
     // seed alone and are only drawn (the bigger things lying about are solid: Terrain::Clutter). Tufts are tapered blades drawn from both
@@ -128,6 +131,10 @@ namespace Tomulo {
                 if (!cellSpot(ix, iz, cellMm, 0x6A55u, h, x, z)) {
                     continue;
                 }
+                // (No flowers on burnt ground: Game/fire.hpp.)
+                if (field.burntAt(x * 0.001, z * 0.001)) {
+                    continue;
+                }
                 // Thick in meadows (where the grass noise is high), sparse elsewhere.
                 int32_t meadow = Tomulo::Terrain::noiseMm(x, z, 30000, seed + 4141);
                 int32_t chance = 350 + std::max(0, meadow - 300) * 2;
@@ -175,6 +182,12 @@ namespace Tomulo {
                 if (x < minX || x >= minX + sizeMm || z < minZ || z >= minZ + sizeMm) {
                     continue;
                 }
+                // On burnt ground (Game/fire.hpp) what burns has gone. A cactus is left scorched; stones are stones.
+                const bool burnt = field.burntAt(x * 0.001, z * 0.001);
+                if (burnt && Tomulo::Terrain::Clutter::burnsAway(item.kind)) {
+                    continue;
+                }
+                const bool charredItem = burnt && item.kind == Tomulo::Terrain::Clutter::Cactus;
                 const uint32_t h = item.hash;
                 const float ground = item.ground;
                 uint32_t state = h * 2246822519u | 1u;
@@ -316,7 +329,7 @@ namespace Tomulo {
                     glm::vec3 d = v.pos - foot;
                     v.pos = foot + glm::vec3(d.x * cosine - d.z * sine, d.y, d.x * sine + d.z * cosine) * scale;
                     v.normal = glm::vec3(v.normal.x * cosine - v.normal.z * sine, v.normal.y, v.normal.x * sine + v.normal.z * cosine);
-                    v.color *= shade;
+                    v.color *= charredItem ? shade * 0.14f : shade;
                 }
             }
         }
@@ -327,7 +340,7 @@ namespace Tomulo {
     // all its four. The numbers follow from the terrain seed alone, and the blades of a smaller share are the first of the
     // same blades: what is there does not move when a column gets all of them.
     static constexpr float BladesFarShare = 0.36f;
-    static void plantBlades(std::vector<Tomulo::GrassBlade>& blades, const std::vector<float>& grounds, int32_t minX, int32_t minZ, uint32_t seed, float share) {
+    static void plantBlades(const Tomulo::Terrain::Field& field, std::vector<Tomulo::GrassBlade>& blades, const std::vector<float>& grounds, int32_t minX, int32_t minZ, uint32_t seed, float share) {
         constexpr int Side = 16;
         // Blades a square meter, where the meadow is thickest.
         constexpr int Attempts = 110 * Side * Side;
@@ -345,6 +358,11 @@ namespace Tomulo {
                 const float patch = static_cast<float>(Tomulo::Terrain::noiseMm(xMm, zMm, 9000, seed + 31)) / 1000.0f;
                 thick[static_cast<size_t>(z) * Side + x] = std::clamp(0.45f + meadow * 0.7f, 0.0f, 1.0f) * std::clamp((patch - 0.08f) / 0.2f, 0.1f, 1.0f);
                 tall[static_cast<size_t>(z) * Side + x] = 0.55f + 0.6f * meadow;
+                // Young grass on ground healing from a fire (Game/fire.hpp).
+                if (field.burntStageAt(xMm * 0.001, zMm * 0.001) == 1) {
+                    thick[static_cast<size_t>(z) * Side + x] *= 0.25f;
+                    tall[static_cast<size_t>(z) * Side + x] *= 0.5f;
+                }
             }
         }
         // As Terrain::buildChunkMesh's grass (materialColor, biomeTint).
@@ -437,6 +455,11 @@ namespace Tomulo {
             };
             appendGrass(none, noIndices, field, minX, minZ, sizeMm, lake, ask, lodStep);
         }
+        // The burning trees have gone black.
+        auto blackened = std::make_shared<std::vector<uint8_t>>(trees->size(), 0);
+        for (size_t i = 0; i < trees->size() && !charredTrees.empty(); i++) {
+            (*blackened)[i] = charredTrees.count(Tomulo::Terrain::Trees::keyOf((*trees)[i].xMm, (*trees)[i].zMm)) != 0 ? 1 : 0;
+        }
         const std::vector<ChunkIndex> chunks = editedChunksAround(field, columnX, columnZ);
         const uint64_t stamp = ++nextStamp;
         planting[column] = stamp;
@@ -447,12 +470,19 @@ namespace Tomulo {
         std::shared_ptr<Made> out = job.made;
         Tomulo::Assets* const models = assets;
         const glm::dvec3 corner = columnCorner(column);
-        workers->submit(field, chunks, [out, models, trees, spots, minX, minZ, sizeMm, lake, lodStep, corner](const Tomulo::Terrain::Field& own) {
+        workers->submit(field, chunks, [out, models, trees, blackened, spots, minX, minZ, sizeMm, lake, lodStep, corner](const Tomulo::Terrain::Field& own) {
             std::vector<Tomulo::Vertex> vertices;
             std::vector<uint32_t> indices;
-            for (const Tomulo::Terrain::Trees::Tree& tree : *trees) {
+            for (size_t t = 0; t < trees->size(); t++) {
+                const Tomulo::Terrain::Trees::Tree& tree = (*trees)[t];
+                const size_t firstVertex = vertices.size();
                 TreeMesh::appendTree(vertices, indices, tree, corner, Tomulo::Terrain::coldness(tree.xMm, tree.zMm, own.getSeed()) > 600, lodStep,
                            Tomulo::Terrain::biomeWeights(tree.xMm, tree.zMm, own.getSeed()).main == Tomulo::Terrain::BiomeAutumnForest);
+                if ((*blackened)[t] != 0) {
+                    for (size_t i = firstVertex; i < vertices.size(); i++) {
+                        vertices[i].color *= CharredTint;
+                    }
+                }
             }
             const Clutter::Grows grows = [&](int32_t x, int32_t z, int32_t lakeMm, float& ground) {
                 for (const Spot& spot : *spots) {
@@ -540,7 +570,7 @@ namespace Tomulo {
             }
             std::vector<Tomulo::GrassBlade> blades;
             if (high >= low) {
-                plantBlades(blades, grounds, minX, minZ, own.getSeed(), share);
+                plantBlades(own, blades, grounds, minX, minZ, own.getSeed(), share);
             }
             if (!blades.empty()) {
                 // (The blades reach about 0.7 m from their feet.)
@@ -776,6 +806,41 @@ namespace Tomulo {
         }
     }
 
+    void TerrainView::charTree(int32_t xMm, int32_t zMm) {
+        if (charredTrees.insert(Tomulo::Terrain::Trees::keyOf(xMm, zMm)).second) {
+            refreshTrees(xMm, zMm);
+        }
+    }
+
+    void TerrainView::forgetCharred() {
+        charredTrees.clear();
+    }
+
+    void TerrainView::crumble(const Tomulo::Terrain::Field& field, const Tomulo::Terrain::Trees::Tree& tree) {
+        charredTrees.erase(Tomulo::Terrain::Trees::keyOf(tree.xMm, tree.zMm));
+        refreshTrees(tree.xMm, tree.zMm);
+        // The whole tree as its own object, black, to sink and thin away.
+        const glm::dvec3 base(tree.xMm * 0.001, tree.baseMm * 0.001, tree.zMm * 0.001);
+        std::vector<Tomulo::Vertex> treeVertices;
+        std::vector<uint32_t> treeIndices;
+        TreeMesh::appendTree(treeVertices, treeIndices, tree, base, Tomulo::Terrain::coldness(tree.xMm, tree.zMm, field.getSeed()) > 600, 1,
+                   Tomulo::Terrain::biomeWeights(tree.xMm, tree.zMm, field.getSeed()).main == Tomulo::Terrain::BiomeAutumnForest);
+        for (Tomulo::Vertex& vertex : treeVertices) {
+            vertex.color *= CharredTint;
+        }
+        FallingTree crumbling;
+        crumbling.crumbles = true;
+        crumbling.model = assets->createDynamicModel(treeVertices, treeIndices);
+        Tomulo::GameObject& object = scene->addObject("burnt tree", crumbling.model, treeMaterial);
+        object.materialName = TreeMaterial;
+        object.solid = false;
+        object.transform = Tomulo::Transform(base);
+        object.snap();
+        crumbling.objectId = object.id;
+        crumbling.base = base;
+        falling.push_back(crumbling);
+    }
+
     void TerrainView::fall(const Tomulo::Terrain::Field& field, const Tomulo::Terrain::Trees::Tree& tree, float directionDegrees) {
         refreshTrees(tree.xMm, tree.zMm);
         // The whole tree as its own object, around its foot, so it can tip over.
@@ -996,15 +1061,26 @@ namespace Tomulo {
         const float fallSeconds = 2.4f;
         const float lieSeconds = 30.0f;
         const float shrinkSeconds = 0.6f;
+        const float crumbleSeconds = 3.0f;
         for (auto it = falling.begin(); it != falling.end();) {
             it->age += deltaTime;
             Tomulo::GameObject* object = scene->findById(it->objectId);
-            if (object == nullptr || it->age >= fallSeconds + lieSeconds + shrinkSeconds) {
+            if (object == nullptr || it->age >= (it->crumbles ? crumbleSeconds : fallSeconds + lieSeconds + shrinkSeconds)) {
                 if (it->model != nullptr) {
                     assets->retireModel(it->model);
                 }
                 scene->removeObject(it->objectId);
                 it = falling.erase(it);
+                continue;
+            }
+            if (it->crumbles) {
+                // Burnt through: it settles into itself, and thins away as it goes.
+                const float gone = it->age / crumbleSeconds;
+                const float down = 1.0f - 0.7f * gone * gone;
+                object->transform = Tomulo::Transform(it->base - glm::dvec3(0.0, static_cast<double>(0.4f * gone), 0.0), glm::vec3(0.0f), glm::vec3(1.0f - 0.25f * gone, down, 1.0f - 0.25f * gone));
+                object->snap();
+                object->fade = gone < 0.3f ? 0.0f : std::max(0.01f, 1.0f - (gone - 0.3f) / 0.7f);
+                ++it;
                 continue;
             }
             // Slowly at first, then faster as it tips over: a heavy tree.

@@ -71,7 +71,9 @@ namespace Tomulo {
         Hit,
         // Something good happened (a level, a catch, a kill): three rising notes. And a bite of food.
         Chime,
-        Eat
+        Eat,
+        // A fire: a pop and a spit of burning wood (Client/fireview.hpp plays them one after another).
+        Crackle
     };
 
     // Playback for the game. start() opens a device; if there is none the calls do nothing

@@ -146,7 +146,7 @@ namespace Tomulo {
                 float height = 0.0f;
                 float radius = 0.0f;
             };
-            std::vector<Burning> burning(const Tomulo::Terrain::Field& terrain) const;
+            std::vector<Burning> burning(const Tomulo::Terrain::Field& terrain, const Tomulo::Fire::Flames& flames) const;
         private:
             struct View {
                 glm::dvec3 position = glm::dvec3(0.0);

@@ -2639,6 +2639,10 @@ namespace Tomulo {
             auto found = felledTrees.find(key);
             return found == felledTrees.end() ? -1.0 : std::max(0.0, treeClock - found->second);
         }
+        double Field::treeSinceFell(uint64_t key) const {
+            auto found = felledTrees.find(key);
+            return found == felledTrees.end() ? 0.0 : treeClock - found->second;
+        }
         const std::unordered_map<uint64_t, double>& Field::getFelledTrees() const {
             return felledTrees;
         }
@@ -4415,6 +4419,36 @@ namespace Tomulo {
                 }
             }
             return Air;
+        }
+        bool Field::burntPlace(double x, double z, uint32_t& column, uint32_t& bit) {
+            const double fromX = x - static_cast<double>(OriginX);
+            const double fromZ = z - static_cast<double>(OriginZ);
+            const double size = static_cast<double>(ChunkVoxels) * static_cast<double>(VoxelSize);
+            const double cx = std::floor(fromX / size);
+            const double cz = std::floor(fromZ / size);
+            if (cx < 0.0 || cz < 0.0 || cx >= static_cast<double>(ChunksX) || cz >= static_cast<double>(ChunksZ)) {
+                return false;
+            }
+            // (Eight squares of 2 m to a column of 16 m.)
+            const int sx = std::clamp(static_cast<int>((fromX - cx * size) / 2.0), 0, 7);
+            const int sz = std::clamp(static_cast<int>((fromZ - cz * size) / 2.0), 0, 7);
+            column = static_cast<uint32_t>(static_cast<int64_t>(cz) * ChunksX + static_cast<int64_t>(cx));
+            bit = static_cast<uint32_t>(sz * 8 + sx);
+            return true;
+        }
+        int Field::burntStageAt(double x, double z) const {
+            if (burntSquares == nullptr || burntSquares->empty()) {
+                return 0;
+            }
+            uint32_t column = 0, bit = 0;
+            if (!burntPlace(x, z, column, bit)) {
+                return 0;
+            }
+            auto found = burntSquares->find(column);
+            if (found == burntSquares->end()) {
+                return 0;
+            }
+            return ((found->second.ash >> bit) & 1u) != 0 ? 2 : ((found->second.sprouts >> bit) & 1u) != 0 ? 1 : 0;
         }
         bool Field::lavaAt(const glm::dvec3& feet) const {
             if (!std::isfinite(feet.x) || !std::isfinite(feet.y) || !std::isfinite(feet.z)) {
@@ -8056,6 +8090,7 @@ namespace Tomulo {
                     default: return color;
                 }
             }
+            constexpr glm::vec3 BurntTint(0.2f, 0.19f, 0.18f);
             glm::vec3 materialColor(uint8_t material, bool grass) {
                 switch (material) {
                     case Soil: return grass ? glm::vec3(0.40f, 0.62f, 0.26f) : glm::vec3(0.52f, 0.37f, 0.24f);
@@ -8447,12 +8482,22 @@ namespace Tomulo {
             }
             const glm::vec3 soil = materialColor(Soil, false);
             const glm::vec3 toGrass = materialColor(Soil, true) / soil * tintOf(meshTint.grass) / tintOf(meshTint.soil);
+            // (Burnt grass, Game/fire.hpp: bare soil gone black. The vertices are around the chunk's corner.)
+            const bool anyBurnt = field.sharedBurnt() != nullptr && !field.sharedBurnt()->empty();
+            const glm::dvec3 corner = Field::chunkCorner(chunk);
             for (size_t i = 0; i < vertices.size(); i++) {
                 float length = glm::length(vertices[i].normal);
                 vertices[i].normal = length > 1.0e-8f ? vertices[i].normal / length : glm::vec3(0.0f, 1.0f, 0.0f);
                 if (grassy[i] != 0 && vertices[i].normal.y > 0.6f) {
-                    vertices[i].color *= toGrass;
-                    vertices[i].uv = GrassUv;
+                    const int burnt = anyBurnt ? field.burntStageAt(corner.x + vertices[i].position.x, corner.z + vertices[i].position.z) : 0;
+                    if (burnt == 2) {
+                        vertices[i].color *= BurntTint;
+                    } else if (burnt == 1) {
+                        vertices[i].color *= glm::mix(glm::vec3(1.0f), toGrass, 0.45f) * 0.72f;
+                    } else {
+                        vertices[i].color *= toGrass;
+                        vertices[i].uv = GrassUv;
+                    }
                 }
             }
         }
@@ -8724,12 +8769,21 @@ namespace Tomulo {
             }
             const glm::vec3 soil = materialColor(Soil, false);
             const glm::vec3 toGrass = materialColor(Soil, true) / soil * tintOf(meshTint.grass) / tintOf(meshTint.soil);
+            const bool anyBurnt = field.sharedBurnt() != nullptr && !field.sharedBurnt()->empty();
+            const glm::dvec3 corner = Field::chunkCorner(chunk);
             for (size_t i = 0; i < vertices.size(); i++) {
                 const float length = glm::length(vertices[i].normal);
                 vertices[i].normal = length > 1.0e-8f ? vertices[i].normal / length : glm::vec3(0.0f, 1.0f, 0.0f);
                 if (grassy[i] != 0 && vertices[i].normal.y > 0.6f) {
-                    vertices[i].color *= toGrass;
-                    vertices[i].uv = GrassUv;
+                    const int burnt = anyBurnt ? field.burntStageAt(corner.x + vertices[i].position.x, corner.z + vertices[i].position.z) : 0;
+                    if (burnt == 2) {
+                        vertices[i].color *= BurntTint;
+                    } else if (burnt == 1) {
+                        vertices[i].color *= glm::mix(glm::vec3(1.0f), toGrass, 0.45f) * 0.72f;
+                    } else {
+                        vertices[i].color *= toGrass;
+                        vertices[i].uv = GrassUv;
+                    }
                 }
             }
             addSkirts(vertices, indices, skirts, skirtDepth);

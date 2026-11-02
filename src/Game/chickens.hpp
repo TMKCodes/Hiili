@@ -18,6 +18,7 @@
 
 #include "Game/beasts.hpp"
 #include "Game/breeding.hpp"
+#include "Game/fire.hpp"
 #include "Game/npc.hpp"
 #include "Game/world.hpp"
 #include "Terrain/terrain.hpp"
@@ -661,6 +662,8 @@ namespace Tomulo {
                 std::vector<Shout> takeShouts();
                 // Day or night (Fishing::nightAt): which animals of the hotspots come, and whether the wolves hunt.
                 void setNight(bool isNight);
+                // The fire to keep off and to burn in (Game/fire.hpp).
+                void setFlames(const Tomulo::Fire::Flames* burning) { flames = burning; }
                 // Takes a living horse or unicorn out of the flock for a rider (false if there is none by that id, or it is
                 // dead), and puts one back at a place, facing yaw, when the rider gets off (a tagged one is at home there).
                 bool takeMount(uint32_t id, Chicken& taken);
@@ -1027,6 +1030,9 @@ namespace Tomulo {
                 // player) and it runs for the nearest ground that is not lava. True if it is in lava (it did that this step,
                 // or burned to death).
                 bool burnInLava(Chicken& chicken, float deltaTime);
+                // A fire does the same, more slowly (Fire::BurnPerSecond). Null: none are known.
+                const Tomulo::Fire::Flames* flames = nullptr;
+                bool inFlames(const glm::dvec3& feet) const { return flames != nullptr && flames->burningAt(feet); }
                 // Moves along a direction (unit, x z), turning aside up to 90 degrees if something is in the way; false if stuck.
                 bool raidWalk(Chicken& chicken, const glm::dvec3& goal, float radius, float distance, float deltaTime);
                 bool move(Chicken& chicken, glm::vec2 direction, float distance);

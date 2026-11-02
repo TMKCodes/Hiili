@@ -2,7 +2,14 @@
 
 ## Unreleased
 
+Network protocol 174: clients and servers of 0.41.0 do not talk to this one (nor the servers of a cluster): a client that knew nothing of fire would burn in flames it cannot see. Worlds saved by 0.41.0 load as they are.
+
 ### Game
+- Fire. With a torch in hand, crouch (Ctrl) and left click: grass, a tree or anything wooden catches. It spreads from square to square of a meadow, from the grass to trees and buildings and from tree to tree, but one touch goes only so far: it burns a patch some 10 m across and dies out by itself, unless you touch it again or water puts it out first. A burning tree goes black and crumbles away where it stands, wooden pieces burn away, and herbs, bushes, ferns, flowers, hay, bales, logs and stumps burn with the grass (you can walk where they stood). Burnt ground heals by itself over about 20 minutes, greening in patches: black ash, then bare soil with thin young grass, then grass, with the herbs, and a new tree can come up where one burnt. Rain makes it go four times as fast, and pouring water on it brings it to young grass at once. Lava that runs onto something sets it alight, and so do the fire spells where they land.
+- The bucket pours with the left button when aimed at the ground, and scoops with it when aimed at water or lava, so the right button only turns the view, as with anything else (a short right click still pours, into a lake too).
+- Putting it out: a bucket of water thrown at the flames (hold the left button with the bucket, aimed at them, walls and treetops too) or poured on the ground under them; water that runs there does it too; the rain puts out everything in a few seconds and nothing spreads while it rains; a frost bolt puts out what it hits. Wet ground does not burn, so water makes a firebreak.
+- Standing in a fire burns: 14 seconds from full health to dead, and a fire resistance potion keeps it off. Animals keep away from it, run out of it if caught, and drop cooked meat if it kills them.
+- What a fire leaves alone: someone else's parcel (fire does not cross into a parcel, and only those allowed there can light one in it), a village's buildings, a dungeon's furnishings, and what an axe can't take either (a chest with something in it, a notice board with notices on it, a sculpting table in use). Campfires and stoves stay as they are.
 - Fix: the stove could not be cooked on. The aim went through it (and so did players and other pieces); it is solid now, like the campfire.
 - Charcoal: a log of any wood on the hotbar, left click a stove, and some seconds later it is one coal, the fuel of bricks, glass, torches and all smelting. Only a stove does it, not a campfire; it never burns away.
 - Credits: Esc, CREDITS shows who has worked on the game.

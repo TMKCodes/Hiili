@@ -31,6 +31,7 @@
 #include "Terrain/terrain.hpp"
 #include "Client/terrainview.hpp"
 #include "Client/digeffects.hpp"
+#include "Client/fireview.hpp"
 #include "Client/chickenview.hpp"
 #include "Client/waterlife.hpp"
 #include "Client/videorecorder.hpp"
@@ -1139,6 +1140,34 @@ namespace Tomulo {
             // The log (Terrain::woodItem) selected on the hotbar, 0 for none. A left click on a stove burns one into charcoal (cookAt).
             Tomulo::Terrain::ItemKind heldLog() const;
             void cookAt(uint32_t fire);
+            // Fire (Game/fire.hpp): the flames as the server tells them, burnt grass (until when, by Fire::squareKey) and what
+            // draws them. Changes to the burnt ground go to the terrain together, once a second
+            // at most: each one means building the ground and the grass of its columns again.
+            Tomulo::Fire::Flames fireFlames;
+            Tomulo::FireView* fireView = nullptr;
+            std::unordered_map<uint64_t, double> burntGround;
+            std::vector<uint64_t> burntChanged;
+            // The clock burntGround's times are on: faster in the rain, as the server's (Fire::RainHeal). And the stage last
+            // given to the terrain, for those with ash on them.
+            double healClock = 0.0;
+            std::unordered_set<uint64_t> burntAsh;
+            // The flames on trees, and when each tree goes black.
+            std::unordered_map<uint32_t, double> treesCharring;
+            double burntShared = 0.0;
+            double burntSwept = 0.0;
+            void applyFire(const Net::FireMessage& message);
+            void updateFire(float deltaTime);
+            void forgetFire();
+            // The held torch, when one is selected on the hotbar. Crouched, a left click sets alight what it aims at.
+            bool heldTorch() const;
+            bool torchHintShown = false;
+            // Left button down with the bucket: it was aimed at the ground, so this hold pours (not scoops).
+            bool bucketPours = false;
+            // A left click with the torch, crouched.
+            void lightWithTorch(const glm::dvec3& origin, const glm::vec3& direction);
+            // Water from the bucket at the flame the ray meets, if it is nearer than the ground it would otherwise land on. True
+            // if it was thrown.
+            bool douseAimed(const glm::dvec3& origin, const glm::vec3& direction, const Tomulo::Building::RayHit* hit);
             void useSkills();
             void applySkill(const Net::SkillMessage& message);
             double skillReadyAt[Tomulo::Combat::SkillCount] = {0.0, 0.0, 0.0, 0.0};

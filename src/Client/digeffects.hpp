@@ -54,6 +54,7 @@ namespace Tomulo {
             // Flames owed to each burning body (fractions carry over to the next frame), and the flame model, made once.
             std::unordered_map<uint32_t, float> flameDue;
             Tomulo::Model* flameModel = nullptr;
+            Tomulo::Model* flameMesh();
             // Makes room for one more particle (the oldest goes).
             void makeRoom();
             std::mt19937 random{12345};

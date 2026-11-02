@@ -472,6 +472,7 @@ namespace Tomulo {
                 case Result::ParcelProtected: return "that is someone else's parcel";
                 case Result::NeedsWater: return "a boat goes on a lake, pond or river deep enough for it";
                 case Result::NoFire: return "no campfire within reach";
+                case Result::WontBurn: return "that won't burn: grass, trees and wood do";
                 case Result::NothingToCook: return "that doesn't cook: raw chicken, beef, duck, frog legs and fish do";
                 case Result::AlreadyCooking: return "you are already cooking something: wait for it";
                 case Result::NotFood: return "that can't be eaten (cook it on a campfire first)";
@@ -591,6 +592,28 @@ namespace Tomulo {
                 }
             }
             std::sort(found.begin(), found.end(), [](const Entry* a, const Entry* b) { return a->first < b->first; });
+        }
+        void PlacedObjects::within(double x, double z, float radius, std::vector<const PlacedObject*>& found) const {
+            const float limit = radius * radius;
+            for (int cz = gridCoord(z - radius, GridCell); cz <= gridCoord(z + radius, GridCell); cz++) {
+                for (int cx = gridCoord(x - radius, GridCell); cx <= gridCoord(x + radius, GridCell); cx++) {
+                    auto cell = grid.find(gridKey(cx, cz));
+                    if (cell == grid.end()) {
+                        continue;
+                    }
+                    for (uint32_t id : cell->second) {
+                        auto it = objects.find(id);
+                        if (it == objects.end() || Tomulo::Drops::isDrop(it->second.asset)) {
+                            continue;
+                        }
+                        const float dx = static_cast<float>(it->second.position.x - x);
+                        const float dz = static_cast<float>(it->second.position.z - z);
+                        if (dx * dx + dz * dz < limit) {
+                            found.push_back(&it->second);
+                        }
+                    }
+                }
+            }
         }
         bool PlacedObjects::anyWithin(double x, double z, float radius) const {
             const float limit = radius * radius;

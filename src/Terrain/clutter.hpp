@@ -26,6 +26,12 @@ namespace Tomulo {
             // Thick in the desert, sparse in the badlands and the savanna (on worlds with biomes).
             constexpr uint32_t Cactus = 20;
             constexpr uint32_t DeadBush = 21;
+            // What a fire takes away (Game/fire.hpp): gone while the ground under it is burnt, from the drawing and, for what is
+            // solid, from the collisions (solidsAround) alike. Stones stay, and a cactus (nothing about it catches).
+            inline bool burnsAway(uint32_t kind) {
+                return (kind >= 4 && kind <= 9) || kind == 12 || kind == 13 || kind == 14 || kind == Stump || kind == Log || kind == LooseHay || kind == HayBale
+                       || kind == HayStack || kind == DeadBush;
+            }
             struct Item {
                 uint32_t kind = 0;
                 // The cell's hash: the item's random numbers start from it.
@@ -51,6 +57,9 @@ namespace Tomulo {
             // as Terrain::buildChunkMesh.)
             bool bladeMayStandAt(const Field& field, int32_t xMm, int32_t zMm, int32_t lakeMm);
             bool bladeGroundAt(const Field& field, int32_t xMm, int32_t zMm, float& ground);
+            // Is it grass a fire can take (Game/fire.hpp): what bladeGroundAt says, dry and over the lake, right up to what is
+            // built there (the blades keep off the placed objects, but the ground around them is green too).
+            bool grassBurnsAt(const Field& field, int32_t xMm, int32_t zMm, int32_t lakeMm, float& ground);
             // Something that answers growsAt (field, x, z, ground, lakeMm) in its place.
             using Grows = std::function<bool(int32_t xMm, int32_t zMm, int32_t lakeMm, float& ground)>;
             // Items lie only above the highest the lakes rise (Server::updateWeather keeps them within -3.2 to -0.9 m), so

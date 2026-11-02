@@ -40,6 +40,7 @@ namespace Tomulo {
             struct Job {
                 uint64_t stamp = 0;
                 uint32_t seed = 0;
+                std::shared_ptr<const Tomulo::Terrain::Field::BurntMap> burnt;
                 std::vector<std::pair<Tomulo::Terrain::ChunkIndex, std::shared_ptr<const std::vector<Tomulo::Terrain::Voxel>>>> edits;
                 std::function<void(const Tomulo::Terrain::Field&)> run;
             };

@@ -85,6 +85,11 @@ namespace Tomulo {
             // A tree fell (Terrain::Trees::fellAfterEdit, or a message from the server): it is taken out
             // of the static trees and falls over (animate), lies a moment and is gone.
             void fall(const Tomulo::Terrain::Field& field, const Tomulo::Terrain::Trees::Tree& tree, float directionDegrees);
+            // A tree that burnt through (Game/fire.hpp): black, it settles into itself and thins away where it stood. And one
+            // still burning goes black; what was burnt is forgotten with the world.
+            void crumble(const Tomulo::Terrain::Field& field, const Tomulo::Terrain::Trees::Tree& tree);
+            void charTree(int32_t xMm, int32_t zMm);
+            void forgetCharred();
             // The static trees around a position are built again (a tree there is gone).
             void refreshTrees(int32_t xMm, int32_t zMm);
             // Takes everything it drew out of the scene (the terrain is about to be made again).
@@ -220,8 +225,11 @@ namespace Tomulo {
                 float age = 0.0f;
                 // How far it tips (degrees from upright): until its trunk lies on the ground.
                 float endAngle = 90.0f;
+                // It does not tip: it burnt through and crumbles.
+                bool crumbles = false;
             };
             std::vector<FallingTree> falling;
+            std::unordered_set<uint64_t> charredTrees;
             std::unordered_map<ChunkIndex, Loaded> loaded;
             // Chunks to load, farthest first (the nearest is taken from the back).
             std::vector<ChunkIndex> waiting;

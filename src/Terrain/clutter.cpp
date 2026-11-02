@@ -78,7 +78,29 @@ namespace Tomulo {
                 }
                 return !field.treeBlocked(x, z);
             }
+            bool grassBurnsAt(const Field& field, int32_t x, int32_t z, int32_t lake, float& ground) {
+                const int32_t originX = static_cast<int32_t>(OriginX * 1000.0f);
+                const int32_t originZ = static_cast<int32_t>(OriginZ * 1000.0f);
+                int32_t vx = floorDiv(x - originX, 500);
+                int32_t vz = floorDiv(z - originZ, 500);
+                int32_t surface = 0, rock = 0;
+                if (!field.columnAt(vx, vz, surface, rock) || surface < lake + 150) {
+                    return false;
+                }
+                for (int dz = -1; dz <= 1; dz++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        if (field.isLakeColumn(vx + dx, vz + dz) || field.waterDepth(vx + dx, vz + dz) > 0) {
+                            return false;
+                        }
+                    }
+                }
+                return bladeGroundAt(field, x, z, ground);
+            }
             bool bladeMayStandAt(const Field& field, int32_t x, int32_t z, int32_t lake) {
+                // (No blades on the ash of burnt ground; on its sprouts thin ones, TerrainView::plantBlades. Game/fire.hpp.)
+                if (field.burntStageAt(x * 0.001, z * 0.001) == 2) {
+                    return false;
+                }
                 const int32_t originX = static_cast<int32_t>(OriginX * 1000.0f);
                 const int32_t originZ = static_cast<int32_t>(OriginZ * 1000.0f);
                 int32_t vx = floorDiv(x - originX, 500);
@@ -283,7 +305,8 @@ namespace Tomulo {
                 for (int32_t iz = floorDiv(z0, ItemCellMm); iz <= floorDiv(z1, ItemCellMm); iz++) {
                     for (int32_t ix = floorDiv(x0, ItemCellMm); ix <= floorDiv(x1, ItemCellMm); ix++) {
                         Item item;
-                        if (itemInCell(field, ix, iz, item)) {
+                        // (What burnt away is not there to bump into until the ground has healed.)
+                        if (itemInCell(field, ix, iz, item) && !(burnsAway(item.kind) && field.burntAt(item.xMm * 0.001, item.zMm * 0.001))) {
                             solidsOf(item, solids);
                         }
                     }

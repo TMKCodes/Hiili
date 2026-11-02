@@ -202,6 +202,15 @@ target_link_libraries(hiili_peopleprobe HiiliShared)
 add_executable(hiili_waterprobe tools/waterprobe.cpp)
 target_link_libraries(hiili_waterprobe HiiliShared)
 
+# Fire probe: a bot on a real server lights fires, watches them spread and puts them out. See tools/fireprobe.cpp.
+add_executable(hiili_fireprobe tools/fireprobe.cpp)
+target_link_libraries(hiili_fireprobe HiiliShared)
+if(WIN32)
+  target_link_libraries(hiili_fireprobe winmm)
+else()
+  target_link_libraries(hiili_fireprobe Threads::Threads)
+endif()
+
 # Cluster test: two players on two servers of a cluster checking that they play one world. See tools/clustertest.cpp.
 add_executable(hiili_clustertest tools/clustertest.cpp)
 target_link_libraries(hiili_clustertest HiiliShared)

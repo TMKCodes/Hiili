@@ -10,6 +10,7 @@
 #include "Game/appearance.hpp"
 #include "Game/beasts.hpp"
 #include "Game/crafting.hpp"
+#include "Game/fire.hpp"
 #include "Game/combat.hpp"
 #include "Game/notices.hpp"
 #include "Game/npc.hpp"
@@ -101,7 +102,7 @@ namespace Tomulo {
     //   Weather        server -> client  reliable    rain u8, lake level f32 (meters), drained lakes: count u16, each id u32,
     //                                                drop mm u32, has region u8 [x u32, z u32, width u32, height u32,
     //                                                runs u32, run lengths u16 (bits off, on, off, ...)]
-    //   Vitals         server -> client  reliable    breath u8, health u8, event u8 (1 = drowned, 2 = fell to death, 3 = hurt by a fall, 4 = hurt by ground put onto the player, 5 = crushed to death, 6 = hit by a player, 7 = killed by a player, 8 = rammed by an animal, 9 = ate, 10 = burned by lava, 11 = burned to death in lava)
+    //   Vitals         server -> client  reliable    breath u8, health u8, event u8 (1 = drowned, 2 = fell to death, 3 = hurt by a fall, 4 = hurt by ground put onto the player, 5 = crushed to death, 6 = hit by a player, 7 = killed by a player, 8 = rammed by an animal, 9 = ate, 10 = burned by lava, 11 = burned to death in lava, 12 = caught in a fire, 13 = burned to death in a fire)
     //   Inventory      server -> client  reliable    kinds u8, then per kind: material u8, units u32; per kind of wood (Terrain::WoodKinds) u32 (pieces);
     //                                                per loot kind u32; per tool u32; per pickaxe tier above wood u32; per axe tier above wood u32;
     //                                                per chisel tier u32; per bucket kind u32; crafting table u32; per crafted wood piece (Terrain::WoodPieceKinds) u32
@@ -200,6 +201,16 @@ namespace Tomulo {
     //   FarmPlant      client -> server  reliable    kind u16 (a seed's item kind), x mm i32, z mm i32: plant one seed from the bag on the soil
     //                                                there (Game/farming.hpp; within reach, not in someone else's parcel, the Farming level
     //                                                it takes); answered with Inventory and Experience and a Farm to everyone, or Rejected
+    //   Fire           server -> client  reliable    area u32, added: count var, each id var, fuel u8 (Fire::Fuel), x mm i32, z mm i32, y f32,
+    //                                                height u8 (tenths of a meter), radius u8 (tenths), seconds left u8, for a piece also its size
+    //                                                3 x u8 (tenths) and rotation 3 x u8 (steps of 15 degrees); gone: count var, each
+    //                                                id var with doused in its lowest bit; burnt grass: count var, each square x zigzag,
+    //                                                z zigzag, seconds until it grows back u16. To the players who have the area (a player
+    //                                                given an area gets all of it, after AreaSync). Game/fire.hpp.
+    //   Ignite         client -> server  reliable    point dvec3: set alight the grass, tree or wooden piece there, with a torch from the bag;
+    //                                                answered with Fire to those near, or Rejected
+    //   Douse          client -> server  reliable    point dvec3: throw a bucket of water from the bag on the fire there; answered with Fire
+    //                                                and Inventory (nothing burns there: nothing happens, no water spent)
     //   NpcRequest     client -> server  reliable    action u8 (NpcRequestMessage::Open ...), person u32 (the animal id of a trader or a
     //                                                villager, Game/npc.hpp), offer u8 (which of its deals, Npc::deal)
     //   Npc            server -> client  reliable    event u8 (NpcMessage::Opened ...), person u32, offer u8
@@ -252,7 +263,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 173;
+        constexpr uint16_t ProtocolVersion = 174;
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -404,7 +415,11 @@ namespace Tomulo {
             // A sign's text (Terrain::PieceSign), both ways like Door.
             Sign = 90,
             // Running water: a TerrainEdit of kind Flow with only water, without the parts that say nothing for it.
-            WaterFlow = 91
+            WaterFlow = 91,
+            // Fire (Game/fire.hpp).
+            Fire = 92,
+            Ignite = 93,
+            Douse = 94
         };
 
         // Sent as ENet disconnect data.
@@ -575,9 +590,11 @@ namespace Tomulo {
                 int32_t zMm = 0;
                 // Direction the tree falls in, degrees (atan2(z, x)).
                 float direction = 0.0f;
-                // Seconds since it fell (0 for a tree that just did): a new one grows from then.
-                uint32_t age = 0;
+                // Seconds since it fell (0 for a tree that just did): a new one grows from then. Under 0 for a burnt one: nothing
+                // comes up until the ground there has grown back.
+                int32_t age = 0;
             };
+            // 0 just gone, 1 it falls over, 2 it crumbles away where it stood (burnt: Game/fire.hpp).
             uint8_t animate = 1;
             std::vector<Entry> trees;
         };
@@ -1357,6 +1374,44 @@ namespace Tomulo {
         struct PickUpMessage {
             uint32_t object = 0;
         };
+        // Flames in one message at most (added and gone each, burnt squares too; more go in the next).
+        constexpr uint16_t MaxFireEntries = 2000;
+        struct FireMessage {
+            struct Added {
+                uint32_t id = 0;
+                uint8_t fuel = 0;
+                glm::dvec3 at = glm::dvec3(0.0);
+                float height = 1.0f;
+                float radius = 1.0f;
+                // How long it has left, for a client it was never told the end of (out of its areas by then).
+                float seconds = 0.0f;
+                // A piece: Fire::Flame's.
+                glm::vec3 size = glm::vec3(0.0f);
+                glm::vec3 rotation = glm::vec3(0.0f);
+            };
+            struct Gone {
+                uint32_t id = 0;
+                // Put out (steam and a hiss), not burnt out.
+                bool doused = false;
+            };
+            struct Burnt {
+                int32_t x = 0;
+                int32_t z = 0;
+                uint16_t seconds = 0;
+            };
+            uint32_t area = 0;
+            std::vector<Added> added;
+            std::vector<Gone> gone;
+            std::vector<Burnt> burnt;
+        };
+        // Set alight what is at the point, with a torch from the bag (or, between servers, already checked on the sender).
+        struct IgniteMessage {
+            glm::dvec3 point = glm::dvec3(0.0);
+        };
+        // Throw a bucket of water at the fire at the point.
+        struct DouseMessage {
+            glm::dvec3 point = glm::dvec3(0.0);
+        };
         struct CookMessage {
             static constexpr uint8_t Start = 0;
             static constexpr uint8_t Cooking = 1;
@@ -1626,6 +1681,9 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const DestroyMessage& message);
         std::vector<uint8_t> encode(const DropMessage& message);
         std::vector<uint8_t> encode(const PickUpMessage& message);
+        std::vector<uint8_t> encode(const FireMessage& message);
+        std::vector<uint8_t> encode(const IgniteMessage& message);
+        std::vector<uint8_t> encode(const DouseMessage& message);
         std::vector<uint8_t> encode(const CookMessage& message);
         std::vector<uint8_t> encode(const EatMessage& message);
         std::vector<uint8_t> encode(const CutGemMessage& message);
@@ -1711,6 +1769,9 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message);
         bool decode(const uint8_t* data, size_t size, DropMessage& message);
         bool decode(const uint8_t* data, size_t size, PickUpMessage& message);
+        bool decode(const uint8_t* data, size_t size, FireMessage& message);
+        bool decode(const uint8_t* data, size_t size, IgniteMessage& message);
+        bool decode(const uint8_t* data, size_t size, DouseMessage& message);
         bool decode(const uint8_t* data, size_t size, CookMessage& message);
         bool decode(const uint8_t* data, size_t size, EatMessage& message);
         bool decode(const uint8_t* data, size_t size, CutGemMessage& message);

@@ -127,6 +127,7 @@ namespace Tomulo {
         if (player.knownAreas.insert(area).second) {
             watchArea(area);
         }
+        total += sendFireOf(player, area);
         areasSent++;
         areaBytes += total;
         return total;

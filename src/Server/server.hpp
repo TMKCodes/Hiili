@@ -15,6 +15,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <queue>
 #include <random>
 #include <vector>
 
@@ -32,6 +33,7 @@
 #include "Net/protocol.hpp"
 #include "Net/parcelprotocol.hpp"
 #include "Terrain/terrain.hpp"
+#include "Terrain/trees.hpp"
 #include "cluster.hpp"
 
 struct _ENetHost;
@@ -512,6 +514,8 @@ namespace Tomulo {
                 int sentMana = 255;
                 // The storage chest this player has open (object id), 0 for none.
                 uint32_t openChest = 0;
+                // In a fire (Game/fire.hpp) the last vitals update: the player is told when it starts.
+                bool inFire = false;
                 // A raw piece on a campfire (Game/cooking.hpp): the fire (object id, 0 for none), the raw item kind, and when it
                 // is cooked (steady clock seconds). The piece stays in the bag until then (updateCooking).
                 uint32_t cookFire = 0;
@@ -623,6 +627,7 @@ namespace Tomulo {
                 bool headUnder = false;
                 bool feetWet = false;
                 bool lava = false;
+                bool fire = false;
             };
             VitalsProbe probeVitals(const Player& player, const Tomulo::GameObject& object) const;
             void updateVitals(Player& player, Tomulo::GameObject& object, float deltaTime, const VitalsProbe& probe);
@@ -1067,6 +1072,85 @@ namespace Tomulo {
             std::unordered_map<uint64_t, double> dropExpiry;
             void noteDrop(uint64_t uid);
             void updateDrops();
+            // Fire (Game/fire.hpp, serverfire.cpp). The first server of a cluster runs it; the others keep the same flames, to
+            // burn their players by and to tell them.
+            struct FlameFuel {
+                // What it lives on: its square of grass (Fire::squareKey), tree (Trees::keyOf) or piece (the object's id).
+                uint64_t key = 0;
+                uint32_t area = 0;
+                // Its parcel's area (Parcels::group; 0: nobody's): it catches nothing in anyone else's.
+                uint32_t parcel = 0;
+                double lastLook = 0.0;
+                // Seconds of rain on it so far.
+                float wet = 0.0f;
+                // How much further it may go (Fire::TorchReach): what it sets alight gets one less.
+                int reach = 0;
+                // A tree someone planted: felled, it is not among the felled ones.
+                bool planted = false;
+            };
+            Fire::Flames flames;
+            std::unordered_map<uint32_t, FlameFuel> flameFuels;
+            // The flame on each square, tree and piece, by Fire::Fuel.
+            std::array<std::unordered_map<uint64_t, uint32_t>, Fire::FuelCount> burningNow;
+            // What water put out lately, until when it is too wet to catch.
+            std::array<std::unordered_map<uint64_t, double>, Fire::FuelCount> wetUntil;
+            // Burnt squares of grass: until when on the healing clock (it runs faster in the rain, Fire::RainHeal), by area (for a
+            // player given the area), and in the order they heal (soonest on top; an entry whose time has changed is passed over).
+            double healClock = 0.0;
+            std::unordered_map<uint64_t, double> burntGrass;
+            // Squares that came or went since the field was last told, at most once a second (what burnt away is no longer
+            // bumped into: Clutter::solidsAround, as on the clients).
+            std::vector<uint64_t> burntToField;
+            float burntToFieldClock = 0.0f;
+            void burntIntoField();
+            std::unordered_map<uint32_t, std::vector<uint64_t>> burntByArea;
+            std::priority_queue<std::pair<double, uint64_t>, std::vector<std::pair<double, uint64_t>>, std::greater<std::pair<double, uint64_t>>> burntOrder;
+            // What goes out on the next flush, by area.
+            std::unordered_map<uint32_t, Net::FireMessage> fireOut;
+            uint32_t nextFlameId = 1;
+            size_t flameCursor = 0;
+            float fireFlushClock = 0.0f;
+            std::mt19937 fireRandom{std::random_device{}()};
+            void updateFire(float deltaTime);
+            void lookAtFlame(size_t place, double now);
+            void flameSpreads(const Fire::Flame& flame, const FlameFuel& fuel, float seconds);
+            void flameBurntOut(const Fire::Flame& flame, const FlameFuel& fuel);
+            // Takes a flame out of everything, and tells it.
+            void endFlame(uint32_t id, bool doused);
+            void addFlame(Fire::Fuel kind, uint64_t key, const glm::dvec3& at, float height, float radius, float seconds, uint32_t parcel, int reach, bool planted = false,
+                          const glm::vec3& size = glm::vec3(0.0f), const glm::vec3& rotation = glm::vec3(0.0f));
+            // True if it caught, or was burning already.
+            bool canCatch(Fire::Fuel kind, uint64_t key, double now);
+            bool igniteSquare(int32_t x, int32_t z, double nearY, uint32_t parcel, int reach);
+            bool igniteTree(const Terrain::Trees::Tree& tree, uint32_t parcel, int reach);
+            bool ignitePiece(const Building::PlacedObject& piece, uint32_t parcel, int reach);
+            // Would fire take this piece? What an axe cannot take down it does not burn (a chest with something in it, a board
+            // with notices, a table with a sculpture), nor a village's or a dungeon's own.
+            bool pieceBurns(const Building::PlacedObject& piece) const;
+            // Sets alight what is at a point: a piece, a tree or the grass, to go reach hops from there (what burns there already
+            // gets that reach back). False if nothing there burns.
+            bool setAlight(const glm::dvec3& point, int reach);
+            // Puts out the flames round a point (within radius along the ground, height above it); how many.
+            size_t douseAround(const glm::dvec3& at, float radius, float height);
+            void burnGrass(uint64_t square, double until);
+            // The herb plants on a square of grass that burnt: a wild one comes back when the grass does, a planted one is gone.
+            void burnHerbs(int32_t squareX, int32_t squareZ);
+            // Water landing here heals the burnt ground round it (Fire::healedByWater).
+            void waterOnBurnt(const glm::dvec3& at);
+            // Lava that came down sets alight what it touches.
+            void fireFromLava(const Terrain::Edit& edit);
+            // A fire spell landing (the shooter's parcels are its to burn), a frost spell landing.
+            void spellFire(const Player& shooter, int spell, const glm::dvec3& at);
+            void handleIgnite(Player& player, const Net::IgniteMessage& request);
+            void handleDouse(Player& player, const Net::DouseMessage& request);
+            // A flame's parcel: the area of the parcel at a point, 0 for none.
+            uint32_t fireParcel(double x, double z) const;
+            // Everything burning in an area, to a player just given it.
+            size_t sendFireOf(Player& player, uint32_t area);
+            void flushFire();
+            // What another server of the cluster says of the fire (Cluster::Type::Fire on the others, FireRequest on the first).
+            void applyFire(const Net::FireMessage& message);
+            void applyFireRequest(const std::vector<uint8_t>& bytes);
             // Cooking on a campfire and eating (Game/cooking.hpp).
             void handleCook(Player& player, const Net::CookMessage& request);
             void handleEat(Player& player, const Net::EatMessage& request);

@@ -684,7 +684,7 @@ void main() {
         vec3 emission = vec3(0.0);
         if (flame > 0.5) {
             float flick = 0.84 + 0.16 * sin(ubo.water.x * 13.0 + fragWorld.y * 9.0);
-            emission = vec3(1.15, 0.52, 0.10) * flick * (fragOverlay > 0.5 ? 0.22 : 1.0);
+            emission = vec3(1.15, 0.95 * fragColor.g, 0.85 * fragColor.b) * flick * (fragOverlay > 0.5 ? 0.22 : 1.0);
         }
         // Lava (ground with u below 0, see Terrain::buildChunkMesh): plates of dark crust drifting slowly over a melt that
         // glows by itself, brightest in the cracks between them. It blends out over the edge of a pool.

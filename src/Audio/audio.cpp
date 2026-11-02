@@ -39,7 +39,7 @@ namespace Tomulo {
         // Someone's steps are not heard as far as a shout, and in a crowd they leave the voices to everything else.
         constexpr float StepDistance = 24.0f;
         constexpr int StepVoices = MaxVoices * 2 / 3;
-        constexpr int SfxCount = static_cast<int>(Sfx::Eat) + 1;
+        constexpr int SfxCount = static_cast<int>(Sfx::Crackle) + 1;
 
         // A sine by table: there can be a hundred oscillators going at once.
         constexpr int SineSize = 4096;
@@ -925,6 +925,7 @@ namespace Tomulo {
                     case Sfx::Hit: return 0.85f;
                     case Sfx::Chime: return 0.48f;
                     case Sfx::Eat: return 0.73f;
+                    case Sfx::Crackle: return 0.55f;
                 }
                 return 1.0f;
             }
@@ -1731,6 +1732,17 @@ namespace Tomulo {
                             g.decay = 18.0f;
                             Layer& k = add(thud(0.08f, 0.18f, range(260.0f, 320.0f), 900.0f, 0.1f));
                             k.delay = g.delay;
+                        }
+                        break;
+                    }
+                    case Sfx::Crackle: {
+                        // A soft breath of burning under it, and a few sharp snaps close together.
+                        Layer& breath = add(noise(0.28f, 0.1f, range(500.0f, 800.0f), range(300.0f, 500.0f), Pass::Low));
+                        breath.attack = 0.04f;
+                        for (int i = 0; i < 3; i++) {
+                            Layer& snap = add(grit(0.035f, range(0.35f, 0.7f), range(1400.0f, 2200.0f), range(5000.0f, 8000.0f), 900.0f));
+                            snap.delay = range(0.0f, 0.2f);
+                            snap.decay = 40.0f;
                         }
                         break;
                     }
@@ -2842,7 +2854,7 @@ int main(int argc, char** argv) {
         "step-wood", "step-water", "jump", "land",
         "splash", "stroke", "chop", "tree", "build", "remove", "ui", "deny", "cluck", "squawk", "moo", "bellow",
         "ram", "bleat", "howl", "growl", "neigh", "oink", "squeal", "whistle", "whale", "hiss", "quack", "caw",
-        "croak", "cry", "wings", "roar", "swing", "twang", "thunk", "hit", "chime", "eat"};
+        "croak", "cry", "wings", "roar", "swing", "twang", "thunk", "hit", "chime", "eat", "crackle"};
     static_assert(sizeof(names) / sizeof(names[0]) == static_cast<size_t>(Tomulo::SfxCount), "a name for every effect");
     bool ok = true;
     const int frames = 44100 * 4;

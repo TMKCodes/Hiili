@@ -1,4 +1,5 @@
 #include "application.hpp"
+#include "Terrain/clutter.hpp"
 #include "Game/skillguide.hpp"
 #include "Game/storage.hpp"
 #include "Game/sculpt.hpp"
@@ -820,6 +821,7 @@ namespace Tomulo {
         // The terrain: generated from the server's seed (its changes arrive as edits). The tiles coming into view are made
         // ahead on a thread of their own (the frame loop asks for them).
         terrain.generate(net->getTerrainSeed());
+        forgetFire();
         terrain.startPreparing(1);
         placed.setTerrain(&terrain);
         // Someone else's parcel is not ours to dig (the same guard as the server's, so our predictions match).
@@ -839,6 +841,7 @@ namespace Tomulo {
         }
         applyGrass();
         digEffects = new Tomulo::DigEffects(renderer->getAssets(), scene);
+        fireView = new Tomulo::FireView(renderer->getAssets(), scene);
         chickenView = new Tomulo::ChickenView(renderer->getAssets(), scene);
         waterLife = new Tomulo::WaterLife(renderer->getAssets(), scene, digEffects);
         {
@@ -1301,7 +1304,7 @@ namespace Tomulo {
         }
         std::cout << "). Left click: place / use, right click: pick up (hand), the axe chops a wooden piece (four hits if someone else placed it), X/Delete: remove, R / T / Y (Shift: back): turn / pitch / roll 15 deg, Backspace: reset rotation. Left Ctrl: crouch, Shift while moving: sprint." << std::endl;
         std::cout << "Crafting table (E), one kind of wood: WWW planks, W/W beams, WW/WW crate, W/W/W pillar, a full grid walls, a stair of steps, W W over W W fence, WW three high a door, WWW over W W a shelf, W over WWW a stool. Oak and pine make different pieces." << std::endl;
-        std::cout << "Shovel: hold left button to dig soil and clay, Pickaxe: hold left button to break rock (or anything). Bucket: hold left button to scoop water (an iron bucket also scoops lava). Put a stack of material on the hotbar (move it there in the inventory, I) and select it: left click (hold to keep going) puts some down, right click (or hold the right button still) dumps a pile, Z / C make the G pile smaller / larger. You carry up to "
+        std::cout << "Shovel: hold left button to dig soil and clay, Pickaxe: hold left button to break rock (or anything). Bucket: hold left button on water to scoop it (an iron bucket also scoops lava), on the ground to pour what it holds. Put a stack of material on the hotbar (move it there in the inventory, I) and select it: left click (hold to keep going) puts some down, right click (or hold the right button still) dumps a pile, Z / C make the G pile smaller / larger. You carry up to "
                   << Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity) << " liters." << std::endl;
         updateTitle();
         while(!renderer->shouldClose()) {
@@ -1721,6 +1724,9 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::Cook:
                     applyCook(event.cook);
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::Fire:
+                    applyFire(event.fire);
+                    break;
                 case Tomulo::NetClient::WorldEvent::Type::Farm:
                     applyFarm(event.farm);
                     break;
@@ -1999,6 +2005,13 @@ namespace Tomulo {
                         Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.8f, 0.7f);
                         shakeAge = 0.0;
                         shakeStrength = 1.0f;
+                    } else if (event.vitals.event == 12) {
+                        showMessage("You are in the fire: get out!", 2.5);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.7f, 0.7f);
+                    } else if (event.vitals.event == 13) {
+                        autoRaid.died = true;
+                        showMessage("You burned to death! You respawn at the middle of the world (0, 0)", 5.0);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
                     } else if (event.vitals.event == 11) {
                         autoRaid.died = true;
                         showMessage("You burned to death in lava! You respawn at the middle of the world (0, 0)", 5.0);
@@ -2162,7 +2175,7 @@ namespace Tomulo {
         chickenView->update(net->getChickens(), static_cast<float>(frameSeconds));
         updateMobLabels();
         // Animals in lava burn (the server takes their health): flames lick up them as up a burning player.
-        for (const Tomulo::ChickenView::Burning& animal : chickenView->burning(terrain)) {
+        for (const Tomulo::ChickenView::Burning& animal : chickenView->burning(terrain, fireFlames)) {
             digEffects->flames(animal.id, animal.position, animal.height, 1.0f, static_cast<float>(std::min(frameSeconds, 0.1)), animal.radius + 0.06f);
         }
         chickenView->updateRidden(riddenThisFrame, static_cast<float>(frameSeconds));
@@ -2601,7 +2614,7 @@ namespace Tomulo {
             // flames lick up the body and it lights the ground round it like a torch. They die down for a second after it
             // steps out. In first person they stay below the eyes, so we see our legs burn without being blinded.
             {
-                const bool inLava = mount == 0 && rig.sit < 0.5f && rig.lie < 0.5f && terrain.lavaAt(root->transform.position);
+                const bool inLava = mount == 0 && rig.sit < 0.5f && rig.lie < 0.5f && (terrain.lavaAt(root->transform.position) || fireFlames.burningAt(root->transform.position));
                 rig.burn = inLava ? std::min(1.0f, rig.burn + dt * 6.0f) : std::max(0.0f, rig.burn - dt);
                 const bool firstPerson = own && cameraMode == CameraMode::FirstPerson;
                 if (rig.burn > 0.0f) {
@@ -4048,6 +4061,22 @@ namespace Tomulo {
             }
             leftPressed = false;
         }
+        // A torch in hand, crouched: a left click sets alight what it aims at (and puts no torch down). The first time one is
+        // in hand it says so.
+        if (heldTorch() && net != nullptr) {
+            if (!torchHintShown) {
+                torchHintShown = true;
+                showMessage("Left click puts the torch down. Crouch (Ctrl) and left click to set grass, trees or wood alight", 6.0);
+            }
+            if (leftPressed && net->ownPose() == 0 && !overHotbar && (cameraController->keyDown(GLFW_KEY_LEFT_CONTROL) || cameraController->keyDown(GLFW_KEY_RIGHT_CONTROL))) {
+                glm::dvec3 lightOrigin;
+                glm::vec3 lightDirection;
+                if (aimRay(lightOrigin, lightDirection)) {
+                    lightWithTorch(lightOrigin, lightDirection);
+                }
+                leftPressed = false;
+            }
+        }
         // Raw meat or fish in hand: a left click on a campfire or a stove within reach puts one on the fire (and strikes
         // nothing). Sitting on a bench or a chair by it works too (the cook stays seated; the server measures from the seat).
         // A log in hand goes in a stove the same way and comes out charcoal.
@@ -4199,7 +4228,7 @@ namespace Tomulo {
         // A stack of material selected on the hotbar is put down with the right button (G dumps a pile).
         const uint8_t placingMat = placingMaterial();
         const bool placing = placingMat != 0;
-        // The bucket in hand pours what it holds with the right button (lava, else water).
+        // The bucket in hand pours what it holds, lava else water, with the left button aimed at the ground (see bucketPours).
         const uint8_t pourMat = digging && item.kind == Tomulo::Items::Kind::Bucket ? bucketContents() : 0;
         Tomulo::GameObject* marker = aimMarker();
         marker->visible = false;
@@ -4213,7 +4242,8 @@ namespace Tomulo {
             Tomulo::Terrain::Tool tool = terrainTool(item);
             bool inReach = glm::distance(reachOrigin(), hit.point) <= Tomulo::Terrain::Reach;
             const int tier = Tomulo::Terrain::toolTier(tool, carried());
-            bool works = (hit.water ? tool == Tomulo::Terrain::Tool::Bucket && Tomulo::Terrain::hasBucket(carried())
+            // (A bucket with something in it pours it on the ground.)
+            bool works = tool == Tomulo::Terrain::Tool::Bucket && pourMat != 0 ? true : (hit.water ? tool == Tomulo::Terrain::Tool::Bucket && Tomulo::Terrain::hasBucket(carried())
                                      : Tomulo::Terrain::toolWorks(tool, tier, terrain.materialAt(hit.point, hit.normal), skills.level(Tomulo::Skills::Mining))) && carried().roomAny() > 0;
             showAimMarker(hit.point, inReach && works, inReach);
         } else if (hasHit && (item.kind == Tomulo::Items::Kind::Hand || item.kind == Tomulo::Items::Kind::Axe) && !torchStack && asset == nullptr) {
@@ -4273,9 +4303,8 @@ namespace Tomulo {
         }
         // With a stack selected the left button puts a small mound down, the right button dumps a pile.
         double stillX = 0.0, stillY = 0.0;
-        // Water pours as long as the button is held, the view turning or not: the stream follows the view like a hose.
-        bool dumpHeld = pourMat == Tomulo::Terrain::Water ? cameraController->lookHeld(stillX, stillY)
-                                                          : (placing || pourMat != 0) && cameraController->lookHeldStill(stillX, stillY);
+        // (The bucket pours with the left button, below: holding the right one only turns the view, as with anything else.)
+        bool dumpHeld = placing && cameraController->lookHeldStill(stillX, stillY);
         if (!digging && !placing) {
             toolQueued = false;
             toolQueuedPut = false;
@@ -4288,6 +4317,18 @@ namespace Tomulo {
         bool wantDig = digging && (leftHeld || toolQueued);
         bool wantPut = placing && (leftHeld || toolQueued);
         bool wantDump = dumpHeld || toolQueuedPut;
+        // The bucket's left button: aimed at water or lava it scoops, at the ground it pours what it holds. Which is settled when
+        // the button goes down and holds until it comes up, or what it just poured would have it scooping that back up. (Pouring
+        // into a lake is a short click of the right button.)
+        if (item.kind == Tomulo::Items::Kind::Bucket) {
+            if (leftPressed) {
+                bucketPours = pourMat != 0 && !(hasHit && hit.terrain && (hit.water || terrain.materialAt(hit.point, hit.normal) == Tomulo::Terrain::Lava));
+            }
+            if (bucketPours && pourMat != 0 && wantDig) {
+                wantDig = false;
+                wantDump = true;
+            }
+        }
         if ((digging || placing) && (wantDig || wantPut || wantDump) && now >= toolReadyTime) {
             toolQueued = false;
             toolQueuedPut = false;
@@ -4321,7 +4362,13 @@ namespace Tomulo {
             if (pour) {
                 action = Net::TerrainRequestMessage::Place;
             }
-            if (useHasHit) {
+            // Water at a fire the view is on (a burning wall or a tree's crown need no ground under the aim).
+            glm::dvec3 douseOrigin;
+            glm::vec3 douseDirection;
+            if (pour && pourMat == Tomulo::Terrain::Water && !fireFlames.empty() && (dumpHeld ? rayThrough(stillX, stillY, douseOrigin, douseDirection) : aimRay(douseOrigin, douseDirection))
+                && douseAimed(douseOrigin, douseDirection, useHasHit && useHit.terrain ? &useHit : nullptr)) {
+                toolReadyTime = now + 0.4;
+            } else if (useHasHit) {
                 if (useHit.terrain) {
                     useTerrainTool(useHit, action, pour ? pourMat : 0);
                 } else {
@@ -5671,6 +5718,227 @@ namespace Tomulo {
             return;
         }
         net->sendCook(fire, raw);
+    }
+
+    bool Application::heldTorch() const {
+        const Tomulo::Building::Asset* asset = placeableAsset(heldItem());
+        return asset != nullptr && asset->id == Tomulo::Building::TorchAsset;
+    }
+
+    void Application::lightWithTorch(const glm::dvec3& origin, const glm::vec3& direction) {
+        const float reach = Tomulo::Terrain::Reach + 1.0f;
+        glm::dvec3 point(0.0);
+        float nearest = reach;
+        bool found = false;
+        Tomulo::Building::RayHit hit;
+        if (toolRaycast(origin, direction, reach, hit, false) && hit.distance < nearest) {
+            nearest = hit.distance;
+            point = hit.point;
+            found = true;
+        }
+        Tomulo::Terrain::Trees::Tree tree;
+        float treeDistance = 0.0f;
+        if (Tomulo::Terrain::Trees::raycast(terrain, origin, direction, reach, tree, treeDistance) && treeDistance < nearest) {
+            point = origin + glm::dvec3(direction * treeDistance);
+            found = true;
+        }
+        if (!found) {
+            showMessage("Nothing within reach to set alight");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            return;
+        }
+        if (parcelRefuses(point)) {
+            return;
+        }
+        net->sendIgnite(point);
+        swingAge = 0.0;
+        digEffects->flames(0xF1000000u, point, 0.4f, 1.0f, 0.2f, 0.25f);
+    }
+
+    bool Application::douseAimed(const glm::dvec3& origin, const glm::vec3& direction, const Tomulo::Building::RayHit* hit) {
+        glm::dvec3 point(0.0);
+        float distance = 0.0f;
+        const float reach = Tomulo::Terrain::Reach + Tomulo::Fire::DouseReach;
+        if (fireFlames.aimedAt(origin, direction, reach, 0.4f, point, distance) == nullptr) {
+            return false;
+        }
+        // The ground comes first when the aim lands on it short of the flame: that is a pour.
+        if (hit != nullptr && hit->distance + 0.75f < distance) {
+            return false;
+        }
+        net->sendDouse(point);
+        pourUntil = glfwGetTime() + 0.8;
+        pourTo = point;
+        digEffects->burst(point, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 3, 0.4f);
+        Tomulo::Audio::play(Tomulo::Sfx::DigWater, point, 0.4f, 1.15f);
+        return true;
+    }
+
+    void Application::forgetFire() {
+        fireFlames.clear();
+        burntGround.clear();
+        burntChanged.clear();
+        treesCharring.clear();
+        burntAsh.clear();
+        // (At the first connection the view is yet to be made.)
+        if (terrainView != nullptr) {
+            terrainView->forgetCharred();
+        }
+        terrain.shareBurnt(nullptr);
+    }
+
+    void Application::applyFire(const Net::FireMessage& message) {
+        const double now = glfwGetTime();
+        const glm::dvec3 eye = camera->getPosition();
+        for (const Net::FireMessage::Added& added : message.added) {
+            Tomulo::Fire::Flame flame;
+            flame.id = added.id;
+            flame.fuel = static_cast<Tomulo::Fire::Fuel>(added.fuel);
+            flame.at = added.at;
+            flame.height = added.height;
+            flame.radius = added.radius;
+            // (Some seconds over: the server's word that it ended normally comes first. This is for one out of our areas by then.)
+            flame.endsAt = now + static_cast<double>(added.seconds) + 5.0;
+            flame.size = added.size;
+            flame.rotation = added.rotation;
+            // A burning tree goes black a while after it caught.
+            if (flame.fuel == Tomulo::Fire::Fuel::Tree) {
+                treesCharring[flame.id] = now + static_cast<double>(added.seconds) * 0.3;
+            }
+            // Whatever stands on a burning square burns with it.
+            if (flame.fuel == Tomulo::Fire::Fuel::Grass) {
+                namespace Clutter = Tomulo::Terrain::Clutter;
+                const int32_t minX = Tomulo::Fire::squareOf(flame.at.x) * 2000;
+                const int32_t minZ = Tomulo::Fire::squareOf(flame.at.z) * 2000;
+                const auto cellOf = [](int32_t mm) { return (mm >= 0 ? mm : mm - Clutter::ItemCellMm + 1) / Clutter::ItemCellMm; };
+                for (int32_t cz = cellOf(minZ); cz <= cellOf(minZ + 1999); cz++) {
+                    for (int32_t cx = cellOf(minX); cx <= cellOf(minX + 1999); cx++) {
+                        Clutter::Item item;
+                        if (Clutter::itemInCell(terrain, cx, cz, item) && Clutter::burnsAway(item.kind) && item.kind >= 12 && item.xMm >= minX && item.xMm < minX + 2000
+                            && item.zMm >= minZ && item.zMm < minZ + 2000) {
+                            const bool hay = item.kind == Clutter::HayBale || item.kind == Clutter::HayStack;
+                            flame.on = glm::dvec3(item.xMm * 0.001, item.ground, item.zMm * 0.001);
+                            flame.size = hay ? glm::vec3(1.1f, item.kind == Clutter::HayStack ? 1.2f : 0.7f, 1.1f) : item.kind == Clutter::Log ? glm::vec3(1.6f, 0.4f, 1.6f) : glm::vec3(0.9f, 0.6f, 0.9f);
+                        }
+                    }
+                }
+            }
+            fireFlames.add(flame);
+        }
+        int puffs = 0;
+        for (const Net::FireMessage::Gone& gone : message.gone) {
+            const Tomulo::Fire::Flame* flame = fireFlames.find(gone.id);
+            if (flame != nullptr && gone.doused && puffs < 6 && glm::distance(flame->at, eye) < 60.0f) {
+                digEffects->steam(flame->at + glm::dvec3(0.0, std::min(flame->height, 3.0f) * 0.4f, 0.0), 5);
+                if (now - lastHiss > 0.3) {
+                    lastHiss = now;
+                    Tomulo::Audio::play(Tomulo::Sfx::Hiss, flame->at, 0.8f, 1.0f);
+                }
+                puffs++;
+            }
+            // What stood on a square that burnt out goes up in embers.
+            if (flame != nullptr && !gone.doused && flame->size.x > 0.0f && flame->fuel == Tomulo::Fire::Fuel::Grass) {
+                fireView->burst(flame->on, flame->size.y, flame->size.x * 0.5f, 18, 4);
+            }
+            fireFlames.remove(gone.id);
+            treesCharring.erase(gone.id);
+        }
+        for (const Net::FireMessage::Burnt& burnt : message.burnt) {
+            const uint64_t key = Tomulo::Fire::squareKey(burnt.x, burnt.z);
+            burntGround[key] = healClock + static_cast<double>(burnt.seconds);
+            burntChanged.push_back(key);
+        }
+    }
+
+    void Application::updateFire(float deltaTime) {
+        const double now = glfwGetTime();
+        // A flame nobody told us the end of.
+        for (size_t i = fireFlames.size(); i-- > 0;) {
+            if (fireFlames.all()[i].endsAt < now) {
+                fireFlames.remove(fireFlames.all()[i].id);
+            }
+        }
+        fireView->update(fireFlames, terrain, camera->getPosition(), deltaTime);
+        for (auto it = treesCharring.begin(); it != treesCharring.end();) {
+            const Tomulo::Fire::Flame* flame = fireFlames.find(it->first);
+            if (flame == nullptr) {
+                it = treesCharring.erase(it);
+            } else if (it->second <= now) {
+                terrainView->charTree(static_cast<int32_t>(std::llround(flame->at.x * 1000.0)), static_cast<int32_t>(std::llround(flame->at.z * 1000.0)));
+                it = treesCharring.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        // Grass grows back: ash turns to sprouts, sprouts to grass.
+        healClock += static_cast<double>(deltaTime * (rain >= Tomulo::Fire::RainStops ? Tomulo::Fire::RainHeal : 1.0f));
+        if (now - burntSwept >= 5.0) {
+            burntSwept = now;
+            for (auto it = burntGround.begin(); it != burntGround.end();) {
+                if (it->second <= healClock) {
+                    burntChanged.push_back(it->first);
+                    it = burntGround.erase(it);
+                    continue;
+                }
+                if (it->second - healClock <= static_cast<double>(Tomulo::Fire::SproutSeconds) && burntAsh.count(it->first) != 0) {
+                    burntChanged.push_back(it->first);
+                }
+                ++it;
+            }
+        }
+        if (burntChanged.empty() || now - burntShared < 1.0) {
+            return;
+        }
+        burntShared = now;
+        // The new map (the workers may be reading the one they have), and the ground and grass of what changed built again:
+        // one voxel at the surface of each square marks its chunk and its column.
+        auto next = terrain.sharedBurnt() != nullptr ? std::make_shared<Tomulo::Terrain::Field::BurntMap>(*terrain.sharedBurnt()) : std::make_shared<Tomulo::Terrain::Field::BurntMap>();
+        std::vector<Tomulo::Terrain::VoxelChange> marks;
+        for (uint64_t key : burntChanged) {
+            const double x = Tomulo::Fire::squareMiddle(Tomulo::Fire::keyX(key));
+            const double z = Tomulo::Fire::squareMiddle(Tomulo::Fire::keyZ(key));
+            uint32_t column = 0, bit = 0;
+            if (!Tomulo::Terrain::Field::burntPlace(x, z, column, bit)) {
+                continue;
+            }
+            auto healing = burntGround.find(key);
+            const uint64_t mask = uint64_t(1) << bit;
+            if (healing != burntGround.end()) {
+                Tomulo::Terrain::Field::BurntColumn& squares = (*next)[column];
+                const bool ash = healing->second - healClock > static_cast<double>(Tomulo::Fire::SproutSeconds);
+                squares.ash = ash ? squares.ash | mask : squares.ash & ~mask;
+                squares.sprouts = ash ? squares.sprouts & ~mask : squares.sprouts | mask;
+                if (ash) {
+                    burntAsh.insert(key);
+                } else {
+                    burntAsh.erase(key);
+                }
+            } else {
+                burntAsh.erase(key);
+                auto found = next->find(column);
+                if (found != next->end()) {
+                    found->second.ash &= ~mask;
+                    found->second.sprouts &= ~mask;
+                    if ((found->second.ash | found->second.sprouts) == 0) {
+                        next->erase(found);
+                    }
+                }
+            }
+            const int vx = static_cast<int>(std::floor((x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
+            const int vz = static_cast<int>(std::floor((z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
+            int32_t surface = 0, rock = 0;
+            if (terrain.columnAt(vx, vz, surface, rock)) {
+                const int vy = static_cast<int>(std::floor((surface * 0.001f - Tomulo::Terrain::OriginY) / Tomulo::Terrain::VoxelSize));
+                if (Tomulo::Terrain::Field::inside(vx, vy, vz)) {
+                    Tomulo::Terrain::VoxelChange mark;
+                    mark.index = Tomulo::Terrain::Field::index(vx, vy, vz);
+                    marks.push_back(mark);
+                }
+            }
+        }
+        burntChanged.clear();
+        terrain.shareBurnt(std::move(next));
+        terrainView->markVoxels(marks);
     }
 
     void Application::applyCook(const Net::CookMessage& message) {
@@ -10821,7 +11089,15 @@ namespace Tomulo {
             // The tree as it stands (not yet fallen here), to animate it.
             std::vector<Tomulo::Terrain::Trees::Tree> found = Tomulo::Terrain::Trees::inRect(terrain, entry.xMm, entry.zMm, entry.xMm + 1, entry.zMm + 1);
             terrain.fellTree(Tomulo::Terrain::Trees::keyOf(entry.xMm, entry.zMm), static_cast<double>(entry.age));
-            if (!found.empty() && message.animate != 0) {
+            if (!found.empty() && message.animate == 2) {
+                // Burnt through: it crumbles away where it stood.
+                const Tomulo::Terrain::Trees::Tree& burnt = found.front();
+                const glm::dvec3 foot(burnt.xMm * 0.001, burnt.baseMm * 0.001, burnt.zMm * 0.001);
+                const float height = burnt.trunkMm * 0.001f * 1.2f;
+                terrainView->crumble(terrain, burnt);
+                fireView->burst(foot, height, 0.8f + burnt.trunkMm * 0.00012f);
+                Tomulo::Audio::play(Tomulo::Sfx::Crackle, foot + glm::dvec3(0.0, 1.0, 0.0), 1.0f, 0.55f);
+            } else if (!found.empty() && message.animate != 0) {
                 terrainView->fall(terrain, found.front(), entry.direction);
                 const Tomulo::Terrain::Trees::Tree& felled = found.front();
                 Tomulo::Audio::play(Tomulo::Sfx::FallTree, glm::dvec3(felled.xMm * 0.001, felled.baseMm * 0.001, felled.zMm * 0.001), 0.9f);
@@ -13614,6 +13890,7 @@ namespace Tomulo {
         // The bucket tips over while our stream runs and comes back up when it stops.
         pourTip += ((glfwGetTime() < pourUntil ? 1.0f : 0.0f) - pourTip) * std::min(1.0f, deltaTime * 12.0f);
         digEffects->update(terrain, deltaTime);
+        updateFire(deltaTime);
 
         // Camera: a quick dip and a little sideways jolt after each dig.
         const double shakeSeconds = 0.2;

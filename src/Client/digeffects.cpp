@@ -66,13 +66,18 @@ namespace Tomulo {
         }
     }
 
-    void DigEffects::flames(uint32_t key, const glm::dvec3& feet, float height, float strength, float deltaTime, float radius) {
+    Tomulo::Model* DigEffects::flameMesh() {
         if (flameModel == nullptr) {
             std::vector<Tomulo::Vertex> vertices;
             std::vector<uint32_t> indices;
             Tomulo::Primitives::flame(vertices, indices);
             flameModel = assets->createModel("primitive:flame", vertices, indices);
         }
+        return flameModel;
+    }
+
+    void DigEffects::flames(uint32_t key, const glm::dvec3& feet, float height, float strength, float deltaTime, float radius) {
+        flameMesh();
         std::uniform_real_distribution<float> unit(0.0f, 1.0f);
         std::uniform_real_distribution<float> signedUnit(-1.0f, 1.0f);
         const float pi = 3.14159265f;

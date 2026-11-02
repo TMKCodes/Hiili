@@ -500,7 +500,7 @@ namespace Tomulo {
                 Net::TreeFelledMessage message;
                 message.animate = 0;
                 for (size_t i = start; i < std::min(keys.size(), start + Net::MaxFelledTrees); i++) {
-                    message.trees.push_back({Terrain::Trees::keyX(keys[i]), Terrain::Trees::keyZ(keys[i]), 0.0f, static_cast<uint32_t>(std::max(0.0, terrain.treeAge(keys[i])))});
+                    message.trees.push_back({Terrain::Trees::keyX(keys[i]), Terrain::Trees::keyZ(keys[i]), 0.0f, static_cast<int32_t>(terrain.treeSinceFell(keys[i]))});
                 }
                 out(Cluster::wrap(Cluster::Type::TreesFelled, Net::encode(message)));
             }
@@ -510,6 +510,27 @@ namespace Tomulo {
             record.uid = entry.second.uid;
             record.text = world.objectRecord(entry.second.uid);
             out(Cluster::encode(record, Cluster::Type::ObjectRecord));
+        }
+        // What is burning now, by area.
+        {
+            std::unordered_map<uint32_t, Net::FireMessage> burning;
+            const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            for (const Fire::Flame& flame : flames.all()) {
+                Net::FireMessage& message = burning[Terrain::areaAt(flame.at.x, flame.at.z)];
+                message.added.push_back({flame.id, static_cast<uint8_t>(flame.fuel), flame.at, flame.height, flame.radius, static_cast<float>(std::max(0.0, flame.endsAt - now)), flame.size, flame.rotation});
+            }
+            for (const auto& entry : burntGrass) {
+                const double x = Fire::squareMiddle(Fire::keyX(entry.first));
+                const double z = Fire::squareMiddle(Fire::keyZ(entry.first));
+                Net::FireMessage& message = burning[Terrain::areaAt(x, z)];
+                message.burnt.push_back({Fire::keyX(entry.first), Fire::keyZ(entry.first), static_cast<uint16_t>(std::clamp(entry.second - healClock, 0.0, 65535.0))});
+            }
+            for (auto& entry : burning) {
+                Net::FireMessage& message = entry.second;
+                message.area = entry.first;
+                // (An area holds far fewer than a message does: 64 x 64 m of squares, 1024 of them, and its flames.)
+                out(Cluster::wrap(Cluster::Type::Fire, Net::encode(message)));
+            }
         }
         size_t names = 0;
         for (const std::string& name : world.playerNames()) {
@@ -1011,6 +1032,23 @@ namespace Tomulo {
                 std::vector<uint8_t> bytes;
                 if (worldFrom && Cluster::unwrap(data, size, bytes)) {
                     applyRemoteTerrain(link, bytes);
+                }
+                break;
+            }
+            case Cluster::Type::Fire: {
+                std::vector<uint8_t> bytes;
+                Net::FireMessage message;
+                if (worldFrom && Cluster::unwrap(data, size, bytes) && Net::decode(bytes.data(), bytes.size(), message)) {
+                    applyFire(message);
+                    sendToArea(message.area, bytes);
+                    relay(std::vector<uint8_t>(data, data + size));
+                }
+                break;
+            }
+            case Cluster::Type::FireRequest: {
+                std::vector<uint8_t> bytes;
+                if (worldClock() && Cluster::unwrap(data, size, bytes)) {
+                    applyFireRequest(bytes);
                 }
                 break;
             }

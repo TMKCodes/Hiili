@@ -60,6 +60,8 @@ namespace Tomulo {
             // of the screen's pixels, under 0 on the rest of them (the old mesh, at minus the new one's share), so the two
             // fade into each other without blending. 0 is drawn whole. Casts its shadow whole either way.
             float fade = 0.0f;
+            // False: it casts no shadow (a flame gives light; smoke is too thin).
+            bool castShadow = true;
             // Constant rotation speed in degrees per second around each axis.
             glm::vec3 spin = glm::vec3(0.0f);
             // A door standing open (Building::PlacedObjects::setDoorOpen): players walk through its opening.

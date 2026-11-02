@@ -69,7 +69,7 @@ namespace Tomulo {
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
                                   ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
-                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect, Quests, QuestOffer, Sign };
+                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect, Quests, QuestOffer, Sign, Fire };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -107,6 +107,8 @@ namespace Tomulo {
                 Net::SpellEffectMessage spellEffect;
                 // Someone's piece of meat on a campfire: cooking, done or taken off.
                 Net::CookMessage cook;
+                // Flames that caught and went out, and grass that burnt (Game/fire.hpp).
+                Net::FireMessage fire;
                 // One of our skills' total xp (Game/skills.hpp), sent for every skill after Welcome and again
                 // whenever one changes.
                 Net::ExperienceMessage experience;
@@ -191,6 +193,9 @@ namespace Tomulo {
             // Takes our own piece off a campfire on purpose, before it is done (E at it while it cooks for us). A Cook event
             // (Cancelled) says it came off; the raw piece was never out of our bag, so nothing else changes.
             void sendCookCancel();
+            // Sets alight what is at the point, with a torch from the bag (Game/fire.hpp); throws a bucket of water on the fire there.
+            void sendIgnite(const glm::dvec3& point);
+            void sendDouse(const glm::dvec3& point);
             // Eats one of a cooked food we carry (Net::EatMessage); answered with Inventory and Vitals events, or Rejected.
             void sendEat(Tomulo::Terrain::ItemKind kind);
             // Picks the wild herb plant of a cell (Net::HerbPickMessage).

@@ -812,15 +812,49 @@ namespace Tomulo {
         addBox(vertices, indices, {-0.09f, 0.03f, -0.05f}, {0.06f, 0.10f, 0.08f}, white, nullptr, spread, rock);
         addBox(vertices, indices, {0.08f, -0.07f, 0.06f}, {0.08f, 0.05f, 0.07f}, white, nullptr, spread, rock * 0.9f);
     }
-    void Primitives::flame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    void Primitives::flame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int shape) {
         vertices.clear();
         indices.clear();
         const glm::vec2 white(0.375f, 0.125f);
-        const float spread = 0.06f;
-        // Red in (1.42, 1.5) marks the flame for shader.frag, as in the torch. Green and blue are the colour.
-        addBox(vertices, indices, {0.0f, -0.25f, 0.0f}, {1.0f, 0.5f, 1.0f}, white, nullptr, spread, glm::vec3(1.46f, 0.42f, 0.08f));
-        addBox(vertices, indices, {0.0f, 0.15f, 0.0f}, {0.7f, 0.4f, 0.7f}, white, nullptr, spread, glm::vec3(1.46f, 0.72f, 0.18f));
-        addBox(vertices, indices, {0.0f, 0.42f, 0.0f}, {0.35f, 0.25f, 0.35f}, white, nullptr, spread, glm::vec3(1.46f, 0.95f, 0.55f));
+        // Up it, from the foot to the point. Red in (1.42, 1.5) marks the flame for shader.frag, as in the torch; green and
+        // blue are the colour, which it glows in: pale yellow in the body, deepening to orange-red at the tip.
+        struct Ring { float y, radius, green, blue; };
+        const Ring rings[] = {
+            {-0.5f, 0.12f, 0.46f, 0.05f}, {-0.36f, 0.42f, 0.62f, 0.12f}, {-0.14f, 0.5f, 0.74f, 0.2f},
+            {0.08f, 0.38f, 0.58f, 0.08f}, {0.27f, 0.23f, 0.4f, 0.03f}, {0.43f, 0.11f, 0.27f, 0.015f}, {0.55f, 0.0f, 0.17f, 0.01f},
+        };
+        const int ringCount = static_cast<int>(sizeof(rings) / sizeof(rings[0]));
+        const int sides = 7;
+        const float pi = 3.14159265f;
+        const float seed = static_cast<float>(shape) * 2.1f + 0.4f;
+        const glm::vec2 leanTo(std::cos(seed), std::sin(seed));
+        // A point of a ring: it bulges unevenly, and leans more the higher it is.
+        const auto point = [&](int r, int side) {
+            const Ring& ring = rings[r];
+            const float along = (ring.y + 0.5f) / 1.05f;
+            const float round = 2.0f * pi * static_cast<float>(side) / static_cast<float>(sides) + static_cast<float>(r) * 0.45f;
+            const float bulge = 1.0f + 0.16f * std::sin(round * 2.0f + seed) * (1.0f - along);
+            const glm::vec2 lean = leanTo * (0.2f * along * along);
+            return glm::vec3(std::cos(round) * ring.radius * bulge + lean.x, ring.y, std::sin(round) * ring.radius * bulge + lean.y);
+        };
+        const auto colour = [&](int r) { return glm::vec3(1.46f, rings[r].green, rings[r].blue); };
+        for (int r = 0; r + 1 < ringCount; r++) {
+            for (int side = 0; side < sides; side++) {
+                const glm::vec3 a = point(r, side), b = point(r, side + 1), c = point(r + 1, side + 1), d = point(r + 1, side);
+                glm::vec3 normal = glm::cross(d - a, c - a);
+                const float length = glm::length(normal);
+                normal = length > 1.0e-6f ? normal / length : glm::vec3(0.0f, 1.0f, 0.0f);
+                const uint32_t base = static_cast<uint32_t>(vertices.size());
+                // (Counter clockwise seen from outside, as addBox's.)
+                vertices.push_back({a, colour(r), white, normal});
+                vertices.push_back({d, colour(r + 1), white, normal});
+                vertices.push_back({c, colour(r + 1), white, normal});
+                vertices.push_back({b, colour(r), white, normal});
+                for (uint32_t index : {0u, 1u, 2u, 0u, 2u, 3u}) {
+                    indices.push_back(base + index);
+                }
+            }
+        }
     }
     void Primitives::torch(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
