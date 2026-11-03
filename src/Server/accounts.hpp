@@ -74,6 +74,11 @@ namespace Tomulo {
             // such account, or it accepted this one already; error is set if saving failed.
             uint16_t acceptedTerms(const std::string& name) const;
             bool setTerms(const std::string& name, uint16_t version, int64_t when, std::string& error);
+            // Gives an existing account a new password (a lost one: an admin's /passwd), saves, and ends any wait after wrong
+            // passwords. False: no such account or a password that is not allowed; error is set if saving failed.
+            bool setPassword(const std::string& name, const std::string& password, std::string& error);
+            // A random password of 12 easy-to-read characters, to hand to a player who lost his.
+            static std::string randomPassword();
             // The accounts with the flag, as registered.
             std::vector<std::string> admins() const;
             std::vector<std::string> banned() const;

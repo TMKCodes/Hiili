@@ -10606,6 +10606,7 @@ namespace {
             tellPlayer(player, "/town [max radius] teleports to the village nearest the spawn");
             tellPlayer(player, "/kick <player> [reason], /ban <player> [reason], /unban <player>, /bans");
             tellPlayer(player, "/op <player> makes an account an admin, /admins lists them");
+            tellPlayer(player, "/passwd <player> [new password] resets a lost password (a random one if none is given)");
             tellPlayer(player, "/birth <player> <YYYY-MM-DD> corrects an account's date of birth (the HTN wallet is from age 18)");
             tellPlayer(player, "/give <item> [count] puts items in your bag: /give iron pickaxe, /give lava 20");
             tellPlayer(player, "/give <part of a name> lists the items it matches");
@@ -11362,6 +11363,30 @@ namespace {
             if (Player* target = findOnline(name)) {
                 sendParcelOffer(*target);
             }
+            return;
+        }
+        if (command == "passwd") {
+            // /passwd <player> [new password]: for a player who lost his password. Without one, a random password is made
+            // and told to the admin only (who passes it on to the player).
+            if (args.empty() || args.size() > 2) {
+                tellPlayer(player, "Usage: /passwd <player> [new password] (without one a random password is made)");
+                return;
+            }
+            std::string name;
+            if (!accounts.find(args[0], name)) {
+                tellPlayer(player, "There is no account called " + args[0]);
+                return;
+            }
+            const std::string password = args.size() == 2 ? args[1] : Accounts::randomPassword();
+            std::string error;
+            if (!accounts.setPassword(name, password, error)) {
+                tellPlayer(player, "That password is not allowed (4-64 characters, no spaces)");
+                return;
+            }
+            std::cout << "[server] admin " << player.name << " reset " << name << "'s password" << std::endl;
+            if (!error.empty()) std::cout << "[server] saving the accounts failed: " << error << std::endl;
+            tellPlayer(player, name + "'s password is now: " + password);
+            sendAccount(name);
             return;
         }
         if (command == "ban" || command == "unban" || command == "op") {

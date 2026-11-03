@@ -193,6 +193,40 @@ namespace Tomulo {
         save(error);
         return true;
     }
+    std::string Accounts::randomPassword() {
+        // No 0/O/1/l/I: it is read out and typed by hand.
+        static const char letters[] = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        std::random_device random;
+        std::string out;
+        for (int i = 0; i < 12; i++) {
+            out += letters[random() % (sizeof(letters) - 1)];
+        }
+        return out;
+    }
+    bool Accounts::setPassword(const std::string& name, const std::string& password, std::string& error) {
+        if (!validPassword(password)) {
+            return false;
+        }
+        std::random_device random;
+        std::string bytes;
+        for (int i = 0; i < 16; i++) {
+            bytes += static_cast<char>(random() & 0xFF);
+        }
+        const std::string salt = toHex(bytes);
+        // (Hashed before taking the lock, as a login does.)
+        const std::string hash = stretch(salt, password);
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = accounts.find(key(name));
+        if (found == accounts.end()) {
+            return false;
+        }
+        found->second.salt = salt;
+        found->second.hash = hash;
+        found->second.failures = 0;
+        found->second.lockedUntil = 0.0;
+        save(error);
+        return true;
+    }
     std::vector<std::string> Accounts::admins() const {
         std::lock_guard<std::mutex> lock(mutex);
         std::vector<std::string> names;
