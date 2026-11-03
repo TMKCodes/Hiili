@@ -831,7 +831,10 @@ namespace Tomulo {
         };
         // A little wider than the wrist, so a gripped handle passes through it with the fingers round it. The handle runs along
         // X, so the fingers lie one above another across the end, curling round it.
-        loft({{{0.0f, 0.105f, 0.0f}, 0.05f, 0.046f, 0.9f},
+        // (Closed at the wrist end too: turned about a handle the open end faces the eye, a hole in the hand.)
+        loft({{{0.0f, 0.125f, 0.0f}, 0.0f, 0.0f, 0.9f},
+              {{0.0f, 0.118f, 0.0f}, 0.036f, 0.033f, 0.9f},
+              {{0.0f, 0.105f, 0.0f}, 0.05f, 0.046f, 0.9f},
               {{0.0f, 0.06f, 0.0f}, 0.082f, 0.07f},
               {{0.0f, 0.0f, 0.0f}, 0.088f, 0.078f},
               {{0.0f, -0.035f, 0.0f}, 0.078f, 0.066f, 0.92f},

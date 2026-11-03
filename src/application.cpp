@@ -11633,7 +11633,7 @@ namespace Tomulo {
         // Where a handle goes through the closed fist (0.6 of the 0.64 down the arm, among the fingers), not in front of its
         // knuckles. The fist is put there at the end, turned at the wrist round what it holds.
         const glm::vec3 fist = hand - along * (0.04f * armScale);
-        auto placeFist = [&](Tomulo::GameObject* part, const glm::vec3& at, glm::vec3 handleAlong, const glm::vec3& wristToFingers, const glm::vec3& thumbSide) {
+        auto placeFist = [&](Tomulo::GameObject* part, const glm::vec3& at, glm::vec3 handleAlong, const glm::vec3& wristToFingers, const glm::vec3& thumbSide, float lockSign = 0.0f) {
             if (part->modelName != fistModel) {
                 part->modelName = fistModel;
                 part->model = resolveModel(fistModel);
@@ -11643,7 +11643,8 @@ namespace Tomulo {
                 part->material = renderer->getAssets()->loadMaterial(PlayerMaterial);
             }
             // (A handle has no way round: the thumb stays on the side it was.)
-            if (glm::dot(handleAlong, thumbSide) < 0.0f) {
+            // (A bail that sways about square to the forearm would flip the thumb across with each pass: its side is fixed.)
+            if (lockSign != 0.0f ? lockSign < 0.0f : glm::dot(handleAlong, thumbSide) < 0.0f) {
                 handleAlong = -handleAlong;
             }
             const glm::vec3 x = glm::normalize(handleAlong);
@@ -11851,7 +11852,8 @@ namespace Tomulo {
         if (tool || bow || kind == Tomulo::Items::Kind::Chisel || kind == Tomulo::Items::Kind::FishingRod || kind == Tomulo::Items::Kind::Staff) {
             fistAlong = itemTurn * (bucket ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 1.0f, 0.0f));
         }
-        placeFist(rightFistPart, fist, fistAlong, armAxes[1], armAxes[0]);
+        const float bailSide = bucket ? (glm::dot(turn * rotation(-60.0f, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(1.0f, 0.0f, 0.0f), armAxes[0]) < 0.0f ? -1.0f : 1.0f) : 0.0f;
+        placeFist(rightFistPart, fist, fistAlong, armAxes[1], armAxes[0], bailSide);
         if (!model.empty()) {
             if (item->modelName != model) {
                 item->modelName = model;
