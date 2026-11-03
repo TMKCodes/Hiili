@@ -2429,6 +2429,19 @@ namespace Tomulo {
                                                                                               : Tomulo::Terrain::NoGroundBelow - 1.0f;
                         chicken.position.y = std::max(ground > Tomulo::Terrain::NoGroundBelow ? ground : chicken.position.y, chicken.position.y - 9.0f * dt);
                     }
+                } else if (chicken.species == Net::Species::Griffin && tagged(chicken)
+                           && [&] {
+                                  // A tagged one that was in the air comes down first, then walks like any pet.
+                                  const float ground = tileMade(chicken.position.x, chicken.position.z) ? terrain.groundHeight(chicken.position.x, chicken.position.z, chicken.position.y + 1.0f)
+                                                                                                        : Tomulo::Terrain::NoGroundBelow - 1.0f;
+                                  if (ground <= Tomulo::Terrain::NoGroundBelow || chicken.position.y - ground <= 0.05f) {
+                                      return false;
+                                  }
+                                  chicken.position.y = std::max(static_cast<double>(ground), chicken.position.y - 6.0 * dt);
+                                  chicken.walking = false;
+                                  return true;
+                              }()) {
+                    // (Coming down: nothing else this step.)
                 } else if (chicken.species == Net::Species::Griffin && !tagged(chicken)) {
                     // (A tagged one is somebody's pet: it walks and rests like any other, and attacks no one: step.)
                     stepGriffin(chicken, dt, around, struck);
