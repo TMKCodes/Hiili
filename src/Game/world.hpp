@@ -231,7 +231,7 @@ namespace Tomulo {
                 {5.0f, 10.0f, 0.95f, 34.0f, 0.14f},  // MountainGoat
                 {3.0f, 4.0f, 1.0f, 80.0f, 0.25f},    // Tortoise
                 {6.0f, 6.0f, 1.57f, 30.0f, 0.37f},   // Rhinoceros
-                {8.0f, 8.5f, 1.3f, 30.0f, 0.2f}      // Griffin (flies)
+                {8.0f, 8.5f, 1.12f, 30.0f, 0.2f}     // Griffin (flies; its back is at 1.04 m, the wings just above)
             };
             static_assert(sizeof(kinds) / sizeof(kinds[0]) == static_cast<size_t>(Mount::Count), "a MountKind for every Mount");
             return kinds[static_cast<size_t>(mount) < static_cast<size_t>(Mount::Count) ? static_cast<size_t>(mount) : 0];
