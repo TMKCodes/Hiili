@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.43.0 (3.11.2026)
 
 Network protocol 175: clients and servers of 0.42.0 do not talk to this one: a login is sealed.
 
