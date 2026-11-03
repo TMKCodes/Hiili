@@ -267,6 +267,12 @@ namespace Tomulo {
                 std::cout << "[server] market: " << grant.sale.seller << " sold " << grant.sale.count << " " << Crafting::kindName(grant.sale.kind) << " to " << grant.buyer << " for "
                           << Parcels::formatHtn(grant.price) << " HTN (payment " << grant.txid << ")" << std::endl;
                 if (Player* seller = findPlayerByName(grant.sale.seller)) {
+                    Net::MarketSoldMessage sold;
+                    sold.kind = grant.sale.kind;
+                    sold.count = grant.sale.count;
+                    sold.buyer = grant.buyer;
+                    sold.price = grant.price;
+                    if (seller->peer != nullptr) send(seller->peer, Net::encode(sold), Net::ReliableChannel, true);
                     marketSay(*seller, "Sold " + std::to_string(grant.sale.count) + " " + Crafting::kindName(grant.sale.kind) + " to " + grant.buyer + ": "
                                            + Parcels::formatHtn(grant.price) + " HTN came to your wallet");
                 }

@@ -1986,6 +1986,23 @@ namespace Tomulo {
             }
             return finish(r);
         }
+        std::vector<uint8_t> encode(const MarketSoldMessage& message) {
+            Writer w = begin(MessageType::MarketSold);
+            w.u16(message.kind);
+            w.u32(message.count);
+            w.str(message.buyer);
+            w.u64(message.price);
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, MarketSoldMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::MarketSold)) return false;
+            message.kind = r.u16();
+            message.count = r.u32();
+            message.buyer = r.str();
+            message.price = r.u64();
+            return finish(r);
+        }
         std::vector<uint8_t> encode(const NoticesMessage& message) {
             Writer w = begin(MessageType::Notices);
             w.u32(message.board);

@@ -1026,7 +1026,7 @@ namespace Tomulo {
             std::vector<PendingSale> pendingSales;
             size_t salesCovered = 0;
             std::unique_ptr<Tomulo::Prices::Worker> salesPrices;
-            void noteSale(const std::string& text);
+            void noteSale(const Net::MarketSoldMessage& sold);
             void writeSales(size_t count, double usdPerHtn, int64_t rateAt, const char* source);
             void updateSales();
             std::string stallOwner;

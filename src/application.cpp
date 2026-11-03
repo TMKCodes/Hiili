@@ -1763,9 +1763,6 @@ namespace Tomulo {
                 }
                 case Tomulo::NetClient::WorldEvent::Type::Chat:
                     addChatLine(event.chat.name + ": " + event.chat.text);
-                    if (event.chat.name == "Market stall") {
-                        noteSale(event.chat.text);
-                    }
                     if (autoRaid.stage == AutoRaid::Stage::Asking && event.chat.name == "Server" && event.chat.text == "Autoraid: granted") {
                         autoRaidGranted();
                     }
@@ -1879,6 +1876,9 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Skill:
                     applySkill(event.skill);
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::MarketSold:
+                    noteSale(event.marketSold);
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Market:
                     if (event.market.stall == 0) {

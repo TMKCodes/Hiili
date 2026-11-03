@@ -603,6 +603,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::MarketSold: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.marketSold)) {
+                    event.type = WorldEvent::Type::MarketSold;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Notices: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.notices)) {

@@ -172,6 +172,8 @@ namespace Tomulo {
     //   Market         server -> client  reliable    stall u32 (0: closed), owner str, address the buyer's wallet pays str (empty: the
     //                                                owner has no wallet linked), count u8, count x (id u32, kind u16, count u32, price u64,
     //                                                held u8); to everyone with that stall open
+    //   MarketSold     server -> client  reliable    kind u16, count u32, buyer str, price u64 sompi: a lot of ours was paid for and the
+    //                                                HTN is in our wallet (sent with the chat line that says so)
     //   Notices        server -> client  reliable    board u32 (0: closed), count u8, count x (id u32, poster str, want kind u16, want count
     //                                                u32, pay kind u16, pay count u32, filled u8, filler str, text str: a note when not empty);
     //                                                to everyone with that board open
@@ -436,7 +438,9 @@ namespace Tomulo {
             Lightning = 96,
             // Market stalls (Game/market.hpp).
             MarketRequest = 97,
-            Market = 98
+            Market = 98,
+            // One of our lots was paid for.
+            MarketSold = 99
         };
 
         // Sent as ENet disconnect data.
@@ -1408,6 +1412,12 @@ namespace Tomulo {
             std::string payTo;
             std::vector<Tomulo::Market::Lot> lots;
         };
+        struct MarketSoldMessage {
+            Tomulo::Terrain::ItemKind kind = 0;
+            uint32_t count = 0;
+            std::string buyer;
+            uint64_t price = 0;
+        };
         struct NoticesMessage {
             // 0: the board we had open is closed (gone, or out of reach).
             uint32_t board = 0;
@@ -1755,6 +1765,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const NoticesMessage& message);
         std::vector<uint8_t> encode(const MarketRequestMessage& message);
         std::vector<uint8_t> encode(const MarketMessage& message);
+        std::vector<uint8_t> encode(const MarketSoldMessage& message);
         std::vector<uint8_t> encode(const SkillRequestMessage& message);
         std::vector<uint8_t> encode(const SkillMessage& message);
         std::vector<uint8_t> encode(const EquipMessage& message);
@@ -1847,6 +1858,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, NoticesMessage& message);
         bool decode(const uint8_t* data, size_t size, MarketRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, MarketMessage& message);
+        bool decode(const uint8_t* data, size_t size, MarketSoldMessage& message);
         bool decode(const uint8_t* data, size_t size, SkillRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, SkillMessage& message);
         bool decode(const uint8_t* data, size_t size, EquipMessage& message);

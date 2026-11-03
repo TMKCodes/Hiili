@@ -7,39 +7,14 @@
 #include <string>
 #include <vector>
 
-// What we sold on a market stall, kept for taxes: when the stall says "Sold ..." we ask the price sources (Server/pricefeed.hpp)
+// What we sold on a market stall, kept for taxes: when the server says a lot of ours was paid for (MarketSold) we ask the price sources (Server/pricefeed.hpp)
 // for the HTN/USD price at that moment and append the sale and the price to hiili-sales-<player>.csv. The HTN itself went
 // straight to our wallet; this only notes it. Sales while we are away are not noted here (the server's own log has them).
 namespace Tomulo {
-namespace {
-
-// "1,234.5" -> sompi. False if it is not a number of HTN.
-bool parseHtn(std::string text, uint64_t& sompi) {
-    text.erase(std::remove(text.begin(), text.end(), ','), text.end());
-    if (text.empty()) return false;
-    const size_t dot = text.find('.');
-    const std::string whole = text.substr(0, dot);
-    std::string fraction = dot == std::string::npos ? std::string() : text.substr(dot + 1);
-    if (whole.empty() || whole.size() > 12 || fraction.size() > 8) return false;
-    fraction.append(8 - fraction.size(), '0');
-    for (char c : whole + fraction) {
-        if (c < '0' || c > '9') return false;
-    }
-    sompi = std::stoull(whole) * Tomulo::Parcels::SompiPerHtn + std::stoull(fraction);
-    return true;
-}
-
-} // namespace
-
-void Application::noteSale(const std::string& text) {
-    // The stall's line (Server::updateMarket): "Sold <count> <item> to <buyer>: <price> HTN came to your wallet".
-    const std::string tail = " HTN came to your wallet";
-    if (text.compare(0, 5, "Sold ") != 0 || text.size() <= tail.size() || text.compare(text.size() - tail.size(), tail.size(), tail) != 0) return;
-    const size_t colon = text.rfind(": ");
-    if (colon == std::string::npos) return;
+void Application::noteSale(const Net::MarketSoldMessage& sold) {
     PendingSale sale;
-    if (!parseHtn(text.substr(colon + 2, text.size() - tail.size() - colon - 2), sale.sompi)) return;
-    sale.what = text.substr(5, colon - 5);
+    sale.what = std::to_string(sold.count) + " " + Tomulo::Crafting::kindName(sold.kind) + " to " + sold.buyer;
+    sale.sompi = sold.price;
     sale.time = static_cast<int64_t>(std::time(nullptr));
     sale.asked = glfwGetTime();
     pendingSales.push_back(sale);

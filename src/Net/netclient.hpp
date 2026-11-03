@@ -69,7 +69,7 @@ namespace Tomulo {
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
                                   ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
-                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect, Quests, QuestOffer, Sign, Fire, Storm, Lightning, Market };
+                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect, Quests, QuestOffer, Sign, Fire, Storm, Lightning, Market, MarketSold };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -96,6 +96,8 @@ namespace Tomulo {
                 Net::NoticesMessage notices;
                 // The market stall we have open (stall 0: it closed).
                 Net::MarketMessage market;
+                // One of our lots was paid for (Net::MarketSoldMessage).
+                Net::MarketSoldMessage marketSold;
                 // A trader or a villager (Game/npc.hpp): its trades opened, a trade made, or why it was refused.
                 Net::NpcMessage npc;
                 // Our quests (Game/quests.hpp), and the quest a trader offers us.
