@@ -1109,7 +1109,29 @@ void ParcelLedger::answer(uint32_t invoice, const Chain::Lookup& lookup, double 
     }
 }
 
+void ParcelLedger::logPurchase(const Claim& claim, int64_t now) const {
+    if (path.empty()) return;
+    const char* what = claim.sale.any() ? "market" : claim.coins > 0 ? "coins" : "parcel";
+    // The rate is the last good one (it may be older than priceMaxAge, or 0 when the server has none: rateAt says how old).
+    char rateText[64], usdText[64];
+    std::snprintf(rateText, sizeof(rateText), "%.12g", usdPerHtn);
+    const double htn = static_cast<double>(claim.amount) / static_cast<double>(Parcels::SompiPerHtn);
+    std::snprintf(usdText, sizeof(usdText), "%.4f", htn * usdPerHtn);
+    const std::string file = path + ".purchases.csv";
+    bool header = false;
+    {
+        std::ifstream probe(file, std::ios::binary);
+        header = !probe || probe.peek() == std::ifstream::traits_type::eof();
+    }
+    std::ofstream out(file, std::ios::app);
+    if (!out) return;
+    if (header) out << "time,kind,invoice,txid,player,sompi_paid,htn_paid,usd_per_htn,usd_per_htn_at,usd_value\n";
+    out << now << "," << what << "," << claim.invoice << "," << claim.txid << "," << claim.owner << "," << claim.amount << "," << htn << "," << rateText << ","
+        << usdPerHtnAt << "," << usdText << "\n";
+}
+
 void ParcelLedger::grant(const Claim& claim, int64_t now, std::vector<Notice>& notices) {
+    logPurchase(claim, now);
     if (claim.sale.any()) {
         SaleGrant saleGrant;
         saleGrant.invoice = claim.invoice;

@@ -318,6 +318,9 @@ namespace Tomulo {
             int64_t usdPerHtnAt = 0;
             Claim* findClaim(uint32_t invoice);
             void grant(const Claim& claim, int64_t now, std::vector<Notice>& notices);
+            // Appends the purchase and the HTN/USD rate at that moment to "<ledger file>.purchases.csv" (for taxes). Never
+            // rewritten, so it keeps every purchase even if the ledger file is.
+            void logPurchase(const Claim& claim, int64_t now) const;
         public:
             // A parcel of this radius given to owner by an admin (/give parcel), unplaced like one just bought; its tier is
             // the size on sale nearest it. Its payment id is a made-up one ("ad", zeros and the parcel's id in hex), so it
