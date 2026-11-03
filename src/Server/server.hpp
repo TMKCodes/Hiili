@@ -28,6 +28,7 @@
 #include "Game/sorcery.hpp"
 #include "Game/storm.hpp"
 #include "accounts.hpp"
+#include "Net/sealed.hpp"
 #include "parcelledger.hpp"
 #include "mapservice.hpp"
 #include "workers.hpp"
@@ -180,9 +181,10 @@ namespace Tomulo {
                 _ENetPeer* peer = nullptr;
                 uint32_t connectID = 0;
                 std::string name;
-                std::string password;
+                // The password and date of birth as they came (opened on the login thread), and the connection's challenge.
+                std::string sealed;
+                Net::Challenge challenge{};
                 bool registerAccount = false;
-                uint32_t birth = 0;
                 Accounts::Result result = Accounts::Result::BadFormat;
                 std::string canonical;
                 std::string error;
@@ -252,6 +254,10 @@ namespace Tomulo {
             void deliver(NetHost& net, std::vector<Outgoing>& items);
             // The connection in each peer slot, as the tick knows it (from the connect and disconnect events).
             std::unordered_map<_ENetPeer*, uint32_t> peerConnections;
+            // The server's key for sealed logins (Net/sealed.hpp), kept next to the accounts, and each connection's challenge.
+            Net::SecretKey loginSecret{};
+            Net::PublicKey loginPublic{};
+            std::unordered_map<_ENetPeer*, Net::Challenge> peerChallenges;
             std::pair<_ENetPeer*, uint32_t> target(_ENetPeer* peer) const;
             bool backlogged(_ENetPeer* peer) const;
             // The network threads' own numbers for --stats ("network:", all of them together): time they spent working (not
@@ -1507,6 +1513,7 @@ namespace Tomulo {
             // today: every wallet request (link, buy, claim) is refused unless allowed. Without accounts: allowed (no dates).
             uint8_t walletAge(const Player& player) const;
             void handleBirthDate(Player& player, const Net::BirthDateMessage& message);
+            void handleKeyRequest(_ENetPeer* peer);
             void handleParcelClaim(Player& player, const Net::ParcelClaimMessage& message);
             void handleParcelActivate(Player& player, const Net::ParcelActivateMessage& message);
             // Chain answers in, questions out, players told; called from the main loop.

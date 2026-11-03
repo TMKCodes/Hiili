@@ -172,6 +172,20 @@ namespace {
         // (Which objects' boxes change, for the players' colliders: updateColliderGrid.)
         world.setTrackBoxes(true);
         terrain.setWaterFlow(true);
+        // The key logins are sealed to. It lasts, next to the accounts: clients remember it and refuse a server whose key changed.
+        {
+            std::string keyError;
+            if (this->config.requireAccounts) {
+                const size_t slash = this->config.accountsPath.find_last_of("/\\");
+                const std::string keyPath = (slash == std::string::npos ? std::string() : this->config.accountsPath.substr(0, slash + 1)) + "login-key.txt";
+                if (!Net::loadOrCreateKey(keyPath, loginSecret, loginPublic, keyError)) {
+                    throw std::runtime_error("Login key: " + keyError);
+                }
+                std::cout << "[server] login key " << Net::keyToHex(loginPublic) << " (" << keyPath << ")" << std::endl;
+            } else if (!Net::makeKeyPair(loginSecret, loginPublic)) {
+                throw std::runtime_error("Login key: the system's random source failed");
+            }
+        }
         if (this->config.requireAccounts) {
             accounts.setPath(this->config.accountsPath);
             std::string accountsError;
@@ -578,6 +592,7 @@ namespace {
                         case ENET_EVENT_TYPE_DISCONNECT:
                             handleDisconnect(queued.peer);
                             peerConnections.erase(queued.peer);
+                            peerChallenges.erase(queued.peer);
                             break;
                         default:
                             break;
@@ -911,7 +926,11 @@ namespace {
             LoginJob job = std::move(loginJobs.front());
             loginJobs.pop_front();
             lock.unlock();
-            job.result = accounts.login(job.name, job.password, job.registerAccount, job.birth, job.canonical, job.error);
+            std::string password;
+            uint32_t birth = 0;
+            job.result = Net::openCredentials(loginSecret, loginPublic, job.challenge, job.sealed, password, birth)
+                             ? accounts.login(job.name, password, job.registerAccount, birth, job.canonical, job.error)
+                             : Accounts::Result::BadFormat;
             lock.lock();
             loginsDone.push_back(std::move(job));
         }
@@ -951,6 +970,7 @@ namespace {
                                   : login == Accounts::Result::BadPassword ? Net::ReasonBadPassword
                                   : login == Accounts::Result::Locked ? Net::ReasonLocked
                                   : login == Accounts::Result::BadBirth ? Net::ReasonBirthDate
+                                  : login == Accounts::Result::TooYoung ? Net::ReasonTooYoung
                                                                       : Net::ReasonBadAccount;
                 disconnectLater(peer, reason);
                 continue;
@@ -961,6 +981,16 @@ namespace {
                     std::cout << "[server] saving the accounts failed: " << job.error << std::endl;
                 }
                 sendAccount(job.canonical);
+            }
+            {
+                // The Hello said which Terms were accepted (and was refused if not these): the account keeps that, and when.
+                std::string termsError;
+                if (accounts.setTerms(job.canonical, Net::TermsVersion, static_cast<int64_t>(std::time(nullptr)), termsError)) {
+                    if (!termsError.empty()) {
+                        std::cout << "[server] saving the accounts failed: " << termsError << std::endl;
+                    }
+                    sendAccount(job.canonical);
+                }
             }
             // One login per account at a time.
             bool playing = false;
@@ -1085,6 +1115,24 @@ namespace {
         }
         setPeerPlayer(peer, 0);
         std::cout << "[server] connection from " << peerAddress(peer) << std::endl;
+    }
+    void Server::handleKeyRequest(ENetPeer* peer) {
+        // The key to seal a login to, and a challenge that holds for this connection only. (Asked for, not offered on
+        // connecting: a server of the cluster connects here too, and expects its own first word.)
+        auto found = peerChallenges.find(peer);
+        if (found == peerChallenges.end()) {
+            Net::Challenge challenge{};
+            if (!Net::randomBytes(challenge.data(), challenge.size())) {
+                std::cout << "[server] the system's random source failed: " << peerAddress(peer) << " can't log in" << std::endl;
+                disconnectLater(peer, Net::ReasonServerShutdown);
+                return;
+            }
+            found = peerChallenges.emplace(peer, challenge).first;
+        }
+        Net::ServerKeyMessage key;
+        key.publicKey.assign(loginPublic.begin(), loginPublic.end());
+        key.challenge.assign(found->second.begin(), found->second.end());
+        send(peer, Net::encode(key), Net::ReliableChannel, true);
     }
     void Server::disconnectLater(ENetPeer* peer, uint32_t reason) {
         Outgoing out;
@@ -1218,6 +1266,12 @@ namespace {
         }
         uint32_t id = peerPlayer(peer);
         switch (static_cast<Net::MessageType>(Net::peekType(data, size))) {
+            case Net::MessageType::KeyRequest: {
+                if (id == 0) {
+                    handleKeyRequest(peer);
+                }
+                break;
+            }
             case Net::MessageType::Hello: {
                 Net::HelloMessage hello;
                 if (id != 0) {
@@ -1242,6 +1296,17 @@ namespace {
                 }
                 std::string playerName = Net::sanitizeName(hello.name);
                 if (config.requireAccounts) {
+                    if (hello.terms != Net::TermsVersion) {
+                        std::cout << "[server] " << peerAddress(peer) << " refused: the Terms of Service not accepted" << std::endl;
+                        disconnectLater(peer, Net::ReasonTerms);
+                        break;
+                    }
+                    // Sealed to a challenge this connection was given, or it is no login at all.
+                    auto challenge = peerChallenges.find(peer);
+                    if (challenge == peerChallenges.end()) {
+                        disconnectLater(peer, Net::ReasonBadMessage);
+                        break;
+                    }
                     // Who is this? The password's hash is made on a login thread (it takes a while on purpose), and the join
                     // goes on in finishLogins once it is checked.
                     if (loggingIn.insert(peer).second) {
@@ -1249,9 +1314,9 @@ namespace {
                         job.peer = peer;
                         job.connectID = target(peer).second;
                         job.name = playerName;
-                        job.password = hello.password;
+                        job.sealed = hello.sealed;
+                        job.challenge = challenge->second;
                         job.registerAccount = hello.registerAccount;
-                        job.birth = hello.birth;
                         {
                             std::lock_guard<std::mutex> lock(loginMutex);
                             loginJobs.push_back(std::move(job));
@@ -11495,18 +11560,26 @@ namespace {
         if (!config.requireAccounts || !parcelRequestAllowed(player)) {
             return;
         }
+        std::string unused;
+        uint32_t birth = 0;
         if (accounts.birthDate(player.name) != 0) {
             // Once only: a player can't make himself older afterwards. An admin can (/birth).
             tellPlayer(player, "Your date of birth is set already. Only an admin can change it");
-        } else if (!Accounts::validBirth(message.birth, static_cast<int64_t>(std::time(nullptr)))) {
+        } else if (peerChallenges.count(player.peer) == 0
+                   || !Net::openCredentials(loginSecret, loginPublic, peerChallenges.at(player.peer), message.sealed, unused, birth)
+                   || !Accounts::validBirth(birth, static_cast<int64_t>(std::time(nullptr)))) {
             tellPlayer(player, "That is not a date of birth: day, month and year");
         } else {
             std::string error;
-            if (accounts.setBirth(player.name, message.birth, false, error)) {
+            if (accounts.setBirth(player.name, birth, false, error)) {
                 std::cout << "[server] " << player.name << " gave a date of birth (wallet " << (walletAge(player) == Net::WalletAllowed ? "on" : "off, under 18") << ")"
                           << std::endl;
                 if (!error.empty()) std::cout << "[server] saving the accounts failed: " << error << std::endl;
                 sendAccount(player.name);
+                if (Accounts::ageOn(birth, static_cast<int64_t>(std::time(nullptr))) < Accounts::MinAge) {
+                    disconnectLater(player.peer, Net::ReasonTooYoung);
+                    return;
+                }
             }
         }
         sendParcelOffer(player);

@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "protocol.hpp"
+#include "sealed.hpp"
 #include "parcelprotocol.hpp"
 #include "mapprotocol.hpp"
 
@@ -151,6 +152,9 @@ namespace Tomulo {
             // birth: the date of birth (YYYYMMDD) a new account is registered with.
             void connect(const std::string& host, uint16_t port, const std::string& name, const std::string& password, bool registerAccount, uint32_t birth = 0,
                          double timeoutSeconds = 5.0);
+            // The file that remembers each server's key (host:port and the key, a line each). A server whose key is not the one
+            // remembered gets no password. Empty (the tools): nothing is remembered.
+            void setKnownServers(const std::string& path) { knownServers = path; }
             // Handles everything received since the last call. Call once per frame.
             void service();
             // Advances the estimated server clock by real elapsed time. Call once per frame.
@@ -327,6 +331,12 @@ namespace Tomulo {
         private:
             _ENetHost* host = nullptr;
             bool verbose = true;
+            std::string knownServers;
+            // What the server gave on connecting, for sealing (Net/sealed.hpp).
+            Net::PublicKey serverKey{};
+            Net::Challenge serverChallenge{};
+            // False: the key is not the one remembered for this server.
+            bool checkServerKey(const std::string& server) const;
             _ENetPeer* peer = nullptr;
             bool connected = false;
             bool welcomed = false;

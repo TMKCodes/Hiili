@@ -578,6 +578,7 @@ void Application::updateWalletMenu() {
             y -= 0.105f;
             shown++;
         }
+        if (anyUnused) label(0.0f, -0.415f, 0.024f, "ACTIVATING A PARCEL ASKS FOR IT AT ONCE AND ENDS YOUR 14-DAY RIGHT TO CANCEL", true);
         if (shown < ownedParcels.size()) label(0.0f, y + 0.04f, 0.024f, "+" + std::to_string(ownedParcels.size() - shown) + " MORE", true);
         if (button(0.0f, -0.48f, 0.5f, 0.08f, "BACK", 0.04f)) {
             mouseActed = true;
@@ -645,7 +646,9 @@ void Application::updateWalletMenu() {
             label(0.0f, 0.04f, 0.032f, htnWallet.balanceKnown() ? "BALANCE " + htnWallet.balanceText() + " HTN" : "BALANCE ...", true);
             label(0.0f, -0.06f, 0.024f, "THE COINS GO INTO YOUR PURSE WHEN THE PAYMENT IS " + std::to_string(parcelOffer.confirmations) + " DAA DEEP", true);
             label(0.0f, -0.12f, 0.024f, "(THE PURSE TAKES NO BAG SLOT: A FULL BAG IS FINE)", true);
-            if (button(-0.38f, -0.28f, 0.6f, 0.1f, "PAY", 0.05f)) {
+            label(0.0f, -0.165f, 0.024f, "PAY NOW ASKS FOR THEM AT ONCE: ONCE THEY ARE IN YOUR PURSE,", true);
+            label(0.0f, -0.2f, 0.024f, "YOU LOSE YOUR 14-DAY RIGHT TO CANCEL", true);
+            if (button(-0.38f, -0.28f, 0.6f, 0.1f, "PAY NOW", 0.05f)) {
                 mouseActed = true;
                 buyParcel(parcelChoice);
                 menuPage = 12;
@@ -677,7 +680,8 @@ void Application::updateWalletMenu() {
             label(0.0f, 0.04f, 0.032f, htnWallet.balanceKnown() ? "BALANCE " + htnWallet.balanceText() + " HTN" : "BALANCE ...", true);
             label(0.0f, -0.06f, 0.024f, "YOURS WHEN THE PAYMENT IS " + std::to_string(parcelOffer.confirmations) + " DAA DEEP. THEN ACTIVATE IT", true);
             label(0.0f, -0.12f, 0.024f, "WHERE YOU STAND. IT CAN'T BE MOVED AFTER THAT", true);
-            if (button(-0.38f, -0.28f, 0.6f, 0.1f, "PAY", 0.05f)) {
+            label(0.0f, -0.18f, 0.024f, "ACTIVATING IT ENDS YOUR 14-DAY RIGHT TO CANCEL", true);
+            if (button(-0.38f, -0.28f, 0.6f, 0.1f, "PAY NOW", 0.05f)) {
                 mouseActed = true;
                 buyParcel(parcelChoice);
                 menuPage = 7;

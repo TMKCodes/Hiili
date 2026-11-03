@@ -6,6 +6,7 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #endif
+#include <fstream>
 #include <enet/enet.h>
 
 #include "netclient.hpp"
@@ -43,6 +44,24 @@ namespace Tomulo {
             peer = nullptr;
         }
     }
+    bool NetClient::checkServerKey(const std::string& server) const {
+        if (knownServers.empty()) {
+            return true;
+        }
+        const std::string hex = Net::keyToHex(serverKey);
+        std::ifstream in(knownServers);
+        std::string address, remembered;
+        while (in >> address >> remembered) {
+            if (address == server) {
+                return remembered == hex;
+            }
+        }
+        in.close();
+        // The first visit: from now on it has to be this key.
+        std::ofstream out(knownServers, std::ios::app);
+        out << server << " " << hex << "\n";
+        return true;
+    }
     void NetClient::connect(const std::string& hostName, uint16_t port, const std::string& name, const std::string& password, bool registerAccount, uint32_t birth,
                             double timeoutSeconds) {
         ENetAddress serverAddress;
@@ -79,16 +98,37 @@ namespace Tomulo {
             if (enet_host_service(host, &event, 50) <= 0) {
                 continue;
             }
-            if (event.type == ENET_EVENT_TYPE_CONNECT && !helloSent) {
+            if (event.type == ENET_EVENT_TYPE_CONNECT) {
                 connected = true;
-                Net::HelloMessage hello;
-                hello.name = name;
-                hello.password = password;
-                hello.registerAccount = registerAccount;
-                hello.birth = registerAccount ? birth : 0;
-                send(Net::encode(hello), Net::ReliableChannel, true);
-                helloSent = true;
+                send(Net::encodeKeyRequest(), Net::ReliableChannel, true);
             } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                // The hello waits for the server's key: nothing secret goes out before it can be sealed.
+                Net::ServerKeyMessage key;
+                if (!helloSent && Net::decode(event.packet->data, event.packet->dataLength, key)) {
+                    enet_packet_destroy(event.packet);
+                    std::copy(key.publicKey.begin(), key.publicKey.end(), serverKey.begin());
+                    std::copy(key.challenge.begin(), key.challenge.end(), serverChallenge.begin());
+                    if (!checkServerKey(hostName + ":" + std::to_string(port))) {
+                        enet_peer_reset(peer);
+                        destroyHost();
+                        connected = false;
+                        throw std::runtime_error("Server key changed, password not sent. See " + knownServers);
+                    }
+                    Net::HelloMessage hello;
+                    hello.name = name;
+                    hello.sealed = Net::sealCredentials(serverKey, serverChallenge, password, registerAccount ? birth : 0);
+                    hello.registerAccount = registerAccount;
+                    hello.terms = Net::TermsVersion;
+                    if (hello.sealed.empty()) {
+                        enet_peer_reset(peer);
+                        destroyHost();
+                        connected = false;
+                        throw std::runtime_error("Could not protect the password on this computer");
+                    }
+                    send(Net::encode(hello), Net::ReliableChannel, true);
+                    helloSent = true;
+                    continue;
+                }
                 handlePacket(event.packet->data, event.packet->dataLength);
                 enet_packet_destroy(event.packet);
             } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
@@ -1091,8 +1131,10 @@ namespace Tomulo {
     }
     void NetClient::sendBirthDate(uint32_t birth) {
         Net::BirthDateMessage message;
-        message.birth = birth;
-        send(Net::encode(message), Net::ReliableChannel, true);
+        message.sealed = Net::sealCredentials(serverKey, serverChallenge, std::string(), birth);
+        if (!message.sealed.empty()) {
+            send(Net::encode(message), Net::ReliableChannel, true);
+        }
     }
     void NetClient::sendMapRequest(int level, int tx, int tz) {
         if (!Net::validTile(level, tx, tz)) return;

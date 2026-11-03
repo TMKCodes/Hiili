@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+Network protocol 175: clients and servers of 0.42.0 do not talk to this one: a login is sealed.
+
+### Security and legal
+- A password and a date of birth no longer travel in the clear: they are sealed to the server's key, and only for that connection, so a recording of a login can't be sent again. The server makes its key on the first start (`login-key.txt` next to the accounts: keep it with your backups). The client remembers each server's key and sends no password to one whose key has changed. The rest of the traffic, chat included, is still not encrypted.
+- Nobody under 13 can make an account, and nothing of the attempt is kept. An account whose date of birth says under 13 can't log in.
+- The login screen asks to accept the Terms of Service once per version, with a link to read them. Each account keeps which version it accepted and when.
+- Before paying for coins or land the wallet says when the 14-day right to cancel ends, and the button says PAY NOW.
+- `hiili-server-linux.sh` writes a log per day in `logs/` and deletes those older than 90 days (`HIILI_LOG_DAYS`): the logs hold IP addresses and chat.
+- The Windows package has `THIRD-PARTY-NOTICES.txt`, and no longer copies Windows' own `winhttp.dll` and `bcrypt.dll`.
+
 ## 0.42.0 (3.11.2026)
 
 Network protocol 174: clients and servers of 0.41.0 do not talk to this one (nor the servers of a cluster): a client that knew nothing of fire would burn in flames it cannot see. Worlds saved by 0.41.0 load as they are.

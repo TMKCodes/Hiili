@@ -250,6 +250,22 @@ namespace Tomulo {
         auto found = accounts.find(key(name));
         return found != accounts.end() ? found->second.birth : 0u;
     }
+    uint16_t Accounts::acceptedTerms(const std::string& name) const {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = accounts.find(key(name));
+        return found == accounts.end() ? 0 : found->second.terms;
+    }
+    bool Accounts::setTerms(const std::string& name, uint16_t version, int64_t when, std::string& error) {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = accounts.find(key(name));
+        if (found == accounts.end() || found->second.terms == version) {
+            return false;
+        }
+        found->second.terms = version;
+        found->second.termsAt = when;
+        save(error);
+        return true;
+    }
     bool Accounts::setBirth(const std::string& name, uint32_t date, bool overwrite, std::string& error) {
         if (!validBirth(date, static_cast<int64_t>(std::time(nullptr)))) {
             return false;
@@ -273,6 +289,7 @@ namespace Tomulo {
             case Result::BadFormat: return "name or password not allowed (4-64 characters of password)";
             case Result::Locked: return "too many wrong passwords, wait a little";
             case Result::BadBirth: return "a new account needs your date of birth";
+            case Result::TooYoung: return "under the minimum age";
         }
         return "unknown";
     }
@@ -325,8 +342,13 @@ namespace Tomulo {
                 account.banned = true;
             } else if (flag.compare(0, 5, "born=") == 0 && flag.size() == 13 && flag.find_first_not_of("0123456789", 5) == std::string::npos) {
                 account.birth = static_cast<uint32_t>(std::stoul(flag.substr(5)));
+            } else if (flag.compare(0, 6, "terms=") == 0 && flag.find_first_not_of("0123456789:", 6) == std::string::npos && flag.find(':') != std::string::npos
+                       && flag.find(':') > 6 && flag.find(':') < 12 && flag.size() > flag.find(':') + 1 && flag.size() < flag.find(':') + 21) {
+                const size_t colon = flag.find(':');
+                account.terms = static_cast<uint16_t>(std::stoul(flag.substr(6, colon - 6)));
+                account.termsAt = static_cast<int64_t>(std::stoll(flag.substr(colon + 1)));
             } else {
-                error = ": unknown flag " + flag + " (admin, banned or born=YYYYMMDD)";
+                error = ": unknown flag " + flag + " (admin, banned, born=YYYYMMDD or terms=VERSION:SECONDS)";
                 return false;
             }
         }
@@ -342,7 +364,8 @@ namespace Tomulo {
         }
         const Account& account = found->second;
         return "account " + account.name + " " + account.salt + " " + account.hash + " " + std::to_string(account.created)
-               + (account.admin ? " admin" : "") + (account.banned ? " banned" : "") + (account.birth != 0 ? " born=" + std::to_string(account.birth) : "");
+               + (account.admin ? " admin" : "") + (account.banned ? " banned" : "") + (account.birth != 0 ? " born=" + std::to_string(account.birth) : "")
+               + (account.terms != 0 ? " terms=" + std::to_string(account.terms) + ":" + std::to_string(account.termsAt) : "");
     }
     bool Accounts::applyLine(const std::string& text, std::string& error) {
         std::lock_guard<std::mutex> lock(mutex);
@@ -386,7 +409,8 @@ namespace Tomulo {
             for (const auto& entry : accounts) {
                 file << "account " << entry.second.name << " " << entry.second.salt << " " << entry.second.hash << " " << entry.second.created
                      << (entry.second.admin ? " admin" : "") << (entry.second.banned ? " banned" : "")
-                     << (entry.second.birth != 0 ? " born=" + std::to_string(entry.second.birth) : std::string()) << "\n";
+                     << (entry.second.birth != 0 ? " born=" + std::to_string(entry.second.birth) : std::string())
+                     << (entry.second.terms != 0 ? " terms=" + std::to_string(entry.second.terms) + ":" + std::to_string(entry.second.termsAt) : std::string()) << "\n";
             }
             file.flush();
             if (!file) {
@@ -437,6 +461,9 @@ namespace Tomulo {
             if (!validBirth(birth, static_cast<int64_t>(std::time(nullptr)))) {
                 return Result::BadBirth;
             }
+            if (ageOn(birth, static_cast<int64_t>(std::time(nullptr))) < MinAge) {
+                return Result::TooYoung;
+            }
             Account account;
             account.name = name;
             account.birth = birth;
@@ -477,6 +504,10 @@ namespace Tomulo {
         account.failures = 0;
         account.lockedUntil = 0.0;
         canonical = account.name;
+        // (No date yet, an account from before it was asked: ageOn says -1, and the date is asked for at the wallet.)
+        if (account.birth != 0 && ageOn(account.birth, static_cast<int64_t>(std::time(nullptr))) < MinAge) {
+            return Result::TooYoung;
+        }
         return Result::Ok;
     }
 }

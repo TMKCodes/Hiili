@@ -10,7 +10,7 @@ namespace Tomulo {
     // The accounts of a server: a player name and a password. Passwords are never stored, only a random
     // salt and a hash made from them (SHA-256, repeated 20000 times so guessing is slow). Names are not
     // case sensitive ("Alice" and "alice" are one account) and keep the capitals they were registered
-    // with. The passwords travel unencrypted over the network for now (see docs/HIILI_DESIGN.md).
+    // with. Passwords reach the server sealed to its key (Net/sealed.hpp).
     // An account can be flagged admin (runs the server with commands in the chat) or banned (cannot log in): by
     // writing the flag at the end of its line in the file while the server is stopped, or in the game (/op, /ban).
     // Safe to use from more than one thread: a login (Server's login thread) hashes the password without holding the
@@ -30,11 +30,15 @@ namespace Tomulo {
                 // Too many wrong passwords for this name lately: wait.
                 Locked,
                 // A new account needs a sane date of birth (validBirth).
-                BadBirth
+                BadBirth,
+                // Under MinAge: a new account is not made and nothing of it kept, an existing one can't log in.
+                TooYoung
             };
             // Dates of birth are YYYYMMDD numbers (0: not given). The age is worked out from it and today's date (UTC), so a
             // player turns 18 by himself. The HTN wallet (parcels, coins) is for 18 and older (Server::walletAge).
             static constexpr int WalletAge = 18;
+            // Nobody younger plays (the Terms of Service).
+            static constexpr int MinAge = 13;
             // A real day, not in the future, at most 120 years ago.
             static bool validBirth(uint32_t date, int64_t now);
             // Whole years old on the day of now (-1: no or a broken date).
@@ -66,6 +70,10 @@ namespace Tomulo {
             // a date that is not sane, or one is set already.
             uint32_t birthDate(const std::string& name) const;
             bool setBirth(const std::string& name, uint32_t date, bool overwrite, std::string& error);
+            // Which Terms of Service the account accepted (0: none yet). setTerms records one with its time and saves. False: no
+            // such account, or it accepted this one already; error is set if saving failed.
+            uint16_t acceptedTerms(const std::string& name) const;
+            bool setTerms(const std::string& name, uint16_t version, int64_t when, std::string& error);
             // The accounts with the flag, as registered.
             std::vector<std::string> admins() const;
             std::vector<std::string> banned() const;
@@ -88,6 +96,9 @@ namespace Tomulo {
                 int64_t created = 0;
                 // YYYYMMDD, 0: not given (saved as born=YYYYMMDD).
                 uint32_t birth = 0;
+                // The Terms of Service accepted, and when (saved as terms=VERSION:SECONDS).
+                uint16_t terms = 0;
+                int64_t termsAt = 0;
                 bool admin = false;
                 bool banned = false;
                 // Wrong passwords in a row, and when the next try is allowed (seconds, steady clock).

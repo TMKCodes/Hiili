@@ -119,10 +119,13 @@ target_include_directories(HiiliShared PUBLIC ${PROJECT_SOURCE_DIR}/src)
 if (DEFINED GLM_PATH)
   target_include_directories(HiiliShared PUBLIC ${GLM_PATH})
 endif()
-target_link_libraries(HiiliShared PUBLIC enet)
+# Monocypher: the wallet's encryption, and what seals a login (Net/sealed.cpp).
+add_library(monocypher STATIC external/monocypher/monocypher.c)
+target_include_directories(monocypher PUBLIC ${PROJECT_SOURCE_DIR}/external/monocypher)
+target_link_libraries(HiiliShared PUBLIC enet monocypher)
 if (WIN32)
-  # Net/http.cpp
-  target_link_libraries(HiiliShared PUBLIC winhttp)
+  # Net/http.cpp, Net/sealed.cpp
+  target_link_libraries(HiiliShared PUBLIC winhttp bcrypt)
 endif()
 
 # Hoosat code: the client's wallet signs with it; the server only checks parcel payments with it (hashes, addresses,
@@ -151,12 +154,12 @@ add_library(htn_vendor STATIC
   external/argon2/src/encoding.c
   external/argon2/src/thread.c
   external/argon2/src/blake2/blake2b.c
-  external/argon2/src/ref.c
-  external/monocypher/monocypher.c)
+  external/argon2/src/ref.c)
 target_include_directories(htn_vendor PUBLIC
   ${PROJECT_SOURCE_DIR}/external/blake3
   ${PROJECT_SOURCE_DIR}/external/monocypher
   ${PROJECT_SOURCE_DIR}/external/argon2/include)
+target_link_libraries(htn_vendor PUBLIC monocypher)
 target_include_directories(htn_vendor PRIVATE
   ${PROJECT_SOURCE_DIR}/external/argon2/src)
 target_compile_definitions(htn_vendor PUBLIC ARGON2_NO_THREADS)
@@ -238,6 +241,14 @@ if (WIN32)
   target_link_libraries(hiili_marketprobe bcrypt winhttp winmm)
 else()
   target_link_libraries(hiili_marketprobe Threads::Threads)
+endif()
+
+add_executable(hiili_logintest tools/logintest.cpp)
+target_link_libraries(hiili_logintest HiiliShared)
+if(WIN32)
+  target_link_libraries(hiili_logintest winmm)
+else()
+  target_link_libraries(hiili_logintest Threads::Threads)
 endif()
 
 add_executable(hiili_clustertest tools/clustertest.cpp)

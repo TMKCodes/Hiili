@@ -28,7 +28,10 @@ namespace Tomulo {
     // endian, strings are a one-byte length followed by the bytes. Bump ProtocolVersion on any
     // change; the server disconnects clients with another version.
     //
-    //   Hello          client -> server  reliable    version u16, name str, password str, register u8
+    //   KeyRequest     client -> server  reliable    (empty) a client's first word: what to seal a Hello to?
+    //   ServerKey      server -> client  reliable    publicKey str, challenge str: the answer, and what a Hello waits for
+    //   Hello          client -> server  reliable    version u16, name str, sealed str (password and date of birth, Net/sealed.hpp),
+    //                                                register u8, terms u16
     //   Welcome        server -> client  reliable    playerId u32, tickRate f32, snapshotInterval u8, terrainSeed u32,
     //                                                hasLook u8 (0: the player has not made a character yet)
     //   Spawn          server -> client  reliable    id var, look (6 x u8: skin, hair style, hair, shirt, trousers, body), name str, flags u8 (1: pitch f32 and roll f32
@@ -149,7 +152,7 @@ namespace Tomulo {
     //   Clone          client -> server  reliable    machine u32, place u8: E at a cloning machine (Terrain::PieceCloner) with the
     //                                                sculpture or blueprint in that place: a blueprint makes a sculpture from its
     //                                                bill's materials, a sculpture draws its blueprint
-    //   BirthDate      client -> server  reliable    birth u32 (YYYYMMDD): an older account's date of birth, once
+    //   BirthDate      client -> server  reliable    sealed str (Net/sealed.hpp): date of birth YYYYMMDD: an older account's date of birth, once
     //   Dismantle      client -> server  reliable    machine u32, kind u16: E at a dismantler (Terrain::PieceDismantler) with that
     //                                                item kind on the hotbar: a sculpture back into its materials, a crafted
     //                                                item into its recipe's ingredients (Crafting::dismantle)
@@ -276,7 +279,12 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 174;
+        constexpr uint16_t ProtocolVersion = 175;
+        // The Terms of Service a new login has to accept: raise this when they change enough to ask again. The server keeps which
+        // one each account accepted, and when.
+        constexpr uint16_t TermsVersion = 1;
+        // Where the Terms and the Privacy Policy can be read.
+        constexpr const char* LegalUrl = "https://hiili.hoosat.fi/legal/";
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -440,7 +448,9 @@ namespace Tomulo {
             MarketRequest = 97,
             Market = 98,
             // One of our lots was paid for.
-            MarketSold = 99
+            MarketSold = 99,
+            ServerKey = 100,
+            KeyRequest = 101
         };
 
         // Sent as ENet disconnect data.
@@ -460,19 +470,28 @@ namespace Tomulo {
             ReasonKicked = 9,
             ReasonBanned = 10,
             // A new account was asked for without a sane date of birth.
-            ReasonBirthDate = 11
+            ReasonBirthDate = 11,
+            // Under 13 (Accounts::MinAge), or the Terms of Service not accepted.
+            ReasonTooYoung = 12,
+            ReasonTerms = 13
         };
         const char* disconnectReasonText(uint32_t reason);
 
         struct HelloMessage {
             uint16_t version = ProtocolVersion;
             std::string name;
-            // The account's password (4-64 characters, sent as it is), and whether an account that does not
-            // exist yet should be created with it.
-            std::string password;
+            // The account's password (4-64 characters) and, for a new account, the date of birth YYYYMMDD the server keeps with it:
+            // sealed to the server's key on this connection (Net/sealed.hpp).
+            std::string sealed;
+            // Whether an account that does not exist yet should be created.
             bool registerAccount = false;
-            // Date of birth YYYYMMDD for a new account (registerAccount; 0 otherwise). The server keeps it with the account.
-            uint32_t birth = 0;
+            // The Terms of Service this player accepted (TermsVersion).
+            uint16_t terms = 0;
+        };
+        // The server's key and this connection's challenge, for sealing (Net/sealed.hpp).
+        struct ServerKeyMessage {
+            std::string publicKey;
+            std::string challenge;
         };
         struct WelcomeMessage {
             uint32_t playerId = 0;
@@ -1336,7 +1355,8 @@ namespace Tomulo {
         // client -> server: the date of birth (YYYYMMDD) of an account that has none yet (made before it was asked). Once:
         // the server refuses a second one (only an admin changes it, /birth). The answer is a new ParcelOffer (walletAge).
         struct BirthDateMessage {
-            uint32_t birth = 0;
+            // YYYYMMDD, sealed to the server's key on this connection (Net/sealed.hpp).
+            std::string sealed;
         };
         struct CloneMessage {
             uint32_t machine = 0;
@@ -1883,6 +1903,9 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, PetTagMessage& message, MessageType type);
 
         // Type byte of a packet, or 0 for an empty packet.
+        std::vector<uint8_t> encodeKeyRequest();
+        std::vector<uint8_t> encode(const ServerKeyMessage& message);
+        bool decode(const uint8_t* data, size_t size, ServerKeyMessage& message);
         uint8_t peekType(const uint8_t* data, size_t size);
         // Printable ASCII and the Latin-1 letters Å Ä Ö å ä ö (one byte each), at most MaxChatLength characters, no spaces at the ends; empty if nothing is left.
         std::string sanitizeChat(const std::string& text);

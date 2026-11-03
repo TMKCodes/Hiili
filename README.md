@@ -545,8 +545,7 @@ PATH`): only a random salt and a SHA-256 hash that was run 20000 times, never th
 line frees the name. Names are not case sensitive, a password has 4-64 characters, an account can only play
 once at a time, and three wrong passwords in a row make the account wait (1 to 60 seconds). The server
 refuses a wrong login with the reason, which the client prints. `--no-accounts` turns accounts off (anyone
-joins under any name, as before). The passwords are sent over the network unencrypted for now, so do not
-reuse one that matters. `run-multiplayer.ps1` starts the local server and one client at the login screen.
+joins under any name, as before). The password and date of birth go sealed to the server's key (`src/Net/sealed.hpp`; the key is in `login-key.txt` next to the accounts, and the server prints the public half when it starts); the rest of the traffic, chat included, is not encrypted. The client remembers each server's key in `hiili-known-servers.txt`, and if it changes refuses to send the password until its line is deleted, so keep `login-key.txt` with your backups. Nobody under 13 can make an account (or log in, with a date on the account that says so), and a login needs the Terms of Service accepted (`TermsVersion` in `src/Net/protocol.hpp`): the login screen asks once per version on a computer, and each account keeps which one it accepted and when (`terms=VERSION:SECONDS`). `--connect` skips the screen and accepts them for you. `hiili_logintest` tests all of this against a real server. `run-multiplayer.ps1` starts the local server and one client at the login screen.
 
 Admins: stop the server, add the word `admin` at the end of your account's line in `accounts.txt`
 (`account <name> <salt> <hash> <created> admin`) and start it again. An admin types commands in the chat; only the

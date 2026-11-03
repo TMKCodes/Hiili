@@ -16,7 +16,7 @@
 #
 # The world (world.txt, world.terrain) and the accounts (accounts.txt) live in the data directory, by default
 # server-data/ next to this script (or $HIILI_DATA), so rebuilding never touches them. What the server prints
-# is also added to server.log there. Players connect to
+# is also added to the daily logs in logs/ there. Players connect to
 # this machine's address on UDP port 7777 (open it in the firewall, e.g. sudo ufw allow 7777/udp).
 # Stop with Ctrl+C (or kill): the server saves the world on the way out. To keep it running after you log
 # out, start it in tmux or screen, or with: nohup ./hiili-server-linux.sh > /dev/null 2>&1 &
@@ -126,9 +126,30 @@ fi
 
 mkdir -p "$data"
 cd "$data"
-# Everything the server prints goes to server.log in the data directory too (added to the end). tee -i: Ctrl+C
-# stops the server, not the log, so what it prints while saving on the way out is kept.
-exec > >(tee -ai "$data/server.log") 2>&1
+# Everything the server prints goes to a log per day in logs/ in the data directory too. Those hold IP addresses and chat, so
+# one older than HIILI_LOG_DAYS days (90: what the privacy policy says) is deleted. Ctrl+C stops the server, not the log, so
+# what it prints while saving on the way out is kept.
+log_days="${HIILI_LOG_DAYS:-90}"
+write_logs() {
+    trap '' INT
+    local day="" today line
+    mkdir -p "$data/logs"
+    # The one log of before: it goes when it is as old as the rest.
+    if [ -f "$data/server.log" ]; then
+        mv "$data/server.log" "$data/logs/server-before-daily-logs.log"
+    fi
+    while IFS= read -r line || [ -n "$line" ]; do
+        printf '%s\n' "$line"
+        printf -v today '%(%F)T' -1
+        if [ "$today" != "$day" ]; then
+            day="$today"
+            exec 3>>"$data/logs/server-$day.log"
+            find "$data/logs" -name 'server-*.log' -mtime "+$log_days" -delete
+        fi
+        printf '%s\n' "$line" >&3
+    done
+}
+exec > >(write_logs) 2>&1
 echo "== Starting HiiliServer in $data (Ctrl+C stops and saves) $(date '+%F %T')"
 # exec: the server gets Ctrl+C and kill directly, and saves before it exits.
 exec "$server" ${server_args[@]+"${server_args[@]}"}

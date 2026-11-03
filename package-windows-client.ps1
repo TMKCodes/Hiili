@@ -116,7 +116,7 @@ Copy-Item (Join-Path $root 'models\*') (Join-Path $packageDir 'models') -Include
 if (Get-Command objdump -ErrorAction SilentlyContinue) {
     $system = @('kernel32.dll', 'user32.dll', 'gdi32.dll', 'shell32.dll', 'msvcrt.dll', 'winmm.dll', 'ws2_32.dll',
                 'advapi32.dll', 'ole32.dll', 'oleaut32.dll', 'comdlg32.dll', 'imm32.dll', 'version.dll', 'dwmapi.dll',
-                'setupapi.dll', 'cfgmgr32.dll', 'hid.dll', 'ntdll.dll', 'vulkan-1.dll')
+                'setupapi.dll', 'cfgmgr32.dll', 'hid.dll', 'ntdll.dll', 'vulkan-1.dll', 'winhttp.dll', 'bcrypt.dll', 'bcryptprimitives.dll')
     $needed = & objdump -p $exe | Select-String 'DLL Name:\s*(\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
     foreach ($dll in $needed) {
         if ($system -contains $dll.ToLower() -or $dll -like 'api-ms-win-*') { continue }
@@ -138,8 +138,14 @@ if ($Server) {
     Set-Content -Path (Join-Path $packageDir 'hiili-login.txt') -Value "server $Server" -Encoding ascii
 }
 
+Copy-Item (Join-Path $root 'THIRD-PARTY-NOTICES.txt') $packageDir
+
 $readme = @"
 Hiili $version
+
+For ages 13 and up. Creating an account means accepting the Terms of Service; the login screen links to them and to the Privacy Policy.
+Health warning: the game has flashing lights (lightning, fire, spells), which can cause seizures in a few people. If you feel unwell, stop playing.
+Use a password you use nowhere else.
 
 Requirements: Windows 10 or 11 (64-bit) and a graphics card with Vulkan support (keep its driver up to date).
 

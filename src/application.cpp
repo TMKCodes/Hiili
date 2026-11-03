@@ -1320,6 +1320,7 @@ namespace Tomulo {
         std::string playerName = Tomulo::Net::sanitizeName(name);
         Tomulo::NetClient* client = new Tomulo::NetClient();
         try {
+            client->setKnownServers("hiili-known-servers.txt");
             client->connect(host, port, playerName, password, registerAccount, birth);
         } catch (const std::exception& e) {
             delete client;

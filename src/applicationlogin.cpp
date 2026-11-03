@@ -1,3 +1,4 @@
+#include "openurl.hpp"
 #include "application.hpp"
 #include "Audio/audio.hpp"
 #include "Renderer/primitives.hpp"
@@ -23,7 +24,7 @@ namespace Tomulo {
         constexpr size_t VisibleChars = 20;
 
         // Where the server and name were last time (the password is never stored).
-        void loadDefaults(std::string& server, std::string& name) {
+        void loadDefaults(std::string& server, std::string& name, int& terms) {
             std::ifstream file(LoginFile);
             std::string key, value;
             while (file >> key && std::getline(file, value)) {
@@ -31,11 +32,13 @@ namespace Tomulo {
                 value = start == std::string::npos ? std::string() : value.substr(start);
                 if (key == "server" && server.empty()) server = value;
                 if (key == "name" && name.empty()) name = value;
+                if (key == "terms") terms = std::atoi(value.c_str());
             }
         }
         void saveDefaults(const std::string& server, const std::string& name) {
             std::ofstream file(LoginFile, std::ios::trunc);
-            file << "server " << server << "\nname " << name << "\n";
+            // (Only saved after a login, which takes accepting the Terms.)
+            file << "server " << server << "\nname " << name << "\nterms " << Tomulo::Net::TermsVersion << "\n";
         }
         std::string upper(std::string text) {
             std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
@@ -71,7 +74,11 @@ namespace Tomulo {
         std::string server = config.connectHost.empty() ? std::string() : config.connectHost + (config.connectPort != Tomulo::Net::DefaultPort ? ":" + std::to_string(config.connectPort) : std::string());
         std::string name = config.playerName == "player" ? std::string() : config.playerName;
         std::string password = config.password;
-        loadDefaults(server, name);
+        // The Terms of Service are accepted once per version on this computer: until then, a box to tick before going in.
+        int acceptedTerms = 0;
+        bool termsTicked = false;
+        loadDefaults(server, name, acceptedTerms);
+        const bool needTerms = acceptedTerms != Tomulo::Net::TermsVersion;
         // (A login file from before the server moved still names its old address: that goes to the new one too.)
         if (server.empty() || server == "89.166.118.104") {
             server = "87.95.242.9";
@@ -116,10 +123,13 @@ namespace Tomulo {
         Shape panel{makeQuad("textures/ui_panel.png"), 0.0f, -0.05f, 1.5f, 1.46f};
         Shape boxes[4] = {{makeQuad("textures/ui_field.png"), 0.0f, 0.25f, 1.22f, 0.105f}, {makeQuad("textures/ui_field.png"), 0.0f, 0.08f, 1.22f, 0.105f},
                           {makeQuad("textures/ui_field.png"), 0.0f, -0.09f, 1.22f, 0.105f}, {makeQuad("textures/ui_field.png"), 0.0f, -0.26f, 1.22f, 0.105f}};
-        Shape check{makeQuad("textures/ui_check.png"), -0.55f, -0.385f, 0.075f, 0.075f};
+        Shape check{makeQuad("textures/ui_check.png"), -0.55f, -0.365f, 0.075f, 0.075f};
         // The whole row of the checkbox can be clicked.
-        Shape checkRow{nullptr, 0.0f, -0.385f, 1.22f, 0.1f};
-        Shape loginButton{makeQuad("textures/ui_button.png"), 0.0f, -0.52f, 1.22f, 0.115f};
+        Shape checkRow{nullptr, 0.0f, -0.365f, 1.22f, 0.075f};
+        Shape termsCheck{makeQuad("textures/ui_check.png"), -0.55f, -0.44f, 0.075f, 0.075f};
+        Shape termsRow{nullptr, 0.0f, -0.44f, 1.22f, 0.075f};
+        Shape termsLink{nullptr, 0.0f, -0.735f, 1.4f, 0.05f};
+        Shape loginButton{makeQuad("textures/ui_button.png"), 0.0f, -0.535f, 1.22f, 0.115f};
         std::vector<GameObject*> glyphs;
         for (size_t i = 0; i < GlyphPool; i++) {
             GameObject& glyph = scene->addObject("login:glyph", nullptr, nullptr);
@@ -174,13 +184,13 @@ namespace Tomulo {
             for (GameObject* part : bodyParts) {
                 part->visible = on;
             }
-            for (Shape* form : {&boxes[0], &boxes[1], &boxes[2], &boxes[3], &check, &loginButton}) {
+            for (Shape* form : {&boxes[0], &boxes[1], &boxes[2], &boxes[3], &check, &termsCheck, &loginButton}) {
                 form->object->visible = !on;
             }
         };
 
         auto cleanup = [&]() {
-            for (GameObject* object : {panel.object, boxes[0].object, boxes[1].object, boxes[2].object, boxes[3].object, check.object, loginButton.object, &sky}) {
+            for (GameObject* object : {panel.object, boxes[0].object, boxes[1].object, boxes[2].object, boxes[3].object, check.object, termsCheck.object, loginButton.object, &sky}) {
                 scene->removeObject(object->id);
             }
             for (GameObject* glyph : glyphs) {
@@ -258,6 +268,12 @@ namespace Tomulo {
                 }
                 if (over(checkRow)) {
                     registerAccount = !registerAccount;
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+                } else if (needTerms && over(termsRow)) {
+                    termsTicked = !termsTicked;
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+                } else if (needTerms && over(termsLink)) {
+                    Tomulo::openUrl(Tomulo::Net::LegalUrl);
                     Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
                 } else if (over(loginButton)) {
                     connectNow = true;
@@ -480,6 +496,11 @@ namespace Tomulo {
             }
             shape(check, registerAccount ? "textures/ui_check_on.png" : "textures/ui_check.png", 1.0f);
             text("CREATE A NEW ACCOUNT", check.x + 0.065f, check.y, 0.05f, false);
+            termsCheck.object->visible = needTerms;
+            if (needTerms) {
+                shape(termsCheck, termsTicked ? "textures/ui_check_on.png" : "textures/ui_check.png", 1.0f);
+                text("I AM 13+ AND ACCEPT THE TERMS", termsCheck.x + 0.065f, termsCheck.y, 0.042f, false);
+            }
             shape(loginButton, over(loginButton) ? "textures/ui_button_hot.png" : "textures/ui_button.png", 1.0f);
             text(registerAccount ? "REGISTER" : "LOG IN", loginButton.x, loginButton.y, 0.065f, true);
             // The message (what went wrong), in lines that fit; the hint makes room for a second line.
@@ -488,7 +509,7 @@ namespace Tomulo {
                 text(lines[line], 0.0f, -0.635f - 0.05f * static_cast<float>(line), 0.045f, true);
             }
             if (lines.size() < 2) {
-                text("TAB: NEXT FIELD     ENTER: GO", 0.0f, -0.735f, 0.032f, true);
+                text(needTerms ? "CLICK HERE TO READ THE TERMS AND PRIVACY POLICY" : "TAB: NEXT FIELD     ENTER: GO", 0.0f, -0.735f, 0.032f, true);
             }
 
             if (connectNow) {
@@ -501,6 +522,9 @@ namespace Tomulo {
                 } else if (password.size() < 4) {
                     status = "Password: 4 or more characters";
                     field = 2;
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
+                } else if (needTerms && !termsTicked) {
+                    status = "Tick the box to accept the Terms";
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
                 } else if (registerAccount && birthValue(birthDigits) == 0) {
                     status = "Date of birth: day, month and year (DD.MM.YYYY)";

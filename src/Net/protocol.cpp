@@ -34,6 +34,8 @@ namespace Tomulo {
                 case ReasonKicked: return "kicked by an admin";
                 case ReasonBanned: return "banned from this server";
                 case ReasonBirthDate: return "a new account needs your date of birth (day, month, year)";
+                case ReasonTooYoung: return "you must be 13 or older to play";
+                case ReasonTerms: return "you have to accept the Terms of Service (is the game up to date?)";
                 default: return "unknown reason";
             }
         }
@@ -259,10 +261,27 @@ namespace Tomulo {
             Writer w = begin(MessageType::Hello);
             w.u16(message.version);
             w.str(message.name);
-            w.str(message.password);
+            w.str(message.sealed);
             w.u8(message.registerAccount ? 1 : 0);
-            w.u32(message.birth);
+            w.u16(message.terms);
             return w.take();
+        }
+        std::vector<uint8_t> encodeKeyRequest() {
+            Writer w = begin(MessageType::KeyRequest);
+            return w.take();
+        }
+        std::vector<uint8_t> encode(const ServerKeyMessage& message) {
+            Writer w = begin(MessageType::ServerKey);
+            w.str(message.publicKey);
+            w.str(message.challenge);
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, ServerKeyMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::ServerKey)) return false;
+            message.publicKey = r.str();
+            message.challenge = r.str();
+            return finish(r) && message.publicKey.size() == 32 && message.challenge.size() == 16;
         }
         std::vector<uint8_t> encode(const WelcomeMessage& message) {
             Writer w = begin(MessageType::Welcome);
@@ -359,10 +378,12 @@ namespace Tomulo {
             Reader r(data, size);
             if (!expect(r, MessageType::Hello)) return false;
             message.version = r.u16();
+            // Another version says something else after this, and is only told so. (An older client's password is not read.)
+            if (r.ok() && message.version != ProtocolVersion) return true;
             message.name = r.str();
-            message.password = r.str();
+            message.sealed = r.str();
             message.registerAccount = r.u8() != 0;
-            message.birth = r.u32();
+            message.terms = r.u16();
             return finish(r);
         }
         bool decode(const uint8_t* data, size_t size, WelcomeMessage& message) {
@@ -1797,13 +1818,13 @@ namespace Tomulo {
         }
         std::vector<uint8_t> encode(const BirthDateMessage& message) {
             Writer w = begin(MessageType::BirthDate);
-            w.u32(message.birth);
+            w.str(message.sealed);
             return w.take();
         }
         bool decode(const uint8_t* data, size_t size, BirthDateMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::BirthDate)) return false;
-            message.birth = r.u32();
+            message.sealed = r.str();
             return finish(r);
         }
         std::vector<uint8_t> encode(const DismantleMessage& message) {
