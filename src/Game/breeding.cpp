@@ -26,6 +26,8 @@ namespace Tomulo {
                 case Net::Species::Horse: return 15;
                 case Net::Species::Wolf: return 25;
                 case Net::Species::Unicorn: return 70;
+                // (Not in Beasts::List, so it needs its own: a wild one, tagged, is the tagger's mount.)
+                case Net::Species::Griffin: return 60;
                 default: break;
             }
             const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species);

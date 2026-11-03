@@ -4064,6 +4064,13 @@ void Application::reconcile() {
                     const uint32_t animal = chickenView->aliveUnderRay(origin, direction, self->transform.position, 1.0e9f);
                     if (animal != 0 && Tomulo::Chickens::rideable(chickenView->speciesOf(animal))) {
                         steed = animal;
+                    } else {
+                        // A griffin diving at you is in reach only for a moment and moves fast: the aim is forgiving, as for a blow,
+                        // and only a rideable one counts.
+                        const uint32_t closeBy = chickenView->aliveUnderRay(origin, direction, self->transform.position, 1.0e9f, Net::MeleeReach, false, true);
+                        if (closeBy != 0 && Tomulo::Chickens::rideable(chickenView->speciesOf(closeBy))) {
+                            steed = closeBy;
+                        }
                     }
                 }
             }
@@ -4129,7 +4136,8 @@ void Application::reconcile() {
                 useCloner(aimedId);
             } else if (aimed == Aimed::Dismantler) {
                 useDismantler(aimedId);
-            } else if (tagging != 0) {
+            } else if (tagging != 0 && !(steed == tagging && net->petName(tagging) != nullptr && net->petName(tagging)->owner == config.playerName)) {
+                // (Not one of our own tagged mounts: with a tag in hand E still gets on it.)
                 const uint8_t species = chickenView->speciesOf(tagging);
                 const int needed = Tomulo::Breeding::levelFor(species);
                 const Net::PetTagMessage* known = net->petName(tagging);
