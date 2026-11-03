@@ -13,6 +13,7 @@
 #include "Game/appearance.hpp"
 #include "Game/breeding.hpp"
 #include "Game/farming.hpp"
+#include "Game/market.hpp"
 #include "Game/notices.hpp"
 #include "Game/sculpt.hpp"
 #include "Game/skills.hpp"
@@ -370,6 +371,14 @@ namespace Tomulo {
                 // The notices on each notice board (Game/notices.hpp), by the board's uid (saved in the world file).
                 const std::vector<Tomulo::Notices::Notice>& getNotices(uint64_t uid) const;
                 void setNotices(uint64_t uid, const std::vector<Tomulo::Notices::Notice>& list);
+                // The lots on each market stall (Game/market.hpp), by the stall's uid (saved in the world file).
+                const std::vector<Tomulo::Market::Lot>& getStall(uint64_t uid) const;
+                void setStall(uint64_t uid, const std::vector<Tomulo::Market::Lot>& lots);
+                const std::map<uint64_t, std::vector<Tomulo::Market::Lot>>& allStalls() const { return stalls; }
+                // Goods bought at a stall on their way into the buyer's bag (saved with the player).
+                const std::vector<Tomulo::Market::Mail>& getMail(const std::string& name) const;
+                void setMail(const std::string& name, const std::vector<Tomulo::Market::Mail>& parcels);
+                const std::map<std::string, std::vector<Tomulo::Market::Mail>>& allMail() const { return mail; }
                 // Writes (or clears, with an empty string) a sign's text (PlacedObject::text; saved in the world
                 // file with the rest of the object). False if id is no sign.
                 bool setSignText(uint32_t id, const std::string& text);
@@ -480,6 +489,7 @@ namespace Tomulo {
                     bool sculpt = false;
                     bool chest = false;
                     bool notices = false;
+                    bool stall = false;
                     bool sign = false;
                 };
                 // Makes it so (an empty record: the object is gone). Not put in the journal.
@@ -528,6 +538,8 @@ namespace Tomulo {
                 static void writeSculptStateLine(std::ostream& file, uint64_t uid, const Tomulo::Sculpt::State& state);
                 static void writeChestLines(std::ostream& file, uint64_t uid, const Tomulo::Terrain::Inventory& contents);
                 static void writeNoticeLines(std::ostream& file, uint64_t uid, const std::vector<Tomulo::Notices::Notice>& list);
+                static void writeStallLines(std::ostream& file, uint64_t uid, const std::vector<Tomulo::Market::Lot>& lots);
+                static void writeMailLines(std::ostream& file, const std::string& name, const std::vector<Tomulo::Market::Mail>& parcels);
                 static void writeSignLine(std::ostream& file, uint64_t uid, const std::string& text);
                 std::string signText(uint64_t uid) const;
                 static void writePositionLine(std::ostream& file, const std::string& name, const glm::dvec3& position);
@@ -535,6 +547,7 @@ namespace Tomulo {
                 std::string chestText(uint64_t uid) const;
                 std::string sculptText(uint64_t uid) const;
                 std::string noticesText(uint64_t uid) const;
+                std::string stallText(uint64_t uid) const;
                 bool journaling = false;
                 std::set<uint64_t> touchedUids;
                 std::set<std::string> touchedNames;
@@ -589,6 +602,8 @@ namespace Tomulo {
                 // pointers, not 3.3 kB a chest, and the save thread reads the old ones while the tick goes on.)
                 std::map<uint64_t, std::shared_ptr<const Tomulo::Terrain::Inventory>> chests;
                 std::map<uint64_t, std::vector<Tomulo::Notices::Notice>> notices;
+                std::map<uint64_t, std::vector<Tomulo::Market::Lot>> stalls;
+                std::map<std::string, std::vector<Tomulo::Market::Mail>> mail;
                 std::map<uint64_t, Tomulo::Sculpt::Block> sculpts;
                 std::map<uint64_t, Tomulo::Sculpt::State> sculptStates;
                 std::map<std::string, std::map<int, Tomulo::Sculpt::Carried>> carried;

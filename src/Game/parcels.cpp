@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 namespace Tomulo {
     namespace Parcels {
@@ -291,6 +292,15 @@ namespace Tomulo {
                 }
             }
             return best;
+        }
+
+        std::string usdText(uint64_t sompi, uint64_t usdPicoPerHtn) {
+            if (usdPicoPerHtn == 0) return std::string();
+            const double usd = static_cast<double>(sompi) / static_cast<double>(SompiPerHtn) * static_cast<double>(usdPicoPerHtn) * 1.0e-12;
+            char buffer[48];
+            if (usd >= 0.995) std::snprintf(buffer, sizeof(buffer), "~$%.2f", usd);
+            else std::snprintf(buffer, sizeof(buffer), "~$%.3g", usd);
+            return buffer;
         }
 
         std::string formatHtn(uint64_t sompi) {

@@ -535,6 +535,9 @@ namespace Tomulo {
                 double miningXpCarry = 0.0;
                 // The notice board this player has open (object id), 0 for none.
                 uint32_t openBoard = 0;
+                // The market stall this player has open (0: none), and when it was last told its bought goods don't fit.
+                uint32_t openStall = 0;
+                double mailToldAt = -1.0e9;
                 // The bench, stool or bed the player is on (object id), 0 for none; which place, the side faced and the pose.
                 // While on it, the body is held there; a fresh press of a walking key or jump gets up (handleSeat).
                 uint32_t seat = 0;
@@ -990,6 +993,14 @@ namespace Tomulo {
             // Notice boards (Game/notices.hpp): the requests, and the notices of a board to everyone who has it open.
             void handleNotice(Player& player, const Net::NoticeRequestMessage& request);
             void sendNotices(uint32_t boardId);
+            // Market stalls (Game/market.hpp, servermarket.cpp): the requests, the lots of a stall to everyone who has it open,
+            // and what follows a payment: the goods handed over, holds that ended let go, bought goods into bags.
+            void handleMarket(Player& player, const Net::MarketRequestMessage& request);
+            void sendStall(uint32_t stallId);
+            Net::MarketMessage stallMessage(const Building::PlacedObject& stall) const;
+            void updateMarket();
+            void deliverMail(Player& player);
+            void marketSay(const Player& player, const std::string& text);
             // The people (Game/npc.hpp): a trader's or a villager's trades opened, or one of them made.
             void handleNpc(Player& player, const Net::NpcRequestMessage& request);
             // ---- Quests (Server/serverquests.cpp, Game/quests.hpp): a trader offers a player one quest about one of the sights
@@ -1458,6 +1469,11 @@ namespace Tomulo {
             std::string parcelsOff;
             // Why coins can't be bought here (empty: they can). Apart from parcelsOff: coins-enabled is its own switch.
             std::string coinsOff;
+            // Why lots on market stalls can't be bought here (empty: they can).
+            std::string marketOff;
+            // Sales in the ledger looked at so far, and when to do it all again (steady seconds).
+            size_t salesApplied = 0;
+            double nextMarketPass = 0.0;
             // The last virtual DAA score the chain told, and when (steady seconds).
             uint64_t chainDaa = 0;
             double chainDaaAt = -1.0e9;

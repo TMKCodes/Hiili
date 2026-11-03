@@ -9,6 +9,7 @@
 
 #include "Game/parcels.hpp"
 #include "Net/parcelprotocol.hpp"
+#include "Terrain/terrain.hpp"
 #include "htnchain.hpp"
 #include "pricefeed.hpp"
 
@@ -32,6 +33,13 @@ namespace Tomulo {
     //     confirmations DAA deep, then gives the parcel and remembers the id for good (a payment counts once).
     // The inputs can't be used to prove who paid: the API serves no transaction by id, and signature scripts are not part of the
     // id, so a claimed input signature could not be checked against the chain.
+    //
+    // A lot on a market stall (Game/market.hpp) is paid the same way, but to the seller's own linked address, so the server
+    // never has the HTN at all. The seller can spend what is paid at once, and a spent output is no longer in the unspent
+    // outputs of the address: looking only there, a seller could spend the payment before it is deep enough and keep the goods
+    // as well. So a sale's claim also keeps the output that goes back to the buyer (the binding above) and accepts either of
+    // the two: both exist only if the transaction is in the chain, and each side controls only its own. Both gone means the
+    // buyer spent the change too within those 40 seconds, which the game's own client does not do while a purchase is running.
     struct ParcelConfig {
         static constexpr const char* DefaultAddress = "hoosat:qpjg8leev2djeu3rjwjy9sfjgtmtd4edu63fh8rsfttz779dchsax2ju2r4fu";
         static constexpr const char* DefaultApi = "https://proxy.hoosat.net/api/v1";
@@ -62,6 +70,8 @@ namespace Tomulo {
         // Coins (Terrain::CoinLoot) for sale, paid the same way: coin packs (coins in a pack, up to Net::MaxCoinPacks), the
         // price of a coin in US dollars (with follow-price, like usd-per-m2; rounded up to price-digits) or fixed in HTN.
         bool coinsEnabled = true;
+        // Lots on market stalls can be bought (market-enabled).
+        bool marketEnabled = true;
         std::vector<uint32_t> coinPacks{10000, 50000, 250000};
         double usdPerCoin = 0.0;
         uint64_t sompiPerCoin = 1ull * Parcels::SompiPerHtn;
@@ -114,6 +124,17 @@ namespace Tomulo {
             // Linked addresses per player.
             static constexpr size_t MaxLinks = 8;
 
+            // What a buyer pays for at a market stall. No count: not a sale.
+            struct Sale {
+                std::string seller;
+                // The seller's address when the invoice was made: what the buyer's wallet pays.
+                std::string payTo;
+                uint64_t stall = 0;
+                uint32_t lot = 0;
+                Tomulo::Terrain::ItemKind kind = 0;
+                uint32_t count = 0;
+                bool any() const { return count > 0; }
+            };
             struct Record {
                 uint32_t id = 0;
                 uint8_t tier = 0;
@@ -135,10 +156,17 @@ namespace Tomulo {
                 uint64_t price = 0;
                 // A coin pack (tier Net::CoinTierBase + i, radius 0): coins to give.
                 uint32_t coins = 0;
+                // A lot on a stall (tier Net::MarketTier, radius 0).
+                Sale sale;
                 std::string txid;
                 // The output that pays the address, and its amount.
                 uint32_t index = 0;
                 uint64_t amount = 0;
+                // A sale: the output back to the buyer (see the top of this file), and whether to look for that one next.
+                std::string bindAddress;
+                uint32_t bindIndex = 0;
+                uint64_t bindAmount = 0;
+                bool lookAtBind = false;
                 uint64_t floorDaa = 0;
                 int64_t created = 0;
                 int64_t deadline = 0;
@@ -162,6 +190,8 @@ namespace Tomulo {
                 bool granted = false;
                 // Coins were bought (ParcelLedger::coinGrants has them; the server puts them in the inventory).
                 uint32_t coins = 0;
+                // A lot was paid for (ParcelLedger::saleGrants has it; the server hands the goods over).
+                bool sale = false;
             };
             // Coins bought and paid for (saved as "coins" lines). The ledger only records them: the world remembers which
             // payments' coins went into the owner's inventory (Building::PlacedObjects coin deliveries), in the same save.
@@ -173,6 +203,21 @@ namespace Tomulo {
                 std::string owner;
             };
             const std::vector<CoinGrant>& coinGrants() const { return coins; }
+            // Lots paid for (saved as "sale" lines). Like coins, the world remembers which were handed over, by the payment.
+            struct SaleGrant {
+                uint32_t invoice = 0;
+                int64_t granted = 0;
+                std::string txid;
+                std::string buyer;
+                uint64_t price = 0;
+                Sale sale;
+            };
+            const std::vector<SaleGrant>& saleGrants() const { return sales; }
+            // Step 2 for a lot: the price is the lot's, the address the seller's (sale.payTo is filled in). Held Market::HoldSeconds.
+            bool saleInvoice(const std::string& buyer, const Sale& sale, uint64_t price, uint64_t daa, double daaAge, int64_t now, Net::ParcelInvoiceMessage& out,
+                             std::string& error);
+            // An invoice, a claim or a payment still stands for this lot's hold (false: the lot is free again).
+            bool saleAlive(uint32_t invoice) const;
             // The price of a coin now (sompi), like sompiPerSquareMeter; and the coin packs on sale now (empty: none, or no price).
             bool sompiPerCoin(int64_t now, uint64_t& perCoin, std::string& error) const;
             std::vector<Net::CoinPackInfo> coinPacks(int64_t now) const;
@@ -199,6 +244,8 @@ namespace Tomulo {
             struct Check {
                 uint32_t invoice = 0;
                 std::string txid;
+                // Whose unspent outputs to look in.
+                std::string address;
             };
             std::vector<Check> due(double clock);
             // ... and what the chain said. Gives the parcel when the payment is deep enough.
@@ -240,6 +287,7 @@ namespace Tomulo {
                 float radius = 0.0f;
                 uint64_t price = 0;
                 uint32_t coins = 0;
+                Sale sale;
                 uint64_t floorDaa = 0;
                 int64_t expires = 0;
             };
@@ -260,6 +308,11 @@ namespace Tomulo {
             std::vector<Claim> claims;
             std::vector<Record> parcels;
             std::vector<CoinGrant> coins;
+            std::vector<SaleGrant> sales;
+            std::set<uint32_t> saleInvoices;
+            // Owner may start another purchase now (the wallet is linked, the chain is near, not too many open); pendingClaims: how
+            // many of theirs are being checked.
+            bool canStart(const std::string& owner, uint64_t daa, double daaAge, int64_t now, size_t& pendingClaims, std::string& error) const;
             std::set<std::string> spentIds;
             double usdPerHtn = 0.0;
             int64_t usdPerHtnAt = 0;

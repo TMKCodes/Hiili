@@ -99,13 +99,15 @@ void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) 
                 parcelStep = ParcelStep::Idle;
                 break;
             }
-            // Only what was agreed on page 8: this size, at most this price, to the address shown there.
-            if (static_cast<int>(invoice.tier) == parcelChoice && invoice.address == parcelOffer.address && invoice.price > parcelAgreedPrice) {
+            // Only what was agreed on page 8: this size, at most this price, to the address shown there. On a market stall: that
+            // lot's price, to the seller's address it showed.
+            const std::string& agreedAddress = parcelChoice == static_cast<int>(Net::MarketTier) ? stallAgreedAddress : parcelOffer.address;
+            if (static_cast<int>(invoice.tier) == parcelChoice && invoice.address == agreedAddress && invoice.price > parcelAgreedPrice) {
                 parcelStep = ParcelStep::Idle;
                 noteParcel("the HTN price moved: it costs " + Tomulo::Parcels::formatHtn(invoice.price) + " HTN now. Nothing was paid, look again", true, true);
                 break;
             }
-            if (static_cast<int>(invoice.tier) != parcelChoice || invoice.price > parcelAgreedPrice || invoice.address != parcelOffer.address) {
+            if (static_cast<int>(invoice.tier) != parcelChoice || invoice.price > parcelAgreedPrice || invoice.address != agreedAddress) {
                 parcelStep = ParcelStep::Idle;
                 noteParcel("the server asked for something else. Nothing was paid", true, true);
                 break;
@@ -187,9 +189,11 @@ void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) 
                     break;
                 case Status::Granted:
                     if (ours) parcelStep = ParcelStep::Idle;
-                    // A coin pack ("<n> coins are yours"): the server puts them in the bag (it says so when they are in).
-                    noteParcel("Bought: " + status.text + (status.text.find(" coins are yours") != std::string::npos ? std::string(". They go into your bag")
-                                                                                                                    : std::string(". Activate it where you stand")),
+                    // A coin pack ("<n> coins are yours") or a lot ("... from <seller>'s stall"): the server puts them in the bag (it
+                    // says so when they are in).
+                    noteParcel("Bought: " + status.text + (status.text.find(" coins are yours") != std::string::npos || status.text.find("'s stall") != std::string::npos
+                                                               ? std::string(". They go into your bag")
+                                                               : std::string(". Activate it where you stand")),
                                false, true);
                     Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.9f);
                     break;
@@ -345,14 +349,14 @@ void Application::parcelTick() {
     const double now = glfwGetTime();
     auto self = net->getEntities().find(net->getPlayerId());
     const std::string me = self != net->getEntities().end() ? self->second.name : config.playerName;
-    // Link the wallet when the parcels are looked at (not before: the server learns our addresses).
-    const bool wanted = (menuOpen && (menuPage == 7 || menuPage == 8 || menuPage == 12)) || parcelStep != ParcelStep::Idle;
+    // Link the wallet when the parcels or a stall are looked at (not before: the server learns our addresses).
+    const bool wanted = (menuOpen && (menuPage == 7 || menuPage == 8 || menuPage == 12)) || parcelStep != ParcelStep::Idle || stallOpen;
     if (htnWallet.unlocked() && htnWallet.address() != parcelLinkAddress) {
         // Another wallet (or the first unlock): three more tries.
         parcelLinkAddress = htnWallet.address();
         parcelLinkTries = 0;
     }
-    if (wanted && parcelOfferKnown && (parcelOffer.enabled || !parcelOffer.coinPacks.empty()) && htnWallet.unlocked() && !parcelLinkWaiting && parcelLinkTries < 3
+    if (wanted && parcelOfferKnown && (parcelOffer.enabled || !parcelOffer.coinPacks.empty() || parcelOffer.market) && htnWallet.unlocked() && !parcelLinkWaiting && parcelLinkTries < 3
         && parcelLinked != htnWallet.address()) {
         Net::WalletLinkMessage link;
         const std::string error = htnWallet.signLink(parcelOffer.challenge.data(), me, link.receive, link.change, link.receiveSignature.data(),

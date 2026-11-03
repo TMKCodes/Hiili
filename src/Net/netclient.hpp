@@ -69,7 +69,7 @@ namespace Tomulo {
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
                                   ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
-                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect, Quests, QuestOffer, Sign, Fire, Storm, Lightning };
+                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect, Quests, QuestOffer, Sign, Fire, Storm, Lightning, Market };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -94,6 +94,8 @@ namespace Tomulo {
                 Net::FishMessage fish;
                 // The notices on the board we have open (board 0: it closed).
                 Net::NoticesMessage notices;
+                // The market stall we have open (stall 0: it closed).
+                Net::MarketMessage market;
                 // A trader or a villager (Game/npc.hpp): its trades opened, a trade made, or why it was refused.
                 Net::NpcMessage npc;
                 // Our quests (Game/quests.hpp), and the quest a trader offers us.
@@ -211,6 +213,9 @@ namespace Tomulo {
             void sendFish(uint8_t action, const glm::dvec3& point, uint8_t kind = 0);
             // Opens, closes or uses a notice board (Net::NoticeRequestMessage); answered with Notices events, or Rejected.
             void sendNotice(const Net::NoticeRequestMessage& message);
+            // Opens, closes or uses a market stall (Net::MarketRequestMessage); answered with Market events, and a purchase as
+            // for a parcel (ParcelInvoice, ParcelStatus).
+            void sendMarket(const Net::MarketRequestMessage& message);
             // Talks to a trader or a villager (Net::NpcRequestMessage); answered with an Npc event, and an Inventory event when goods move.
             void sendNpc(const Net::NpcRequestMessage& message);
             // Asks a trader for its quest, takes or skips it, lets a quest go or tracks one (Net::QuestRequestMessage);

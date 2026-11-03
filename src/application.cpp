@@ -1876,6 +1876,20 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::Skill:
                     applySkill(event.skill);
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::Market:
+                    if (event.market.stall == 0) {
+                        if (stallOpen) {
+                            stallOpen = false;
+                            noticeOpen = false;
+                            noticeBoardId = 0;
+                        }
+                    } else if (stallOpen && event.market.stall == noticeBoardId) {
+                        stallLots = event.market.lots;
+                        stallOwner = event.market.owner;
+                        stallPayTo = event.market.payTo;
+                        noticeSelected = std::clamp(noticeSelected, 0, std::max(0, static_cast<int>(stallLots.size()) - 1));
+                    }
+                    break;
                 case Tomulo::NetClient::WorldEvent::Type::Notices:
                     if (event.notices.board == 0) {
                         if (noticeOpen) {
@@ -4100,6 +4114,8 @@ namespace Tomulo {
                 net->sendSeat(aimedId);
             } else if (aimed == Aimed::Board) {
                 openBoard(aimedId);
+            } else if (aimed == Aimed::Stall) {
+                openStall(aimedId);
             } else if (aimed == Aimed::Cloner) {
                 useCloner(aimedId);
             } else if (aimed == Aimed::Dismantler) {
@@ -8794,6 +8810,9 @@ namespace Tomulo {
                 } else if (Tomulo::Notices::isBoard(object->asset) && reach <= Tomulo::Notices::Reach) {
                     kind = Aimed::Board;
                     id = object->id;
+                } else if (Tomulo::Market::isStall(object->asset) && reach <= Tomulo::Market::Reach) {
+                    kind = Aimed::Stall;
+                    id = object->id;
                 } else if (const Tomulo::Building::Asset* machine = Tomulo::Building::findAsset(object->asset);
                            machine != nullptr && machine->woodPiece == Tomulo::Terrain::PieceCloner && reach <= Tomulo::Sculpt::Reach) {
                     kind = Aimed::Cloner;
@@ -11891,7 +11910,12 @@ namespace Tomulo {
     }
 
     void Application::closeBoard() {
-        if (noticeOpen && net != nullptr) {
+        if (stallOpen && net != nullptr) {
+            Net::MarketRequestMessage request;
+            request.action = Net::MarketRequestMessage::Close;
+            request.stall = noticeBoardId;
+            net->sendMarket(request);
+        } else if (noticeOpen && net != nullptr) {
             Net::NoticeRequestMessage request;
             request.action = Net::NoticeRequestMessage::Close;
             request.board = noticeBoardId;
@@ -11902,6 +11926,9 @@ namespace Tomulo {
         noticeTyping = false;
         noticeText.clear();
         noticeBoardId = 0;
+        stallOpen = false;
+        stallComposing = false;
+        stallConfirming = false;
     }
 
     Tomulo::Terrain::ItemKind Application::noticePayKind() const {
@@ -11913,6 +11940,10 @@ namespace Tomulo {
     }
 
     void Application::handleNoticeKeys() {
+        if (stallOpen) {
+            handleStallKeys();
+            return;
+        }
         // Walked off: the board closes.
         const Tomulo::Building::PlacedObject* board = placed.find(noticeBoardId);
         const Tomulo::GameObject* self = ownPlayerObject();
@@ -12147,7 +12178,9 @@ namespace Tomulo {
             }
         }
         std::vector<std::string> lines;
-        if (noticeOpen && !menuOpen) {
+        if (noticeOpen && !menuOpen && stallOpen) {
+            stallPanel(lines, Rows);
+        } else if (noticeOpen && !menuOpen) {
             const Tomulo::Building::PlacedObject* board = placed.find(noticeBoardId);
             std::string title = "NOTICE BOARD";
             if (board != nullptr) {

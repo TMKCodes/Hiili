@@ -49,6 +49,7 @@ namespace Tomulo {
                 w.u64(message.coinPacks[i].price);
             }
             w.u8(message.walletAge);
+            w.u8(message.market ? 1 : 0);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, ParcelOfferMessage& message) {
@@ -86,6 +87,7 @@ namespace Tomulo {
                 message.coinPacks.push_back(pack);
             }
             message.walletAge = r.u8();
+            message.market = r.u8() == 1;
             return finish(r) && message.walletAge <= WalletUnder18;
         }
 
@@ -141,6 +143,7 @@ namespace Tomulo {
             message.seconds = r.u32();
             message.coins = r.u32();
             if (isCoinTier(message.tier)) return finish(r) && message.coins > 0 && message.radius == 0.0f;
+            if (message.tier == MarketTier) return finish(r) && message.coins == 0 && message.radius == 0.0f;
             return finish(r) && sane(message.radius);
         }
 

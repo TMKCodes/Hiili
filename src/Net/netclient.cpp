@@ -595,6 +595,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Market: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.market)) {
+                    event.type = WorldEvent::Type::Market;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Notices: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.notices)) {
@@ -955,6 +963,9 @@ namespace Tomulo {
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendNotice(const Net::NoticeRequestMessage& message) {
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendMarket(const Net::MarketRequestMessage& message) {
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendNpc(const Net::NpcRequestMessage& message) {

@@ -535,12 +535,18 @@ namespace Tomulo {
             // A sign: a post with a board whose text players write on it (E, within Building::SignReach; Net::SignMessage).
             // Standing furniture like the notice board, but its text is painted on the board itself for anyone to read,
             // not a panel that opens.
-            PieceSign = 26
+            PieceSign = 26,
+            // Pieces from here on are item kinds from LaterPieceBase3 (1000) on: the second bucket filled up too.
+            // A market stall: a counter under an awning that shows up to 12 lots of its owner's goods, which anyone buys
+            // with HTN from their own wallet (Game/market.hpp).
+            PieceStall = 27
         };
-        constexpr int WoodPieceCount = 27;
+        constexpr int WoodPieceCount = 28;
         constexpr int FirstLaterPiece = 19;
         // The second "any wood" bucket of later pieces, after the first one (FirstLaterPiece on) filled up.
         constexpr int FirstLaterPiece2 = 23;
+        // The third bucket, past the seeds and with room for more loot under it.
+        constexpr int FirstLaterPiece3 = 27;
         constexpr int WoodPieceKinds = WoodPieceCount * WoodKinds;
         const char* woodPieceName(int piece);
         // The first tools: a shovel, a pickaxe and an axe. They are items (a count in the bag) and they can be traded.
@@ -559,13 +565,16 @@ namespace Tomulo {
         // LaterPieceBase + (piece - FirstLaterPiece) * WoodKinds + wood for the pieces from FirstLaterPiece on (of any wood),
         // and LaterPieceBase2 + (piece - FirstLaterPiece2) * WoodKinds + wood for the pieces from FirstLaterPiece2 on: that
         // first "any wood" bucket filled right up to ToolTierBase, so later pieces sit in the free gap after the ores
-        // instead (OreItemBase to LaterWoodItemBase).
+        // instead (OreItemBase to LaterWoodItemBase). That gap filled up as well, so the pieces from FirstLaterPiece3 on are
+        // LaterPieceBase3 + (piece - FirstLaterPiece3) * WoodKinds + wood, above all the loot.
         constexpr ItemKind WoodPieceBase = static_cast<ItemKind>(TableItem + 1);
         constexpr ItemKind LaterPieceBase = 256;
         constexpr ItemKind LaterPieceBase2 = 405;
         constexpr ItemKind LaterWoodPieceBase = 500;
+        constexpr ItemKind LaterPieceBase3 = 1000;
         constexpr ItemKind woodPieceItem(int piece, int wood) {
-            return piece >= FirstLaterPiece2 ? static_cast<ItemKind>(LaterPieceBase2 + (piece - FirstLaterPiece2) * WoodKinds + wood)
+            return piece >= FirstLaterPiece3 ? static_cast<ItemKind>(LaterPieceBase3 + (piece - FirstLaterPiece3) * WoodKinds + wood)
+                 : piece >= FirstLaterPiece2 ? static_cast<ItemKind>(LaterPieceBase2 + (piece - FirstLaterPiece2) * WoodKinds + wood)
                  : piece >= FirstLaterPiece  ? static_cast<ItemKind>(LaterPieceBase + (piece - FirstLaterPiece) * WoodKinds + wood)
                  : wood >= EarlyWoodKinds    ? static_cast<ItemKind>(LaterWoodPieceBase + piece * LaterWoodKinds + wood - EarlyWoodKinds)
                                              : static_cast<ItemKind>(WoodPieceBase + piece * EarlyWoodKinds + wood);
@@ -573,11 +582,15 @@ namespace Tomulo {
         inline bool isWoodPiece(ItemKind kind) {
             return (kind >= WoodPieceBase && kind < WoodPieceBase + FirstLaterPiece * EarlyWoodKinds)
                    || (kind >= LaterPieceBase && kind < LaterPieceBase + (FirstLaterPiece2 - FirstLaterPiece) * WoodKinds)
-                   || (kind >= LaterPieceBase2 && kind < LaterPieceBase2 + (WoodPieceCount - FirstLaterPiece2) * WoodKinds)
+                   || (kind >= LaterPieceBase2 && kind < LaterPieceBase2 + (FirstLaterPiece3 - FirstLaterPiece2) * WoodKinds)
+                   || (kind >= LaterPieceBase3 && kind < LaterPieceBase3 + (WoodPieceCount - FirstLaterPiece3) * WoodKinds)
                    || (kind >= LaterWoodPieceBase && kind < LaterWoodPieceBase + FirstLaterPiece * LaterWoodKinds);
         }
         // Where a wood piece is counted in Inventory::built: piece * WoodKinds + wood.
         inline int pieceSlot(ItemKind kind) {
+            if (kind >= LaterPieceBase3) {
+                return FirstLaterPiece3 * WoodKinds + (kind - LaterPieceBase3);
+            }
             if (kind >= LaterWoodPieceBase) {
                 const int index = kind - LaterWoodPieceBase;
                 return (index / LaterWoodKinds) * WoodKinds + EarlyWoodKinds + index % LaterWoodKinds;
@@ -679,10 +692,11 @@ namespace Tomulo {
         static_assert(OreItemBase + OreKinds <= LaterWoodItemBase && LaterWoodItemBase + LaterWoodKinds <= LaterWoodPieceBase, "item kinds overlap");
         // The second bucket of later wood pieces (FirstLaterPiece2 on): it sits after the ores, in the gap before the
         // later woods' own item kinds.
-        static_assert(OreItemBase + OreKinds <= LaterPieceBase2 && LaterPieceBase2 + (WoodPieceCount - FirstLaterPiece2) * WoodKinds <= LaterWoodItemBase, "item kinds overlap");
+        static_assert(OreItemBase + OreKinds <= LaterPieceBase2 && LaterPieceBase2 + (FirstLaterPiece3 - FirstLaterPiece2) * WoodKinds <= LaterWoodItemBase, "item kinds overlap");
         // One past the highest item kind there is (for reading kinds from saves and messages).
         static_assert(SeedItemBase == LaterWoodPieceBase + FirstLaterPiece * LaterWoodKinds, "the seeds follow the later wood pieces");
-        constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(SeedItemBase + (LootKinds - FirstSeedLoot));
+        static_assert(SeedItemBase + (LootKinds - FirstSeedLoot) <= LaterPieceBase3, "item kinds overlap");
+        constexpr ItemKind ItemKindEnd = static_cast<ItemKind>(LaterPieceBase3 + (WoodPieceCount - FirstLaterPiece3) * WoodKinds);
         // Materials (except air), every kind of wood, the tools and sculptures. Not loot, and not the crafting table.
         inline bool tradeable(ItemKind kind) {
             return (kind >= 1 && kind < MaterialItemEnd) || isWoodItem(kind) || isMaterialItem(kind) || isTool(kind) || isLeveller(kind) || isStatueItem(kind);

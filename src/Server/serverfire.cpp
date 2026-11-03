@@ -59,6 +59,9 @@ namespace Tomulo {
         if (Notices::isBoard(piece.asset) && !world.getNotices(piece.uid).empty()) {
             return false;
         }
+        if (Market::isStall(piece.asset) && !world.getStall(piece.uid).empty()) {
+            return false;
+        }
         return world.getSculpt(piece.uid) == nullptr;
     }
 

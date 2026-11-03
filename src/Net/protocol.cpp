@@ -1928,6 +1928,64 @@ namespace Tomulo {
             message.text = r.str();
             return finish(r) && message.action <= NoticeRequestMessage::Remove;
         }
+        std::vector<uint8_t> encode(const MarketRequestMessage& message) {
+            Writer w = begin(MessageType::MarketRequest);
+            w.u8(message.action);
+            w.u32(message.stall);
+            w.u32(message.lot);
+            w.u16(message.kind);
+            w.u32(message.count);
+            w.u64(message.price);
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, MarketRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::MarketRequest)) return false;
+            message.action = r.u8();
+            message.stall = r.u32();
+            message.lot = r.u32();
+            message.kind = r.u16();
+            message.count = r.u32();
+            message.price = r.u64();
+            return finish(r) && message.action >= MarketRequestMessage::Open && message.action <= MarketRequestMessage::Buy;
+        }
+        std::vector<uint8_t> encode(const MarketMessage& message) {
+            Writer w = begin(MessageType::Market);
+            w.u32(message.stall);
+            w.str(message.owner);
+            w.str(message.payTo);
+            const size_t count = std::min(message.lots.size(), Tomulo::Market::Slots);
+            w.u8(static_cast<uint8_t>(count));
+            for (size_t i = 0; i < count; i++) {
+                const Tomulo::Market::Lot& lot = message.lots[i];
+                w.u32(lot.id);
+                w.u16(lot.kind);
+                w.u32(lot.count);
+                w.u64(lot.price);
+                w.u8(lot.held != 0 ? 1 : 0);
+            }
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, MarketMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Market)) return false;
+            message.stall = r.u32();
+            message.owner = r.str();
+            message.payTo = r.str();
+            const uint8_t count = r.u8();
+            if (count > Tomulo::Market::Slots) return false;
+            message.lots.clear();
+            for (uint8_t i = 0; i < count; i++) {
+                Tomulo::Market::Lot lot;
+                lot.id = r.u32();
+                lot.kind = r.u16();
+                lot.count = r.u32();
+                lot.price = r.u64();
+                lot.held = r.u8();
+                message.lots.push_back(lot);
+            }
+            return finish(r);
+        }
         std::vector<uint8_t> encode(const NoticesMessage& message) {
             Writer w = begin(MessageType::Notices);
             w.u32(message.board);

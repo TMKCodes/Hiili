@@ -1,5 +1,7 @@
 #include "parcelledger.hpp"
 
+#include "Game/crafting.hpp"
+#include "Game/market.hpp"
 #include "Wallet/parcelpay.hpp"
 #include "Wallet/wallet_internal.hpp"
 
@@ -192,13 +194,13 @@ bool ParcelConfig::load(const std::string& file, std::string& error) {
         };
         std::string text;
         uint64_t number64 = 0;
-        if (key == "enabled" || key == "require-accounts" || key == "coins-enabled") {
+        if (key == "enabled" || key == "require-accounts" || key == "coins-enabled" || key == "market-enabled") {
             if (!one(text)) return false;
             if (text != "0" && text != "1") {
                 error = where + key + " is 0 or 1";
                 return false;
             }
-            (key == "enabled" ? enabled : (key == "coins-enabled" ? coinsEnabled : requireAccounts)) = text == "1";
+            (key == "enabled" ? enabled : (key == "coins-enabled" ? coinsEnabled : (key == "market-enabled" ? marketEnabled : requireAccounts))) = text == "1";
         } else if (key == "coin-packs") {
             if (values.empty() || values.size() > Net::MaxCoinPacks) {
                 error = where + "coin-packs takes 1 to " + std::to_string(Net::MaxCoinPacks) + " values";
@@ -441,6 +443,10 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
            "# 1: parcels only with accounts (--no-accounts lets anyone use any name, so anyone could claim as anyone).\n"
            "require-accounts 1\n"
            "#\n"
+           "# Market stalls: players sell lots of goods for HTN, paid from the buyer's wallet straight to the seller's. 1 to allow it\n"
+           "# (whatever enabled says). The server only checks the payments on the chain, and needs accounts like the parcels.\n"
+           "market-enabled 1\n"
+           "#\n"
            "# Coins (the game's money, also dropped by beasts and monsters) bought the same way, from the wallet. 1 to sell them\n"
            "# (whatever enabled says: that one is for parcels).\n"
            "coins-enabled 1\n"
@@ -558,6 +564,53 @@ bool ParcelLedger::load(std::string& error) {
                 coins.push_back(grant);
                 spentIds.insert(grant.txid);
             }
+        } else if (v[0] == "sale" && v.size() == 11) {
+            SaleGrant grant;
+            uint64_t invoiceId = 0, stall = 0, lot = 0, kind = 0, count = 0;
+            ok = parseU64(v[1], invoiceId) && invoiceId > 0 && invoiceId < 0xffffffffull && parseI64(v[2], grant.granted) && validTxid(v[3]) && validName(v[4]) &&
+                 parseU64(v[5], grant.price) && parseU64(v[6], stall) && parseU64(v[7], lot) && lot < 0xffffffffull && parseU64(v[8], kind) && kind < 65536 &&
+                 parseU64(v[9], count) && count > 0 && count <= 0xffffffffull && validName(v[10]);
+            if (ok) {
+                grant.invoice = static_cast<uint32_t>(invoiceId);
+                grant.txid = v[3];
+                grant.buyer = v[4];
+                grant.sale.stall = stall;
+                grant.sale.lot = static_cast<uint32_t>(lot);
+                grant.sale.kind = static_cast<Terrain::ItemKind>(kind);
+                grant.sale.count = static_cast<uint32_t>(count);
+                grant.sale.seller = v[10];
+                sales.push_back(grant);
+                saleInvoices.insert(grant.invoice);
+                spentIds.insert(grant.txid);
+                nextInvoice = std::max(nextInvoice, grant.invoice + 1);
+            }
+        } else if (v[0] == "sale-claim" && v.size() == 20) {
+            Claim claim;
+            uint64_t invoiceId = 0, index = 0, bindIndex = 0, stall = 0, lot = 0, kind = 0, count = 0;
+            ok = parseU64(v[1], invoiceId) && invoiceId > 0 && invoiceId < 0xffffffffull && parseU64(v[2], claim.price) && claim.price > 0 && validTxid(v[3]) &&
+                 parseU64(v[4], index) && index < 0xffffffffull && parseU64(v[5], claim.amount) && claim.amount >= claim.price && parseU64(v[6], claim.floorDaa) &&
+                 parseI64(v[7], claim.created) && parseI64(v[8], claim.deadline) && validName(v[9]) && (v[10] == "seen" || v[10] == "pending") &&
+                 validAddress(v[11]) && validAddress(v[12]) && parseU64(v[13], bindIndex) && bindIndex < 0xffffffffull && parseU64(v[14], claim.bindAmount) &&
+                 parseU64(v[15], stall) && parseU64(v[16], lot) && lot < 0xffffffffull && parseU64(v[17], kind) && kind < 65536 && parseU64(v[18], count) && count > 0 &&
+                 count <= 0xffffffffull && validName(v[19]);
+            if (ok) {
+                claim.invoice = static_cast<uint32_t>(invoiceId);
+                claim.tier = Net::MarketTier;
+                claim.txid = v[3];
+                claim.index = static_cast<uint32_t>(index);
+                claim.owner = v[9];
+                claim.sighted = v[10] == "seen";
+                claim.sale.payTo = v[11];
+                claim.bindAddress = v[12];
+                claim.bindIndex = static_cast<uint32_t>(bindIndex);
+                claim.sale.stall = stall;
+                claim.sale.lot = static_cast<uint32_t>(lot);
+                claim.sale.kind = static_cast<Terrain::ItemKind>(kind);
+                claim.sale.count = static_cast<uint32_t>(count);
+                claim.sale.seller = v[19];
+                claims.push_back(claim);
+                nextInvoice = std::max(nextInvoice, claim.invoice + 1);
+            }
         } else if (v[0] == "claim" && (v.size() == 12 || v.size() == 13 || v.size() == 14)) {
             Claim claim;
             uint64_t invoiceId = 0, tier = 0, index = 0, count = 0;
@@ -613,7 +666,10 @@ bool ParcelLedger::save(std::string& error) {
                "# <floor daa> <created> <deadline> <player> [seen|pending] (a payment being checked), merged <parcel> <into> (a\n"
                "# extending the active parcel into: its area is in that one's radius), rate <usd per htn> <unix time> (the last\n"
                "# good HTN price, for usd-per-m2), coins <invoice> <coins> <granted> <txid> <player> (coins bought; a coin\n"
-               "# pack's claim ends in coins:<n>).\n";
+               "# pack's claim ends in coins:<n>), sale <invoice> <granted> <txid> <buyer> <price> <stall uid> <lot> <kind> <count>\n"
+               "# <seller> (a lot paid for at a market stall), sale-claim <invoice> <price> <txid> <output> <amount> <floor daa> <created>\n"
+               "# <deadline> <buyer> <seen|pending> <paid address> <buyer's address> <its output> <its amount> <stall uid> <lot> <kind>\n"
+               "# <count> <seller> (one being checked).\n";
         out << "next-parcel " << nextParcel << "\n";
         out << "next-invoice " << nextInvoice << "\n";
         if (usdPerHtn > 0.0) {
@@ -631,8 +687,18 @@ bool ParcelLedger::save(std::string& error) {
             if (r.mergedInto != 0) out << "merged " << r.id << " " << r.mergedInto << "\n";
         }
         for (const CoinGrant& g : coins) out << "coins " << g.invoice << " " << g.coins << " " << g.granted << " " << g.txid << " " << g.owner << "\n";
+        for (const SaleGrant& g : sales) {
+            out << "sale " << g.invoice << " " << g.granted << " " << g.txid << " " << g.buyer << " " << g.price << " " << g.sale.stall << " " << g.sale.lot << " "
+                << static_cast<int>(g.sale.kind) << " " << g.sale.count << " " << g.sale.seller << "\n";
+        }
         for (const std::string& id : spentIds) out << "spent " << id << "\n";
         for (const Claim& c : claims) {
+            if (c.sale.any()) {
+                out << "sale-claim " << c.invoice << " " << c.price << " " << c.txid << " " << c.index << " " << c.amount << " " << c.floorDaa << " " << c.created
+                    << " " << c.deadline << " " << c.owner << (c.sighted ? " seen " : " pending ") << c.sale.payTo << " " << c.bindAddress << " " << c.bindIndex << " "
+                    << c.bindAmount << " " << c.sale.stall << " " << c.sale.lot << " " << static_cast<int>(c.sale.kind) << " " << c.sale.count << " " << c.sale.seller << "\n";
+                continue;
+            }
             out << "claim " << c.invoice << " " << static_cast<int>(c.tier) << " " << floatText(c.radius) << " " << c.price << " " << c.txid
                 << " " << c.index << " " << c.amount << " " << c.floorDaa << " " << c.created << " " << c.deadline << " " << c.owner
                 << (c.sighted ? " seen" : " pending");
@@ -699,18 +765,7 @@ std::string ParcelLedger::linked(const std::string& owner) const {
     return std::string();
 }
 
-bool ParcelLedger::invoice(const std::string& owner, uint8_t tier, uint64_t daa, double daaAge, int64_t now, Net::ParcelInvoiceMessage& out,
-                           std::string& error) {
-    const bool coinPack = Net::isCoinTier(tier);
-    // Parcels and coins are switched on and off apart (enabled, coins-enabled).
-    if (coinPack ? !config.coinsEnabled : !config.enabled) {
-        error = coinPack ? "coins are not sold on this server" : "parcels are not sold on this server";
-        return false;
-    }
-    if (coinPack ? (!config.coinsEnabled || tier - Net::CoinTierBase >= config.coinPacks.size()) : tier >= config.radii.size()) {
-        error = coinPack ? "no such coin pack" : "no such parcel size";
-        return false;
-    }
+bool ParcelLedger::canStart(const std::string& owner, uint64_t daa, double daaAge, int64_t now, size_t& pendingClaims, std::string& error) const {
     if (linked(owner).empty()) {
         error = "link your wallet first (unlock it)";
         return false;
@@ -725,12 +780,72 @@ bool ParcelLedger::invoice(const std::string& owner, uint8_t tier, uint64_t daa,
         error = "too many purchases started. Wait a little";
         return false;
     }
-    size_t pendingClaims = 0;
+    pendingClaims = 0;
     for (const Claim& claim : claims) pendingClaims += claim.owner == owner ? 1 : 0;
     if (pendingClaims >= MaxPendingClaims) {
         error = "wait until your other purchases are done";
         return false;
     }
+    return true;
+}
+
+bool ParcelLedger::saleInvoice(const std::string& buyer, const Sale& sale, uint64_t price, uint64_t daa, double daaAge, int64_t now, Net::ParcelInvoiceMessage& out,
+                               std::string& error) {
+    if (!config.marketEnabled) {
+        error = "stall sales are off on this server";
+        return false;
+    }
+    size_t pendingClaims = 0;
+    if (!canStart(buyer, daa, daaAge, now, pendingClaims, error)) return false;
+    Invoice invoice;
+    invoice.sale = sale;
+    invoice.sale.payTo = linked(sale.seller);
+    if (invoice.sale.payTo.empty()) {
+        error = "the seller has no wallet linked";
+        return false;
+    }
+    invoice.price = price;
+    invoice.id = nextInvoice++;
+    if (nextInvoice == 0 || nextInvoice >= 0xfffffff0u) nextInvoice = 1;
+    invoice.owner = buyer;
+    invoice.tier = Net::MarketTier;
+    invoice.floorDaa = daa > FloorMargin ? daa - FloorMargin : 0;
+    invoice.expires = now + Market::HoldSeconds;
+    invoices.push_back(invoice);
+    changed = true;
+    out = Net::ParcelInvoiceMessage();
+    out.invoice = invoice.id;
+    out.tier = invoice.tier;
+    out.price = invoice.price;
+    out.address = invoice.sale.payTo;
+    out.seconds = static_cast<uint32_t>(Market::HoldSeconds);
+    return true;
+}
+
+bool ParcelLedger::saleAlive(uint32_t invoice) const {
+    for (const Invoice& open : invoices) {
+        if (open.id == invoice) return true;
+    }
+    for (const Claim& claim : claims) {
+        if (claim.invoice == invoice) return true;
+    }
+    return saleInvoices.count(invoice) != 0;
+}
+
+bool ParcelLedger::invoice(const std::string& owner, uint8_t tier, uint64_t daa, double daaAge, int64_t now, Net::ParcelInvoiceMessage& out,
+                           std::string& error) {
+    const bool coinPack = Net::isCoinTier(tier);
+    // Parcels and coins are switched on and off apart (enabled, coins-enabled).
+    if (coinPack ? !config.coinsEnabled : !config.enabled) {
+        error = coinPack ? "coins are not sold on this server" : "parcels are not sold on this server";
+        return false;
+    }
+    if (coinPack ? (!config.coinsEnabled || tier - Net::CoinTierBase >= config.coinPacks.size()) : tier >= config.radii.size()) {
+        error = coinPack ? "no such coin pack" : "no such parcel size";
+        return false;
+    }
+    size_t pendingClaims = 0;
+    if (!canStart(owner, daa, daaAge, now, pendingClaims, error)) return false;
     size_t ownedCount = 0;
     for (const Record& record : parcels) ownedCount += record.owner == owner ? 1 : 0;
     if (!coinPack && ownedCount + pendingClaims >= Net::MaxOwnedParcels) {
@@ -779,8 +894,8 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
         error = "that purchase is unknown (start again)";
         return false;
     }
-    if (found->coins > 0 ? !config.coinsEnabled : !config.enabled) {
-        error = found->coins > 0 ? "coins are not sold on this server" : "parcels are not sold on this server";
+    if (found->sale.any() ? !config.marketEnabled : found->coins > 0 ? !config.coinsEnabled : !config.enabled) {
+        error = found->sale.any() ? "stall sales are off on this server" : found->coins > 0 ? "coins are not sold on this server" : "parcels are not sold on this server";
         return false;
     }
     if (found->expires <= now) {
@@ -805,17 +920,27 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
         }
     }
     const Invoice invoice = *found;
-    const int index = paymentOutput(message.tx, paymentScript, paymentVersion, invoice.price);
+    // A sale pays the seller's address, everything else the server's.
+    std::vector<uint8_t> payScript = paymentScript;
+    uint16_t payVersion = paymentVersion;
+    if (invoice.sale.any() && !Htn::addressScript(invoice.sale.payTo, payScript, payVersion, error)) {
+        error = "the seller's address can't be paid: " + error;
+        return false;
+    }
+    const int index = paymentOutput(message.tx, payScript, payVersion, invoice.price);
     if (index == -2) {
         error = "the payment pays the address more than once";
         return false;
     }
     if (index < 0) {
-        error = "the payment does not pay " + Parcels::formatHtn(invoice.price) + " HTN to the parcel address";
+        error = "the payment does not pay " + Parcels::formatHtn(invoice.price) + (invoice.sale.any() ? " HTN to the seller" : " HTN to the parcel address");
         return false;
     }
     // The binding: an output to one of this player's linked addresses.
     bool bound = false;
+    std::string bindAddress;
+    uint32_t bindIndex = 0;
+    uint64_t bindAmount = 0;
     for (const Link& link : links) {
         if (link.owner != owner) continue;
         for (const std::string& address : {link.receive, link.change}) {
@@ -823,8 +948,15 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
             uint16_t version = 0;
             std::string scriptError;
             if (!Htn::addressScript(address, script, version, scriptError)) continue;
-            for (const Net::ParcelTx::Output& output : message.tx.outputs) {
-                if (output.version == version && output.script == script && output.amount >= config.bindingChange) bound = true;
+            for (size_t i = 0; i < message.tx.outputs.size(); i++) {
+                const Net::ParcelTx::Output& output = message.tx.outputs[i];
+                if (static_cast<int>(i) == index || output.version != version || output.script != script || output.amount < config.bindingChange) continue;
+                if (!bound) {
+                    bindAddress = address;
+                    bindIndex = static_cast<uint32_t>(i);
+                    bindAmount = output.amount;
+                }
+                bound = true;
             }
         }
     }
@@ -838,7 +970,8 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
         std::vector<Claim> kept;
         kept.reserve(claims.size());
         for (const Claim& existing : claims) {
-            if (existing.owner == owner && !existing.sighted) continue;
+            // (Not a sale's: its goods are held for it, and a failed broadcast frees them with claim-pending-minutes.)
+            if (existing.owner == owner && !existing.sighted && !existing.sale.any()) continue;
             if (existing.txid == txid && !existing.sighted) continue;
             kept.push_back(existing);
         }
@@ -853,6 +986,10 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
     claim.radius = invoice.radius;
     claim.price = invoice.price;
     claim.coins = invoice.coins;
+    claim.sale = invoice.sale;
+    claim.bindAddress = bindAddress;
+    claim.bindIndex = bindIndex;
+    claim.bindAmount = bindAmount;
     claim.txid = txid;
     claim.index = static_cast<uint32_t>(index);
     claim.amount = message.tx.outputs[static_cast<size_t>(index)].amount;
@@ -878,7 +1015,7 @@ std::vector<ParcelLedger::Check> ParcelLedger::due(double clock) {
     for (Claim& claim : claims) {
         if (claim.asking || claim.nextCheck > clock) continue;
         claim.asking = true;
-        list.push_back(Check{claim.invoice, claim.txid});
+        list.push_back(Check{claim.invoice, claim.txid, !claim.sale.any() ? config.address : claim.lookAtBind ? claim.bindAddress : claim.sale.payTo});
     }
     return list;
 }
@@ -914,8 +1051,10 @@ void ParcelLedger::answer(uint32_t invoice, const Chain::Lookup& lookup, double 
     }
     if (lookup.answer == Chain::Answer::Found) {
         const Chain::Output* output = nullptr;
+        const uint32_t wantIndex = claim->lookAtBind ? claim->bindIndex : claim->index;
+        const uint64_t wantAmount = claim->lookAtBind ? claim->bindAmount : claim->amount;
         for (const Chain::Output& candidate : lookup.outputs) {
-            if (candidate.index == claim->index && candidate.amount == claim->amount) output = &candidate;
+            if (candidate.index == wantIndex && candidate.amount == wantAmount) output = &candidate;
         }
         if (output == nullptr) {
             // Outputs of this id pay the address, but not the claimed one: can't be (the id fixes the outputs). Look again.
@@ -950,6 +1089,11 @@ void ParcelLedger::answer(uint32_t invoice, const Chain::Lookup& lookup, double 
         claim->confirmations = 0;
         const double age = static_cast<double>(now - claim->created);
         claim->nextCheck = clock + (age < 600.0 ? 6.0 : 60.0);
+        // A sale: the seller may have spent it, so the buyer's own output is asked about too.
+        if (claim->sale.any()) {
+            claim->lookAtBind = !claim->lookAtBind;
+            if (claim->lookAtBind) claim->nextCheck = clock;
+        }
         if (now >= claim->deadline) {
             Claim copy = *claim;
             notices.push_back(notice(copy, Net::ParcelStatusMessage::Failed, "the payment never arrived"));
@@ -966,6 +1110,26 @@ void ParcelLedger::answer(uint32_t invoice, const Chain::Lookup& lookup, double 
 }
 
 void ParcelLedger::grant(const Claim& claim, int64_t now, std::vector<Notice>& notices) {
+    if (claim.sale.any()) {
+        SaleGrant saleGrant;
+        saleGrant.invoice = claim.invoice;
+        saleGrant.granted = now;
+        saleGrant.txid = claim.txid;
+        saleGrant.buyer = claim.owner;
+        saleGrant.price = claim.price;
+        saleGrant.sale = claim.sale;
+        sales.push_back(saleGrant);
+        saleInvoices.insert(claim.invoice);
+        spentIds.insert(claim.txid);
+        changed = true;
+        Notice done = notice(claim, Net::ParcelStatusMessage::Granted,
+                             std::to_string(claim.sale.count) + " " + Crafting::kindName(claim.sale.kind) + " from " + claim.sale.seller + "'s stall");
+        done.status.confirmations = claim.confirmations;
+        done.status.needed = config.confirmations;
+        done.sale = true;
+        notices.push_back(done);
+        return;
+    }
     if (claim.coins > 0) {
         CoinGrant coinGrant;
         coinGrant.invoice = claim.invoice;
@@ -1031,7 +1195,8 @@ void ParcelLedger::expire(int64_t now, std::vector<Notice>& notices) {
     std::vector<Claim> kept;
     kept.reserve(claims.size());
     for (const Claim& claim : claims) {
-        if (!claim.sighted && pending > 0 && now >= claim.created + pending) {
+        // (Not while the chain can't be asked: the payment may well be there.)
+        if (!claim.sighted && claim.errors == 0 && pending > 0 && now >= claim.created + pending) {
             notices.push_back(notice(claim, Net::ParcelStatusMessage::Failed,
                                      "the payment was not sent in time (nothing was paid; try again)"));
             changed = true;

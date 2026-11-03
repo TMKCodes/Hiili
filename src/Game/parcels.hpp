@@ -119,5 +119,7 @@ namespace Tomulo {
 
         // "1,234,567" (whole HTN, from sompi; decimals only when there are any).
         std::string formatHtn(uint64_t sompi);
+        // About what an HTN amount is worth in US dollars at the server's rate (usdPicoPerHtn, 0: no rate): "~$3.06", or empty.
+        std::string usdText(uint64_t sompi, uint64_t usdPicoPerHtn);
     }
 }

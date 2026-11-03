@@ -742,6 +742,7 @@ namespace Tomulo {
             woodHits.erase(change.removedId);
             sendChest(change.removedId);
             sendNotices(change.removedId);
+            sendStall(change.removedId);
         }
         const Building::PlacedObject* object = change.id != 0 ? world.find(change.id) : nullptr;
         if (object == nullptr) {
@@ -784,6 +785,9 @@ namespace Tomulo {
         }
         if (change.notices) {
             sendNotices(object->id);
+        }
+        if (change.stall) {
+            sendStall(object->id);
         }
         if (change.sign) {
             Net::SignMessage sign;

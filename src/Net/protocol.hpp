@@ -12,6 +12,7 @@
 #include "Game/crafting.hpp"
 #include "Game/fire.hpp"
 #include "Game/combat.hpp"
+#include "Game/market.hpp"
 #include "Game/notices.hpp"
 #include "Game/npc.hpp"
 #include "Game/quests.hpp"
@@ -165,6 +166,12 @@ namespace Tomulo {
     //   NoticeRequest  client -> server  reliable    action u8 (open, close, post, fill, cancel, collect), board u32, notice u32, want kind u16,
     //                                                want count u32, pay kind u16, pay count u32, text str (write: a note; remove: take one
     //                                                down): a notice board within reach (Game/notices.hpp)
+    //   MarketRequest  client -> server  reliable    action u8 (open, close, list, take back, buy), stall u32, lot u32, kind u16, count u32,
+    //                                                price u64 sompi: a market stall within reach (Game/market.hpp). Buying is answered like
+    //                                                buying a parcel: ParcelInvoice (tier MarketTier, its address the seller's), ParcelClaim, ...
+    //   Market         server -> client  reliable    stall u32 (0: closed), owner str, address the buyer's wallet pays str (empty: the
+    //                                                owner has no wallet linked), count u8, count x (id u32, kind u16, count u32, price u64,
+    //                                                held u8); to everyone with that stall open
     //   Notices        server -> client  reliable    board u32 (0: closed), count u8, count x (id u32, poster str, want kind u16, want count
     //                                                u32, pay kind u16, pay count u32, filled u8, filler str, text str: a note when not empty);
     //                                                to everyone with that board open
@@ -426,7 +433,10 @@ namespace Tomulo {
             Douse = 94,
             // Storms (Game/storm.hpp).
             Storm = 95,
-            Lightning = 96
+            Lightning = 96,
+            // Market stalls (Game/market.hpp).
+            MarketRequest = 97,
+            Market = 98
         };
 
         // Sent as ENet disconnect data.
@@ -1375,6 +1385,29 @@ namespace Tomulo {
             uint32_t payCount = 0;
             std::string text;
         };
+        // Market stalls (Game/market.hpp).
+        struct MarketRequestMessage {
+            static constexpr uint8_t Open = 1;
+            static constexpr uint8_t Close = 2;
+            // Puts a lot up (kind, count, price), out of the owner's bag.
+            static constexpr uint8_t List = 3;
+            // The owner takes a lot back.
+            static constexpr uint8_t TakeBack = 4;
+            // Asks to buy a lot at this price.
+            static constexpr uint8_t Buy = 5;
+            uint8_t action = Open;
+            uint32_t stall = 0;
+            uint32_t lot = 0;
+            Tomulo::Terrain::ItemKind kind = 0;
+            uint32_t count = 0;
+            uint64_t price = 0;
+        };
+        struct MarketMessage {
+            uint32_t stall = 0;
+            std::string owner;
+            std::string payTo;
+            std::vector<Tomulo::Market::Lot> lots;
+        };
         struct NoticesMessage {
             // 0: the board we had open is closed (gone, or out of reach).
             uint32_t board = 0;
@@ -1720,6 +1753,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const FishMessage& message);
         std::vector<uint8_t> encode(const NoticeRequestMessage& message);
         std::vector<uint8_t> encode(const NoticesMessage& message);
+        std::vector<uint8_t> encode(const MarketRequestMessage& message);
+        std::vector<uint8_t> encode(const MarketMessage& message);
         std::vector<uint8_t> encode(const SkillRequestMessage& message);
         std::vector<uint8_t> encode(const SkillMessage& message);
         std::vector<uint8_t> encode(const EquipMessage& message);
@@ -1810,6 +1845,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, FishMessage& message);
         bool decode(const uint8_t* data, size_t size, NoticeRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, NoticesMessage& message);
+        bool decode(const uint8_t* data, size_t size, MarketRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, MarketMessage& message);
         bool decode(const uint8_t* data, size_t size, SkillRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, SkillMessage& message);
         bool decode(const uint8_t* data, size_t size, EquipMessage& message);

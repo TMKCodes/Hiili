@@ -3207,6 +3207,31 @@ namespace Tomulo {
                 box({0.0f, -0.18f, 0.0f}, {0.18f, 0.82f, 0.18f});
                 box({0.0f, 0.35f, 0.0f}, {1.0f, 0.42f, 1.0f});
                 break;
+            case Tomulo::Terrain::PieceStall: {
+                // A counter at the front (+z) on four posts, wares on it, and a striped awning that steps down toward the
+                // buyer and hangs a little over the edge.
+                box({0.0f, -0.31f, 0.14f}, {0.96f, 0.38f, 0.62f});
+                box({0.0f, -0.115f, 0.16f}, {1.0f, 0.03f, 0.68f});
+                for (float side : {-1.0f, 1.0f}) {
+                    box({side * 0.47f, -0.04f, 0.42f}, {0.05f, 0.92f, 0.08f});
+                    box({side * 0.47f, 0.0f, -0.42f}, {0.05f, 1.0f, 0.08f});
+                }
+                box({0.0f, 0.1f, -0.44f}, {0.9f, 0.03f, 0.05f});
+                const glm::vec3 cloth(0.86f, 0.22f, 0.18f);
+                const glm::vec3 cream(0.95f, 0.91f, 0.78f);
+                constexpr int Stripes = 8;
+                for (int i = 0; i < Stripes; i++) {
+                    const float x = (static_cast<float>(i) + 0.5f) / Stripes - 0.5f;
+                    const glm::vec3 color = i % 2 == 0 ? cloth : cream;
+                    tinted({x * 1.04f, 0.485f, -0.3f}, {1.04f / Stripes, 0.03f, 0.5f}, color);
+                    tinted({x * 1.04f, 0.45f, 0.2f}, {1.04f / Stripes, 0.03f, 0.56f}, color);
+                    tinted({x * 1.04f, 0.405f, 0.5f}, {1.04f / Stripes, 0.06f, 0.05f}, color);
+                }
+                tinted({-0.26f, -0.07f, 0.16f}, {0.13f, 0.06f, 0.26f}, glm::vec3(0.78f, 0.56f, 0.28f));
+                tinted({0.02f, -0.06f, 0.1f}, {0.09f, 0.08f, 0.18f}, glm::vec3(0.52f, 0.6f, 0.72f));
+                tinted({0.26f, -0.075f, 0.2f}, {0.16f, 0.05f, 0.2f}, glm::vec3(0.44f, 0.62f, 0.3f));
+                break;
+            }
             default:
                 box({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f});
                 break;

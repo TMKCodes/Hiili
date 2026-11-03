@@ -832,6 +832,7 @@ namespace {
             }
             section(SectionSave);
             updateParcels();
+            updateMarket();
             section(SectionParcels);
             const double busy = std::chrono::duration<double>(Clock::now() - woke).count();
             busySeconds += busy;
@@ -1055,6 +1056,7 @@ namespace {
             }
             deliverCoins(player);
         }
+        deliverMail(player);
     }
 
     void Server::deliverCoins(Player& player) {
@@ -1523,6 +1525,22 @@ namespace {
                     break;
                 }
                 handleSculpt(it->second, message);
+                break;
+            }
+            case Net::MessageType::MarketRequest: {
+                Net::MarketRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    reject(it->second, 0, Building::Result::BadRequest);
+                    break;
+                }
+                if (refuseWorldChange(it->second, 0)) {
+                    break;
+                }
+                handleMarket(it->second, message);
                 break;
             }
             case Net::MessageType::NoticeRequest: {
@@ -7843,6 +7861,11 @@ namespace {
             reject(player, request.requestId, Building::Result::NotEmpty);
             return;
         }
+        // Nor a market stall with lots on it: its goods stay until they are sold or its owner takes them back.
+        if (Market::isStall(object->asset) && !world.getStall(object->uid).empty()) {
+            reject(player, request.requestId, Building::Result::NotEmpty);
+            return;
+        }
         // The dungeons' furnishings and the walls that shut a lair stay (Server::updateRaids). A drop is picked up, not
         // taken down (what it holds would be lost).
         if (object->owner == "dungeon" || Drops::isDrop(object->asset)) {
@@ -10286,12 +10309,14 @@ namespace {
         if (!worldClock()) {
             parcelsOff = "parcels are sold on the cluster's first server";
             coinsOff = "coins are sold on the cluster's first server";
+            marketOff = "stall goods are bought on the cluster's first server";
             std::cout << "[server] parcels: off (" << parcelsOff << "; the parcels come from it)" << std::endl;
             return;
         }
         if (config.worldPath == "none") {
             parcelsOff = "this server keeps no world file";
             coinsOff = parcelsOff;
+            marketOff = parcelsOff;
             std::cout << "[server] parcels: off (" << parcelsOff << ")" << std::endl;
             return;
         }
@@ -10346,7 +10371,12 @@ namespace {
         } else if (parcelConfig.requireAccounts && !config.requireAccounts) {
             coinsOff = "coins need accounts (this server runs without them)";
         }
-        if (parcelsOff.empty() || coinsOff.empty() || ledger->claimCount() > 0) {
+        if (!parcelConfig.marketEnabled) {
+            marketOff = "stall sales are off on this server";
+        } else if (parcelConfig.requireAccounts && !config.requireAccounts) {
+            marketOff = "stall sales need accounts (this server runs without them)";
+        }
+        if (parcelsOff.empty() || coinsOff.empty() || marketOff.empty() || ledger->claimCount() > 0) {
             // Payments being checked are checked to the end even when sales are off now.
             chainWorker.reset(new Chain::Worker(Chain::makeRestBackend(parcelConfig.api)));
         }
@@ -10363,6 +10393,7 @@ namespace {
                       << " HTN per m2, no price fetching" << std::endl;
         }
         std::cout << "[server] coins: " << (coinsOff.empty() ? "on" : "off (" + coinsOff + ")") << std::endl;
+        std::cout << "[server] stall sales: " << (marketOff.empty() ? "on" : "off (" + marketOff + ")") << std::endl;
         std::cout << "[server] parcels: " << (parcelsOff.empty() ? "on" : "off (" + parcelsOff + ")") << ", " << ledger->records().size()
                   << " owned, " << parcelMap.all().size() << " active, " << ledger->claimCount() << " payment(s) being checked; "
                   << Parcels::formatHtn(parcelConfig.sompiPerSquareMeter) << " HTN per m2 to " << parcelConfig.address << " (" << configPath
@@ -11391,9 +11422,11 @@ namespace {
             offer.linked = ledger->linked(player.name);
             offer.challenge = player.parcelChallenge;
         }
+        offer.market = ledger != nullptr && marketOff.empty();
         // Under 18, or not said yet: no wallet at all (and every wallet request is refused, not only hidden).
         offer.walletAge = walletAge(player);
         if (offer.walletAge != Net::WalletAllowed) {
+            offer.market = false;
             offer.enabled = false;
             offer.reason = offer.walletAge == Net::WalletUnder18 ? "The wallet is available from age 18" : "Tell your date of birth to use the wallet";
             offer.tiers.clear();
@@ -11484,7 +11517,7 @@ namespace {
             sendParcelStatus(player, Net::ParcelStatusMessage::LinkFailed, "The wallet is available from age 18");
             return;
         }
-        if (!ledger || (!parcelsOff.empty() && !coinsOff.empty())) {
+        if (!ledger || (!parcelsOff.empty() && !coinsOff.empty() && !marketOff.empty())) {
             sendParcelStatus(player, Net::ParcelStatusMessage::LinkFailed, parcelsOff.empty() ? "parcels are not sold here" : parcelsOff);
             return;
         }
@@ -11545,8 +11578,8 @@ namespace {
             sendParcelStatus(player, Net::ParcelStatusMessage::ClaimRefused, "The wallet is available from age 18", message.invoice);
             return;
         }
-        // (The ledger refuses a claim for whichever of parcels and coins is off.)
-        if (!ledger || (!parcelsOff.empty() && !coinsOff.empty())) {
+        // (The ledger refuses a claim for whichever of parcels, coins and stall sales is off.)
+        if (!ledger || (!parcelsOff.empty() && !coinsOff.empty() && !marketOff.empty())) {
             sendParcelStatus(player, Net::ParcelStatusMessage::ClaimRefused, parcelsOff.empty() ? "parcels are not sold here" : parcelsOff, message.invoice);
             return;
         }
@@ -11723,7 +11756,7 @@ namespace {
             chainWorker->ask(Chain::Worker::Job{0, std::string(), std::string()});
         }
         for (const ParcelLedger::Check& check : ledger->due(clock)) {
-            if (!chainWorker->ask(Chain::Worker::Job{check.invoice, check.txid, parcelConfig.address})) {
+            if (!chainWorker->ask(Chain::Worker::Job{check.invoice, check.txid, check.address})) {
                 Chain::Lookup busy;
                 busy.error = "busy";
                 ledger->answer(check.invoice, busy, clock, now, notices);
@@ -11736,7 +11769,7 @@ namespace {
         for (const ParcelLedger::Notice& notice : notices) {
             Player* owner = findPlayerByName(notice.owner);
             if (notice.status.state == Net::ParcelStatusMessage::Granted) {
-                std::cout << "[server] parcels: " << notice.owner << " was given " << (notice.coins > 0 ? std::to_string(notice.coins) + " coins" : std::string("a parcel"))
+                std::cout << "[server] parcels: " << notice.owner << " was given " << (notice.sale ? notice.status.text : notice.coins > 0 ? std::to_string(notice.coins) + " coins" : std::string("a parcel"))
                           << " (invoice " << notice.status.invoice << ")" << std::endl;
             } else if (notice.status.state == Net::ParcelStatusMessage::Failed) {
                 std::cout << "[server] parcels: " << notice.owner << "'s purchase " << notice.status.invoice << " failed: " << notice.status.text << std::endl;

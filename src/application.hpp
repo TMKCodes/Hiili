@@ -981,7 +981,7 @@ namespace Tomulo {
             void updateWindows();
             // What E works on: the nearest chest, crafting table or door under the crosshair (or the cursor), all alike by
             // their distance along the ray; an open door's swung leaf counts as the door. id is its network id.
-            enum class Aimed { Nothing, Chest, Table, Door, Seat, Board, Campfire, Cloner, Dismantler, Sign };
+            enum class Aimed { Nothing, Chest, Table, Door, Seat, Board, Stall, Campfire, Cloner, Dismantler, Sign };
             Aimed interactAimed(uint32_t& id);
             // B starts, accepts and ends a trade, N turns an invitation down, Enter confirms.
             void handleTradeKeys();
@@ -1010,6 +1010,24 @@ namespace Tomulo {
             // The kind of the selected hotbar stack when it can pay for a notice, 0 otherwise.
             Tomulo::Terrain::ItemKind noticePayKind() const;
             void updateNoticeBoard(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth);
+            // Market stalls (Game/market.hpp, applicationmarket.cpp): shown on the notice board's panel, so noticeOpen and
+            // noticeBoardId (the stall), noticeSelected and noticeTyping (the price) are in use while stallOpen. What the server
+            // last said is on the stall, a new lot being put together (how many of the selected hotbar stack, at what price),
+            // whether the buyer is looking at what a purchase will pay, and the address they agreed to pay.
+            bool stallOpen = false;
+            std::string stallOwner;
+            std::string stallPayTo;
+            std::vector<Tomulo::Market::Lot> stallLots;
+            bool stallComposing = false;
+            uint32_t stallCount = 1;
+            uint64_t stallPrice = 0;
+            bool stallConfirming = false;
+            std::string stallAgreedAddress;
+            void openStall(uint32_t id);
+            void handleStallKeys();
+            void handleStallTyping();
+            void buyLot(const Tomulo::Market::Lot& lot);
+            void stallPanel(std::vector<std::string>& lines, size_t rows) const;
             // Signs (Terrain::PieceSign): E aimed at one (Aimed::Sign, within Building::SignReach) starts writing on it;
             // Enter sends it (Net::SignMessage) and stops, Shift+Enter starts a new line (up to Building::SignTextLines),
             // Escape cancels. Every sign's current text (or, for the one we are writing, what is typed so far) is drawn

@@ -224,6 +224,8 @@ namespace Tomulo {
                 // A sign: a board on a post. E writes on it (Building::isSign); the text is painted on the board for
                 // anyone near to read.
                 {"sign", "Sign", {"WWW", " W ", " W "}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceSign},
+                // A market stall: a leather awning on posts over a counter. E opens it (Game/market.hpp).
+                {"stall", "Market stall", {"LLL", "W W", "WWW"}, {{'L', Leather}, {'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceStall},
                 // A feather pillow and a leather cover on a wooden frame.
                 {"bed", "Bed", {"FLL", "WWW"}, {{'F', Feather}, {'L', Leather}, {'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBed},
                 // A pane of glass in a ring of wood: two windows.

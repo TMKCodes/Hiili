@@ -51,6 +51,9 @@ namespace Tomulo {
         constexpr uint8_t CoinTierBase = 128;
         constexpr size_t MaxCoinPacks = 6;
         inline bool isCoinTier(uint8_t tier) { return tier >= CoinTierBase && tier < CoinTierBase + MaxCoinPacks; }
+        // A lot on a market stall (Game/market.hpp) is bought the same way too, but asked for with a MarketRequest: its invoice
+        // has this tier, radius 0, and the seller's own address instead of the server's.
+        constexpr uint8_t MarketTier = 250;
         struct CoinPackInfo {
             uint32_t coins = 0;
             uint64_t price = 0;
@@ -80,6 +83,8 @@ namespace Tomulo {
             // WalletAllowed; WalletNeedsBirth: an older account without a date of birth, asked for it (BirthDateMessage);
             // WalletUnder18: not until 18. Not allowed: nothing is offered and the server refuses every wallet request.
             uint8_t walletAge = 0;
+            // Lots on market stalls can be bought here.
+            bool market = false;
         };
         constexpr uint8_t WalletAllowed = 0;
         constexpr uint8_t WalletNeedsBirth = 1;

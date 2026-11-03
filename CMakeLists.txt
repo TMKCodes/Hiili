@@ -221,6 +221,25 @@ else()
 endif()
 
 # Cluster test: two players on two servers of a cluster checking that they play one world. See tools/clustertest.cpp.
+# Market stalls on a real server, with a pretend Hoosat node of its own (Game/market.hpp; see the top of the file).
+add_executable(hiili_marketprobe tools/marketprobe.cpp
+  ${PROJECT_SOURCE_DIR}/src/Wallet/hash.cpp
+  ${PROJECT_SOURCE_DIR}/src/Wallet/aead.cpp
+  ${PROJECT_SOURCE_DIR}/src/Wallet/coding.cpp
+  ${PROJECT_SOURCE_DIR}/src/Wallet/chain.cpp
+  ${PROJECT_SOURCE_DIR}/src/Wallet/parcelpay.cpp)
+target_include_directories(hiili_marketprobe PRIVATE
+  ${PROJECT_SOURCE_DIR}/external/blake3
+  ${PROJECT_SOURCE_DIR}/external/monocypher
+  ${PROJECT_SOURCE_DIR}/external/argon2/include
+  ${PROJECT_SOURCE_DIR}/external/secp256k1/include)
+target_link_libraries(hiili_marketprobe HiiliShared htn_vendor secp256k1)
+if (WIN32)
+  target_link_libraries(hiili_marketprobe bcrypt winhttp winmm)
+else()
+  target_link_libraries(hiili_marketprobe Threads::Threads)
+endif()
+
 add_executable(hiili_clustertest tools/clustertest.cpp)
 target_link_libraries(hiili_clustertest HiiliShared)
 if(WIN32)

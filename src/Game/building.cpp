@@ -114,6 +114,8 @@ namespace Tomulo {
                 glm::vec3(1.0f, 1.8f, 0.35f),
                 // A sign: a single post with a small board near the top, wide enough for a few lines of text.
                 glm::vec3(0.9f, 1.5f, 0.08f),
+                // A market stall: a counter two metres wide under an awning a tall player walks up to.
+                glm::vec3(2.0f, 2.3f, 1.1f),
             };
             for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
                 for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
@@ -296,6 +298,7 @@ namespace Tomulo {
                 case Tomulo::Terrain::PieceDismantler:
                 case Tomulo::Terrain::PiecePlanterBox:
                 case Tomulo::Terrain::PieceBookshelf:
+                case Tomulo::Terrain::PieceStall:
                     return true;
                 default:
                     return asset.model == TableModel || asset.model == CampfireModel;
@@ -462,7 +465,7 @@ namespace Tomulo {
                 case Result::OutOfBounds: return "outside the build area";
                 case Result::TooManyObjects: return "too many objects in the world";
                 case Result::Occupied: return "the same piece is already there";
-                case Result::NotEmpty: return "it is not empty: take everything out of the chest, carve the sculpting table clear, or settle the notices on the board, first";
+                case Result::NotEmpty: return "it is not empty: take everything out of the chest, carve the sculpting table clear, settle the notices on the board, or take the lots off the stall, first";
                 case Result::NotStorable: return "that can't go in a chest";
                 case Result::NoChest: return "no chest open within reach";
                 case Result::NoDoor: return "no door within reach";
@@ -1585,6 +1588,34 @@ namespace Tomulo {
             auto found = notices.find(uid);
             return found != notices.end() ? found->second : none;
         }
+        const std::vector<Tomulo::Market::Lot>& PlacedObjects::getStall(uint64_t uid) const {
+            static const std::vector<Tomulo::Market::Lot> none;
+            auto found = stalls.find(uid);
+            return found != stalls.end() ? found->second : none;
+        }
+        void PlacedObjects::setStall(uint64_t uid, const std::vector<Tomulo::Market::Lot>& lots) {
+            if (lots.empty()) {
+                stalls.erase(uid);
+            } else {
+                stalls[uid] = lots;
+            }
+            dirty = true;
+            touchObject(uid);
+        }
+        const std::vector<Tomulo::Market::Mail>& PlacedObjects::getMail(const std::string& name) const {
+            static const std::vector<Tomulo::Market::Mail> none;
+            auto found = mail.find(name);
+            return found != mail.end() ? found->second : none;
+        }
+        void PlacedObjects::setMail(const std::string& name, const std::vector<Tomulo::Market::Mail>& parcels) {
+            if (parcels.empty()) {
+                mail.erase(name);
+            } else {
+                mail[name] = parcels;
+            }
+            dirty = true;
+            touchPlayer(name);
+        }
         void PlacedObjects::setNotices(uint64_t uid, const std::vector<Tomulo::Notices::Notice>& list) {
             if (list.empty()) {
                 notices.erase(uid);
@@ -1636,13 +1667,15 @@ namespace Tomulo {
         //   inventory <soil> <clay> <stone> <oak wood> <player name, rest of the line>  (no wood before version 5)
         //   wood <kind 1 to 9> <pieces> <player name>  (the other kinds of wood: pine, birch, maple, cherry, willow, mahogany,
         //                                               yew, aetherwood, giant cedar)
-        //   built <piece 0 to 26> <wood 0 to 9> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
+        //   built <piece 0 to 27> <wood 0 to 9> <count> <player name>  (a crafted plank, beam, wall, and the rest, of that wood)
         //   player <x> <y> <z> <player name, rest of the line>  (where they were last)
         //   chest <uid> <item kind> <count>  (what a storage chest holds; materials in units of 1/12 fill, the rest in items)
         //   message <board uid> <id><TAB><writer><TAB><text>  (a written note pinned to a notice board)
         //   notice <board uid> <id> <filled 0/1> <want kind> <want count> <pay kind> <pay count><TAB><poster><TAB><filler>  (a notice
         //          on a notice board, Game/notices.hpp: its payment is held on the board, and when filled the wanted items too)
         //   door <uid> 1  (that door stands open)
+        //   stall-lot <uid> <id> <kind> <count> <price> <invoice><TAB><buyer>  (goods on a market stall, Game/market.hpp; invoice 0: free)
+        //   market-mail <kind> <count> <player name>  (goods bought at a stall that wait for room in the buyer's bag)
         //   sign <uid><TAB><text>  (a sign's text, '\n' separated lines; a world file from before has none)
         //   storey <meters>  (right after the header: walls and doors are that tall. Files without it are from when a wall
         //                     was 2 m and a door 2.05 m tall; their walls and doors are raised so their bottoms stay put)
@@ -2190,6 +2223,22 @@ namespace Tomulo {
                 if (!in.fail() && !txid.empty() && !name.empty()) {
                     coinDeliveries[name].insert(txid);
                 }
+            } else if (keyword == "market-mail") {
+                // market-mail <kind> <count> <player name>: PlacedObjects::getMail.
+                int kind = 0;
+                Tomulo::Market::Mail parcel;
+                std::string name;
+                in >> kind >> parcel.count;
+                std::getline(in, name);
+                const size_t start = name.find_first_not_of(" \t");
+                name = start == std::string::npos ? std::string() : name.substr(start);
+                if (!in.fail() && !name.empty() && parcel.count > 0 && kind > 0 && kind < Tomulo::Terrain::ItemKindEnd
+                    && Tomulo::Market::sellable(static_cast<Tomulo::Terrain::ItemKind>(kind))) {
+                    parcel.kind = static_cast<Tomulo::Terrain::ItemKind>(kind);
+                    mail[name].push_back(parcel);
+                } else if (reading.warnings != nullptr) {
+                    reading.warnings->push_back("line " + std::to_string(reading.lineNumber) + " skipped: bought goods that cannot be read");
+                }
             } else if (keyword == "craft-shortfall") {
                 // craft-shortfall <material> <units> <player name>: PlacedObjects::craftShortfall.
                 int material = 0;
@@ -2309,6 +2358,25 @@ namespace Tomulo {
                 notice.wantKind = static_cast<Tomulo::Terrain::ItemKind>(wantKind);
                 notice.payKind = static_cast<Tomulo::Terrain::ItemKind>(payKind);
                 notices[uid].push_back(notice);
+            } else if (keyword == "stall-lot") {
+                // stall-lot <stall uid> <id> <kind> <count> <price in sompi> <invoice holding it>\t<buyer>
+                uint64_t uid = 0;
+                int kind = 0;
+                Tomulo::Market::Lot lot;
+                in >> uid >> lot.id >> kind >> lot.count >> lot.price >> lot.held;
+                std::string rest;
+                std::getline(in, rest);
+                const size_t tab = rest.find('\t');
+                if (in.fail() || uid == 0 || tab == std::string::npos || lot.id == 0 || lot.count == 0 || kind <= 0 || kind >= Tomulo::Terrain::ItemKindEnd
+                    || !Tomulo::Market::sellable(static_cast<Tomulo::Terrain::ItemKind>(kind))) {
+                    if (reading.warnings != nullptr) {
+                        reading.warnings->push_back("line " + std::to_string(reading.lineNumber) + " skipped: a lot on a stall that cannot be read");
+                    }
+                    return;
+                }
+                lot.kind = static_cast<Tomulo::Terrain::ItemKind>(kind);
+                lot.buyer = rest.substr(tab + 1);
+                stalls[uid].push_back(lot);
             } else if (keyword == "sign") {
                 // sign <uid><TAB><text>
                 uint64_t uid = 0;
@@ -2580,6 +2648,8 @@ namespace Tomulo {
             table("statueNames", [&] { copy.statueNames = statueNames; });
             table("sculptStates", [&] { copy.sculptStates = sculptStates; });
             table("notices", [&] { copy.notices = notices; });
+            table("stalls", [&] { copy.stalls = stalls; });
+            table("mail", [&] { copy.mail = mail; });
             table("positions", [&] { copy.positions = positions; });
             table("spawnBeds", [&] { copy.spawnBeds = spawnBeds; });
             table("experience", [&] { copy.experience = experience; });
@@ -2705,6 +2775,12 @@ namespace Tomulo {
                 }
                 for (const auto& entry : notices) {
                     writeNoticeLines(file, entry.first, entry.second);
+                }
+                for (const auto& entry : stalls) {
+                    writeStallLines(file, entry.first, entry.second);
+                }
+                for (const auto& entry : mail) {
+                    writeMailLines(file, entry.first, entry.second);
                 }
                 for (const PlacedObject* object : sorted) {
                     if (!object->text.empty()) {
@@ -2897,6 +2973,17 @@ namespace Tomulo {
                      << notice.filler << "\n";
             }
         }
+        void PlacedObjects::writeStallLines(std::ostream& file, uint64_t uid, const std::vector<Tomulo::Market::Lot>& lots) {
+            for (const Tomulo::Market::Lot& lot : lots) {
+                file << "stall-lot " << uid << " " << lot.id << " " << static_cast<int>(lot.kind) << " " << lot.count << " " << lot.price << " " << lot.held << "\t"
+                     << lot.buyer << "\n";
+            }
+        }
+        void PlacedObjects::writeMailLines(std::ostream& file, const std::string& name, const std::vector<Tomulo::Market::Mail>& parcels) {
+            for (const Tomulo::Market::Mail& parcel : parcels) {
+                file << "market-mail " << static_cast<int>(parcel.kind) << " " << parcel.count << " " << name << "\n";
+            }
+        }
         void PlacedObjects::writeSignLine(std::ostream& file, uint64_t uid, const std::string& text) {
             // A line break within the text is written as a literal backslash-n (cleanSignText never leaves a real one
             // in the text, and never a backslash either), so the whole sign still fits on its one line in the file.
@@ -2970,6 +3057,14 @@ namespace Tomulo {
             }
             return out.str();
         }
+        std::string PlacedObjects::stallText(uint64_t uid) const {
+            std::ostringstream out;
+            out.imbue(std::locale::classic());
+            if (auto found = stalls.find(uid); found != stalls.end()) {
+                writeStallLines(out, uid, found->second);
+            }
+            return out.str();
+        }
         std::string PlacedObjects::signText(uint64_t uid) const {
             const PlacedObject* object = findByUid(uid);
             return object != nullptr ? object->text : std::string();
@@ -2987,7 +3082,7 @@ namespace Tomulo {
                     writeSignLine(out, uid, object->text);
                 }
             }
-            return out.str() + chestText(uid) + sculptText(uid) + noticesText(uid);
+            return out.str() + chestText(uid) + sculptText(uid) + noticesText(uid) + stallText(uid);
         }
         std::string PlacedObjects::playerRecord(const std::string& name) const {
             std::ostringstream out;
@@ -3010,6 +3105,9 @@ namespace Tomulo {
                 for (const std::string& txid : paid->second) {
                     out << "coins-delivered " << txid << " " << name << "\n";
                 }
+            }
+            if (auto bought = mail.find(name); bought != mail.end()) {
+                writeMailLines(out, name, bought->second);
             }
             if (auto mine = carried.find(name); mine != carried.end()) {
                 for (const auto& held : mine->second) {
@@ -3040,6 +3138,7 @@ namespace Tomulo {
             const std::string chestBefore = chestText(uid);
             const std::string sculptBefore = sculptText(uid);
             const std::string noticesBefore = noticesText(uid);
+            const std::string stallBefore = stallText(uid);
             const std::string signBefore = signText(uid);
             chests.erase(uid);
             chestStatues.erase(uid);
@@ -3047,6 +3146,7 @@ namespace Tomulo {
             sculptStates.erase(uid);
             statueNames.erase(uid);
             notices.erase(uid);
+            stalls.erase(uid);
             Reading reading;
             reading.record = true;
             std::istringstream lines(text);
@@ -3095,6 +3195,7 @@ namespace Tomulo {
             change.chest = chestText(uid) != chestBefore;
             change.sculpt = sculptText(uid) != sculptBefore;
             change.notices = noticesText(uid) != noticesBefore;
+            change.stall = stallText(uid) != stallBefore;
             change.sign = signText(uid) != signBefore;
             dirty = true;
             journaling = wasJournaling;
@@ -3107,6 +3208,7 @@ namespace Tomulo {
             geared.erase(name);
             shortfalls.erase(name);
             coinDeliveries.erase(name);
+            mail.erase(name);
             looks.erase(name);
             carried.erase(name);
             positions.erase(name);
