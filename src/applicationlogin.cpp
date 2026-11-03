@@ -127,8 +127,9 @@ namespace Tomulo {
                           {makeQuad("textures/ui_field.png"), 0.0f, -0.09f, 1.22f, 0.105f}, {makeQuad("textures/ui_field.png"), 0.0f, -0.26f, 1.22f, 0.105f}};
         Shape check{makeQuad("textures/ui_check.png"), -0.55f, -0.365f, 0.075f, 0.075f};
         // The whole row of the checkbox can be clicked.
-        Shape checkRow{nullptr, -0.2f, -0.365f, 0.82f, 0.075f};
-        Shape forgotLink{nullptr, 0.44f, -0.365f, 0.36f, 0.075f};
+        Shape checkRow{nullptr, 0.0f, -0.365f, 1.22f, 0.075f};
+        // On the line of the password's label, at the right: "FORGOT PASSWORD?" (or "BACK TO LOG IN" while it is open).
+        Shape forgotLink{nullptr, 0.36f, 0.0f, 0.5f, 0.05f};
         Shape termsCheck{makeQuad("textures/ui_check.png"), -0.55f, -0.44f, 0.075f, 0.075f};
         Shape termsRow{nullptr, 0.0f, -0.44f, 1.22f, 0.075f};
         Shape termsLink{nullptr, 0.0f, -0.735f, 1.4f, 0.05f};
@@ -526,7 +527,10 @@ namespace Tomulo {
             }
             shape(loginButton, over(loginButton) ? "textures/ui_button_hot.png" : "textures/ui_button.png", 1.0f);
             text(forgot ? (birthDigits.empty() ? "E-MAIL ME A CODE" : "SET NEW PASSWORD") : registerAccount ? "REGISTER" : "LOG IN", loginButton.x, loginButton.y, 0.065f, true);
-            text(forgot ? "BACK TO LOG IN" : "FORGOT PASSWORD?", forgotLink.x, forgotLink.y, 0.028f, true);
+            {
+                const std::string linkText = forgot ? "BACK TO LOG IN" : "FORGOT PASSWORD?";
+                text(linkText, 0.61f - 0.0315f * static_cast<float>(linkText.size()), boxes[2].y + 0.092f, 0.042f, false);
+            }
             // The message (what went wrong), in lines that fit; the hint makes room for a second line.
             std::vector<std::string> lines = wrap(status, 36);
             for (size_t line = 0; line < lines.size() && line < 2; line++) {
