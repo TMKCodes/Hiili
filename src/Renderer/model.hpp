@@ -43,6 +43,8 @@ namespace Tomulo {
             // A sphere around all the vertices (in the model's own space), for culling.
             glm::vec3 boundsCenter() const;
             float boundsRadius() const;
+            // The lowest y of its vertices: what it stands on.
+            float boundsLowest() const;
         private:
             // Vertices, then indices, in one buffer: one device memory allocation per model (drivers
             // allow only about 4096 in all, and the terrain has thousands of meshes).
@@ -53,6 +55,7 @@ namespace Tomulo {
             bool lit = false;
             glm::vec3 center{0.0f};
             float radius = 0.0f;
+            float lowest = 0.0f;
             // Without pending, waits for the copy (commandpool needed); with it, leaves the copy there.
             void upload(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertexData, const std::vector<uint32_t>& indexData,
                         std::vector<PendingUpload>* pending = nullptr);

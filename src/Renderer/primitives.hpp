@@ -33,7 +33,9 @@ namespace Tomulo {
             static void coloredBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec2 uv, float spread, glm::vec3 tint);
             // PlayerArm and PlayerLeg are the upper arm and the thigh, or on a far mesh the whole limb in one piece, straight.
             // PlayerForearm and PlayerShin (near only) have their origins at the elbow and the knee, where they turn.
-            enum PlayerPart { PlayerHead = 0, PlayerTorso = 1, PlayerArm = 2, PlayerLeg = 3, PlayerForearm = 4, PlayerShin = 5 };
+            // PlayerGripForearm is the forearm with its hand closed round what it holds (a fist, for the middle at ForearmLength below the
+            // elbow, a handle passing through it along x).
+            enum PlayerPart { PlayerHead = 0, PlayerTorso = 1, PlayerArm = 2, PlayerLeg = 3, PlayerForearm = 4, PlayerShin = 5, PlayerGripForearm = 6 };
             // The bones (meters): shoulder to elbow, elbow to where the hand grips, hip to knee, knee to the sole.
             static constexpr float UpperArmLength = 0.31f;
             static constexpr float ForearmLength = 0.31f;
@@ -48,9 +50,12 @@ namespace Tomulo {
             static void playerPart(PlayerPart part, const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool far = false);
             // How far to the side of the middle a body's shoulder joints are: what turns an arm, for whoever places the parts.
             static float playerShoulder(const Tomulo::Appearance::Look& look);
-            // The arm seen in first person: the player's arm (origin at the shoulder, hanging down 0.655 to the end of the
-            // fist, its middle at 0.58), mostly sleeve, which runs on far past the shoulder so its end never shows.
+            // The arm seen in first person: the player's arm (origin at the shoulder, hanging down), mostly sleeve, which runs on far
+            // past the shoulder so its end never shows, and the wrist at 0.5.
             static void firstPersonArm(const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // Its closed fist, an object of its own so it can turn round what it holds at the wrist: the origin where a handle goes
+            // through it, along x (the thumb's side +x), the fingers toward -y and the wrist 0.1 toward +y.
+            static void firstPersonFist(const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Unit sphere seen from the inside (the sky): UVs are equirectangular for textures/sky.png
             // (u = azimuth from +X towards +Z, v from the zenith down), no normals so it is unlit.
             static void skyDome(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);

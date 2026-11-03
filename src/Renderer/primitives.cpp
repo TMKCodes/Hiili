@@ -623,7 +623,8 @@ namespace Tomulo {
                 loft({{{-0.008f, 0.58f, 0.0f}, female ? 0.05f : 0.058f, female ? 0.05f : 0.058f, 0.74f}, {{-0.004f, 0.68f, 0.0f}, female ? 0.05f : 0.058f, female ? 0.05f : 0.058f, 0.8f}}, 8, skin, skinTint);
                 break;
             case PlayerArm:
-            case PlayerForearm: {
+            case PlayerForearm:
+            case PlayerGripForearm: {
                 // The shoulder's origin, hanging down, the elbow at 0.31 and the wrist at 0.5: a long sleeve with a cuff, then
                 // the hand, palm to the body, thumb forward, the fingers ending 0.66 below the shoulder. (One mesh for both
                 // arms: it is the same either way.) A forearm is moved up at the end to have its origin at the elbow.
@@ -645,16 +646,54 @@ namespace Tomulo {
                 } else {
                     addJointEnd(sleeve, elbow, 0.059f * slim, 0.055f * slim, 1.0f, false);
                 }
-                if (part == PlayerForearm || far) {
+                const bool forearm = part == PlayerForearm || part == PlayerGripForearm;
+                if (forearm || far) {
                     sleeve.push_back({{0.0f, -0.40f, 0.0f}, 0.058f * slim, 0.053f * slim});
                     sleeve.push_back({{0.006f, -0.49f, 0.0f}, 0.047f * slim, 0.043f * slim});
                 }
                 loft(sleeve, 10, ClothCell, sleeveTint);
-                if (part == PlayerForearm || far) {
+                if (forearm || far) {
                     loft({{{0.006f, -0.468f, 0.0f}, 0.052f * slim, 0.048f * slim, 0.92f},
                           {{0.007f, -0.505f, 0.0f}, 0.052f * slim, 0.048f * slim},
                           {{0.007f, -0.51f, 0.0f}, 0.034f, 0.03f, 0.6f},
                           {{0.007f, -0.51f, 0.0f}, 0.0f, 0.0f, 0.6f}}, 10, ClothCell, sleeveTint * 0.8f);
+                    if (part == PlayerGripForearm) {
+                        // The closed fist, its fingers one above another round a handle that runs along x, the thumb over them.
+                        loft({{{0.004f, -0.495f, 0.0f}, 0.036f * slim, 0.03f * slim, 0.9f},
+                              {{0.0f, -0.54f, 0.0f}, 0.058f * slim, 0.05f * slim},
+                              {{0.0f, -0.6f, 0.0f}, 0.065f * slim, 0.056f * slim},
+                              {{0.0f, -0.645f, 0.0f}, 0.056f * slim, 0.046f * slim, 0.92f},
+                              {{0.0f, -0.655f, 0.0f}, 0.0f, 0.0f, 0.86f}}, 10, skin, skinTint, 2.8f);
+                        for (int finger = 0; finger < 4; finger++) {
+                            const float x = (static_cast<float>(finger) - 1.5f) * 0.0315f * slim;
+                            LoftStyle roll{};
+                            roll.sides = 6;
+                            roll.uv = skin;
+                            roll.tint = skinTint;
+                            roll.a = glm::vec3(1.0f, 0.0f, 0.0f);
+                            roll.b = glm::vec3(0.0f, 1.0f, 0.0f);
+                            addLoft(vertices, indices, {{{x, -0.634f, -0.06f * slim}, 0.0f, 0.0f, 0.86f},
+                                                        {{x, -0.634f, -0.054f * slim}, 0.0155f * slim, 0.024f, 0.92f},
+                                                        {{x, -0.634f, 0.0f}, 0.0165f * slim, 0.03f},
+                                                        {{x, -0.634f, 0.054f * slim}, 0.0155f * slim, 0.024f, 0.92f},
+                                                        {{x, -0.634f, 0.06f * slim}, 0.0f, 0.0f, 0.86f}}, roll);
+                        }
+                        LoftStyle thumb{};
+                        thumb.sides = 6;
+                        thumb.uv = skin;
+                        thumb.tint = skinTint;
+                        thumb.a = glm::vec3(1.0f, 0.0f, 0.0f);
+                        thumb.b = glm::vec3(0.0f, 1.0f, 0.0f);
+                        addLoft(vertices, indices, {{{0.062f * slim, -0.585f, -0.038f * slim}, 0.0f, 0.0f, 0.9f},
+                                                    {{0.064f * slim, -0.59f, -0.034f * slim}, 0.0135f, 0.016f},
+                                                    {{0.067f * slim, -0.603f, 0.01f * slim}, 0.014f, 0.017f},
+                                                    {{0.065f * slim, -0.612f, 0.038f * slim}, 0.011f, 0.013f, 0.94f},
+                                                    {{0.064f * slim, -0.615f, 0.044f * slim}, 0.0f, 0.0f, 0.88f}}, thumb);
+                        for (Vertex& vertex : vertices) {
+                            vertex.pos.y += UpperArmLength;
+                        }
+                        break;
+                    }
                     // The wrist and the palm.
                     loft({{{0.008f, -0.495f, 0.0f}, 0.036f * slim, 0.03f * slim, 0.9f},
                           {{0.01f, -0.53f, 0.0f}, 0.05f * slim, 0.033f * slim},
@@ -772,13 +811,31 @@ namespace Tomulo {
         // must stay off the edge of the screen in every pose and field of view.
         loft({{{0.0f, 1.6f, 0.0f}, 0.08f, 0.08f}, {{0.0f, -0.2f, 0.0f}, 0.08f, 0.08f}, {{0.0f, -0.4f, 0.0f}, 0.072f, 0.072f}, {{0.0f, -0.49f, 0.0f}, 0.066f, 0.066f}}, 14, ClothCell, sleeveTint);
         loft({{{0.0f, -0.46f, 0.0f}, 0.076f, 0.076f, 0.9f}, {{0.0f, -0.51f, 0.0f}, 0.076f, 0.076f}, {{0.0f, -0.515f, 0.0f}, 0.05f, 0.05f, 0.6f}}, 14, ClothCell, sleeveTint * 0.8f);
-        // The closed fist, a little wider than the wrist so a gripped handle passes through it with the fingers round it.
-        // The handle runs along X (up the view, the thumb's side up), so the fingers lie one above another across the end.
-        loft({{{0.0f, -0.5f, 0.0f}, 0.058f, 0.05f, 0.9f},
-              {{0.0f, -0.54f, 0.0f}, 0.082f, 0.07f},
-              {{0.0f, -0.6f, 0.0f}, 0.088f, 0.078f},
-              {{0.0f, -0.635f, 0.0f}, 0.078f, 0.066f, 0.92f},
-              {{0.0f, -0.645f, 0.0f}, 0.0f, 0.0f, 0.86f}}, 12, skin, skinTint, 2.8f);
+        // The wrist, into the fist (Primitives::firstPersonFist), which turns about it. A ball of it, for whichever way that is.
+        std::vector<Ring> wrist = {{{0.0f, -0.49f, 0.0f}, 0.052f, 0.046f}};
+        addJointEnd(wrist, glm::vec3(0.0f, -0.53f, 0.0f), 0.052f, 0.048f, -1.0f, true);
+        loft(wrist, 10, skin, skinTint);
+    }
+    void Primitives::firstPersonFist(const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 skin(0.375f, 0.125f);
+        const glm::vec3 skinTint = Tomulo::Appearance::skinColor(look.skin);
+        auto loft = [&](const std::vector<Ring>& rings, int sides, const glm::vec3& tint, float square = 2.2f) {
+            LoftStyle style{};
+            style.sides = sides;
+            style.uv = skin;
+            style.tint = tint;
+            style.square = square;
+            addLoft(vertices, indices, rings, style);
+        };
+        // A little wider than the wrist, so a gripped handle passes through it with the fingers round it. The handle runs along
+        // X, so the fingers lie one above another across the end, curling round it.
+        loft({{{0.0f, 0.105f, 0.0f}, 0.05f, 0.046f, 0.9f},
+              {{0.0f, 0.06f, 0.0f}, 0.082f, 0.07f},
+              {{0.0f, 0.0f, 0.0f}, 0.088f, 0.078f},
+              {{0.0f, -0.035f, 0.0f}, 0.078f, 0.066f, 0.92f},
+              {{0.0f, -0.045f, 0.0f}, 0.0f, 0.0f, 0.86f}}, 12, skinTint, 2.8f);
         for (int finger = 0; finger < 4; finger++) {
             const float x = (static_cast<float>(finger) - 1.5f) * 0.0425f;
             LoftStyle roll{};
@@ -787,11 +844,11 @@ namespace Tomulo {
             roll.tint = skinTint;
             roll.a = glm::vec3(1.0f, 0.0f, 0.0f);
             roll.b = glm::vec3(0.0f, 1.0f, 0.0f);
-            addLoft(vertices, indices, {{{x, -0.612f, -0.082f}, 0.0f, 0.0f, 0.86f},
-                                        {{x, -0.612f, -0.074f}, 0.021f, 0.034f, 0.92f},
-                                        {{x, -0.612f, 0.0f}, 0.0225f, 0.043f},
-                                        {{x, -0.612f, 0.074f}, 0.021f, 0.034f, 0.92f},
-                                        {{x, -0.612f, 0.082f}, 0.0f, 0.0f, 0.86f}}, roll);
+            addLoft(vertices, indices, {{{x, -0.012f, -0.082f}, 0.0f, 0.0f, 0.86f},
+                                        {{x, -0.012f, -0.074f}, 0.021f, 0.034f, 0.92f},
+                                        {{x, -0.012f, 0.0f}, 0.0225f, 0.043f},
+                                        {{x, -0.012f, 0.074f}, 0.021f, 0.034f, 0.92f},
+                                        {{x, -0.012f, 0.082f}, 0.0f, 0.0f, 0.86f}}, roll);
         }
         // The thumb, over the fingers on the top of the fist.
         LoftStyle thumb{};
@@ -800,11 +857,11 @@ namespace Tomulo {
         thumb.tint = skinTint * 0.98f;
         thumb.a = glm::vec3(1.0f, 0.0f, 0.0f);
         thumb.b = glm::vec3(0.0f, 1.0f, 0.0f);
-        addLoft(vertices, indices, {{{0.082f, -0.565f, -0.052f}, 0.0f, 0.0f, 0.9f},
-                                    {{0.084f, -0.572f, -0.046f}, 0.018f, 0.022f},
-                                    {{0.089f, -0.59f, 0.014f}, 0.019f, 0.023f},
-                                    {{0.087f, -0.602f, 0.052f}, 0.015f, 0.018f, 0.94f},
-                                    {{0.085f, -0.606f, 0.06f}, 0.0f, 0.0f, 0.88f}}, thumb);
+        addLoft(vertices, indices, {{{0.082f, 0.035f, -0.052f}, 0.0f, 0.0f, 0.9f},
+                                    {{0.084f, 0.028f, -0.046f}, 0.018f, 0.022f},
+                                    {{0.089f, 0.01f, 0.014f}, 0.019f, 0.023f},
+                                    {{0.087f, -0.002f, 0.052f}, 0.015f, 0.018f, 0.94f},
+                                    {{0.085f, -0.006f, 0.06f}, 0.0f, 0.0f, 0.88f}}, thumb);
     }
     void Primitives::flatQuad(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         glm::vec3 white(1.0f);
@@ -1813,6 +1870,16 @@ namespace Tomulo {
                            {{0.14f, 0.5f, 0.0f}, 0.008f, 0.018f},
                            {{0.115f, 0.545f, 0.0f}, 0.0f, 0.0f}}, 6, dark, 2.6f);
                     break;
+                case 7:
+                    // The leggings' seat (on the torso, it does not turn with the legs): round the hips and between the legs,
+                    // outside the trousers' seat of both bodies.
+                    plate({{{0.0f, -0.145f, 0.0f}, 0.0f, 0.0f, 0.8f},
+                           {{0.0f, -0.135f, 0.0f}, 0.084f, 0.088f, 0.86f},
+                           {{0.0f, -0.075f, 0.0f}, 0.112f, 0.17f},
+                           {{0.0f, -0.03f, 0.0f}, 0.136f, 0.222f},
+                           {{0.0f, 0.045f, 0.0f}, 0.13f, 0.204f},
+                           {{0.0f, 0.05f, 0.0f}, 0.1f, 0.16f, 0.8f}}, 14, tint, 2.5f);
+                    break;
                 case 4:
                     // A shoulder plate (on an arm, with the chestplate): a dome with a rim, over the top of the arm.
                     plate({{{0.0f, 0.09f, 0.0f}, 0.0f, 0.0f},
@@ -2072,13 +2139,19 @@ namespace Tomulo {
     void Primitives::armourOnPart(int part, int first, int second, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
-        // Head: the helmet; torso: the chestplate; arm: its shoulder plate, forearm: its plates; thigh: the leggings (first); shin:
+        // Head: the helmet; torso: the chestplate and the leggings' seat; arm: its shoulder plate, forearm: its plates; thigh: the leggings (first); shin:
         // the leggings (first) and the boots (second). A far mesh's whole limb has what its two parts have.
         const glm::vec3 none(0.0f), onForearm(0.0f, UpperArmLength, 0.0f), onShin(0.0f, ThighLength, 0.0f);
         if (part == PlayerHead && first >= 0) {
             addArmourPiece(vertices, indices, 0, first, none, 0.0f);
-        } else if (part == PlayerTorso && first >= 0) {
-            addArmourPiece(vertices, indices, 1, first, none, 0.0f);
+        } else if (part == PlayerTorso) {
+            // (On the torso the leggings have their seat: second.)
+            if (first >= 0) {
+                addArmourPiece(vertices, indices, 1, first, none, 0.0f);
+            }
+            if (second >= 0) {
+                addArmourPiece(vertices, indices, 7, second, none, 0.0f);
+            }
         } else if ((part == PlayerArm || part == ArmourWholeArm) && first >= 0) {
             addArmourPiece(vertices, indices, 4, first, none, 0.0f);
             if (part == ArmourWholeArm) {

@@ -62,6 +62,7 @@ namespace Tomulo {
         }
         center = 0.5f * (low + high);
         radius = glm::length(high - center);
+        lowest = low.y;
         indices = static_cast<uint32_t>(indexData.size());
         VkDeviceSize vertexBytes = sizeof(vertexData[0]) * vertexData.size();
         VkDeviceSize indexBytes = sizeof(indexData[0]) * indexData.size();
@@ -113,6 +114,9 @@ namespace Tomulo {
     }
     float Model::boundsRadius() const {
         return radius;
+    }
+    float Model::boundsLowest() const {
+        return lowest;
     }
     bool Model::isLit() const {
         return lit;

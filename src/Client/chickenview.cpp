@@ -84,12 +84,12 @@ namespace Tomulo {
             {{-0.45f, 0.30f, 0.20f}, {0.17f, 0.60f, 0.17f}, Dark, false, -1},
             {{-0.45f, 0.30f, -0.20f}, {0.17f, 0.60f, 0.17f}, Dark, false, 1},
             // The saddle of a ridden cow.
-            {{0.00f, 1.325f, 0.00f}, {0.50f, 0.06f, 0.68f}, "textures/horse_saddle.png", false, 0, true},
-            {{-0.20f, 1.38f, 0.00f}, {0.08f, 0.10f, 0.45f}, "textures/horse_saddle.png", false, 0, true},
+            {{0.00f, 1.325f, 0.00f}, {0.50f, 0.06f, 0.42f}, "textures/horse_saddle.png", false, 0, true},
+            {{-0.20f, 1.38f, 0.00f}, {0.08f, 0.10f, 0.38f}, "textures/horse_saddle.png", false, 0, true},
             {{0.00f, 0.95f, 0.335f}, {0.10f, 0.72f, 0.02f}, "textures/horse_saddle.png", false, 0, true},
             {{0.00f, 0.95f, -0.335f}, {0.10f, 0.72f, 0.02f}, "textures/horse_saddle.png", false, 0, true},
-            {{0.02f, 0.72f, 0.36f}, {0.10f, 0.03f, 0.06f}, "textures/horse_hoof.png", false, 0, true},
-            {{0.02f, 0.72f, -0.36f}, {0.10f, 0.03f, 0.06f}, "textures/horse_hoof.png", false, 0, true}
+            {{0.02f, 0.96f, 0.39f}, {0.10f, 0.03f, 0.10f}, "textures/horse_hoof.png", false, 0, true},
+            {{0.02f, 0.96f, -0.39f}, {0.10f, 0.03f, 0.10f}, "textures/horse_hoof.png", false, 0, true}
         };
         // A mallard floating with its waterline at the position: when it stands still it dabbles (head under).
         const char* DuckBody = "textures/duck_body.png";
@@ -167,6 +167,7 @@ namespace Tomulo {
         const char* HorseCoat = "textures/horse_coat_0.png";
         const char* HorseMane = "textures/horse_mane_0.png";
         const char* Hoof = "textures/horse_hoof.png";
+        // (A seat no wider than the rider's hips, on any back: the thighs go out over its edge, Application::updateRigs.)
         const char* Saddle = "textures/horse_saddle.png";
         const char* UnicornCoat = "textures/unicorn_coat.png";
         const char* UnicornMane = "textures/unicorn_mane.png";
@@ -191,12 +192,12 @@ namespace Tomulo {
             {{0.50f, 0.06f, -0.17f}, {0.16f, 0.12f, 0.16f}, Hoof, false, -1}, \
             {{-0.50f, 0.06f, 0.17f}, {0.16f, 0.12f, 0.16f}, Hoof, false, -1}, \
             {{-0.50f, 0.06f, -0.17f}, {0.16f, 0.12f, 0.16f}, Hoof, false, 1}, \
-            {{0.00f, 1.445f, 0.00f}, {0.50f, 0.07f, 0.60f}, Saddle, false, 0, true}, \
-            {{-0.20f, 1.50f, 0.00f}, {0.08f, 0.10f, 0.40f}, Saddle, false, 0, true}, \
+            {{0.00f, 1.445f, 0.00f}, {0.50f, 0.07f, 0.42f}, Saddle, false, 0, true}, \
+            {{-0.20f, 1.50f, 0.00f}, {0.08f, 0.10f, 0.38f}, Saddle, false, 0, true}, \
             {{0.00f, 1.15f, 0.29f}, {0.10f, 0.56f, 0.02f}, Saddle, false, 0, true}, \
             {{0.00f, 1.15f, -0.29f}, {0.10f, 0.56f, 0.02f}, Saddle, false, 0, true}, \
-            {{0.02f, 0.86f, 0.31f}, {0.10f, 0.03f, 0.06f}, Hoof, false, 0, true}, \
-            {{0.02f, 0.86f, -0.31f}, {0.10f, 0.03f, 0.06f}, Hoof, false, 0, true}
+            {{0.02f, 0.98f, 0.34f}, {0.10f, 0.03f, 0.10f}, Hoof, false, 0, true}, \
+            {{0.02f, 0.98f, -0.34f}, {0.10f, 0.03f, 0.10f}, Hoof, false, 0, true}
         const Part HorseParts[] = {
             TOMULO_HORSE_PARTS(HorseCoat, HorseMane)
         };
@@ -225,8 +226,8 @@ namespace Tomulo {
             {{0.28f, 0.13f, -0.15f}, {0.12f, 0.26f, 0.12f}, PigSkin, false, -1},
             {{-0.28f, 0.13f, 0.15f}, {0.12f, 0.26f, 0.12f}, PigSkin, false, -1},
             {{-0.28f, 0.13f, -0.15f}, {0.12f, 0.26f, 0.12f}, PigSkin, false, 1},
-            {{0.00f, 0.775f, 0.00f}, {0.42f, 0.05f, 0.56f}, Saddle, false, 0, true},
-            {{-0.16f, 0.82f, 0.00f}, {0.07f, 0.08f, 0.38f}, Saddle, false, 0, true},
+            {{0.00f, 0.775f, 0.00f}, {0.42f, 0.05f, 0.42f}, Saddle, false, 0, true},
+            {{-0.16f, 0.82f, 0.00f}, {0.07f, 0.08f, 0.36f}, Saddle, false, 0, true},
             {{0.00f, 0.50f, 0.27f}, {0.09f, 0.50f, 0.02f}, Saddle, false, 0, true},
             {{0.00f, 0.50f, -0.27f}, {0.09f, 0.50f, 0.02f}, Saddle, false, 0, true}
         };
@@ -534,12 +535,12 @@ namespace Tomulo {
             }
             const float half = 0.5f * parts[body].size.z;
             const float belly = parts[body].offset.y - 0.5f * parts[body].size.y + 0.04f;
-            parts.push_back({{0.0f, seat - 0.005f, 0.0f}, {0.5f, 0.07f, 2.0f * half + 0.05f}, Saddle, false, 0, true});
-            parts.push_back({{-0.2f, seat + 0.05f, 0.0f}, {0.08f, 0.1f, std::min(0.4f, 2.0f * half)}, Saddle, false, 0, true});
+            parts.push_back({{0.0f, seat - 0.005f, 0.0f}, {0.5f, 0.07f, std::min(0.42f, 2.0f * half + 0.05f)}, Saddle, false, 0, true});
+            parts.push_back({{-0.2f, seat + 0.05f, 0.0f}, {0.08f, 0.1f, std::min(0.38f, 2.0f * half)}, Saddle, false, 0, true});
             for (const float side : {1.0f, -1.0f}) {
                 parts.push_back({{0.0f, 0.5f * (seat + belly), side * (half + 0.015f)}, {0.1f, seat - belly, 0.02f}, Saddle, false, 0, true});
                 if (kind.astride <= 45.0f) {
-                    parts.push_back({{0.02f, seat - 0.59f, side * std::max(kind.straddle + 0.1f, half + 0.035f)}, {0.1f, 0.03f, 0.06f}, Hoof, false, 0, true});
+                    parts.push_back({{0.02f, seat - 0.465f, side * std::max(kind.straddle + 0.13f, half + 0.05f)}, {0.1f, 0.03f, 0.1f}, Hoof, false, 0, true});
                 }
             }
         }

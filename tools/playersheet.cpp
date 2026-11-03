@@ -2,8 +2,9 @@
 // and no game, into a PNG to look at: a software rasterizer with the game's joints (Application::updateRigs), its back face
 // culling and its atlas. Also checks the meshes: triangle counts, normals that point out, and how the parts fit.
 //
-//   hiili_playersheet OUT.png [faces|bodies|armour|poses|hands]     run from the build directory (textures/player_base.png)
+//   hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|strikes|riding]     run from the build directory (textures/player_base.png)
 #include "Renderer/primitives.hpp"
+#include "Client/strikes.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -201,6 +202,12 @@ namespace {
         float elbowL = 8.0f, elbowR = 8.0f, kneeL = 4.0f, kneeR = 4.0f;
         // How much of the feet's rise the hips come down by (Application::updateRigs: 1 standing, 0.42 in a stride, 0 seated).
         float settle = 1.0f;
+        // Arms in toward the middle (degrees), the thighs out (riding), the hips' distance from the middle.
+        float acrossL = 0.0f, acrossR = 0.0f, splay = 0.0f, hip = 0.115f;
+        // What is held: a weapon's type (-1 nothing) turned to tool, and a shield (0 none, 1 carried, 2 raised).
+        int weapon = -1;
+        float tool = 0.0f;
+        int shield = 0;
     };
     struct Figure {
         Look look;
@@ -210,14 +217,22 @@ namespace {
         int ring = -1, necklace = -1;
         bool far = false;
     };
+    const Atlas* itemsAtlas = nullptr;
+    glm::vec3 limbTurned(float degrees, const glm::vec3& along) {
+        const float angle = glm::radians(degrees);
+        return glm::vec3(along.x, along.y * std::cos(angle) - along.z * std::sin(angle), along.y * std::sin(angle) + along.z * std::cos(angle));
+    }
+    glm::mat4 partMatrix(const glm::mat4& base, const glm::vec3& pivot, float side, float swing) {
+        return glm::rotate(glm::rotate(glm::translate(base, pivot), glm::radians(side), glm::vec3(1.0f, 0.0f, 0.0f)), glm::radians(swing), glm::vec3(0.0f, 0.0f, 1.0f));
+    }
     void drawFigure(Image& image, const Camera& camera, const Atlas& atlas, const Figure& figure, Pose pose, glm::vec3 at, float yaw) {
-        Mesh parts[6];
-        for (int part = 0; part < 6; part++) {
+        Mesh parts[7];
+        for (int part = 0; part < 7; part++) {
             Primitives::playerPart(static_cast<Primitives::PlayerPart>(part), figure.look, parts[part].vertices, parts[part].indices, figure.far);
         }
         Mesh plates[6];
         Primitives::armourOnPart(0, figure.armour[0] - 1, -1, plates[0].vertices, plates[0].indices);
-        Primitives::armourOnPart(1, figure.armour[1] - 1, -1, plates[1].vertices, plates[1].indices);
+        Primitives::armourOnPart(1, figure.armour[1] - 1, figure.armour[2] - 1, plates[1].vertices, plates[1].indices);
         Primitives::armourOnPart(figure.far ? Primitives::ArmourWholeArm : 2, figure.armour[1] - 1, -1, plates[2].vertices, plates[2].indices);
         Primitives::armourOnPart(figure.far ? Primitives::ArmourWholeLeg : 3, figure.armour[2] - 1, figure.far ? figure.armour[3] - 1 : -1, plates[3].vertices, plates[3].indices);
         Primitives::armourOnPart(4, figure.armour[1] - 1, -1, plates[4].vertices, plates[4].indices);
@@ -246,38 +261,66 @@ namespace {
         }
         const glm::vec3 hips(0.0f, 0.76f, 0.0f);
         const float cosLean = std::cos(glm::radians(pose.lean)), sinLean = std::sin(glm::radians(pose.lean));
-        const auto put = [&](int kind, glm::vec3 pivot, float swing, const Mesh* jewel) {
-            const glm::mat4 model = glm::rotate(glm::translate(base, pivot), glm::radians(swing), glm::vec3(0.0f, 0.0f, 1.0f));
+        const auto put = [&](int kind, int plateKind, glm::vec3 pivot, float swing, float side, const Mesh* jewel) {
+            const glm::mat4 model = partMatrix(base, pivot, side, swing);
             draw(image, camera, atlas, parts[kind], model);
-            draw(image, camera, atlas, plates[kind], model);
+            draw(image, camera, atlas, plates[plateKind], model);
             if (jewel != nullptr && !jewel->vertices.empty()) {
                 draw(image, camera, atlas, *jewel, model);
-            }
-        };
-        // A limb: the upper bone from its joint, then the lower one from its end.
-        const auto limb = [&](int upperKind, int lowerKind, glm::vec3 pivot, float swing, float bend, float length, bool upper, const Mesh* jewel) {
-            if (upper) {
-                const glm::vec3 relative = pivot - hips;
-                pivot = hips + glm::vec3(relative.x * cosLean - relative.y * sinLean, relative.x * sinLean + relative.y * cosLean, relative.z);
-                swing += pose.lean;
-            }
-            put(upperKind, pivot, swing, nullptr);
-            if (!figure.far) {
-                const float above = glm::radians(swing);
-                put(lowerKind, pivot + length * glm::vec3(std::sin(above), -std::cos(above), 0.0f), swing + bend, jewel);
             }
         };
         const auto upperPivot = [&](glm::vec3 pivot) {
             const glm::vec3 relative = pivot - hips;
             return hips + glm::vec3(relative.x * cosLean - relative.y * sinLean, relative.x * sinLean + relative.y * cosLean, relative.z);
         };
-        put(0, upperPivot(glm::vec3(0.0f, 1.40f, 0.0f)), pose.lean, nullptr);
-        put(1, hips, pose.lean, &necklace);
+        // A limb: the upper bone from its joint, then the lower one from its end. Gives where the lower one ends, and its angle.
+        struct End {
+            glm::vec3 hand;
+            float swing;
+        };
+        const auto limb = [&](int upperKind, int lowerKind, int lowerPlate, glm::vec3 pivot, float swing, float bend, float length, float lowerLength, float side, float lowerSide, const Mesh* jewel) {
+            put(upperKind, upperKind, pivot, swing, side, nullptr);
+            End end{pivot, swing};
+            const float above = glm::radians(swing);
+            const glm::vec3 joint = pivot + limbTurned(side, length * glm::vec3(std::sin(above), -std::cos(above), 0.0f));
+            if (!figure.far) {
+                put(lowerKind, lowerPlate, joint, swing + bend, lowerSide, jewel);
+            }
+            const float below = glm::radians(swing + bend);
+            end.hand = joint + limbTurned(lowerSide, lowerLength * glm::vec3(std::sin(below), -std::cos(below), 0.0f));
+            end.swing = swing + bend;
+            return end;
+        };
+        put(0, 0, upperPivot(glm::vec3(0.0f, 1.40f, 0.0f)), pose.lean, 0.0f, nullptr);
+        put(1, 1, hips, pose.lean, 0.0f, &necklace);
         const float shoulder = Primitives::playerShoulder(figure.look);
-        limb(2, 4, glm::vec3(0.0f, 1.30f, -shoulder), pose.armL, pose.elbowL, Primitives::UpperArmLength, true, &ring);
-        limb(2, 4, glm::vec3(0.0f, 1.30f, shoulder), pose.armR, pose.elbowR, Primitives::UpperArmLength, true, nullptr);
-        limb(3, 5, glm::vec3(0.0f, 0.76f, -0.115f), pose.legL, -pose.kneeL, Primitives::ThighLength, false, nullptr);
-        limb(3, 5, glm::vec3(0.0f, 0.76f, 0.115f), pose.legR, -pose.kneeR, Primitives::ThighLength, false, nullptr);
+        const End left = limb(2, pose.shield == 2 ? 6 : 4, 4, upperPivot(glm::vec3(0.0f, 1.30f, -shoulder)), pose.armL + pose.lean, pose.elbowL, Primitives::UpperArmLength, Primitives::ForearmLength, -pose.acrossL, -pose.acrossL, pose.shield != 0 ? nullptr : &ring);
+        const End right = limb(2, pose.weapon >= 0 ? 6 : 4, 4, upperPivot(glm::vec3(0.0f, 1.30f, shoulder)), pose.armR + pose.lean, pose.elbowR, Primitives::UpperArmLength, Primitives::ForearmLength, pose.acrossR, pose.acrossR, nullptr);
+        limb(3, 5, 5, glm::vec3(0.0f, 0.76f, -pose.hip), pose.legL, -pose.kneeL, Primitives::ThighLength, Primitives::ShinLength, pose.splay, -pose.splay * 0.22f, nullptr);
+        limb(3, 5, 5, glm::vec3(0.0f, 0.76f, pose.hip), pose.legR, -pose.kneeR, Primitives::ThighLength, Primitives::ShinLength, -pose.splay, pose.splay * 0.22f, nullptr);
+        // What is held, as Application::updateRigs places it.
+        if (pose.weapon >= 0 && itemsAtlas != nullptr) {
+            Mesh weapon;
+            Primitives::weapon(pose.weapon, 1, weapon.vertices, weapon.indices);
+            const float scale = 2.4f;
+            const glm::vec3 grip(0.0f, Strikes::weaponGrip(pose.weapon), 0.0f);
+            const glm::mat4 turned = glm::rotate(glm::mat4(1.0f), glm::radians(pose.tool), glm::vec3(0.0f, 0.0f, 1.0f));
+            const glm::vec3 place = right.hand + glm::vec3(turned * glm::vec4(-grip * scale, 0.0f));
+            draw(image, camera, *itemsAtlas, weapon, glm::scale(partMatrix(base, place, 0.0f, pose.tool), glm::vec3(scale)));
+        }
+        if (pose.shield != 0 && itemsAtlas != nullptr) {
+            Mesh shield;
+            Primitives::shield(1, false, shield.vertices, shield.indices);
+            if (pose.shield == 2) {
+                draw(image, camera, *itemsAtlas, shield, glm::translate(base, left.hand + glm::vec3(0.065f, 0.0f, 0.0f)));
+            } else {
+                const float forearm = glm::radians(left.swing);
+                const glm::vec3 middle = left.hand - 0.5f * Primitives::ForearmLength * glm::vec3(std::sin(forearm), -std::cos(forearm), 0.0f);
+                glm::mat4 model = glm::rotate(glm::translate(base, middle + glm::vec3(0.0f, 0.0f, -0.075f)), glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+                model = glm::rotate(model, glm::radians(-left.swing * 0.5f), glm::vec3(1.0f, 0.0f, 0.0f));
+                draw(image, camera, *itemsAtlas, shield, model);
+            }
+        }
     }
     Look makeLook(int body, int skin, int hairStyle, int hair, int shirt, int trousers) {
         Look look;
@@ -322,7 +365,7 @@ namespace {
         std::printf("\n");
     }
     void checkMeshes() {
-        const char* partNames[6] = {"head", "torso", "arm", "leg", "forearm", "shin"};
+        const char* partNames[7] = {"head", "torso", "arm", "leg", "forearm", "shin", "gripping forearm"};
         for (int far = 0; far <= 1; far++) {
             std::printf("%s:\n", far != 0 ? "far" : "near");
             int largest = 0;
@@ -330,10 +373,10 @@ namespace {
                 for (int style = 0; style < Appearance::HairStyles; style++) {
                     Look look = makeLook(body, 1, style, 1, 0, 0);
                     int total = 0;
-                    for (int part = 0; part < (far != 0 ? 4 : 6); part++) {
+                    for (int part = 0; part < (far != 0 ? 4 : 7); part++) {
                         Mesh mesh;
                         Primitives::playerPart(static_cast<Primitives::PlayerPart>(part), look, mesh.vertices, mesh.indices, far != 0);
-                        total += static_cast<int>(mesh.indices.size()) / 3 * (part >= 2 ? 2 : 1);
+                        total += part == 6 ? 0 : static_cast<int>(mesh.indices.size()) / 3 * (part >= 2 ? 2 : 1);
                         const std::string name = std::string(partNames[part]) + (body != 0 ? " female" : " male") + " " + Appearance::choiceName(Appearance::Part::HairStyle, style);
                         checkMesh(name.c_str(), mesh);
                     }
@@ -351,15 +394,18 @@ namespace {
         Mesh arm;
         Primitives::firstPersonArm(makeLook(0, 1, 0, 0, 0, 0), arm.vertices, arm.indices);
         checkMesh("first person arm", arm);
+        Mesh fist;
+        Primitives::firstPersonFist(makeLook(0, 1, 0, 0, 0, 0), fist.vertices, fist.indices);
+        checkMesh("first person fist", fist);
         // The armour must lie outside the body it covers, for both bodies: no vertex of the body beyond its shell on either
         // side, over the stretch each plate covers (in each part's own coordinates).
         for (int body = 0; body < 2; body++) {
             for (int part = 1; part < 6; part++) {
                 Mesh skin, plates;
                 Primitives::playerPart(static_cast<Primitives::PlayerPart>(part), makeLook(body, 1, 0, 0, 0, 0), skin.vertices, skin.indices);
-                Primitives::armourOnPart(part, 1, part == 5 ? 1 : -1, plates.vertices, plates.indices);
+                Primitives::armourOnPart(part, 1, part == 5 || part == 1 ? 1 : -1, plates.vertices, plates.indices);
                 glm::vec3 skinMin(1e9f), skinMax(-1e9f), plateMin(1e9f), plateMax(-1e9f);
-                const float lows[6] = {0.0f, 0.13f, -0.08f, -0.3f, -0.15f, -0.2f};
+                const float lows[6] = {0.0f, -0.2f, -0.08f, -0.3f, -0.15f, -0.2f};
                 const float highs[6] = {0.0f, 0.58f, 0.1f, 0.0f, -0.05f, -0.1f};
                 const float low = lows[part], high = highs[part];
                 for (const Vertex& vertex : skin.vertices) {
@@ -404,7 +450,7 @@ namespace {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: hiili_playersheet OUT.png [faces|bodies|armour|poses|hands]\n");
+        std::fprintf(stderr, "usage: hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|strikes|riding]\n");
         return 2;
     }
     const std::string what = argc > 2 ? argv[2] : "bodies";
@@ -422,6 +468,19 @@ int main(int argc, char** argv) {
             atlas.linear[i] = glm::pow(glm::vec3(pixels[i * 3], pixels[i * 3 + 1], pixels[i * 3 + 2]) / 255.0f, glm::vec3(2.2f));
         }
         stbi_image_free(pixels);
+    }
+    Atlas items;
+    {
+        int channels = 0;
+        stbi_uc* pixels = stbi_load("textures/items.png", &items.width, &items.height, &channels, 3);
+        if (pixels != nullptr) {
+            items.linear.resize(static_cast<size_t>(items.width) * items.height);
+            for (size_t i = 0; i < items.linear.size(); i++) {
+                items.linear[i] = glm::pow(glm::vec3(pixels[i * 3], pixels[i * 3 + 1], pixels[i * 3 + 2]) / 255.0f, glm::vec3(2.2f));
+            }
+            stbi_image_free(pixels);
+            itemsAtlas = &items;
+        }
     }
     const int SS = 3;
     const glm::vec3 background(0.30f, 0.34f, 0.30f);
@@ -466,25 +525,180 @@ int main(int argc, char** argv) {
         }
         writePng(argv[1], image, SS);
     } else if (what == "hands") {
-        // The arms in first person, where Application::updateFeel puts them at rest, in the view's frame (x forward, z right).
-        const int width = 800 * SS, height = 500 * SS;
-        Image image(width, height, background);
-        const glm::mat4 view = glm::lookAt(glm::vec3(0.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
-        const glm::mat4 proj = glm::perspective(glm::radians(70.0f), static_cast<float>(width) / static_cast<float>(height), 0.01f, 50.0f);
-        const Camera camera{proj * view, glm::vec3(0.0f), 0, 0, width, height};
-        Mesh arm;
-        Primitives::firstPersonArm(makeLook(0, 2, 0, 0, 6, 0), arm.vertices, arm.indices);
+        // The arms in first person, where Application::updateHands puts them at rest, in the view's frame (x forward, z right),
+        // each weapon and a tool in the right hand.
+        const int width = 560 * SS, height = 350 * SS;
+        const int panels = 6, across = 3;
+        Image image(width * across, height * (panels / across), background);
         const float armScale = 0.34f;
-        const auto placeArm = [&](glm::vec3 hand, glm::vec3 reach) {
-            const glm::vec3 armY = -reach;
-            const glm::vec3 armZ = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), armY));
-            const glm::mat3 axes(glm::cross(armY, armZ), armY, armZ);
-            glm::mat4 model(axes);
-            model[3] = glm::vec4(hand - reach * (0.64f * armScale), 1.0f);
-            draw(image, camera, atlas, arm, glm::scale(model, glm::vec3(armScale)));
+        Mesh armMesh, fistMesh;
+        Primitives::firstPersonArm(makeLook(0, 2, 0, 0, 6, 0), armMesh.vertices, armMesh.indices);
+        Primitives::firstPersonFist(makeLook(0, 2, 0, 0, 6, 0), fistMesh.vertices, fistMesh.indices);
+        for (int panel = 0; panel < panels; panel++) {
+            const glm::mat4 view = glm::lookAt(glm::vec3(0.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+            const glm::mat4 proj = glm::perspective(glm::radians(70.0f), static_cast<float>(width) / static_cast<float>(height), 0.01f, 50.0f);
+            const Camera camera{proj * view, glm::vec3(0.0f), (panel % across) * width, (panel / across) * height, width, height};
+            const auto armAxes = [](const glm::vec3& reach) {
+                const glm::vec3 armY = -reach;
+                const glm::vec3 armZ = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), armY));
+                return glm::mat3(glm::cross(armY, armZ), armY, armZ);
+            };
+            const auto placeArm = [&](glm::vec3 hand, glm::vec3 reach, glm::vec3 handle) {
+                const glm::mat3 axes = armAxes(reach);
+                glm::mat4 model(axes);
+                model[3] = glm::vec4(hand - reach * (0.64f * armScale), 1.0f);
+                draw(image, camera, atlas, armMesh, glm::scale(model, glm::vec3(armScale)));
+                if (glm::dot(handle, axes[0]) < 0.0f) {
+                    handle = -handle;
+                }
+                const glm::vec3 x = glm::normalize(handle);
+                const glm::vec3 y = glm::normalize(axes[1] - x * glm::dot(axes[1], x));
+                glm::mat4 fistModel(glm::mat3(x, y, glm::cross(x, y)));
+                fistModel[3] = glm::vec4(hand - reach * (0.04f * armScale), 1.0f);
+                draw(image, camera, atlas, fistMesh, glm::scale(fistModel, glm::vec3(armScale)));
+            };
+            const glm::vec3 leftReach = glm::normalize(glm::vec3(0.6f, 0.3f, 0.5f));
+            placeArm(glm::vec3(0.35f, -0.19f, -0.205f), leftReach, armAxes(leftReach)[0]);
+            const glm::vec3 reach = glm::normalize(glm::vec3(0.62f, 0.26f, -0.55f));
+            const glm::vec3 hand(0.36f, -0.17f, 0.19f);
+            const glm::vec3 restUp = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) - reach * reach.y);
+            const glm::vec3 lean = glm::normalize(restUp * std::cos(glm::radians(52.0f)) + reach * std::sin(glm::radians(52.0f)));
+            // Sword, dagger, spear, warhammer, then the sword mid strike and the empty hand.
+            const int type = panel < 4 ? panel : 0;
+            const glm::vec3 handleAxis = type == 2 ? glm::normalize(glm::vec3(1.0f, 0.2f, -0.08f)) : lean;
+            if (panel == 5) {
+                placeArm(hand, reach, armAxes(reach)[0]);
+                continue;
+            }
+            placeArm(hand, reach, handleAxis);
+            if (itemsAtlas != nullptr) {
+                const glm::vec3 fist = hand - reach * (0.04f * armScale);
+                const glm::vec3 ahead(0.8f, -0.1f, -0.8f);
+                const glm::vec3 x = glm::normalize(ahead - handleAxis * glm::dot(ahead, handleAxis));
+                const glm::mat3 pose(x, handleAxis, glm::cross(x, handleAxis));
+                const float scale = 2.4f * armScale * 0.66f;
+                glm::mat4 model(pose);
+                model[3] = glm::vec4(fist - pose * glm::vec3(0.0f, Strikes::weaponGrip(type), 0.0f) * scale, 1.0f);
+                Mesh weapon;
+                Primitives::weapon(type, 1, weapon.vertices, weapon.indices);
+                draw(image, camera, *itemsAtlas, weapon, glm::scale(model, glm::vec3(scale)));
+            }
+        }
+        writePng(argv[1], image, SS);
+    } else if (what == "strikes") {
+        // Each weapon's strike, ready then at its keys, then the shield carried and raised, and riding.
+        const int cell = 240 * SS;
+        const int cellHigh = static_cast<int>(cell * 1.4f);
+        const int rows = 5, columns = 5;
+        Image image(cell * columns, cellHigh * rows, background);
+        const auto bodyPose = [](Strikes::Style style, const Strikes::Pose& strike, int weapon) {
+            Pose pose;
+            pose.armR = strike.arm;
+            pose.elbowR = strike.elbow;
+            pose.acrossR = strike.across;
+            pose.armL = strike.other;
+            pose.lean = strike.lean;
+            pose.legL = 9.0f * strike.step + (style == Strikes::SwordSlash ? 9.0f : 0.0f);
+            pose.legR = -9.0f * strike.step - (style == Strikes::SwordSlash ? 7.0f : 0.0f);
+            pose.kneeL = 8.0f + strike.knees;
+            pose.kneeR = 12.0f + strike.knees;
+            pose.weapon = weapon;
+            pose.tool = strike.tool;
+            return pose;
         };
-        placeArm(glm::vec3(0.36f, -0.17f, 0.19f), glm::normalize(glm::vec3(0.62f, 0.26f, -0.55f)));
-        placeArm(glm::vec3(0.35f, -0.19f, -0.205f), glm::normalize(glm::vec3(0.6f, 0.3f, 0.5f)));
+        const Strikes::Style styles[4] = {Strikes::SwordSlash, Strikes::DaggerStab, Strikes::SpearThrust, Strikes::HammerSmash};
+        for (int row = 0; row < 4; row++) {
+            int count = 0;
+            const Strikes::Key* list = Strikes::keys(styles[row], count);
+            const float times[5] = {0.0f, list[0].at * 0.6f, list[0].at, glm::mix(list[0].at, list[1].at, 0.5f), list[1].at};
+            for (int column = 0; column < 5; column++) {
+                Figure figure;
+                figure.look = makeLook(row % 2, 1 + row, row, row * 2, row * 3, row);
+                const Camera camera = lookAt(glm::vec3(1.0f, 1.25f, 4.4f), glm::vec3(0.1f, 0.9f, 0.0f), 32.0f, column * cell, row * cellHigh, cell, cellHigh);
+                drawFigure(image, camera, atlas, figure, bodyPose(styles[row], Strikes::at(styles[row], times[column]), row), glm::vec3(0.0f), 0.0f);
+            }
+        }
+        Pose carried;
+        carried.shield = 1;
+        carried.elbowL = 20.0f;
+        carried.weapon = 0;
+        carried.armR = 16.0f;
+        carried.elbowR = 66.0f;
+        carried.tool = -22.0f;
+        Pose raised = carried;
+        raised.shield = 2;
+        raised.armL = 40.0f;
+        raised.elbowL = 98.0f;
+        raised.acrossL = 24.0f;
+        raised.lean = -8.0f;
+        raised.kneeL = 18.0f;
+        raised.kneeR = 26.0f;
+        raised.legL = 12.0f;
+        raised.legR = -4.0f;
+        Pose riding;
+        riding.armL = riding.armR = 26.0f;
+        riding.elbowL = riding.elbowR = 56.0f;
+        riding.acrossL = riding.acrossR = 12.0f;
+        riding.legL = riding.legR = 24.0f;
+        riding.kneeL = riding.kneeR = 42.0f;
+        riding.splay = glm::degrees(std::asin(std::min(0.94f, (0.21f + 0.23f - 0.165f) / (Primitives::ThighLength * std::cos(glm::radians(24.0f))))));
+        riding.hip = 0.165f;
+        riding.settle = 0.0f;
+        const Pose extras[5] = {carried, raised, riding, riding, raised};
+        const glm::vec3 eyes[5] = {glm::vec3(1.0f, 1.25f, -4.4f), glm::vec3(3.6f, 1.3f, -2.2f), glm::vec3(3.8f, 1.2f, 1.2f), glm::vec3(-3.8f, 1.6f, 1.0f), glm::vec3(1.0f, 1.25f, 4.4f)};
+        for (int column = 0; column < 5; column++) {
+            Figure figure;
+            figure.look = makeLook(column % 2, 2, 0, 1, 6, 0);
+            if (column != 2) {
+                figure.armour[0] = figure.armour[1] = figure.armour[2] = figure.armour[3] = 2;
+            }
+            const Camera camera = lookAt(eyes[column], glm::vec3(0.0f, 0.9f, 0.0f), 32.0f, column * cell, 4 * cellHigh, cell, cellHigh);
+            drawFigure(image, camera, atlas, figure, extras[column], glm::vec3(0.0f), 0.0f);
+        }
+        writePng(argv[1], image, SS);
+    } else if (what == "riding") {
+        // A rider on a mock of the horse's back (Client/chickenview.cpp's: its body, the seat, the cantle and the flaps) at the
+        // saddle's height of each kind of mount (World::MountKind): horse, cow, pig.
+        const int cell = 300 * SS;
+        const int cellHigh = static_cast<int>(cell * 1.1f);
+        Image image(cell * 4, cellHigh * 3, background);
+        const struct { float saddle, astride, straddle, seatWide; } mounts[3] = {{1.45f, 24.0f, 0.21f, 0.42f}, {1.33f, 30.0f, 0.26f, 0.42f}, {0.8f, 62.0f, 0.2f, 0.42f}};
+        const glm::vec3 eyes[4] = {glm::vec3(0.4f, 1.7f, 4.6f), glm::vec3(4.6f, 2.0f, 1.0f), glm::vec3(-4.6f, 2.0f, 1.0f), glm::vec3(2.4f, 2.6f, 3.6f)};
+        for (int row = 0; row < 3; row++) {
+            const auto& mount = mounts[row];
+            Pose riding;
+            riding.armL = riding.armR = 26.0f;
+            riding.elbowL = riding.elbowR = 56.0f;
+            riding.acrossL = riding.acrossR = 12.0f;
+            riding.legL = riding.legR = mount.astride;
+            riding.kneeL = riding.kneeR = mount.astride + 18.0f;
+            const float reach = (mount.straddle + 0.23f - 0.165f) / (Primitives::ThighLength * std::max(std::cos(glm::radians(mount.astride)), 0.35f));
+            riding.splay = glm::degrees(std::asin(std::min(0.94f, reach)));
+            riding.hip = 0.165f;
+            riding.settle = 0.0f;
+            const float half = mount.straddle + 0.07f;
+            Mesh horse, tack;
+            const glm::vec2 plain(0.375f, 0.125f);
+            const float top = mount.saddle - 0.04f;
+            Primitives::coloredBox(horse.vertices, horse.indices, {0.0f, top - 0.33f, 0.0f}, {1.5f, 0.66f, 2.0f * half}, plain, 0.05f, glm::vec3(0.42f, 0.2f, 0.5f));
+            Primitives::coloredBox(horse.vertices, horse.indices, {0.68f, top + 0.05f, 0.0f}, {0.34f, 0.5f, 0.34f}, plain, 0.05f, glm::vec3(0.42f, 0.2f, 0.5f));
+            Primitives::coloredBox(tack.vertices, tack.indices, {0.0f, mount.saddle - 0.005f, 0.0f}, {0.5f, 0.07f, mount.seatWide}, plain, 0.05f, glm::vec3(0.3f, 0.14f, 0.06f));
+            Primitives::coloredBox(tack.vertices, tack.indices, {-0.2f, mount.saddle + 0.05f, 0.0f}, {0.08f, 0.1f, 0.38f}, plain, 0.05f, glm::vec3(0.3f, 0.14f, 0.06f));
+            for (float side : {-1.0f, 1.0f}) {
+                Primitives::coloredBox(tack.vertices, tack.indices, {0.0f, top - 0.27f, side * (half + 0.015f)}, {0.1f, 0.56f, 0.02f}, plain, 0.05f, glm::vec3(0.3f, 0.14f, 0.06f));
+            }
+            for (int column = 0; column < 4; column++) {
+                Figure figure;
+                figure.look = makeLook(column % 2, 2, 0, 1, 6, 0);
+                if (column >= 2) {
+                    figure.armour[0] = figure.armour[1] = figure.armour[2] = figure.armour[3] = 2;
+                }
+                const Camera camera = lookAt(eyes[column], glm::vec3(0.0f, mount.saddle * 0.75f + 0.1f, 0.0f), 32.0f, column * cell, row * cellHigh, cell, cellHigh);
+                draw(image, camera, atlas, horse, glm::mat4(1.0f));
+                draw(image, camera, atlas, tack, glm::mat4(1.0f));
+                drawFigure(image, camera, atlas, figure, riding, glm::vec3(0.0f, mount.saddle - 0.76f + 0.1f, 0.0f), 0.0f);
+            }
+        }
         writePng(argv[1], image, SS);
     } else if (what == "poses") {
         const int cell = 300 * SS;

@@ -1,4 +1,5 @@
 #include "application.hpp"
+#include "Client/strikes.hpp"
 #include "Terrain/clutter.hpp"
 #include "Game/skillguide.hpp"
 #include "Game/storage.hpp"
@@ -576,8 +577,25 @@ namespace Tomulo {
     }
     // How long the body takes to turn round in a whirlwind (Combat::Whirlwind).
     static constexpr float WhirlwindSeconds = 0.45f;
+    static const char* PlayerGripForearmModel = "primitive:player_gripforearm";
     static const char* PlayerPartModels[10] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg",
                                                "primitive:player_forearm", "primitive:player_forearm", "primitive:player_shin", "primitive:player_shin"};
+    // A limb's direction, turned sideways about the way the body faces (Transform's pitch, in degrees).
+    static glm::vec3 limbTurned(float degrees, const glm::vec3& along) {
+        const float angle = glm::radians(degrees);
+        return glm::vec3(along.x, along.y * std::cos(angle) - along.z * std::sin(angle), along.y * std::sin(angle) + along.z * std::cos(angle));
+    }
+    // How big a tool or a weapon is in first person, against the third-person hand (for an arm of its size): smaller than that,
+    // it would fill the view.
+    static constexpr float FirstPersonToolSize = 0.66f;
+    // The stove's hob in its model (Primitives::stove, the unit cube, scaled to the asset's size): the top of its rings, and where
+    // what cooks lies on them, clear of the pipe at the back.
+    static constexpr float StoveHobTop = 0.23f;
+    static constexpr float StoveRingX = 0.23f;
+    static constexpr float StoveRingZ = 0.12f;
+    static constexpr float StoveFrontZ = 0.3f;
+    // How far a rider's hips are above the saddle's height: on the seat, with the thighs above its edge as they go out over it.
+    static constexpr float RiderOnSeat = 0.1f;
     // How far the feet are below the hips with a thigh turned so far (degrees forward) and its knee bent so far (back).
     static float legReach(float thigh, float knee) {
         return Tomulo::Primitives::ThighLength * std::cos(glm::radians(thigh)) + Tomulo::Primitives::ShinLength * std::cos(glm::radians(thigh - knee));
@@ -941,6 +959,15 @@ namespace Tomulo {
             Tomulo::Primitives::humanoid(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
+        const std::string handFistPrefix = "primitive:fp_fist#";
+        if (name.compare(0, handFistPrefix.size(), handFistPrefix) == 0) {
+            Tomulo::Appearance::Look look = Tomulo::Appearance::unpack(static_cast<uint32_t>(std::strtoul(name.c_str() + handFistPrefix.size(), nullptr, 16)));
+            if (!Tomulo::Appearance::valid(look)) {
+                look = Tomulo::Appearance::defaultLook(0);
+            }
+            Tomulo::Primitives::firstPersonFist(look, vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
         const std::string handArmPrefix = "primitive:fp_arm#";
         if (name.compare(0, handArmPrefix.size(), handArmPrefix) == 0) {
             Tomulo::Appearance::Look look = Tomulo::Appearance::unpack(static_cast<uint32_t>(std::strtoul(name.c_str() + handArmPrefix.size(), nullptr, 16)));
@@ -950,11 +977,11 @@ namespace Tomulo {
             Tomulo::Primitives::firstPersonArm(look, vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
-        for (int part = 0; part < 6; part++) {
+        for (int part = 0; part < 7; part++) {
             // One mesh per kind of part, shared by the arms and by the legs.
             // A part is named "primitive:player_head#<look code>": the character it is made for.
             static const int modelOf[6] = {0, 1, 2, 4, 6, 8};
-            const std::string partName = PlayerPartModels[modelOf[part]];
+            const std::string partName = part == 6 ? PlayerGripForearmModel : PlayerPartModels[modelOf[part]];
             if (name.compare(0, partName.size(), partName) == 0 && (name.size() == partName.size() || name[partName.size()] == '#')) {
                 Tomulo::Appearance::Look look = Tomulo::Appearance::defaultLook(0);
                 if (name.size() > partName.size() + 1) {
@@ -2541,6 +2568,7 @@ namespace Tomulo {
                 }
                 rig.lookCode = lookCode;
                 rig.headCode = headCode;
+                rig.grips[0] = rig.grips[1] = false;
             }
             if (!rig.farMesh && rig.parts[6] == nullptr) {
                 for (int i = 6; i < 10; i++) {
@@ -2570,7 +2598,7 @@ namespace Tomulo {
                                              : i < 6 ? (rig.farMesh ? Tomulo::Primitives::ArmourWholeLeg : Tomulo::Primitives::PlayerLeg)
                                              : i < 8 ? Tomulo::Primitives::PlayerForearm : Tomulo::Primitives::PlayerShin;
                         const int first = i == 0 ? pieces.metal[Tomulo::Combat::Helmet] : (i == 1 || arm) ? pieces.metal[Tomulo::Combat::Chestplate] : pieces.metal[Tomulo::Combat::Leggings];
-                        const int second = leg && (i >= 8 || rig.farMesh) ? pieces.metal[Tomulo::Combat::Boots] : -1;
+                        const int second = i == 1 ? pieces.metal[Tomulo::Combat::Leggings] : leg && (i >= 8 || rig.farMesh) ? pieces.metal[Tomulo::Combat::Boots] : -1;
                         rig.armourShown[i] = first >= 0 || second >= 0;
                         const std::string model = "primitive:armour_" + std::to_string(partKind) + "_" + std::to_string(first + 1) + "_" + std::to_string(second + 1);
                         if (rig.armour[i] == nullptr) {
@@ -2964,11 +2992,23 @@ namespace Tomulo {
             const Tomulo::Items::Kind heldNow = own ? heldItem().kind : heldEntry != heldKinds.end() ? static_cast<Tomulo::Items::Kind>(heldEntry->second & 15) : Tomulo::Items::Kind::Hand;
             const bool heldFighting = heldNow == Tomulo::Items::Kind::Sword;
             const bool heldChopping = heldFighting || heldNow == Tomulo::Items::Kind::Pickaxe || heldNow == Tomulo::Items::Kind::Axe;
+            int heldWeaponType = 0;
+            if (heldFighting) {
+                if (own) {
+                    int metal = 0;
+                    Net::meleeOf(heldWeapon(), heldWeaponType, metal);
+                } else if (heldEntry != heldKinds.end()) {
+                    heldWeaponType = std::min((heldEntry->second >> 8) & 15, Tomulo::Combat::WeaponTypes - 1);
+                }
+            }
+            const Tomulo::Strikes::Style restStyle = heldFighting ? Tomulo::Strikes::ofWeapon(heldWeaponType) : heldChopping ? Tomulo::Strikes::ToolSwing : Tomulo::Strikes::Punch;
             const float onFoot = (1.0f - swimming01) * (1.0f - std::max(rig.sit, rig.lie));
+            rig.toolAngle = Tomulo::Strikes::ready(restStyle).tool;
             if (heldChopping) {
+                const Tomulo::Strikes::Pose hold = Tomulo::Strikes::ready(restStyle);
                 const float ready = onFoot * (1.0f - air);
-                armR = glm::mix(armR, armR * 0.4f + (heldFighting ? 16.0f : 8.0f), ready);
-                elbowR = glm::mix(elbowR, std::max(elbowR, heldFighting ? 66.0f : 44.0f), ready);
+                armR = glm::mix(armR, armR * 0.4f + hold.arm, ready);
+                elbowR = glm::mix(elbowR, std::max(elbowR, hold.elbow), ready);
                 if (heldFighting) {
                     // Ready to fight: the left foot a little ahead, the knees loose.
                     legL = glm::mix(legL, legL + 9.0f, ready * idle);
@@ -2977,31 +3017,57 @@ namespace Tomulo {
                     kneeR += 15.0f * ready * idle;
                 }
             }
-            // Using a tool: the right arm goes up over the shoulder, then comes down and through with the body behind it (the same
-            // beats as the tool's own swing below and in updateFeel: up by 0.3 of the way, down by 0.55).
+            // The right arm, in from the side (degrees), and the left (the reins, a shield up); a strike's own way of moving
+            // (Client/strikes.hpp): a skill's if one was just used, else what the hand holds.
+            float acrossR = 12.0f * riding, acrossL = 12.0f * riding;
             if (!own) {
                 rig.swingAge += dt;
             }
             const float armSwingAge = own ? static_cast<float>(swingAge) : rig.swingAge;
             float swingLean = 0.0f;
-            if (armSwingAge < 0.35f && swimming01 < 0.5f) {
-                const float t = armSwingAge / 0.35f;
-                if (heldNow == Tomulo::Items::Kind::Shovel || heldNow == Tomulo::Items::Kind::Leveller) {
-                    // A shovel: pushed in low, then lifted.
+            rig.skillAge += dt;
+            if (rig.skill >= 0 && rig.skillAge >= Tomulo::Strikes::seconds(Tomulo::Strikes::ofSkill(rig.skill))) {
+                rig.skill = -1;
+            }
+            const Tomulo::Strikes::Style strikeStyle = rig.skill >= 0 ? Tomulo::Strikes::ofSkill(rig.skill) : restStyle;
+            const float strikeAge = rig.skill >= 0 ? rig.skillAge : armSwingAge;
+            const float strikeSeconds = Tomulo::Strikes::seconds(strikeStyle);
+            const bool otherUse = rig.skill < 0 && !heldChopping && heldNow != Tomulo::Items::Kind::Hand;
+            if (own) {
+                ownStrikeStyle = -1;
+            }
+            if (otherUse) {
+                if (armSwingAge < 0.35f && swimming01 < 0.5f) {
+                    const float t = armSwingAge / 0.35f;
                     const float push = std::sin(pi * t);
-                    armR = glm::mix(armR, 62.0f, push);
-                    elbowR = glm::mix(elbowR, 24.0f, push);
-                    swingLean = -9.0f * push;
-                } else {
-                    const float raised = glm::smoothstep(0.0f, 0.3f, t) * (1.0f - glm::smoothstep(0.3f, 0.55f, t));
-                    const float struck = glm::smoothstep(0.3f, 0.55f, t) * (1.0f - glm::smoothstep(0.55f, 1.0f, t));
-                    armR = armR * (1.0f - raised - struck) + 128.0f * raised + 58.0f * struck;
-                    elbowR = elbowR * (1.0f - raised - struck) + 66.0f * raised + 6.0f * struck;
-                    // The other arm goes back as this one comes through, and the back bends into it.
-                    armL -= 26.0f * struck * onFoot;
-                    swingLean = (6.0f * raised - 13.0f * struck) * onFoot;
-                    legL += 7.0f * struck * onFoot;
-                    legR -= 9.0f * struck * onFoot;
+                    if (heldNow == Tomulo::Items::Kind::Shovel || heldNow == Tomulo::Items::Kind::Leveller) {
+                        // A shovel: pushed in low, then lifted.
+                        armR = glm::mix(armR, 62.0f, push);
+                        elbowR = glm::mix(elbowR, 24.0f, push);
+                        swingLean = -9.0f * push;
+                    } else {
+                        armR = glm::mix(armR, 58.0f, push);
+                        elbowR = glm::mix(elbowR, 22.0f, push);
+                    }
+                }
+            } else if (strikeAge < strikeSeconds && swimming01 < 0.5f) {
+                const float t = strikeAge / strikeSeconds;
+                const Tomulo::Strikes::Pose strike = Tomulo::Strikes::at(strikeStyle, t);
+                // (From whatever the arm was doing, and back to it.)
+                const float blend = glm::smoothstep(0.0f, 0.1f, t) * (1.0f - glm::smoothstep(0.8f, 1.0f, t));
+                armR = glm::mix(armR, strike.arm, blend);
+                elbowR = glm::mix(elbowR, strike.elbow, blend);
+                acrossR = glm::mix(acrossR, strike.across, blend);
+                rig.toolAngle = strike.tool;
+                armL += strike.other * onFoot * blend;
+                swingLean = strike.lean * onFoot * blend;
+                legL += 9.0f * strike.step * onFoot * blend;
+                legR -= 9.0f * strike.step * onFoot * blend;
+                kneeL += strike.knees * onFoot * blend;
+                kneeR += strike.knees * onFoot * blend;
+                if (own) {
+                    ownStrikeStyle = strikeStyle;
+                    ownStrikeThrough = t;
                 }
             }
             // Pouring from a bucket: the arm held out in front while the stream runs (the bucket tips, below).
@@ -3047,6 +3113,8 @@ namespace Tomulo {
                 if ((shieldCode & Tomulo::Combat::ShieldRaised) != 0 && swimming01 < 0.5f) {
                     armL = 40.0f;
                     elbowL = 98.0f;
+                    // (In, so the shield is in front of the chest.)
+                    acrossL = 24.0f;
                     blockLean = -8.0f * onFoot;
                     kneeL += 14.0f * onFoot;
                     kneeR += 22.0f * onFoot;
@@ -3054,6 +3122,19 @@ namespace Tomulo {
                     legR -= 4.0f * onFoot * idle;
                 } else if ((shieldCode & 3) != 0 && swimming01 < 0.5f) {
                     elbowL = std::min(elbowL, 26.0f);
+                    acrossL = 0.0f;
+                }
+            }
+            // A hand closes round what it holds (near: far off it is too small to see).
+            if (rig.parts[6] != nullptr) {
+                const bool grip[2] = {riding > 0.5f, heldNow != Tomulo::Items::Kind::Hand};
+                for (int side = 0; side < 2; side++) {
+                    if (grip[side] != rig.grips[side]) {
+                        rig.grips[side] = grip[side];
+                        Tomulo::GameObject* forearm = rig.parts[6 + side];
+                        forearm->modelName = std::string(grip[side] ? PlayerGripForearmModel : PlayerPartModels[6]) + "#" + Tomulo::Appearance::code(look);
+                        forearm->model = resolveModel(forearm->modelName);
+                    }
                 }
             }
             // Crouching (held down, or landing hard): the hips go down on bent knees and the arms come in.
@@ -3075,7 +3156,7 @@ namespace Tomulo {
             // On horseback the hips are up on its back, bobbing with its stride (faster at a gallop).
             const float gait = std::clamp(rig.speed / Tomulo::World::mountSpeed(mounted), 0.0f, 1.5f);
             float lift = 0.45f * swimming01
-                         + riding * (Tomulo::World::saddleHeight(mounted) - 0.76f + 0.05f * gait * std::fabs(std::sin(rig.time * (6.0f + 4.0f * gait))));
+                         + riding * (Tomulo::World::saddleHeight(mounted) - 0.76f + RiderOnSeat + 0.05f * gait * std::fabs(std::sin(rig.time * (6.0f + 4.0f * gait))));
             // The feet on the ground: the hips come down as far as the lower foot has come up, all the way standing and crouching,
             // part of the way in a stride (running, both feet leave the ground for a moment). This is the bob of the steps too.
             lift -= (Tomulo::Primitives::ThighLength + Tomulo::Primitives::ShinLength - std::max(legReach(legL, kneeL), legReach(legR, kneeR)))
@@ -3101,7 +3182,11 @@ namespace Tomulo {
             glm::dvec3 leftHand(0.0), leftElbow(0.0);
             glm::vec3 placedPivot[6];
             float placedSwing[6] = {};
-            auto place = [&](int index, glm::vec3 pivot, float swing, glm::vec3 scale, bool upper) {
+            float placedSide[6] = {};
+            float leftForearmSwing = 0.0f;
+            // side: a turn about the way the body faces, after the swing (Transform's pitch): the limb out from or in toward the
+            // middle (degrees, positive to the left).
+            auto place = [&](int index, glm::vec3 pivot, float swing, glm::vec3 scale, bool upper, float side = 0.0f) {
                 Tomulo::GameObject* part = rig.parts[index];
                 if (upper) {
                     glm::vec3 relative = pivot - glm::vec3(0.0f, 0.76f, 0.0f);
@@ -3110,8 +3195,9 @@ namespace Tomulo {
                 }
                 placedPivot[index] = pivot;
                 placedSwing[index] = swing;
+                placedSide[index] = side;
                 const glm::dvec3 world = position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
-                part->transform = Tomulo::Transform(world, glm::vec3(0.0f, yaw, swing), scale);
+                part->transform = Tomulo::Transform(world, glm::vec3(side, yaw, swing), scale);
                 part->visible = visible;
                 part->snap();
                 // The armour worn over this part moves with it, and the necklace (on the torso).
@@ -3130,14 +3216,17 @@ namespace Tomulo {
             };
             // A forearm or a shin, hanging from the end of the bone above it, bent so far from it (elbows forward, knees back).
             // The hands are worked out here, at the ends of the forearms (far off, with no forearm, where the arm's hand is).
-            auto placeBelow = [&](int index, int parent, float length, float bend) {
+            auto placeBelow = [&](int index, int parent, float length, float bend, float side) {
                 const float above = glm::radians(placedSwing[parent]);
-                const glm::vec3 pivot = placedPivot[parent] + length * glm::vec3(std::sin(above), -std::cos(above), 0.0f);
+                const glm::vec3 pivot = placedPivot[parent] + limbTurned(placedSide[parent], length * glm::vec3(std::sin(above), -std::cos(above), 0.0f));
                 const float swing = placedSwing[parent] + bend;
                 const glm::dvec3 world = position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
                 if (index == 6 || index == 7) {
                     const float phi = glm::radians(swing);
-                    const glm::vec3 handLocal = pivot + Tomulo::Primitives::ForearmLength * glm::vec3(std::sin(phi), -std::cos(phi), 0.0f);
+                    const glm::vec3 handLocal = pivot + limbTurned(side, Tomulo::Primitives::ForearmLength * glm::vec3(std::sin(phi), -std::cos(phi), 0.0f));
+                    if (index == 6) {
+                        leftForearmSwing = swing;
+                    }
                     const glm::dvec3 hand = position + glm::dvec3(glm::vec3(turn * glm::vec4(handLocal, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
                     if (index == 6) {
                         leftHand = hand;
@@ -3155,7 +3244,7 @@ namespace Tomulo {
                     return;
                 }
                 const bool shown = visible && !rig.farMesh;
-                part->transform = Tomulo::Transform(world, glm::vec3(0.0f, yaw, swing), glm::vec3(1.0f));
+                part->transform = Tomulo::Transform(world, glm::vec3(side, yaw, swing), glm::vec3(1.0f));
                 part->visible = shown;
                 part->snap();
                 if (Tomulo::GameObject* plates = rig.armour[index]) {
@@ -3177,16 +3266,21 @@ namespace Tomulo {
             place(0, glm::vec3(0.0f, 1.40f + 0.012f * breath * idle, 0.0f), 52.0f * swimming01, one, true);
             place(1, glm::vec3(0.0f, 0.76f, 0.0f), 0.0f, glm::vec3(1.0f, chest, 1.0f), true);
             const float shoulder = Tomulo::Primitives::playerShoulder(look);
-            place(2, glm::vec3(0.0f, 1.30f, -shoulder), armL, one, true);
-            place(3, glm::vec3(0.0f, 1.30f, shoulder), armR, one, true);
-            // (Astride, the legs go round the animal's body.)
-            const float straddle = 0.115f + Tomulo::World::mountKind(mounted).straddle * riding;
-            place(4, glm::vec3(0.0f, 0.76f, -straddle), legL + swimTilt, one, false);
-            place(5, glm::vec3(0.0f, 0.76f, straddle), legR + swimTilt, one, false);
-            placeBelow(6, 2, Tomulo::Primitives::UpperArmLength, elbowL);
-            placeBelow(7, 3, Tomulo::Primitives::UpperArmLength, elbowR);
-            placeBelow(8, 4, Tomulo::Primitives::ThighLength, -kneeL);
-            placeBelow(9, 5, Tomulo::Primitives::ThighLength, -kneeR);
+            place(2, glm::vec3(0.0f, 1.30f, -shoulder), armL, one, true, -acrossL);
+            place(3, glm::vec3(0.0f, 1.30f, shoulder), armR, one, true, acrossR);
+            // (Astride, the hips stay on the body and the thighs turn out over the seat's edge and round the animal, far enough for
+            // the knees to clear its side (a thigh far forward has less of itself to turn out, so it turns the more, up to where it
+            // would look broken); the shins hang from the knees, back in toward its flank.)
+            const float legForward = glm::radians(Tomulo::World::mountKind(mounted).astride);
+            const float kneeOut = Tomulo::World::mountKind(mounted).straddle + 0.23f;
+            const float splay = riding * glm::degrees(std::asin(std::min(0.94f, (kneeOut - 0.165f) / (Tomulo::Primitives::ThighLength * std::max(std::cos(legForward), 0.35f)))));
+            const float hip = 0.115f + 0.05f * riding;
+            place(4, glm::vec3(0.0f, 0.76f, -hip), legL + swimTilt, one, false, splay);
+            place(5, glm::vec3(0.0f, 0.76f, hip), legR + swimTilt, one, false, -splay);
+            placeBelow(6, 2, Tomulo::Primitives::UpperArmLength, elbowL, -acrossL);
+            placeBelow(7, 3, Tomulo::Primitives::UpperArmLength, elbowR, acrossR);
+            placeBelow(8, 4, Tomulo::Primitives::ThighLength, -kneeL, -splay * 0.22f);
+            placeBelow(9, 5, Tomulo::Primitives::ThighLength, -kneeR, splay * 0.22f);
             {
                 Tomulo::GameObject* shield = rig.shieldId != 0 ? scene->findById(rig.shieldId) : nullptr;
                 if (shield == nullptr) {
@@ -3203,12 +3297,14 @@ namespace Tomulo {
                         shield->model = resolveModel(model);
                     }
                     if ((shieldCode & Tomulo::Combat::ShieldRaised) != 0) {
-                        // Up in front of the chest, its face forward.
-                        shield->transform = Tomulo::Transform(leftHand + glm::dvec3(glm::vec3(turn * glm::vec4(0.08f, 0.1f, 0.16f, 0.0f))), glm::vec3(0.0f, yaw, 0.0f), glm::vec3(1.0f));
+                        // Up in front of the chest, its face forward, the fist behind it (its grip, the model's origin, in the fist).
+                        shield->transform = Tomulo::Transform(leftHand + glm::dvec3(glm::vec3(turn * glm::vec4(0.065f, 0.0f, 0.0f, 0.0f))), glm::vec3(0.0f, yaw, 0.0f), glm::vec3(1.0f));
                     } else {
-                        // Strapped on the outside of the forearm, its face out to the left.
-                        const glm::dvec3 forearm = glm::mix(leftElbow, leftHand, 0.25);
-                        shield->transform = Tomulo::Transform(forearm + glm::dvec3(glm::vec3(turn * glm::vec4(0.0f, 0.0f, -0.13f, 0.0f))), glm::vec3(0.0f, yaw + 90.0f, 0.0f), glm::vec3(1.0f));
+                        // Strapped on the outside of the forearm, its middle halfway along it, the face out to the left. It leans
+                        // with the forearm, but less: on a raised forearm it stays upright, not lying along it (under the yaw's
+                        // quarter turn, a turn about the body's side is its pitch).
+                        const glm::dvec3 forearm = glm::mix(leftElbow, leftHand, 0.5);
+                        shield->transform = Tomulo::Transform(forearm + glm::dvec3(glm::vec3(turn * glm::vec4(0.0f, 0.0f, -0.075f, 0.0f))), glm::vec3(-leftForearmSwing * 0.5f, yaw + 90.0f, 0.0f), glm::vec3(1.0f));
                     }
                     shield->snap();
                     shield->visible = true;
@@ -3256,17 +3352,16 @@ namespace Tomulo {
                         tool->model = resolveModel(model);
                     }
                     // The same pose and swing as our own tool (updateFeel).
+                    const bool struck = kind == Tomulo::Items::Kind::Pickaxe || kind == Tomulo::Items::Kind::Axe || kind == Tomulo::Items::Kind::Sword;
                     const float rest = bucket || bow ? 0.0f : shovel ? 30.0f : chisel ? 160.0f : rod ? -50.0f : staff ? -12.0f : -55.0f;
-                    float angle = rest;
+                    float angle = struck ? rig.toolAngle : rest;
                     if (staff && rig.swingAge < 0.45f) {
                         const float t = rig.swingAge / 0.45f;
                         angle = t < 0.3f ? glm::mix(rest, -55.0f, t / 0.3f) : glm::mix(-55.0f, rest, (t - 0.3f) / 0.7f);
-                    } else if (rig.swingAge < 0.35f && !chisel && !rod && !bow && !staff) {
+                    } else if (rig.swingAge < 0.35f && !chisel && !rod && !bow && !staff && !struck) {
                         const float t = rig.swingAge / 0.35f;
                         if (bucket) {
                             angle = t < 0.4f ? glm::mix(rest, 85.0f, t / 0.4f) : t < 0.6f ? 85.0f : glm::mix(85.0f, rest, (t - 0.6f) / 0.4f);
-                        } else if (!shovel) {
-                            angle = t < 0.3f ? glm::mix(rest, 5.0f, t / 0.3f) : t < 0.55f ? glm::mix(5.0f, -125.0f, (t - 0.3f) / 0.25f) : glm::mix(-125.0f, rest, (t - 0.55f) / 0.45f);
                         } else {
                             angle = t < 0.3f ? glm::mix(rest, 8.0f, t / 0.3f) : t < 0.6f ? glm::mix(8.0f, 80.0f, (t - 0.3f) / 0.3f) : glm::mix(80.0f, rest, (t - 0.6f) / 0.4f);
                         }
@@ -3275,7 +3370,7 @@ namespace Tomulo {
                         angle = glm::mix(angle, 70.0f, rig.pourTip);
                     }
                     const float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : bow ? 2.0f : shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
-                    const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : chisel ? 0.08f : rod ? -0.07f : bow || staff ? 0.0f : -0.12f, 0.0f);
+                    const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : chisel ? 0.08f : rod ? -0.07f : bow || staff ? 0.0f : kind == Tomulo::Items::Kind::Sword ? Tomulo::Strikes::weaponGrip(weaponType) : -0.12f, 0.0f);
                     const glm::mat4 toolTurn = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
                     const glm::vec3 offset = glm::vec3(turn * glm::vec4(glm::vec3(toolTurn * glm::vec4(-grip * scale, 0.0f)) + (staff ? StaffBeside : glm::vec3(0.0f)), 0.0f));
                     tool->transform = Tomulo::Transform(otherHand + glm::dvec3(offset), glm::vec3(0.0f, yaw, angle), glm::vec3(scale));
@@ -6249,14 +6344,20 @@ namespace Tomulo {
                 object->materialName = material;
                 object->material = renderer->getAssets()->loadMaterial(material);
             }
-            // Over the flames (on a stove's hob), turning as on a spit; a second piece on the same fire beside the first.
+            // Over the flames, turning as on a spit, a second piece on the same fire beside the first. On a stove it lies on the
+            // hob: on a ring, its underside on the iron (the stove's own axes: it can face any way, and its pipe is at the back).
             // A log or a lump of coal is a block: smaller.
             const int place = onFire[view.fire]++;
-            const glm::vec3 beside(place % 2 == 0 ? 0.0f : 0.22f, 0.0f, place == 0 ? 0.0f : (place % 2 == 0 ? 0.22f : -0.22f));
+            const float scale = log ? 0.22f : 0.75f;
             const float turn = static_cast<float>(std::fmod(now * 70.0, 360.0));
             const Tomulo::Building::Asset* fireAsset = Tomulo::Building::findAsset(fire->asset);
-            const float above = (fireAsset != nullptr ? 0.5f * fireAsset->size.y : 0.25f) + 0.11f;
-            object->transform = Tomulo::Transform(fire->position + glm::dvec3(beside + glm::vec3(0.0f, above, 0.0f)), glm::vec3(0.0f, turn, 0.0f), glm::vec3(log ? 0.22f : 0.75f));
+            glm::vec3 from(place % 2 == 0 ? 0.0f : 0.22f, (fireAsset != nullptr ? 0.5f * fireAsset->size.y : 0.25f) + 0.11f, place == 0 ? 0.0f : (place % 2 == 0 ? 0.22f : -0.22f));
+            if (Tomulo::Cooking::isStove(fire->asset) && fireAsset != nullptr) {
+                const glm::vec3 rings[3] = {glm::vec3(-StoveRingX, 0.0f, StoveRingZ), glm::vec3(StoveRingX, 0.0f, StoveRingZ), glm::vec3(0.0f, 0.0f, StoveFrontZ)};
+                const glm::vec3 onHob = rings[place % 3] * fireAsset->size + glm::vec3(0.0f, StoveHobTop * fireAsset->size.y - object->model->boundsLowest() * scale, 0.0f);
+                from = glm::mat3_cast(Tomulo::Transform(fire->position, fire->rotation, glm::vec3(1.0f)).orientation()) * onHob;
+            }
+            object->transform = Tomulo::Transform(fire->position + glm::dvec3(from), glm::vec3(0.0f, turn, 0.0f), glm::vec3(scale));
             object->snap();
             object->visible = true;
             if (it->first == self) {
@@ -6396,6 +6497,8 @@ namespace Tomulo {
             if (message.skill == Tomulo::Combat::Whirlwind) {
                 rig->second.spinAge = 0.0f;
             }
+            rig->second.skill = message.skill;
+            rig->second.skillAge = 0.0f;
         }
         // The swish of the blade (deeper for the heavy blow), a ring for the guard.
         glm::dvec3 at = camera->getPosition();
@@ -11364,11 +11467,13 @@ namespace Tomulo {
 
     void Application::updateHands(double frameSeconds) {
         const float deltaTime = static_cast<float>(std::min(frameSeconds, 0.1));
-        for (uint32_t* id : {&handArmId, &handItemId, &handShieldId, &handLeftArmId}) {
+        for (uint32_t* id : {&handArmId, &handItemId, &handShieldId, &handLeftArmId, &handFistId, &handLeftFistId}) {
             if (*id == 0 || scene->findById(*id) == nullptr) {
                 Tomulo::GameObject& added = scene->addObject(id == &handArmId          ? "hud:hand arm"
                                                              : id == &handShieldId     ? "hud:hand shield"
                                                              : id == &handLeftArmId    ? "hud:hand left arm"
+                                                             : id == &handFistId       ? "hud:hand fist"
+                                                             : id == &handLeftFistId   ? "hud:hand left fist"
                                                                                        : "hud:hand item",
                                                              nullptr, nullptr);
                 added.solid = false;
@@ -11379,6 +11484,10 @@ namespace Tomulo {
         Tomulo::GameObject* item = scene->findById(handItemId);
         Tomulo::GameObject* raised = scene->findById(handShieldId);
         Tomulo::GameObject* leftArm = scene->findById(handLeftArmId);
+        Tomulo::GameObject* rightFistPart = scene->findById(handFistId);
+        Tomulo::GameObject* leftFistPart = scene->findById(handLeftFistId);
+        rightFistPart->visible = false;
+        leftFistPart->visible = false;
         arm->visible = false;
         item->visible = false;
         raised->visible = false;
@@ -11414,7 +11523,21 @@ namespace Tomulo {
         float push = 0.0f;
         const float rest = bucket ? 0.0f : pickaxe ? -55.0f : 30.0f;
         float angle = rest;
-        if (tool && swingAge < 0.35) {
+        // A weapon strikes its own way (Client/strikes.hpp, what the body does in updateRigs): less of the arm's turn than a tool,
+        // the hand going out ahead for a thrust.
+        if (kind == Tomulo::Items::Kind::Sword) {
+            int weaponType = 0, weaponMaterial = 0;
+            Net::meleeOf(heldWeapon(), weaponType, weaponMaterial);
+            if (ownStrikeStyle >= 0) {
+                const Tomulo::Strikes::Style style = static_cast<Tomulo::Strikes::Style>(ownStrikeStyle);
+                const Tomulo::Strikes::Pose now = Tomulo::Strikes::at(style, ownStrikeThrough);
+                const float from = Tomulo::Strikes::ready(Tomulo::Strikes::ofWeapon(weaponType)).tool;
+                const float turned = now.tool - from;
+                swing = turned * 0.3f;
+                angle = rest + turned * 0.6f;
+                push = now.reach * 0.16f;
+            }
+        } else if (tool && swingAge < 0.35) {
             const float t = static_cast<float>(swingAge / 0.35);
             if (bucket) {
                 angle = t < 0.4f ? glm::mix(rest, 85.0f, t / 0.4f) : t < 0.6f ? 85.0f : glm::mix(85.0f, rest, (t - 0.6f) / 0.4f);
@@ -11473,6 +11596,7 @@ namespace Tomulo {
             lookCode = Tomulo::Appearance::code(entity->second.look);
         }
         const std::string armModel = "primitive:fp_arm#" + lookCode;
+        const std::string fistModel = "primitive:fp_fist#" + lookCode;
         if (arm->modelName != armModel) {
             arm->modelName = armModel;
             arm->model = resolveModel(armModel);
@@ -11487,9 +11611,28 @@ namespace Tomulo {
         // What the hand holds is moved and grown with the arm about its shoulder (spread moves only the shoulder, the arm
         // model is grown by wide from there), so the grip stays in the fist at every field of view.
         auto onArm = [&](const glm::vec3& at) { return spread(shoulder + lift) + (at - shoulder - lift) * wide; };
-        // The middle of the closed fist: the arm's hand is a block at its end (Primitives::firstPersonArm: its middle 0.58 of the
-        // 0.64 down the arm), and what is held goes through it, not in front of its knuckles.
-        const glm::vec3 fist = hand - along * (0.06f * armScale);
+        // Where a handle goes through the closed fist (0.6 of the 0.64 down the arm, among the fingers), not in front of its
+        // knuckles. The fist is put there at the end, turned at the wrist round what it holds.
+        const glm::vec3 fist = hand - along * (0.04f * armScale);
+        auto placeFist = [&](Tomulo::GameObject* part, const glm::vec3& at, glm::vec3 handleAlong, const glm::vec3& wristToFingers, const glm::vec3& thumbSide) {
+            if (part->modelName != fistModel) {
+                part->modelName = fistModel;
+                part->model = resolveModel(fistModel);
+            }
+            if (part->materialName != PlayerMaterial) {
+                part->materialName = PlayerMaterial;
+                part->material = renderer->getAssets()->loadMaterial(PlayerMaterial);
+            }
+            // (A handle has no way round: the thumb stays on the side it was.)
+            if (glm::dot(handleAlong, thumbSide) < 0.0f) {
+                handleAlong = -handleAlong;
+            }
+            const glm::vec3 x = glm::normalize(handleAlong);
+            const glm::vec3 y = glm::normalize(wristToFingers - x * glm::dot(wristToFingers, x));
+            part->transform = Tomulo::Transform(view * onArm(at), eulerYXZ(view * glm::mat3(x, y, glm::cross(x, y))), glm::vec3(armScale * wide));
+            part->snap();
+            part->visible = true;
+        };
         // A handle gripped in the fist runs across it, square to the forearm, rising from the thumb side; the wrist tips
         // it forward by `lean` degrees (toward the forearm's own line). At rest (the swing turns it with the arm).
         const glm::vec3 restUp = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) - reach * reach.y);
@@ -11522,6 +11665,9 @@ namespace Tomulo {
             leftArm->transform = Tomulo::Transform(view * spread(leftShoulder), eulerYXZ(view * glm::mat3(glm::cross(leftY, leftZ), leftY, leftZ)), glm::vec3(armScale * wide));
             leftArm->snap();
             leftArm->visible = true;
+            const glm::vec3 leftFist = leftHand - leftReach * (0.04f * armScale);
+            // (Its shield's grip runs along the model's z.)
+            glm::vec3 leftAlong = glm::cross(leftY, leftZ);
             if (shielded) {
                 const std::string model = "primitive:shield_" + std::to_string(shieldKind);
                 if (raised->modelName != model) {
@@ -11535,7 +11681,6 @@ namespace Tomulo {
                 // The shield's face is its model's +x, its top +y. Strapped: the face out to the left and forward, the top
                 // along the forearm toward the fist, on the outside of the forearm. Raised: face forward, upright, turned a
                 // little toward the middle of the view, the fist behind its middle.
-                const glm::vec3 leftFist = leftHand - leftReach * (0.06f * armScale);
                 const glm::vec3 strapFace = glm::normalize(glm::vec3(0.55f, 0.15f, -1.0f));
                 const glm::vec3 raiseFace = glm::normalize(glm::vec3(1.0f, 0.0f, 0.26f));
                 const glm::vec3 face = glm::normalize(glm::mix(strapFace, raiseFace, r));
@@ -11550,7 +11695,9 @@ namespace Tomulo {
                 raised->transform = Tomulo::Transform(view * (spread(leftShoulder) + (at - leftShoulder) * wide), eulerYXZ(view * shieldAxes), glm::vec3(shieldScale * wide));
                 raised->snap();
                 raised->visible = true;
+                leftAlong = glm::mix(leftAlong, shieldAxes[2], r);
             }
+            placeFist(leftFistPart, leftFist, leftAlong, leftY, glm::cross(leftY, leftZ));
         }
 
         std::string model, material;
@@ -11567,12 +11714,15 @@ namespace Tomulo {
                   : axeModel(Tomulo::Terrain::bestAxeTier(carried()));
             material = ItemsMaterial;
             // As big as in the third-person hand, for an arm of this size.
-            const float scale = (bucket ? 1.35f : kind == Tomulo::Items::Kind::Shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f) * armScale * 0.8f;
+            const float scale = (bucket ? 1.35f * 0.8f : (kind == Tomulo::Items::Kind::Shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f) * FirstPersonToolSize) * armScale;
             size = glm::vec3(scale);
             // Built from where its parts should point (view frame: x forward, y up, z right). The handle rises from the
             // hand forward, up and a little toward the middle of the view; the working end (pick, axe head, shovel blade)
             // points away into the scene, toward the crosshair.
-            const glm::vec3 handle = gripAxis(42.0f);
+            // A spear is held pointing at the crosshair.
+            int heldType = 0, heldMaterial = 0;
+            const bool spear = kind == Tomulo::Items::Kind::Sword && Net::meleeOf(heldWeapon(), heldType, heldMaterial) && heldType == Tomulo::Combat::Spear;
+            const glm::vec3 handle = spear ? glm::normalize(glm::vec3(1.0f, 0.2f, -0.08f)) : gripAxis(52.0f);
             glm::mat3 pose(1.0f);
             if (bucket) {
                 // Hangs from the hand by its bail: the handle's grip (along the model's x) across the closed fist, square
@@ -11632,7 +11782,7 @@ namespace Tomulo {
             material = ItemsMaterial;
             const float scale = armScale;
             size = glm::vec3(scale);
-            const glm::vec3 y = -glm::normalize(glm::vec3(0.5f, 0.8f, -0.42f));
+            const glm::vec3 y = -gripAxis(46.0f);
             const glm::vec3 back = glm::vec3(-1.0f, 0.0f, 0.2f);
             const glm::vec3 z = glm::normalize(back - y * glm::dot(back, y));
             itemTurn = turn * glm::mat3(glm::cross(y, z), y, z);
@@ -11645,7 +11795,7 @@ namespace Tomulo {
             material = ItemsMaterial;
             const float scale = 2.6f * armScale * 0.8f;
             size = glm::vec3(scale);
-            const glm::vec3 y = glm::normalize(glm::vec3(0.8f, 0.55f, -0.32f));
+            const glm::vec3 y = gripAxis(52.0f);
             const glm::vec3 back = glm::vec3(-1.0f, 0.0f, 0.0f);
             const glm::vec3 z = glm::normalize(back - y * glm::dot(back, y));
             // Fighting a fish: raised as the line tightens, rocking gently while the reel turns.
@@ -11660,9 +11810,9 @@ namespace Tomulo {
             // above the hand; a cast pushes it forward with the arm.
             model = staffModel(heldGem());
             material = ItemsMaterial;
-            const float scale = 2.4f * armScale * 0.8f;
+            const float scale = 2.4f * armScale * FirstPersonToolSize;
             size = glm::vec3(scale);
-            const glm::vec3 y = gripAxis(25.0f);
+            const glm::vec3 y = gripAxis(36.0f);
             const glm::vec3 back = glm::vec3(-1.0f, 0.0f, 0.2f);
             const glm::vec3 z = glm::normalize(back - y * glm::dot(back, y));
             itemTurn = turn * glm::mat3(glm::cross(y, z), y, z);
@@ -11674,8 +11824,15 @@ namespace Tomulo {
             size = handIconScale * 0.11f;
             itemTurn = turn * rotation(-25.0f, glm::vec3(0.0f, 1.0f, 0.0f)) * rotation(10.0f, glm::vec3(1.0f, 0.0f, 0.0f));
             // Resting in the closed fist: its lower part in the hand, the rest above it (a block, food, a potion, a torch).
-            itemCenter = fist + turn * (restUp * (0.3f * size.y) + reach * 0.004f);
+            itemCenter = fist + turn * (restUp * (0.2f * size.y) + reach * 0.004f);
         }
+        // The fist round what it holds: a bucket by its bail (the model's x), the others by their handles (its y). Anything else
+        // rests in it, the fist as the arm holds it.
+        glm::vec3 fistAlong = armAxes[0];
+        if (tool || bow || kind == Tomulo::Items::Kind::Chisel || kind == Tomulo::Items::Kind::FishingRod || kind == Tomulo::Items::Kind::Staff) {
+            fistAlong = itemTurn * (bucket ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 1.0f, 0.0f));
+        }
+        placeFist(rightFistPart, fist, fistAlong, armAxes[1], armAxes[0]);
         if (!model.empty()) {
             if (item->modelName != model) {
                 item->modelName = model;
@@ -14080,12 +14237,14 @@ namespace Tomulo {
             } else if (rod && swingAge < 0.4) {
                 const float t = static_cast<float>(swingAge / 0.4);
                 angle = t < 0.35f ? glm::mix(rest, 15.0f, t / 0.35f) : glm::mix(15.0f, rest - 10.0f, std::min(1.0f, (t - 0.35f) / 0.3f));
+            } else if (pickaxe && item.kind != Tomulo::Items::Kind::Leveller) {
+                // Pickaxe, axe, a weapon: as the body strikes (Client/strikes.hpp, updateRigs).
+                auto ownRig = rigs.find(net->getPlayerId());
+                angle = ownRig != rigs.end() ? ownRig->second.toolAngle : rest;
             } else if (swingAge < 0.35 && !chisel && !rod && !bow && !staff) {
                 float t = static_cast<float>(swingAge / 0.35);
                 if (bucket) {
                     angle = t < 0.4f ? glm::mix(rest, 85.0f, t / 0.4f) : t < 0.6f ? 85.0f : glm::mix(85.0f, rest, (t - 0.6f) / 0.4f);
-                } else if (pickaxe) {
-                    angle = t < 0.3f ? glm::mix(rest, 5.0f, t / 0.3f) : t < 0.55f ? glm::mix(5.0f, -125.0f, (t - 0.3f) / 0.25f) : glm::mix(-125.0f, rest, (t - 0.55f) / 0.45f);
                 } else {
                     angle = t < 0.3f ? glm::mix(rest, 8.0f, t / 0.3f) : t < 0.6f ? glm::mix(8.0f, 80.0f, (t - 0.3f) / 0.3f) : glm::mix(80.0f, rest, (t - 0.6f) / 0.4f);
                 }
@@ -14097,6 +14256,11 @@ namespace Tomulo {
             float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : bow ? 2.0f : item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
             // Where the hand grips the model (model units); the hand itself is the end of the animated right arm.
             glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : chisel ? 0.08f : rod ? -0.07f : bow || staff ? 0.0f : 0.1f, 0.0f);
+            if (item.kind == Tomulo::Items::Kind::Sword) {
+                int type = 0, metal = 0;
+                Net::meleeOf(heldWeapon(), type, metal);
+                grip.y = Tomulo::Strikes::weaponGrip(type);
+            }
             float yaw = ownYaw;
             glm::mat4 body = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
             glm::mat4 tool = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));

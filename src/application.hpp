@@ -364,6 +364,12 @@ namespace Tomulo {
                 bool armourShown[10] = {};
                 int armourWorn = -1;
                 bool armourFar = false;
+                // A hand closed round what it holds (the forearm's model): left, right. What the right hand's tool is turned to
+                // in a strike (Client/strikes.hpp), and a skill shown (Combat::Skill, -1 none) and for how long.
+                bool grips[2] = {};
+                float toolAngle = 0.0f;
+                int skill = -1;
+                float skillAge = 0.0f;
                 // The ring (on the left hand) and the necklace (round the neck) worn (Jewellery::pack, from the snapshots),
                 // null when none, and what was worn when they were made.
                 Tomulo::GameObject* jewellery[2] = {};
@@ -425,6 +431,9 @@ namespace Tomulo {
             // What we rode in the last snapshot we told about (World::packMount), for the message on getting on.
             uint8_t shownMount = 0;
             // Where our right hand is this frame (third person only), for the tool it holds.
+            // The strike our own body is in (Strikes::Style, -1 none) and how far through (updateRigs), for the arm in first person.
+            int ownStrikeStyle = -1;
+            float ownStrikeThrough = 0.0f;
             glm::dvec3 ownHandWorld = glm::dvec3(0.0);
             bool ownHandValid = false;
             // Which way our body faces this frame (degrees around Y).
@@ -449,6 +458,9 @@ namespace Tomulo {
             // The left arm in first person (the same model as the right one, mirrored in place): bare and at ease, or
             // carrying the shield; handShieldRaise eases between the two (0 strapped, 1 raised).
             uint32_t handLeftArmId = 0;
+            // The closed fists, apart from the arms: right, left (they turn round what they hold, Primitives::firstPersonFist).
+            uint32_t handFistId = 0;
+            uint32_t handLeftFistId = 0;
             float handShieldRaise = 0.0f;
             std::string handIconModel;
             std::string handIconMaterial;
