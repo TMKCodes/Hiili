@@ -213,6 +213,8 @@ namespace {
         int marketUpdates = 0;
         std::vector<std::string> chats;
         std::vector<uint32_t> added;
+        // A stall in the world we were sent (network ids are given out anew when a server starts).
+        uint32_t stallSeen = 0;
         std::set<uint32_t> gone;
         int rejected = -1;
         bool alive = false;
@@ -237,6 +239,11 @@ namespace {
                     break;
                 case Type::Chat: chats.push_back(event.chat.name + ": " + event.chat.text); break;
                 case Type::ObjectAdded: added.push_back(event.object.id); break;
+                case Type::AreaSync:
+                    for (const Net::AreaObject& object : event.area.objects) {
+                        if (Tomulo::Market::isStall(object.asset)) stallSeen = object.id;
+                    }
+                    break;
                 case Type::ObjectRemoved: gone.insert(event.objectId); break;
                 case Type::Rejected: rejected = event.result; break;
                 default: break;
@@ -458,8 +465,10 @@ int main(int argc, char** argv) {
         made[1].index = 1;
         made[1].amount = change;
         chain.mined(txid, made);
+        check(until(15.0, [&] { return seller.stallSeen != 0; }), "the stall is still in the world after the restart");
+        stallId = seller.stallSeen;
         marketRequest(seller, Request::Open, stallId);
-        check(until(5.0, [&] { return seller.market.stall == stallId; }), "the stall is still there after the restart");
+        check(until(5.0, [&] { return seller.market.stall == stallId; }), "and it opens");
         check(lotOf(seller, kept) != nullptr && !held(seller, kept), "a free lot is still on it");
         check(held(seller, sold), "the lot being paid for is still held");
         chain.setDaa(daa + 250);
@@ -579,6 +588,7 @@ int main(int argc, char** argv) {
     const uint32_t first = buyer.market.lots[0].id;
     const uint64_t firstPrice = buyer.market.lots[0].price;
     check(!ask(buyer, stallId, first) && buyer.saidLast(Status::BuyRefused), "no wallet linked: can't buy");
+    wait(1.1);
     check(link(buyer), "the buyer links a wallet");
     wait(1.1);
     seller.invoiced = false;

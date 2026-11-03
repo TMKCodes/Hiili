@@ -39,6 +39,7 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 
 3.11.2026 Players with real bodies: rounded heads with faces, hair in locks, shoulders, waists, knees, hands with fingers, boots; armour shaped to go over them. Tools, shields and every animation fit as they did.
 
+3.11.2026 Market stalls: craft one (`LLL / W W / WWW`, L leather, W any wood), put it up, and sell up to 12 lots of your goods for HTN. Anyone near pays from their own wallet straight into yours, and the goods come into their bag when the payment is deep enough in the chain. See Market stalls.
 3.11.2026 Storms: about one spell of rain in three brings a dark sky, a hard wind and lightning. The thunder comes as long after the flash as the bolt is far away. A bolt goes to the tallest tree near, leaves black ground or a burning tree, and hurts whoever stands out in the open close by: get under a roof.
 
 2.11.2026 Fire: with a torch in hand, crouch (Ctrl) and left click to set grass, a tree or anything wooden alight. It spreads over the grass, to the trees and buildings it reaches and from tree to tree, but one touch only goes so far: it burns a patch and dies out by itself, unless you touch it again or water puts it out first. Trees go black and crumble away, wooden pieces burn away, herbs, bushes, hay, logs and stumps burn with the grass, and the ground heals by itself over about 20 minutes, from black ash to young grass to meadow, with the herbs and, in time, new trees. Rain speeds it up four times, and pouring water on it brings it to young grass at once. Lava and the fire spells set things alight too. Throw water from a bucket at the flames (left button), pour it on the ground under them, or wait for rain, which puts out everything and stops the spreading; wet ground is a firebreak. It burns whoever stands in it (a fire resistance potion keeps it off), and animals run from it. It does not cross into someone else's parcel and does not touch a village's buildings. Where no player is near it rests until someone comes.
@@ -708,7 +709,7 @@ key to each other first. Players connect to any of them. How it works (`src/Serv
   there are only one player's worth of animals. Hitting or looting another server's animal is done by its server.
 - Each server's world file is its own copy (server 0's is the one that counts). New objects get uids in a range
   of their server's, so they never clash.
-- Not across servers yet: trading, riding in another player's boat, sitting on the same bench place, cooking
+- Not across servers yet: buying from a market stall (only players on server 0, where the payments are followed), trading, riding in another player's boat, sitting on the same bench place, cooking
   shown on the fire. Two players changing the same chest within a few milliseconds of each other on different
   servers can still get different results on each.
 
@@ -791,6 +792,7 @@ invoice-minutes 10     # how long a quoted price holds
 claim-pending-minutes 5  # drop a claim never seen on the chain (failed broadcast) so a retry works
 claim-hours 24         # how long a seen payment is looked for
 spawn-exclusion 48     # no parcel this close to the middle of the world
+market-enabled 1       # 1: lots on market stalls can be bought (see Market stalls)
 binding-change 0.1     # HTN a payment sends back to the payer (ties it to the player)
 require-accounts 1
 ```
@@ -818,6 +820,34 @@ it only reads the chain through the Hoosat REST API):
    fails after `claim-hours`. A claim that was never seen on the chain (broadcast failed) is dropped after
    `claim-pending-minutes` so a retry always works; only a confirmed payment marks the transaction id spent. The server's owner should not spend from the payment address while purchases
    are being checked (it looks for the unspent output).
+
+## Market stalls
+
+A market stall (crafted `LLL / W W / WWW`, L leather, W any wood) is a counter under an awning. Whoever put it up sells from it;
+anyone near can buy. HTN goes from the buyer's wallet straight into the seller's: the server never has it, takes no cut and holds
+no key. It keeps the goods and hands them over when the chain shows the payment. As with everything in the wallet, this is from
+age 18, and it needs a server with accounts (`market-enabled` in `parcels.cfg` switches it off).
+
+Selling: unlock your wallet (ESC, WALLET; buyers pay into it), then E at your stall. N starts a lot: pick the stack on the hotbar
+(1 to 9), UP and DOWN set how many (Shift: 10 at a time, at most 9,999), P types the price in HTN for the whole lot (at least 1),
+Enter puts it up. A stall has 12 lots. The goods leave your bag and stay on the stall until sold or taken back (Enter on a lot; what
+does not fit in your bag stays up). A stall with lots on it can't be taken down and does not burn. Put it on your own parcel to keep
+others from building around it: buyers can still use it there.
+
+Buying: unlock your wallet, E at the stall, UP and DOWN choose a lot, Enter shows what it costs and whom it pays, Enter again pays.
+A lot is bought whole. While you pay it is held for you (nobody else can buy it, the seller can't take it back). When the payment
+is `confirmations` DAA deep (200: about a minute), the goods come into your bag, also if you are away meanwhile. If they don't all
+fit, the rest waits for room: nothing is lost. A payment on the chain can't be taken back.
+
+How a sale is checked (`src/Server/parcelledger.hpp`, `src/Server/servermarket.cpp`): the same steps as a parcel, with the seller's
+linked address in place of the server's. The wallet builds and signs the payment and the server checks it before it goes out: at
+least the price to the seller, at least `binding-change` back to the buyer's linked wallet, a transaction never used before. If the
+server refuses, nothing is paid. A seller can spend what was paid at once, and spent outputs no longer show at the address, so the
+server looks for either the seller's output or the buyer's: both exist only if the transaction is in the chain, and each side
+controls only its own. So a seller can't keep both the money and the goods by spending fast. If a payment leaves the chain (both
+outputs gone) nothing is handed over, and the lot stays held until `claim-hours` runs out. A payment never seen on the chain lets
+the lot go after `claim-pending-minutes`, and an invoice nobody answers after a minute. `hiili_marketprobe` tests all of this on a
+real server with a pretend Hoosat node.
 
 All digging numbers (bag size, reach, tool sizes and pace, the server's rate limit, slumping)
 are in one block at the top of `src/Terrain/terrain.hpp`, shared by the server and the client.
