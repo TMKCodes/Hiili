@@ -30,7 +30,7 @@ namespace Tomulo {
         // Pitches, filters and envelopes move once per block (0.7 ms); samples in between are cheap.
         constexpr int Block = 32;
         constexpr int MaxVoices = 72;
-        constexpr int MaxLayers = 12;
+        constexpr int MaxLayers = 14;
         constexpr float Dt = 1.0f / static_cast<float>(Rate);
         constexpr float Pi = 3.14159265f;
         constexpr float TwoPi = 6.2831853f;
@@ -39,7 +39,7 @@ namespace Tomulo {
         // Someone's steps are not heard as far as a shout, and in a crowd they leave the voices to everything else.
         constexpr float StepDistance = 24.0f;
         constexpr int StepVoices = MaxVoices * 2 / 3;
-        constexpr int SfxCount = static_cast<int>(Sfx::Crackle) + 1;
+        constexpr int SfxCount = static_cast<int>(Sfx::ThunderRoll) + 1;
 
         // A sine by table: there can be a hundred oscillators going at once.
         constexpr int SineSize = 4096;
@@ -726,6 +726,8 @@ namespace Tomulo {
             // Weather and place, each eased toward what the game last said.
             float rainTarget = 0.0f;
             float rainGain = 0.0f;
+            float stormTarget = 0.0f;
+            float stormGain = 0.0f;
             bool underwater = false;
             float wetMix = 0.0f;
             float day = 0.5f;
@@ -926,6 +928,8 @@ namespace Tomulo {
                     case Sfx::Chime: return 0.48f;
                     case Sfx::Eat: return 0.73f;
                     case Sfx::Crackle: return 0.55f;
+                    case Sfx::Thunder: return 1.0f;
+                    case Sfx::ThunderRoll: return 1.0f;
                 }
                 return 1.0f;
             }
@@ -1746,6 +1750,51 @@ namespace Tomulo {
                         }
                         break;
                     }
+                    case Sfx::Thunder: {
+                        // The crack of the air torn open, a blow in the chest under it, the boom, and the echoes that roll away.
+                        Layer& crack = add(grit(0.16f, 0.55f, range(1400.0f, 2000.0f), range(6500.0f, 8500.0f), 2400.0f));
+                        crack.decay = 16.0f;
+                        crack.bed = 0.5f;
+                        Layer& rip = add(noise(0.1f, 0.35f, 7000.0f, 1500.0f, Pass::Low));
+                        rip.decay = 24.0f;
+                        rip.delay = range(0.01f, 0.04f);
+                        Layer& blow = add(tone(1.1f, 0.6f, range(62.0f, 72.0f), range(32.0f, 38.0f)));
+                        blow.attack = 0.01f;
+                        blow.decay = 3.2f;
+                        blow.release = 0.3f;
+                        Layer& boom = add(noise(2.4f, 0.8f, 420.0f, 70.0f, Pass::Low));
+                        boom.color = 2.0f;
+                        boom.attack = 0.015f;
+                        boom.decay = 2.0f;
+                        boom.release = 0.5f;
+                        for (int i = 0; i < 5; i++) {
+                            Layer& roll = add(noise(range(1.6f, 3.0f), range(0.22f, 0.42f) * (1.0f - 0.15f * static_cast<float>(i)), range(220.0f, 380.0f), range(60.0f, 95.0f), Pass::Low));
+                            roll.color = 2.0f;
+                            roll.delay = 0.45f + 0.75f * static_cast<float>(i) + range(0.0f, 0.5f);
+                            roll.attack = range(0.12f, 0.3f);
+                            roll.decay = 1.1f;
+                            roll.release = 0.6f;
+                            roll.flutter = 0.5f;
+                            roll.flutterRate = range(4.0f, 11.0f);
+                            roll.send = 0.3f;
+                        }
+                        break;
+                    }
+                    case Sfx::ThunderRoll: {
+                        // Only what comes this far: low swells, one after the other, that never quite start or end.
+                        for (int i = 0; i < 6; i++) {
+                            Layer& roll = add(noise(range(2.2f, 3.8f), range(0.4f, 0.7f) * (1.0f - 0.12f * static_cast<float>(i)), range(170.0f, 280.0f), range(50.0f, 80.0f), Pass::Low));
+                            roll.color = 2.0f;
+                            roll.delay = 0.9f * static_cast<float>(i) + range(0.0f, 0.6f);
+                            roll.attack = range(0.3f, 0.7f);
+                            roll.decay = 0.7f;
+                            roll.release = 0.9f;
+                            roll.flutter = 0.45f;
+                            roll.flutterRate = range(3.0f, 8.0f);
+                            roll.send = 0.25f;
+                        }
+                        break;
+                    }
                 }
                 return n;
             }
@@ -1896,6 +1945,28 @@ namespace Tomulo {
                     // Far sounds lose their top, the way air eats it, and are more echo than sound.
                     air = onePole(16000.0f * std::pow(2000.0f / 16000.0f, distance / MaxDistance));
                     sendAdd = 0.3f * distance / MaxDistance;
+                }
+                play(sfx, gain, pan, pitch, air, sendAdd);
+            }
+
+            // Heard for kilometers (Audio::playFar).
+            void placeFar(Sfx sfx, const glm::dvec3& position, float volume, float pitch) {
+                float gain = volume;
+                float pan = 0.0f;
+                float air = 1.0f;
+                float sendAdd = 0.0f;
+                if (listenerSet) {
+                    const glm::vec3 offset(position - listener);
+                    const float distance = glm::length(offset);
+                    gain *= 1.0f / (1.0f + distance / 900.0f);
+                    if (distance > 0.05f) {
+                        const float rightLength = glm::length(listenerRight);
+                        const glm::vec3 right = rightLength > 0.001f ? listenerRight / rightLength : listenerRight;
+                        // Never all in one ear: it comes from a whole side of the sky.
+                        pan = std::clamp(glm::dot(offset / distance, right), -1.0f, 1.0f) * 0.6f;
+                    }
+                    air = onePole(9000.0f * std::pow(500.0f / 9000.0f, std::min(1.0f, distance / 5000.0f)));
+                    sendAdd = 0.25f;
                 }
                 play(sfx, gain, pan, pitch, air, sendAdd);
             }
@@ -2231,6 +2302,7 @@ namespace Tomulo {
                 const float follow = 1.0f - std::exp(-dt * 6.0f);
                 const float slow = 1.0f - std::exp(-dt * 1.2f);
                 rainGain += (rainTarget - rainGain) * follow;
+                stormGain += (stormTarget - stormGain) * follow;
                 swimGain += (swimTarget - swimGain) * follow;
                 wetMix += ((underwater ? 1.0f : 0.0f) - wetMix) * follow;
                 underground += (undergroundTarget - underground) * slow;
@@ -2294,7 +2366,7 @@ namespace Tomulo {
                     gustTarget = unit();
                 }
                 gust += (gustTarget - gust) * (1.0f - std::exp(-dt * 0.6f));
-                const float windLevel = nature * outside * (0.012f + 0.006f * light + 0.03f * rainGain) * (0.5f + 0.5f * gust);
+                const float windLevel = nature * outside * (0.012f + 0.006f * light + 0.03f * rainGain + 0.05f * stormGain) * (0.5f + 0.5f * gust);
                 windL.set(260.0f + 380.0f * gust, 0.6f);
                 windR.set(290.0f + 360.0f * gust, 0.6f);
                 const float roofCut = 5200.0f - 4400.0f * underground;
@@ -2302,7 +2374,7 @@ namespace Tomulo {
                 rainLowR.set(roofCut * 0.92f, 0.6f);
                 rainHighL.set(380.0f, 0.707f);
                 rainHighR.set(420.0f, 0.707f);
-                const float rainLevel = rainGain * 0.085f * (1.0f - 0.45f * underground);
+                const float rainLevel = rainGain * 0.085f * (1.0f + 0.4f * stormGain) * (1.0f - 0.45f * underground);
                 rumble.set(140.0f, 0.707f);
                 const float rumbleLevel = nature * underground * (1.0f - wetMix) * 0.018f + wetMix * 0.04f;
                 const float chirp = nature * (1.0f - light) * outside * (1.0f - rainGain) * 0.011f;
@@ -2655,6 +2727,12 @@ namespace Tomulo {
         mix.underwater = underwater;
     }
 
+    void Audio::setStorm(float storm) {
+        Mixer& mix = mixer();
+        Lock::Guard guard(mix.lock);
+        mix.stormTarget = std::clamp(storm, 0.0f, 1.0f);
+    }
+
     void Audio::setEnvironment(float day, float underground) {
         Mixer& mix = mixer();
         Lock::Guard guard(mix.lock);
@@ -2757,6 +2835,12 @@ namespace Tomulo {
         mix.place(sfx, position, volume, pitch);
     }
 
+    void Audio::playFar(Sfx sfx, const glm::dvec3& position, float volume, float pitch) {
+        Mixer& mix = mixer();
+        Lock::Guard guard(mix.lock);
+        mix.placeFar(sfx, position, volume, pitch);
+    }
+
     void Audio::playUi(Sfx sfx, float volume, float pitch, float pan) {
         Mixer& mix = mixer();
         Lock::Guard guard(mix.lock);
@@ -2854,7 +2938,7 @@ int main(int argc, char** argv) {
         "step-wood", "step-water", "jump", "land",
         "splash", "stroke", "chop", "tree", "build", "remove", "ui", "deny", "cluck", "squawk", "moo", "bellow",
         "ram", "bleat", "howl", "growl", "neigh", "oink", "squeal", "whistle", "whale", "hiss", "quack", "caw",
-        "croak", "cry", "wings", "roar", "swing", "twang", "thunk", "hit", "chime", "eat", "crackle"};
+        "croak", "cry", "wings", "roar", "swing", "twang", "thunk", "hit", "chime", "eat", "crackle", "thunder", "thunder-roll"};
     static_assert(sizeof(names) / sizeof(names[0]) == static_cast<size_t>(Tomulo::SfxCount), "a name for every effect");
     bool ok = true;
     const int frames = 44100 * 4;
@@ -2864,9 +2948,11 @@ int main(int argc, char** argv) {
     ClipStats rock{};
     for (int i = 0; i < Tomulo::SfxCount; i++) {
         const Sfx sfx = static_cast<Sfx>(i);
-        std::fill(clip.begin(), clip.end(), static_cast<int16_t>(0));
+        // (Thunder goes on for longer than the others, and must not ring on into what is tested next.)
+        const int length = sfx == Sfx::Thunder || sfx == Sfx::ThunderRoll ? frames * 3 : frames;
+        clip.assign(static_cast<size_t>(length) * 2, static_cast<int16_t>(0));
         Audio::playUi(sfx, 1.0f);
-        mix.render(clip.data(), frames);
+        mix.render(clip.data(), length);
         ClipStats stats = measure(clip);
         // Trim the silence at the end for the files.
         size_t last = 0;
@@ -2890,6 +2976,7 @@ int main(int argc, char** argv) {
         ok = false;
     }
     writeWav(folder + "/sfx-all.wav", demo);
+    clip.assign(static_cast<size_t>(frames) * 2, static_cast<int16_t>(0));
 
     // Walking on every ground, as the game plays it: two seconds each crouched, walking and sprinting, a file a ground and
     // all of them in one. A harder pace must be louder, and no two steps the same.

@@ -550,6 +550,7 @@ namespace Tomulo {
         }
         Cluster::WeatherMessage weather;
         weather.rain = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(rain * 255.0f)), 0, 255));
+        weather.storm = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(storm * 255.0f)), 0, 255));
         weather.lakeLevel = terrain.lakeLevel();
         out(Cluster::encode(weather));
         {
@@ -1035,6 +1036,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Cluster::Type::Lightning: {
+                std::vector<uint8_t> bytes;
+                Net::LightningMessage bolt;
+                if (Cluster::unwrap(data, size, bytes) && Net::decode(bytes.data(), bytes.size(), bolt)) {
+                    boltFell(bolt);
+                }
+                break;
+            }
             case Cluster::Type::Fire: {
                 std::vector<uint8_t> bytes;
                 Net::FireMessage message;
@@ -1075,6 +1084,8 @@ namespace Tomulo {
                 if (link.node == 0 && Cluster::decode(data, size, weather)) {
                     rain = weather.rain / 255.0f;
                     raining = rain > 0.5f;
+                    storm = weather.storm / 255.0f;
+                    storming = storm > 0.5f;
                     terrain.setLakeLevel(weather.lakeLevel);
                     sendWeather(nullptr);
                 }

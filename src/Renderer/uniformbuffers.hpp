@@ -35,6 +35,8 @@ namespace Tomulo {
                 static constexpr int MaxPointLights = 16;
                 glm::vec4 pointPos[MaxPointLights] = {};
                 glm::vec4 pointColor[MaxPointLights] = {};
+                // x: how hard the storm is (0 to 1), y: how bright the lightning's flash is now (0 to 1), zw: which way it is (x and z).
+                glm::vec4 storm = glm::vec4(0.0f);
                 // The rain's shelter map (Renderer::setRainShelter, shader.vert's shelterTop): xz the corner, y a cell's size,
                 // w the cells a side (0: none); then the top of what shelters each cell, four to an entry, row by row.
                 static constexpr int ShelterCells = 48;

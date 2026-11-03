@@ -36,7 +36,7 @@
 namespace Tomulo {
     namespace Cluster {
         // Bumped when these messages change (Net::ProtocolVersion must match too).
-        constexpr uint32_t Version = 5;
+        constexpr uint32_t Version = 6;
         constexpr int MaxNodes = 64;
         // The objects each server makes: uids in its own range (Building::PlacedObjects::setUidRange).
         constexpr uint64_t UidBits = 40;
@@ -71,6 +71,9 @@ namespace Tomulo {
             SyncBegin = 246,
             SyncEnd = 247,
             Account = 248,
+            // A bolt that fell near a player of the one who sends it (Net::LightningMessage): every server tells its own players and
+            // hurts those it touched, the first server burns what it struck.
+            Lightning = 249,
             Animals = 250,
             AnimalHit = 251,
             Loot = 252,
@@ -184,6 +187,7 @@ namespace Tomulo {
         };
         struct WeatherMessage {
             uint8_t rain = 0;
+            uint8_t storm = 0;
             float lakeLevel = 0.0f;
         };
         struct AnimalsMessage {

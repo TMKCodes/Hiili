@@ -211,6 +211,15 @@ else()
   target_link_libraries(hiili_fireprobe Threads::Threads)
 endif()
 
+# Storm probe: a bot on a real server brings a storm and calls lightning. See tools/stormprobe.cpp.
+add_executable(hiili_stormprobe tools/stormprobe.cpp)
+target_link_libraries(hiili_stormprobe HiiliShared)
+if(WIN32)
+  target_link_libraries(hiili_stormprobe winmm)
+else()
+  target_link_libraries(hiili_stormprobe Threads::Threads)
+endif()
+
 # Cluster test: two players on two servers of a cluster checking that they play one world. See tools/clustertest.cpp.
 add_executable(hiili_clustertest tools/clustertest.cpp)
 target_link_libraries(hiili_clustertest HiiliShared)

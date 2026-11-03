@@ -18,6 +18,8 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 pointCount;
     vec4 pointPos[16];
     vec4 pointColor[16];
+    // x: how hard the storm is (0 to 1), y: how bright the lightning's flash is now (0 to 1), zw: which way it is (x and z).
+    vec4 storm;
     // The rain's shelter map (Application::updateRainShelter): xz its corner (from the pattern origin, as camera), y the
     // size of a cell (meters), w how many cells a side (0: none). rainTops: the top of what shelters each cell (the ground,
     // a roof, a ceiling), four cells to an entry, row by row: a drop under it is not drawn.
@@ -75,9 +77,9 @@ float dayFactor(float sunHeight) {
     return smoothstep(-0.14, 0.22, sunHeight);
 }
 
-// In the rain everything in the sky and the fog goes grey and darker.
+// In the rain everything in the sky and the fog goes grey and darker, in a storm darker still, and the lightning lights it all.
 vec3 rainTint(vec3 c) {
-    return mix(c, vec3(dot(c, vec3(0.333))) * 0.62, ubo.water.z * 0.85);
+    return mix(c, vec3(dot(c, vec3(0.333))) * 0.62, ubo.water.z * 0.85) * (1.0 - 0.55 * ubo.storm.x) + vec3(0.42, 0.46, 0.6) * ubo.storm.y;
 }
 
 // The sky's colour at the horizon (also the fog) and at the top, without the glow of the sun.
@@ -400,6 +402,20 @@ vec3 pointLight(vec3 world, vec3 normal) {
 }
 
 void main() {
+    // A bolt of lightning (blue below -0.5, see shader.vert): a white core in a blue glow, as bright as its strokes (GameObject::fade
+    // holds that here). The branches go out before the trunk does.
+    if (fragColor.b < -0.5) {
+        float across = abs(fragTexCoord.x * 2.0 - 1.0);
+        float core = 1.0 - smoothstep(0.08, 0.2, across);
+        float glow = pow(1.0 - across, 3.0) * 0.5;
+        float strength = clamp((fragFade - (1.0 - fragColor.r) * 0.45) * 1.7, 0.0, 1.0);
+        float alpha = max(core, glow) * strength * fragTexCoord.y * exp(-fragDistance / 12000.0) * mix(1.0, 0.35, ubo.water.y);
+        if (alpha < 0.004) {
+            discard;
+        }
+        outColor = vec4(mix(vec3(0.62, 0.7, 1.0), vec3(1.0), core), alpha);
+        return;
+    }
     // Fading in or out (GameObject::fade): a fixed noise per screen pixel, so a mesh fading in and the one it replaces,
     // at minus its share, cover each pixel between them exactly once.
     if (fragFade != 0.0) {
@@ -538,7 +554,10 @@ void main() {
         // dark as the fog there, so the end of a long corridor doesn't glow.
         vec3 direction = normalize(fragDirection);
         vec4 cloud = clouds(ubo.camera.xyz, direction, 1.0e9, 14);
-        outColor = vec4((skyColor(direction) * cloud.a + cloud.rgb) * mix(1.0, 0.004, ubo.sun.w), 1.0);
+        // The lightning lights the clouds the most on its own side of the sky.
+        float towardsFlash = max(dot(normalize(direction.xz + vec2(1e-4, 0.0)), ubo.storm.zw), 0.0);
+        vec3 flash = vec3(0.7, 0.76, 1.0) * ubo.storm.y * pow(towardsFlash, 4.0) * smoothstep(-0.05, 0.2, direction.y);
+        outColor = vec4((skyColor(direction) * cloud.a + cloud.rgb + flash) * mix(1.0, 0.004, ubo.sun.w), 1.0);
         return;
     }
     // A drop of rain (vertex colour blue above 2.5, see shader.vert): a thin soft streak, bright at the bottom, that fades
@@ -676,9 +695,15 @@ void main() {
         // Under a roof the sky gives no ambient light either: caves are dark.
         ambient *= mix(1.0, 0.12, roofed) * (1.0 - 0.2 * ubo.water.z);
         light *= 1.0 - 0.6 * ubo.water.z;
+        // A storm darkens the land (not the HUD), and the lightning lights what faces up the most, wherever it is off.
+        if (fragOverlay < 0.5) {
+            ambient *= 1.0 - 0.35 * ubo.storm.x;
+            light *= 1.0 - 0.35 * ubo.storm.x;
+        }
         vec3 lighting = ambient + light * diffuse * source;
         if (fragOverlay < 0.5) {
             lighting += pointLight(fragWorld, normalize(litNormal));
+            lighting += vec3(0.62, 0.68, 0.88) * ubo.storm.y * (0.4 + 0.6 * max(normalize(litNormal).y, 0.0)) * (1.0 - roofed);
         }
         // The flame itself stays bright at night, and flickers. On the hotbar it is only a hint.
         vec3 emission = vec3(0.0);

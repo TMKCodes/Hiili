@@ -842,6 +842,7 @@ namespace Tomulo {
         applyGrass();
         digEffects = new Tomulo::DigEffects(renderer->getAssets(), scene);
         fireView = new Tomulo::FireView(renderer->getAssets(), scene);
+        stormView = new Tomulo::StormView(renderer->getAssets(), scene);
         chickenView = new Tomulo::ChickenView(renderer->getAssets(), scene);
         waterLife = new Tomulo::WaterLife(renderer->getAssets(), scene, digEffects);
         {
@@ -1461,6 +1462,15 @@ namespace Tomulo {
                 // Rain is heard everywhere (even muffled through a roof), but only seen falling where nothing shelters it
                 // (updateRainShelter: in a house it goes on falling outside the windows and door, none inside).
                 Tomulo::Audio::setAmbient(rain, underwater);
+                storm += (stormTarget - storm) * std::min(1.0f, static_cast<float>(frameSeconds) * 0.8f);
+                Tomulo::Audio::setStorm(storm);
+                stormView->update(eye, undergroundAmount, static_cast<float>(frameSeconds));
+                renderer->setStorm(storm, stormView->flash(), stormView->flashFrom());
+                const float stormShake = stormView->takeShake();
+                if (stormShake > 0.0f) {
+                    shakeAge = 0.0;
+                    shakeStrength = stormShake;
+                }
                 // Birds by day, crickets by night; ground overhead is a cave, with no wind and an echo.
                 Tomulo::Audio::setEnvironment(dayFraction(), undergroundAmount);
                 renderer->setWater(static_cast<float>(std::fmod(glfwGetTime(), 3600.0)), underwater ? 1.0f : 0.0f, rain);
@@ -1938,6 +1948,12 @@ namespace Tomulo {
                         storageReceived = true;
                     }
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::Storm:
+                    stormTarget = static_cast<float>(event.storm.amount) / 255.0f;
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Lightning:
+                    stormView->strike(event.lightning.at, event.lightning.rise, event.lightning.shape, camera->getPosition());
+                    break;
                 case Tomulo::NetClient::WorldEvent::Type::Weather:
                     rainTarget = static_cast<float>(event.weather.rain) / 255.0f;
                     terrain.setLakeLevel(event.weather.lakeLevel);
@@ -2008,6 +2024,15 @@ namespace Tomulo {
                     } else if (event.vitals.event == 12) {
                         showMessage("You are in the fire: get out!", 2.5);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.7f, 0.7f);
+                    } else if (event.vitals.event == 14) {
+                        showMessage("Struck by lightning! Get under a roof", 3.0);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Hit, 1.0f, 0.7f);
+                        shakeAge = 0.0;
+                        shakeStrength = 2.2f;
+                    } else if (event.vitals.event == 15) {
+                        autoRaid.died = true;
+                        showMessage("Lightning killed you! You respawn at the middle of the world (0, 0)", 5.0);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Dull, 0.9f);
                     } else if (event.vitals.event == 13) {
                         autoRaid.died = true;
                         showMessage("You burned to death! You respawn at the middle of the world (0, 0)", 5.0);

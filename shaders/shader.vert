@@ -18,6 +18,8 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 pointCount;
     vec4 pointPos[16];
     vec4 pointColor[16];
+    // x: how hard the storm is, y: the lightning's flash, zw: which way that is (x and z; shader.frag).
+    vec4 storm;
     // The rain's shelter map (Application::updateRainShelter): xz its corner (from the pattern origin, as camera), y the
     // size of a cell (meters), w how many cells a side (0: none). rainTops: the top of what shelters each cell (the ground,
     // a roof, a ceiling), four cells to an entry, row by row: a drop under it is not drawn.
@@ -70,6 +72,29 @@ float shelterTop(vec2 xz) {
 }
 
 void main() {
+    if (inColor.b < -0.5) {
+        // A bolt of lightning (Primitives::lightningBolt): a ribbon that faces the camera, thick enough to be seen however far
+        // off it is. What is past the far plane comes in along the line of sight: it looks the same, behind all that is drawn.
+        vec3 point = (inModel * vec4(inPosition, 1.0)).xyz;
+        vec3 along = mat3(inModel) * inNormal;
+        float far = length(point);
+        vec3 side = normalize(cross(along, point) + vec3(1e-4, 0.0, 0.0));
+        float width = max(1.0, far * 0.012) * inColor.g;
+        point += side * (inTexCoord.x * 2.0 - 1.0) * width;
+        point *= min(1.0, 900.0 / max(far, 1.0));
+        vec4 viewPosition = ubo.view * vec4(point, 1.0);
+        gl_Position = ubo.proj * viewPosition;
+        fragWorld = point + ubo.camera.xyz;
+        fragDistance = far;
+        fragDirection = vec3(0.0);
+        fragColor = inColor;
+        fragTexCoord = inTexCoord;
+        fragNormal = vec3(0.0);
+        fragShadow = vec4(0.0);
+        fragOverlay = 0.0;
+        fragFade = inNormalMatrix[3][0];
+        return;
+    }
     if (inColor.b > 2.5) {
         // A drop of rain: its place is fixed in the world (it only falls) inside a box that wraps around the camera, so
         // walking and turning do not move the rain. The quad is a thin streak that faces the camera.
@@ -79,11 +104,14 @@ void main() {
         seed.y -= ubo.water.x * speed;
         vec3 cam = ubo.camera.xyz;
         vec3 base = mod(seed - cam, box) - box * 0.5 + cam;
+        // A storm's wind drives it aslant (the way the grass bends, grass.vert).
+        vec2 slant = vec2(0.8, 0.6) * 0.6 * ubo.storm.x;
+        base.xz += slant * (base.y - cam.y);
         vec3 toCamera = cam - base;
         vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCamera) + vec3(1e-4, 0.0, 0.0));
         float drops = inColor.r;
-        float dropLength = 0.35 + 0.25 * inColor.g;
-        vec3 world = base + right * (inTexCoord.x - 0.5) * 0.03 + vec3(0.0, inTexCoord.y * dropLength, 0.0);
+        float dropLength = (0.35 + 0.25 * inColor.g) * (1.0 + 0.6 * ubo.storm.x);
+        vec3 world = base + right * (inTexCoord.x - 0.5) * 0.03 + vec3(slant.x, 1.0, slant.y) * inTexCoord.y * dropLength;
         // Only as many drops as it rains hard, and none under a roof, a ceiling or the ground (it keeps raining outside the
         // window of a house one is in, and none falls inside).
         if (drops > ubo.water.z || base.y < shelterTop(base.xz)) {

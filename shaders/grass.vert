@@ -18,6 +18,7 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 pointCount;
     vec4 pointPos[16];
     vec4 pointColor[16];
+    vec4 storm;
 } ubo;
 
 // corner: xyz the column's corner from the camera; w the segments of a blade of this column. reach: how far the grass goes
@@ -68,7 +69,7 @@ float dayFactor(float sunHeight) {
 }
 
 vec3 rainTint(vec3 c) {
-    return mix(c, vec3(dot(c, vec3(0.333))) * 0.62, ubo.water.z * 0.85);
+    return mix(c, vec3(dot(c, vec3(0.333))) * 0.62, ubo.water.z * 0.85) * (1.0 - 0.55 * ubo.storm.x) + vec3(0.42, 0.46, 0.6) * ubo.storm.y;
 }
 
 vec3 horizonColor(float sunHeight) {
@@ -169,7 +170,7 @@ void main() {
     waves = waves * 0.72 + 0.28 * (0.5 + 0.5 * sin(dot(windAt, vec2(-0.6, 0.8)) * tau / 6.4 + t * 3.3));
     float spells = 0.5 + 0.5 * sin(dot(windAt, vec2(0.8, 0.6)) * tau / 51.2 + t * 0.55);
     float gusts = waves * (0.35 + 0.65 * spells);
-    float storm = 1.0 + 1.6 * ubo.water.z;
+    float storm = 1.0 + 1.6 * ubo.water.z + 1.1 * ubo.storm.x;
     float yaw = inShape.y * tau;
     float own = fract(inShape.y * 37.0 + inShape.x * 11.0);
     // Each blade trembles too, at its own pace.
@@ -229,6 +230,9 @@ void main() {
     float through = pow(max(dot(-toEye, lightDirection), 0.0), 3.0) * along * 0.45;
     ambient *= mix(1.0, 0.12, roofed) * (1.0 - 0.2 * ubo.water.z);
     light *= 1.0 - 0.6 * ubo.water.z;
+    ambient *= 1.0 - 0.35 * ubo.storm.x;
+    light *= 1.0 - 0.35 * ubo.storm.x;
+    ambient += vec3(0.62, 0.68, 0.88) * ubo.storm.y * (0.4 + 0.6 * max(n.y, 0.0)) * (1.0 - roofed);
 
     float fog = fogAmount(world);
     vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.004, roofed);

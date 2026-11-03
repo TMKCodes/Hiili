@@ -2730,9 +2730,35 @@ namespace Tomulo {
             message.event = r.u8();
             message.mana = r.u8();
             message.maxHitpoints = r.u8();
-            return finish(r) && message.event <= 13 && message.maxHitpoints >= 1;
+            return finish(r) && message.event <= 15 && message.maxHitpoints >= 1;
         }
 
+        std::vector<uint8_t> encode(const StormMessage& message) {
+            Writer w = begin(MessageType::Storm);
+            w.u8(message.amount);
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, StormMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Storm)) return false;
+            message.amount = r.u8();
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const LightningMessage& message) {
+            Writer w = begin(MessageType::Lightning);
+            w.dvec3(message.at);
+            w.f32(message.rise);
+            w.u8(message.shape);
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, LightningMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Lightning)) return false;
+            message.at = r.dvec3();
+            message.rise = r.f32();
+            message.shape = r.u8();
+            return finish(r) && std::isfinite(message.at.x) && std::isfinite(message.at.y) && std::isfinite(message.at.z) && std::isfinite(message.rise) && message.rise >= 0.0f;
+        }
         std::vector<uint8_t> encode(const WeatherMessage& message) {
             Writer w = begin(MessageType::Weather);
             w.u8(message.rain);

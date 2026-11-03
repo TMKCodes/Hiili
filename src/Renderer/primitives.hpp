@@ -43,6 +43,10 @@ namespace Tomulo {
             // The rain: thousands of quads, each a drop whose place in the box around the camera is computed in
             // shader.vert (a vertex colour with blue above 2.5 marks them).
             static void rainDrops(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A bolt of lightning 1 unit tall, its foot at the origin, with branches: ribbons that shader.vert turns to the camera and
+            // gives their width (a vertex colour with blue below -0.5 marks them). The position is a point of its line, the normal the
+            // way the line goes there, u the side of the ribbon; v fades it out at the top, red is how bright, green how thick.
+            static void lightningBolt(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int shape);
             // Hotbar item models, about 0.36 units tall, centered at the origin. UVs expect the
             // item atlas textures/items.png (see tools/generate_build_textures.py): skin, wood, metal
             // and sleeve quadrants.

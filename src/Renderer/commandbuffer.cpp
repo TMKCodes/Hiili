@@ -224,7 +224,7 @@ namespace Tomulo {
             const float cover = reach + std::fabs(delta.x) + std::fabs(delta.y) + std::fabs(delta.z);
             // Where the object is from the camera (the HUD and the menus are placed so already).
             const glm::vec3 near(object.overlay ? object.transform.position : object.transform.position - eye);
-            const bool keepColor = object.material != nullptr && (object.overlay || frustum.contains(near, cover + 0.5f) || object.modelName == "primitive:rain");
+            const bool keepColor = object.material != nullptr && (object.overlay || object.faraway || frustum.contains(near, cover + 0.5f) || object.modelName == "primitive:rain");
             if (!keepColor) {
                 bool keepShadow = shadowsEnabled && shadowRadius > 0.0f && !object.overlay && !object.transparent && !object.veil && object.castShadow && object.model->isLit();
                 if (keepShadow) {
@@ -251,7 +251,7 @@ namespace Tomulo {
             instance.model[3] = glm::vec4(glm::vec3(object.overlay ? at : at - eye), 1.0f);
             const glm::vec3 center = glm::vec3(instance.model * glm::vec4(boundsCenter, 1.0f));
             const float colorRadius = object.model->boundsRadius() * columnScale + 0.5f;
-            const bool inColor = keepColor && (object.overlay || frustum.contains(center, colorRadius) || object.modelName == "primitive:rain");
+            const bool inColor = keepColor && (object.overlay || object.faraway || frustum.contains(center, colorRadius) || object.modelName == "primitive:rain");
             bool inShadow = false;
             if (shadowsEnabled && shadowRadius > 0.0f && !object.overlay && !object.transparent && !object.veil && object.castShadow && object.model->isLit()) {
                 const glm::vec4 clip = lightViewProj * glm::vec4(center, 1.0f);

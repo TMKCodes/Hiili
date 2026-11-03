@@ -102,7 +102,7 @@ namespace Tomulo {
     //   Weather        server -> client  reliable    rain u8, lake level f32 (meters), drained lakes: count u16, each id u32,
     //                                                drop mm u32, has region u8 [x u32, z u32, width u32, height u32,
     //                                                runs u32, run lengths u16 (bits off, on, off, ...)]
-    //   Vitals         server -> client  reliable    breath u8, health u8, event u8 (1 = drowned, 2 = fell to death, 3 = hurt by a fall, 4 = hurt by ground put onto the player, 5 = crushed to death, 6 = hit by a player, 7 = killed by a player, 8 = rammed by an animal, 9 = ate, 10 = burned by lava, 11 = burned to death in lava, 12 = caught in a fire, 13 = burned to death in a fire)
+    //   Vitals         server -> client  reliable    breath u8, health u8, event u8 (1 = drowned, 2 = fell to death, 3 = hurt by a fall, 4 = hurt by ground put onto the player, 5 = crushed to death, 6 = hit by a player, 7 = killed by a player, 8 = rammed by an animal, 9 = ate, 10 = burned by lava, 11 = burned to death in lava, 12 = caught in a fire, 13 = burned to death in a fire, 14 = struck by lightning, 15 = killed by lightning)
     //   Inventory      server -> client  reliable    kinds u8, then per kind: material u8, units u32; per kind of wood (Terrain::WoodKinds) u32 (pieces);
     //                                                per loot kind u32; per tool u32; per pickaxe tier above wood u32; per axe tier above wood u32;
     //                                                per chisel tier u32; per bucket kind u32; crafting table u32; per crafted wood piece (Terrain::WoodPieceKinds) u32
@@ -207,6 +207,10 @@ namespace Tomulo {
     //                                                id var with doused in its lowest bit; burnt grass: count var, each square x zigzag,
     //                                                z zigzag, seconds until it grows back u16. To the players who have the area (a player
     //                                                given an area gets all of it, after AreaSync). Game/fire.hpp.
+    //   Storm          server -> client  reliable    amount u8 (0 to 255: how hard the storm is, with the rain of Weather); on joining and
+    //                                                when it changes. Game/storm.hpp.
+    //   Lightning      server -> client  reliable    at dvec3 (where the bolt ends), rise f32 (how far that is over the ground: a tree's top, a
+    //                                                roof), shape u8; to the players within Storm::SeenReach
     //   Ignite         client -> server  reliable    point dvec3: set alight the grass, tree or wooden piece there, with a torch from the bag;
     //                                                answered with Fire to those near, or Rejected
     //   Douse          client -> server  reliable    point dvec3: throw a bucket of water from the bag on the fire there; answered with Fire
@@ -419,7 +423,10 @@ namespace Tomulo {
             // Fire (Game/fire.hpp).
             Fire = 92,
             Ignite = 93,
-            Douse = 94
+            Douse = 94,
+            // Storms (Game/storm.hpp).
+            Storm = 95,
+            Lightning = 96
         };
 
         // Sent as ENet disconnect data.
@@ -643,6 +650,16 @@ namespace Tomulo {
             uint8_t rain = 0;
             float lakeLevel = Tomulo::Terrain::LakeRestMm * 0.001f;
             std::vector<Tomulo::Terrain::LakeRegion> lakes;
+        };
+        // How hard the storm is (0 to 255).
+        struct StormMessage {
+            uint8_t amount = 0;
+        };
+        // A bolt of lightning: where it ends, how far that is over the ground, and which of the shapes it has.
+        struct LightningMessage {
+            glm::dvec3 at = glm::dvec3(0.0);
+            float rise = 0.0f;
+            uint8_t shape = 0;
         };
         struct LookRequestMessage {
             Tomulo::Appearance::Look look;
@@ -1663,6 +1680,8 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const ChopRequestMessage& message);
         std::vector<uint8_t> encode(const VitalsMessage& message);
         std::vector<uint8_t> encode(const WeatherMessage& message);
+        std::vector<uint8_t> encode(const StormMessage& message);
+        std::vector<uint8_t> encode(const LightningMessage& message);
         std::vector<uint8_t> encode(const LookRequestMessage& message);
         std::vector<uint8_t> encode(const AppearanceMessage& message);
         std::vector<uint8_t> encode(const TradeRequestMessage& message);
@@ -1751,6 +1770,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, ChopRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, VitalsMessage& message);
         bool decode(const uint8_t* data, size_t size, WeatherMessage& message);
+        bool decode(const uint8_t* data, size_t size, StormMessage& message);
+        bool decode(const uint8_t* data, size_t size, LightningMessage& message);
         bool decode(const uint8_t* data, size_t size, LookRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, AppearanceMessage& message);
         bool decode(const uint8_t* data, size_t size, TradeRequestMessage& message);

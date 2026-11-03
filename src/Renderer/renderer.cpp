@@ -402,6 +402,9 @@ namespace Tomulo {
     void Renderer::setCloudDrift(float meters) {
         cloudDrift = meters;
     }
+    void Renderer::setStorm(float storm, float flash, const glm::vec2& flashFrom) {
+        stormState = glm::vec4(storm, flash, flashFrom.x, flashFrom.y);
+    }
     void Renderer::setRainShelter(const glm::dvec2& corner, float cell, const std::vector<float>& tops) {
         shelterCorner = corner;
         shelterCell = cell;
@@ -445,6 +448,7 @@ namespace Tomulo {
         ubo.sun = sun;
         ubo.camera = glm::vec4(eyeInPattern, viewFloor);
         ubo.water = glm::vec4(glm::vec3(waterState), cloudDrift);
+        ubo.storm = stormState;
         {
             constexpr int Cells = Tomulo::UniformBuffers::UniformBufferObject::ShelterCells;
             if (shelterCell > 0.0f && shelterTops.size() == static_cast<size_t>(Cells * Cells)) {

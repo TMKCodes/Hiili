@@ -69,7 +69,7 @@ namespace Tomulo {
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
                                   ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
-                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect, Quests, QuestOffer, Sign, Fire };
+                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect, Quests, QuestOffer, Sign, Fire, Storm, Lightning };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -78,6 +78,8 @@ namespace Tomulo {
                 Net::TreeFelledMessage trees;
                 Net::VitalsMessage vitals;
                 Net::WeatherMessage weather;
+                Net::StormMessage storm;
+                Net::LightningMessage lightning;
                 Net::TradeStateMessage trade;
                 Net::KillsMessage kills;
                 Net::HeldMessage held;

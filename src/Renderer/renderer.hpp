@@ -52,6 +52,8 @@ namespace Tomulo {
             void setViewRange(float distance, float floor);
             // How far the wind has carried the clouds (meters along it, the same on every client: see Application).
             void setCloudDrift(float meters);
+            // How hard the storm is, how bright the lightning's flash is now and which way it is (0 to 1; x and z).
+            void setStorm(float storm, float flash, const glm::vec2& flashFrom);
             // The rain's shelter map (shader.vert hides the drops under it): the corner (world x, z), a cell's size (meters), and
             // the top of what shelters each of the cells (UniformBufferObject::ShelterCells a side, row by row; world y).
             // cells 0: none.
@@ -141,6 +143,7 @@ namespace Tomulo {
             float viewDistance = 160.0f;
             float viewFloor = 1.0e9f;
             float cloudDrift = 0.0f;
+            glm::vec4 stormState = glm::vec4(0.0f);
             glm::dvec2 shelterCorner = glm::dvec2(0.0);
             float shelterCell = 0.0f;
             std::vector<float> shelterTops;

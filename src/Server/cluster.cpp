@@ -320,6 +320,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const WeatherMessage& message) {
             Writer w = begin(Type::Weather);
             w.u8(message.rain);
+            w.u8(message.storm);
             w.f32(message.lakeLevel);
             return w.data();
         }
@@ -327,6 +328,7 @@ namespace Tomulo {
             Reader r(data, size);
             if (!expect(r, Type::Weather)) return false;
             message.rain = r.u8();
+            message.storm = r.u8();
             message.lakeLevel = r.f32();
             return finish(r) && std::isfinite(message.lakeLevel);
         }

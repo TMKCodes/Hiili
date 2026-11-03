@@ -73,7 +73,11 @@ namespace Tomulo {
         Chime,
         Eat,
         // A fire: a pop and a spit of burning wood (Client/fireview.hpp plays them one after another).
-        Crackle
+        Crackle,
+        // Thunder (Client/stormview.hpp): a bolt close by, that cracks first and then booms and rolls, and one far off, only a long
+        // low roll.
+        Thunder,
+        ThunderRoll
     };
 
     // Playback for the game. start() opens a device; if there is none the calls do nothing
@@ -86,6 +90,8 @@ namespace Tomulo {
             static void setListener(const glm::dvec3& position, const glm::vec3& forward, const glm::vec3& right);
             // Rain is 0..1 (the eased weather). Under water the mix is muffled.
             static void setAmbient(float rain, bool underwater);
+            // How hard the storm is (0..1, eased): more wind, harder rain.
+            static void setStorm(float storm);
             // The time of day (0..1, noon at 0.5) picks birds or crickets; underground (0..1, ground
             // overhead) swaps the wind for a cave, with its echo.
             static void setEnvironment(float day, float underground);
@@ -110,6 +116,9 @@ namespace Tomulo {
             static bool nature();
             // volume and pitch are both around 1. A sound past about 45 m is dropped.
             static void play(Sfx sfx, const glm::dvec3& position, float volume = 1.0f, float pitch = 1.0f);
+            // Something heard for kilometers (thunder): not dropped past 45 m, it fades much more slowly, and the air takes all but
+            // its low end. It comes from where it is, as a sound in the world does.
+            static void playFar(Sfx sfx, const glm::dvec3& position, float volume = 1.0f, float pitch = 1.0f);
             // HUD and our own body: not placed in the world, so the third-person camera does not
             // push them away. pan is -1 left to 1 right (feet alternate).
             static void playUi(Sfx sfx, float volume = 1.0f, float pitch = 1.0f, float pan = 0.0f);

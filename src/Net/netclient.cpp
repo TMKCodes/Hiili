@@ -417,6 +417,22 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Storm: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.storm)) {
+                    event.type = WorldEvent::Type::Storm;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::Lightning: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.lightning)) {
+                    event.type = WorldEvent::Type::Lightning;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Vitals: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.vitals)) {

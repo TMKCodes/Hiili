@@ -265,6 +265,61 @@ namespace Tomulo {
             indices.insert(indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3, base, base + 2, base + 1, base, base + 3, base + 2});
         }
     }
+    void Primitives::lightningBolt(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int shape) {
+        vertices.clear();
+        indices.clear();
+        uint32_t state = 40503u + static_cast<uint32_t>(shape) * 2654435761u;
+        auto random = [&state]() {
+            state = state * 1664525u + 1013904223u;
+            return static_cast<float>((state >> 8) & 0xFFFFFF) / 16777216.0f;
+        };
+        // From one end to the other in 2^depth steps: each middle is pushed aside, by less the shorter the piece, so it is
+        // jagged at every size.
+        auto jagged = [&](const glm::vec3& from, const glm::vec3& to, int depth, float rough) {
+            std::vector<glm::vec3> line(static_cast<size_t>(1 << depth) + 1);
+            line.front() = from;
+            line.back() = to;
+            for (size_t step = line.size() - 1; step > 1; step /= 2) {
+                for (size_t i = step / 2; i < line.size(); i += step) {
+                    const glm::vec3& a = line[i - step / 2];
+                    const glm::vec3& b = line[i + step / 2];
+                    const float length = glm::distance(a, b);
+                    const glm::vec3 aside(random() - 0.5f, (random() - 0.5f) * 0.3f, random() - 0.5f);
+                    line[i] = (a + b) * 0.5f + aside * (length * rough);
+                }
+            }
+            return line;
+        };
+        // Two vertices at each point of the line, side by side.
+        auto ribbon = [&](const std::vector<glm::vec3>& line, float bright, float thick, float brightEnd, float thickEnd) {
+            const uint32_t first = static_cast<uint32_t>(vertices.size());
+            for (size_t i = 0; i < line.size(); i++) {
+                const glm::vec3 way = line[std::min(i + 1, line.size() - 1)] - line[i == 0 ? 0 : i - 1];
+                const float along = static_cast<float>(i) / static_cast<float>(line.size() - 1);
+                const glm::vec3 colour(bright + (brightEnd - bright) * along, thick + (thickEnd - thick) * along, -1.0f);
+                // It goes into the cloud at the top.
+                const float top = 1.0f - glm::smoothstep(0.86f, 1.0f, line[i].y);
+                vertices.push_back({line[i], colour, {0.0f, top}, way});
+                vertices.push_back({line[i], colour, {1.0f, top}, way});
+            }
+            for (uint32_t i = 0; i + 1 < static_cast<uint32_t>(line.size()); i++) {
+                const uint32_t at = first + i * 2;
+                indices.insert(indices.end(), {at, at + 1, at + 2, at + 1, at + 3, at + 2});
+            }
+        };
+        const glm::vec3 cloud((random() - 0.5f) * 0.3f, 1.0f, (random() - 0.5f) * 0.3f);
+        const std::vector<glm::vec3> trunk = jagged(glm::vec3(0.0f), cloud, 8, 0.42f);
+        ribbon(trunk, 1.0f, 1.0f, 1.0f, 1.0f);
+        // The branches leave it downwards and outwards, and thin out to nothing.
+        const int branches = 9 + static_cast<int>(random() * 7.0f);
+        for (int i = 0; i < branches; i++) {
+            const size_t from = static_cast<size_t>((0.05f + 0.85f * random()) * static_cast<float>(trunk.size() - 1));
+            const float length = 0.05f + 0.2f * random();
+            const float angle = 6.2831853f * random();
+            const glm::vec3 to = trunk[from] + glm::vec3(std::cos(angle) * length * 0.8f, -length * (0.5f + 0.5f * random()), std::sin(angle) * length * 0.8f);
+            ribbon(jagged(trunk[from], glm::vec3(to.x, std::max(to.y, 0.01f), to.z), 5, 0.5f), 0.62f, 0.5f, 0.3f, 0.12f);
+        }
+    }
     // Quadrant middles of textures/items.png (u right, v down).
     static const glm::vec2 SkinUV(0.25f, 0.25f);
     static const glm::vec2 WoodUV(0.75f, 0.25f);

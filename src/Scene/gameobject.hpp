@@ -53,6 +53,8 @@ namespace Tomulo {
             // A see-through veil (the wall around a land parcel): drawn after the transparent things, from both sides, without
             // writing depth, so its near and far sides blend the same whichever is drawn first. Set transparent too.
             bool veil = false;
+            // Never left out for being far off (a bolt of lightning: shader.vert brings what is past the far plane back inside it).
+            bool faraway = false;
             // A column's blades of grass (model: Model's constructor for them; position: the column's corner): drawn with
             // their own pipeline, after what is solid and before the water. Cast no shadow.
             bool grass = false;

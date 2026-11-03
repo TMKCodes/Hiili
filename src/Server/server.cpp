@@ -2751,6 +2751,11 @@ namespace {
             PartTimer timer(*this, PartGround);
             updateFire(static_cast<float>(deltaTime));
         }
+        // (Every server lets lightning fall round its own players.)
+        {
+            PartTimer timer(*this, PartGround);
+            updateLightning(static_cast<float>(deltaTime));
+        }
         // The weather and the running water: the first server's (in a cluster it sends them to the others).
         if (!worldClock()) {
             return;
@@ -3124,9 +3129,15 @@ namespace {
             std::uniform_real_distribution<float> clear(1200.0f, 2700.0f);
             std::uniform_real_distribution<float> wet(120.0f, 240.0f);
             weatherTimer = raining ? wet(random) : clear(random);
-            std::cout << "[server] " << (raining ? "it starts to rain" : "the rain stops") << " (for " << static_cast<int>(weatherTimer) << " s)" << std::endl;
+            std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+            storming = raining && unit(random) < Storm::Chance;
+            if (storming) {
+                weatherTimer *= Storm::LongerThanRain;
+            }
+            std::cout << "[server] " << (storming ? "a storm breaks" : raining ? "it starts to rain" : "the rain stops") << " (for " << static_cast<int>(weatherTimer) << " s)" << std::endl;
         }
         rain += ((raining ? 1.0f : 0.0f) - rain) * std::min(1.0f, deltaTime / 20.0f);
+        storm += ((storming ? 1.0f : 0.0f) - storm) * std::min(1.0f, deltaTime / 20.0f);
         const double dayPart = std::fmod(unixSeconds(), 1200.0) / 1200.0;
         const bool sunUp = dayPart > 0.25 && dayPart < 0.75;
         float level = terrain.lakeLevel();
@@ -3145,7 +3156,9 @@ namespace {
             terrain.seedLake();
         }
         const int rainByte = static_cast<int>(std::lround(rain * 255.0f));
-        if (std::abs(rainByte - sentRain) >= 6 || (rainByte != sentRain && (rainByte == 0 || rainByte == 255)) || std::abs(terrain.lakeLevel() - sentLake) >= 0.05f) {
+        const int stormByte = static_cast<int>(std::lround(storm * 255.0f));
+        if (std::abs(rainByte - sentRain) >= 6 || (rainByte != sentRain && (rainByte == 0 || rainByte == 255)) || std::abs(terrain.lakeLevel() - sentLake) >= 0.05f
+            || std::abs(stormByte - sentStorm) >= 6 || (stormByte != sentStorm && (stormByte == 0 || stormByte == 255))) {
             sendWeather(nullptr);
         }
     }
@@ -3162,16 +3175,24 @@ namespace {
             }
         }
         std::vector<uint8_t> bytes = Net::encode(message);
+        Net::StormMessage stormNow;
+        stormNow.amount = static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(storm * 255.0f)), 0, 255));
         if (peer != nullptr) {
             send(peer, bytes, Net::ReliableChannel, true);
+            send(peer, Net::encode(stormNow), Net::ReliableChannel, true);
             return;
         }
         broadcast(bytes, Net::ReliableChannel, true);
+        if (stormNow.amount != sentStorm) {
+            broadcast(Net::encode(stormNow), Net::ReliableChannel, true);
+        }
         sentRain = message.rain;
         sentLake = message.lakeLevel;
+        sentStorm = stormNow.amount;
         if (clustered() && worldClock()) {
             Cluster::WeatherMessage weather;
             weather.rain = message.rain;
+            weather.storm = stormNow.amount;
             weather.lakeLevel = message.lakeLevel;
             clusterBroadcast(Cluster::encode(weather));
         }
@@ -3259,6 +3280,13 @@ namespace {
             hurt = true;
             struck = true;
         }
+        // A bolt of lightning (serverstorm.cpp). No potion or armour helps, only a roof.
+        const bool lightning = player.boltDamage > 0.0f;
+        if (lightning) {
+            player.health = std::max(0.0f, player.health - player.boltDamage * player.maxHealth());
+            player.boltDamage = 0.0f;
+            hurt = true;
+        }
         bool crushed = false;
         if (player.crushDamage > 0.0f) {
             player.health = std::max(0.0f, player.health - player.crushDamage * player.maxHealth());
@@ -3295,7 +3323,7 @@ namespace {
         }
         const bool burned = burning && player.health <= 0.0f;
         const bool burnedInFire = !burned && inFire && player.health <= 0.0f;
-        uint8_t event = hurt ? (crushed ? 4 : struck ? (player.hitByAnimal ? 8 : 6) : 3) : startedBurning ? 10 : caughtFire ? 12 : 0;
+        uint8_t event = hurt ? (crushed ? 4 : struck ? (player.hitByAnimal ? 8 : 6) : lightning ? 14 : 3) : startedBurning ? 10 : caughtFire ? 12 : 0;
         if (player.health <= 0.0f) {
             // Dead: back at the middle of the world (0, 0), with what the player carries. A boat stays on the water, a horse
             // where it is.
@@ -3320,7 +3348,7 @@ namespace {
             player.inFire = false;
             // A spell's burn goes out.
             burns.erase(std::remove_if(burns.begin(), burns.end(), [&](const Burn& burn) { return burn.target == player.id; }), burns.end());
-            event = struck ? 7 : crushed ? 5 : fell ? 2 : burned ? 11 : burnedInFire ? 13 : 1;
+            event = struck ? 7 : crushed ? 5 : fell ? 2 : lightning ? 15 : burned ? 11 : burnedInFire ? 13 : 1;
             if (struck) {
                 for (auto& killer : players) {
                     if (!player.hitByAnimal && killer.second.name == player.hitBy && killer.first != player.id && killer.second.kills < 65535) {
@@ -3341,7 +3369,7 @@ namespace {
                 player.kills = 0;
                 sendKills(player);
             }
-            std::cout << "[server] " << player.name << (struck ? (" was killed by " + player.hitBy + " and respawns at (") : crushed ? " was crushed by the ground and respawns at (" : fell ? " fell to death and respawns at (" : burned ? " burned to death in lava and respawns at (" : burnedInFire ? " burned to death in a fire and respawns at (" : " drowned and respawns at (") << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
+            std::cout << "[server] " << player.name << (struck ? (" was killed by " + player.hitBy + " and respawns at (") : crushed ? " was crushed by the ground and respawns at (" : fell ? " fell to death and respawns at (" : lightning ? " was killed by lightning and respawns at (" : burned ? " burned to death in lava and respawns at (" : burnedInFire ? " burned to death in a fire and respawns at (" : " drowned and respawns at (") << start.x << ", " << start.y << ", " << start.z << ")" << std::endl;
         }
         const int breathByte = std::clamp(static_cast<int>(std::lround(player.breath * 255.0f)), 0, 255);
         const int healthByte = player.healthByte();
@@ -10490,6 +10518,8 @@ namespace {
             tellPlayer(player, "/maxout [melee|archer|mage]: every skill 99, full health, starforged sword, starforged (or stormstalker, starfall) armour, a sunstone staff, the best food and fighting potions");
             tellPlayer(player, "/autoraid [record|stop] (client): plays the nearest dungeon raid by itself, for showcase videos");
             tellPlayer(player, "/rain [seconds] makes it rain now (5 min by default), /rain off stops it");
+            tellPlayer(player, "/storm [seconds] brings a storm now with its rain and lightning (5 min by default), /storm off stops it");
+            tellPlayer(player, "/bolt [meters] lets lightning fall that far ahead of you (25 by default, 0 on you), /bolt <x> <z> at a place");
             tellPlayer(player, "/breed [shiny] <body> [head] [tail] [wings] puts a grown hybrid of them (or a plain one) in front of you, tagged yours: /breed cow pig, /breed brown bear elephant, /breed shiny cow pig wolf, /breed pig pig pig chicken");
             return;
         }
@@ -10504,9 +10534,67 @@ namespace {
             raining = !off;
             weatherTimer = off ? 1800.0f : (seconds > 0.0f ? seconds : 300.0f);
             rain = off ? 0.0f : 1.0f;
+            storming = false;
+            storm = 0.0f;
             sendWeather(nullptr);
             tellPlayer(player, off ? "The rain stops" : "It rains for " + std::to_string(static_cast<int>(weatherTimer)) + " s");
             std::cout << "[server] admin " << player.name << (off ? " stopped the rain" : " made it rain") << std::endl;
+            return;
+        }
+        if (command == "storm") {
+            // "/storm [seconds]" brings a storm at once (for 5 minutes, or as long as said), "/storm off" stops it and its rain.
+            if (!worldClock()) {
+                tellPlayer(player, "The weather is the first server's: use /storm there");
+                return;
+            }
+            const bool off = !args.empty() && args[0] == "off";
+            const float seconds = !off && !args.empty() ? std::clamp(std::strtof(args[0].c_str(), nullptr), 10.0f, 7200.0f) : 0.0f;
+            raining = !off;
+            storming = !off;
+            weatherTimer = off ? 1800.0f : (seconds > 0.0f ? seconds : 300.0f);
+            rain = off ? 0.0f : 1.0f;
+            storm = rain;
+            sendWeather(nullptr);
+            tellPlayer(player, off ? "The storm is over" : "A storm for " + std::to_string(static_cast<int>(weatherTimer)) + " s");
+            std::cout << "[server] admin " << player.name << (off ? " stopped the storm" : " brought a storm") << std::endl;
+            return;
+        }
+        if (command == "bolt") {
+            // "/bolt [meters]": that far ahead of the admin (25 m, or 0 for right on them), "/bolt <x> <z>": at a place.
+            const Tomulo::GameObject* boltBody = scene.findById(player.id);
+            if (boltBody == nullptr) {
+                return;
+            }
+            const glm::dvec3 feet = boltBody->transform.position;
+            double x = feet.x;
+            double z = feet.z;
+            // (A slip of the keyboard must not read as 0: right on the admin.)
+            for (const std::string& word : args) {
+                char* end = nullptr;
+                std::strtod(word.c_str(), &end);
+                if (end == word.c_str() || *end != '\0') {
+                    tellPlayer(player, "/bolt [meters ahead], /bolt <x> <z>");
+                    return;
+                }
+            }
+            if (args.size() >= 2) {
+                x = std::strtod(args[0].c_str(), nullptr);
+                z = std::strtod(args[1].c_str(), nullptr);
+                const double edge = Tomulo::World::PlayerAreaHalfSize;
+                if (!std::isfinite(x) || !std::isfinite(z) || std::fabs(x) > edge || std::fabs(z) > edge) {
+                    tellPlayer(player, "That place is outside the world");
+                    return;
+                }
+            } else {
+                const float meters = args.empty() ? 25.0f : std::clamp(std::strtof(args[0].c_str(), nullptr), 0.0f, Storm::SeenReach);
+                const float yaw = glm::radians(player.yaw);
+                x += static_cast<double>(std::cos(yaw) * meters);
+                z += static_cast<double>(std::sin(yaw) * meters);
+            }
+            const Net::LightningMessage bolt = boltAt(x, z, Storm::CalledSeeksTrees);
+            tellPlayer(player, "Lightning at " + std::to_string(static_cast<int>(bolt.at.x)) + " " + std::to_string(static_cast<int>(bolt.at.y)) + " " + std::to_string(static_cast<int>(bolt.at.z))
+                               + ", " + std::to_string(static_cast<int>(glm::distance(feet, bolt.at))) + " m from you");
+            std::cout << "[server] admin " << player.name << " called lightning at " << bolt.at.x << ", " << bolt.at.y << ", " << bolt.at.z << std::endl;
             return;
         }
         if (command == "autoraid") {

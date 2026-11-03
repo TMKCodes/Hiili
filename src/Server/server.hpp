@@ -26,6 +26,7 @@
 #include "Game/chickens.hpp"
 #include "Game/herblore.hpp"
 #include "Game/sorcery.hpp"
+#include "Game/storm.hpp"
 #include "accounts.hpp"
 #include "parcelledger.hpp"
 #include "mapservice.hpp"
@@ -516,6 +517,8 @@ namespace Tomulo {
                 uint32_t openChest = 0;
                 // In a fire (Game/fire.hpp) the last vitals update: the player is told when it starts.
                 bool inFire = false;
+                // The share of its whole health the bolts of this tick took, until updateVitals takes it (serverstorm.cpp).
+                float boltDamage = 0.0f;
                 // A raw piece on a campfire (Game/cooking.hpp): the fire (object id, 0 for none), the raw item kind, and when it
                 // is cooked (steady clock seconds). The piece stays in the bag until then (updateCooking).
                 uint32_t cookFire = 0;
@@ -648,6 +651,32 @@ namespace Tomulo {
             float rain = 0.0f;
             bool raining = false;
             float weatherTimer = 900.0f;
+            // A storm (Game/storm.hpp, serverstorm.cpp): how hard it is, and whether this spell of rain is one.
+            float storm = 0.0f;
+            bool storming = false;
+            int sentStorm = 0;
+            // The squares of land with players on them while it storms, by Fire::squareKey: when the next bolt falls (seconds of a
+            // full storm), and who it is picked for, one of those seen there in the last round.
+            struct StormCell {
+                float due = 0.0f;
+                uint32_t player = 0;
+                uint32_t round = 0;
+                uint32_t seen = 0;
+            };
+            std::unordered_map<uint64_t, StormCell> stormCells;
+            uint32_t stormRound = 0;
+            float stormRoundClock = 0.0f;
+            std::mt19937 stormRandom{std::random_device{}()};
+            void updateLightning(float deltaTime);
+            // A bolt for this player: mostly somewhere around them, now and then at them.
+            void boltNear(uint32_t playerId);
+            // Lets a bolt fall at a point: to what stands tallest within seek meters. It goes to every server's players.
+            Net::LightningMessage boltAt(double x, double z, float seek);
+            // What a bolt does here: who it tells and hurts, and on the first server what it burns.
+            void boltFell(const Net::LightningMessage& bolt);
+            void boltBurns(const Net::LightningMessage& bolt);
+            // Is someone with their feet here under the ground, or under something built? Lightning finds them only if not.
+            bool underCover(const glm::dvec3& feet) const;
             // The water flow takes a step a few times a second only.
             float flowClock = 0.0f;
             float seededLake = -2.0f;

@@ -32,6 +32,7 @@
 #include "Client/terrainview.hpp"
 #include "Client/digeffects.hpp"
 #include "Client/fireview.hpp"
+#include "Client/stormview.hpp"
 #include "Client/chickenview.hpp"
 #include "Client/waterlife.hpp"
 #include "Client/videorecorder.hpp"
@@ -103,6 +104,10 @@ namespace Tomulo {
             // How hard it rains now (eased towards what the server says), and the lake level the sheets were built at.
             float rain = 0.0f;
             float rainTarget = 0.0f;
+            // How hard it storms now, eased in the same way (Game/storm.hpp), and what a storm looks and sounds like.
+            float storm = 0.0f;
+            float stormTarget = 0.0f;
+            Tomulo::StormView* stormView = nullptr;
             float builtLakeLevel = Tomulo::Terrain::LakeRestMm * 0.001f;
             uint32_t rainId = 0;
             // The login screen before the game starts (src/applicationlogin.cpp): server, name and password,
