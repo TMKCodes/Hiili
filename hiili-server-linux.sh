@@ -151,5 +151,34 @@ write_logs() {
 }
 exec > >(write_logs) 2>&1
 echo "== Starting HiiliServer in $data (Ctrl+C stops and saves) $(date '+%F %T')"
+# Mail for password resets: with a mail.env in the data directory (chmod 600) the mail relay (tools/mailrelay.py) is started
+# on 127.0.0.1:8099 and the server is given --mail-webhook for it. mail.env holds
+#   MAILRELAY_SMTP_HOST=127.0.0.1   MAILRELAY_SMTP_PORT=587   MAILRELAY_SMTP_USER=noreply@example.org
+#   MAILRELAY_SMTP_PASSWORD=...     MAILRELAY_SMTP_FROM=noreply@example.org      (one per line; FROM defaults to USER)
+# A --mail-webhook of your own on the command line is used instead, and the relay is not started. The relay keeps running after
+# the server stops (the server is exec'd below); the next start replaces it (pid in mailrelay.pid).
+mail_args=()
+relay_pid_file="$data/mailrelay.pid"
+if [ -f "$relay_pid_file" ]; then
+    kill "$(cat "$relay_pid_file")" 2> /dev/null || true
+    rm -f "$relay_pid_file"
+fi
+if [ -f "$data/mail.env" ] && [[ " ${server_args[*]-} " != *" --mail-webhook "* ]]; then
+    if ! command -v python3 > /dev/null; then
+        echo "== mail.env found but python3 is missing: password reset mails are off" >&2
+    else
+        # (Not exported past the relay: the server does not need the password.)
+        (
+            set -a
+            # shellcheck disable=SC1091
+            . "$data/mail.env"
+            set +a
+            exec python3 "$root/tools/mailrelay.py" 8099 - 0< /dev/null
+        ) &
+        echo $! > "$relay_pid_file"
+        mail_args=(--mail-webhook http://127.0.0.1:8099/)
+        echo "== Mail relay started (pid $(cat "$relay_pid_file")), from $data/mail.env"
+    fi
+fi
 # exec: the server gets Ctrl+C and kill directly, and saves before it exits.
-exec "$server" ${server_args[@]+"${server_args[@]}"}
+exec "$server" ${mail_args[@]+"${mail_args[@]}"} ${server_args[@]+"${server_args[@]}"}
