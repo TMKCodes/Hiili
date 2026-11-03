@@ -3483,7 +3483,7 @@ namespace Tomulo {
             const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene, true);
             const std::vector<glm::dvec3> others = remotePositions();
             const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
-            Tomulo::World::ride(predicted, predictedVerticalSpeed, input, deltaTime, mount, &terrain, &colliders, &others, &predictedPush, &animals);
+            Tomulo::World::ride(predicted, predictedVerticalSpeed, input, deltaTime, mount, &terrain, &colliders, &others, &predictedPush, &animals, mountFlying(mount));
             predictedCrouched = false;
         } else {
             const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene, true);
@@ -3535,7 +3535,11 @@ namespace Tomulo {
         errorMax = std::max(errorMax, error);
     }
 
-    void Application::reconcile() {
+    bool Application::mountFlying(Tomulo::World::Mount mount) const {
+    return mount != Tomulo::World::Mount::None && net != nullptr && Tomulo::Chickens::mountFlies(Tomulo::Chickens::mountSpecies(mount), net->ownMountWings());
+}
+
+void Application::reconcile() {
         uint32_t inputAck = 0;
         Tomulo::Transform server;
         float serverVerticalSpeed = 0.0f;
@@ -3596,7 +3600,7 @@ namespace Tomulo {
             if (rowing) {
                 Tomulo::World::rowBoat(replayed, pending.input, stepSeconds, terrain, Tomulo::World::boatSpeed(net->ownBoat(), skills.level(Tomulo::Skills::Sailing)));
             } else if (mount != Tomulo::World::Mount::None) {
-                Tomulo::World::ride(replayed, replayedVerticalSpeed, pending.input, stepSeconds, mount, &terrain, &colliders, &others, &replayedPush, &animals);
+                Tomulo::World::ride(replayed, replayedVerticalSpeed, pending.input, stepSeconds, mount, &terrain, &colliders, &others, &replayedPush, &animals, mountFlying(mount));
             } else {
                 Tomulo::World::setWalkBoost((potionEndsAt[Tomulo::Herblore::Chilled] > glfwGetTime() ? Tomulo::Sorcery::chillFactor(potionBoosts[Tomulo::Herblore::Chilled]) : 1.0f) * (potionEndsAt[Tomulo::Herblore::SwiftnessPotion] > glfwGetTime() ? Tomulo::Herblore::swiftFactor(potionBoosts[Tomulo::Herblore::SwiftnessPotion]) : 1.0f), potionEndsAt[Tomulo::Herblore::LeapingPotion] > glfwGetTime() ? Tomulo::Herblore::leapSpeedFactor(potionBoosts[Tomulo::Herblore::LeapingPotion]) : 1.0f);
                 Tomulo::World::applyInput(replayed, replayedVerticalSpeed, pending.input, stepSeconds, &terrain, &colliders, &others, &replayedPush, &animals, &predictedCrouched);

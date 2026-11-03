@@ -473,6 +473,7 @@ namespace Tomulo {
                 float speed = PlayerSpeed;
                 float jump = JumpSpeed;
                 float height = PlayerHeight;
+                bool flying = false;
             };
             void stepBody(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes, glm::vec3* push, bool* crouched,
                           const Gait* gait = nullptr);
@@ -486,11 +487,12 @@ namespace Tomulo {
         }
 
         void ride(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, Mount mount, const Tomulo::Terrain::Field* terrain,
-                  const std::vector<Box>* boxes, const std::vector<glm::dvec3>* others, glm::vec3* push, const std::vector<Body>* animals) {
-            // No crouching and no shield on horseback.
+                  const std::vector<Box>* boxes, const std::vector<glm::dvec3>* others, glm::vec3* push, const std::vector<Body>* animals, bool flying) {
+            // No crouching and no shield on horseback (in the air Crouch dives).
             Tomulo::PlayerInput riding = input;
-            riding.buttons &= static_cast<uint8_t>(~(PlayerInput::Crouch | PlayerInput::Block));
+            riding.buttons &= static_cast<uint8_t>(~(flying ? PlayerInput::Block : PlayerInput::Crouch | PlayerInput::Block));
             Gait gait;
+            gait.flying = flying;
             gait.speed = mountSpeed(mount);
             gait.jump = mountJump(mount);
             gait.height = rideHeight(mount);
@@ -658,7 +660,7 @@ namespace Tomulo {
             // and floats: no ground to jump from, the jump key swims up.
             const float waterLevel = terrain != nullptr ? terrain->waterTopAt(start.x, static_cast<float>(start.y) + 0.1f, start.z) : -1.0e9f;
             const float waterDepth = static_cast<float>(waterLevel - start.y);
-            const bool swimming = waterDepth > SwimDepth;
+            const bool swimming = !(gait != nullptr && gait->flying) && waterDepth > SwimDepth;
             // Crouch/sprint decided after the obstacle set is built (need bodyFree). Speed filled in then.
             float speed = baseSpeed * (swimming ? 0.5f : waterDepth > 0.0f ? 0.8f : 1.0f) * (riding ? 1.0f : walkSpeedBoost);
             bool crouched = false;
@@ -814,7 +816,14 @@ namespace Tomulo {
                 }
                 // Nothing below within reach: walked off an edge, start falling.
             }
-            if (swimming) {
+            if (gait != nullptr && gait->flying) {
+                // On the wing: up with Space, down with Ctrl, else it holds its height; no higher than the ceiling.
+                float desired = (input.buttons & PlayerInput::Jump) ? FlyClimbSpeed : (input.buttons & PlayerInput::Crouch) ? -FlyClimbSpeed : 0.0f;
+                if (desired > 0.0f && start.y - terrain->groundHeight(start.x, start.z, static_cast<float>(start.y)) > FlightCeiling) {
+                    desired = 0.0f;
+                }
+                verticalSpeed += (desired - verticalSpeed) * std::min(1.0f, 6.0f * deltaTime);
+            } else if (swimming) {
                 // Up to the surface with the jump key (the head just above it), else sinking slowly.
                 const float floatY = waterLevel - 1.3f;
                 const float desired = (input.buttons & PlayerInput::Jump) ? (start.y < floatY ? 2.5f : 0.0f) : -1.0f;

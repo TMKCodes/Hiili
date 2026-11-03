@@ -2545,7 +2545,8 @@ namespace {
                     const std::vector<glm::dvec3> others = othersOf(player.id, object->transform.position);
                     std::vector<Tomulo::World::Box> boxes;
                     nearColliders(object->transform.position, boxes);
-                    Tomulo::World::ride(object->transform, player.verticalSpeed, input, deltaTime, mountKind(player), &terrain, &boxes, &others, &player.push, &animals);
+                    Tomulo::World::ride(object->transform, player.verticalSpeed, input, deltaTime, mountKind(player), &terrain, &boxes, &others, &player.push, &animals,
+                                    Tomulo::Chickens::mountFlies(player.mount.species, player.mount.tag.wings));
                 } else if (player.passengerOf != 0) {
                     // A passenger is carried (carryPassengers); jump gets off.
                     if ((fresh & Tomulo::PlayerInput::Jump) != 0) {
@@ -7342,7 +7343,13 @@ namespace {
         if (request.object == 0 || player.boatWood >= 0 || player.passengerOf != 0 || player.riding) {
             // E gets up (in a boat: out of it; on horseback: off it).
             if (player.riding) {
-                dismount(player, *self);
+                const double ground = terrain.groundHeight(self->transform.position.x, self->transform.position.z, static_cast<float>(self->transform.position.y));
+                if (Tomulo::Chickens::mountFlies(player.mount.species, player.mount.tag.wings) && ground > Tomulo::Terrain::NoGroundBelow
+                    && self->transform.position.y - ground > Tomulo::World::FlightDismountHeight) {
+                    petChat(player, std::string("Land the ") + Tomulo::Chickens::speciesName(player.mount.species) + " first");
+                } else {
+                    dismount(player, *self);
+                }
             } else if (player.passengerOf != 0) {
                 leavePassenger(player, *self);
             } else if (player.boatWood >= 0) {
@@ -7664,7 +7671,12 @@ namespace {
         player.riding = false;
         // The animal stays where it is, the way it faces; the rider gets down on its left side (else its right, else
         // wherever the body fits nearest).
-        const glm::dvec3 at = body.transform.position;
+        glm::dvec3 at = body.transform.position;
+        // (Off in the air, as on a disconnect or a death: down on the ground below.)
+        const float groundBelow = terrain.groundHeight(at.x, at.z, static_cast<float>(at.y));
+        if (Tomulo::Chickens::mountFlies(player.mount.species, player.mount.tag.wings) && groundBelow > Tomulo::Terrain::NoGroundBelow && at.y - groundBelow > 0.5) {
+            at.y = groundBelow;
+        }
         const float yaw = body.transform.rotation.y;
         flock.releaseMount(player.mount, at, yaw);
         const std::vector<Tomulo::World::Box> colliders = currentColliders();

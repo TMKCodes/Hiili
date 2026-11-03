@@ -1350,6 +1350,8 @@ namespace Tomulo {
             // Compares the server's state for our player with the prediction and replays the
             // inputs it has not applied yet.
             void reconcile();
+            // Whether the animal the player rides flies (World::ride's flying; Chickens::mountFlies).
+            bool mountFlying(Tomulo::World::Mount mount) const;
             Tomulo::PlayerInput readPlayerInput();
             void updatePlayerCamera();
             // Hotbar keys: 1-9 / wheel select, R rotates; Ctrl + wheel zooms the camera.

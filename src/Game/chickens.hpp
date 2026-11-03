@@ -350,7 +350,7 @@ namespace Tomulo {
             static constexpr uint8_t species[] = {
                 0, 7, 8, 1, 9, 5, 6, speciesNamed("tarpan"), speciesNamed("zebra"), speciesNamed("reindeer"), speciesNamed("camel"),
                 speciesNamed("moose"), speciesNamed("elephant"), speciesNamed("ostrich"), speciesNamed("yak"), speciesNamed("brown bear"),
-                speciesNamed("polar bear"), speciesNamed("mountain goat"), speciesNamed("giant tortoise"), speciesNamed("rhinoceros")
+                speciesNamed("polar bear"), speciesNamed("mountain goat"), speciesNamed("giant tortoise"), speciesNamed("rhinoceros"), 20 /* Net::Species::Griffin */
             };
             static_assert(sizeof(species) == static_cast<size_t>(Tomulo::World::Mount::Count), "a species for every Mount");
             const size_t kind = static_cast<size_t>(mount);
@@ -363,6 +363,10 @@ namespace Tomulo {
             return Tomulo::World::Mount::None;
         }
         inline bool rideable(uint8_t species) { return mountKind(species) != Tomulo::World::Mount::None; }
+        // Whether what a player rides flies (World::ride's flying): a griffin, or an animal bred with the wings of a flyer
+        // (a horse with a griffin's, an eagle's or a drake's: not a chicken's, a duck's or an ostrich's, which cannot lift
+        // anyone). wings: Breeding::Tag::wings (NoHead: its own).
+        bool mountFlies(uint8_t species, uint8_t wings);
         // The coat of an animal (World::CoatKinds of them: a horse is bay, chestnut, black or grey), from its id, so the
         // server and every client agree without sending it. One sheep in sixteen is black.
         inline int coatOf(uint32_t id) { return static_cast<int>(((id * 2654435761u) >> 13) & 3u); }

@@ -122,6 +122,12 @@ namespace Tomulo {
             night = isNight;
         }
 
+        bool mountFlies(uint8_t species, uint8_t wings) {
+            const uint8_t kind = Tomulo::Breeding::wingsKind(species, wings);
+            return Tomulo::Breeding::winged(kind) && kind != Net::Species::Chicken && kind != Net::Species::Duck && kind != Tomulo::Beasts::speciesNamed("ostrich")
+                && mountKind(species) != Tomulo::World::Mount::None;
+        }
+
         bool Flock::takeMount(uint32_t id, Chicken& taken) {
             for (auto it = chickens.begin(); it != chickens.end(); ++it) {
                 // (A young tagged one is too small to carry anyone.)

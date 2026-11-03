@@ -12,6 +12,9 @@ Network protocol 175: clients and servers of 0.42.0 do not talk to this one: a l
 - `hiili-server-linux.sh` writes a log per day in `logs/` and deletes those older than 90 days (`HIILI_LOG_DAYS`): the logs hold IP addresses and chat.
 - The Windows package has `THIRD-PARTY-NOTICES.txt`, and no longer copies Windows' own `winhttp.dll` and `bcrypt.dll`.
 
+### Game
+- Flying mounts: a griffin can be ridden (E at one that is in reach, as it dives at you), and so can any rideable animal bred with the wings of a flyer (a griffin's, an eagle's, a drake's: not a chicken's, a duck's or an ostrich's). In the saddle of one, Space climbs (6 m/s), Ctrl dives, neither holds the height, and it never swims. It flies up to 80 m over the ground below; the griffin goes 8 m/s (12.8 galloping). E lands you only within 2 m of the ground ("Land the griffin first"); a rider who disconnects or dies in the air is set down on the ground below.
+
 ## 0.42.0 (3.11.2026)
 
 Network protocol 174: clients and servers of 0.41.0 do not talk to this one (nor the servers of a cluster): a client that knew nothing of fire would burn in flames it cannot see. Worlds saved by 0.41.0 load as they are.

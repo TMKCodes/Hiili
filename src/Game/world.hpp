@@ -192,7 +192,7 @@ namespace Tomulo {
         // (Only ever appended: the numbers go over the network.)
         enum class Mount : uint8_t {
             None = 0, Horse, Unicorn, Cow, Pig, Sheep, Wolf, Tarpan, Zebra, Reindeer, Camel, Moose, Elephant, Ostrich, Yak, BrownBear,
-            PolarBear, MountainGoat, Tortoise, Rhinoceros, Count
+            PolarBear, MountainGoat, Tortoise, Rhinoceros, Griffin, Count
         };
         constexpr float GallopSpeed = 1.6f;
         constexpr float RideTurnSpeed = 300.0f;
@@ -230,7 +230,8 @@ namespace Tomulo {
                 {5.5f, 7.5f, 1.52f, 30.0f, 0.36f},   // PolarBear
                 {5.0f, 10.0f, 0.95f, 34.0f, 0.14f},  // MountainGoat
                 {3.0f, 4.0f, 1.0f, 80.0f, 0.25f},    // Tortoise
-                {6.0f, 6.0f, 1.57f, 30.0f, 0.37f}    // Rhinoceros
+                {6.0f, 6.0f, 1.57f, 30.0f, 0.37f},   // Rhinoceros
+                {8.0f, 8.5f, 1.3f, 30.0f, 0.2f}      // Griffin (flies)
             };
             static_assert(sizeof(kinds) / sizeof(kinds[0]) == static_cast<size_t>(Mount::Count), "a MountKind for every Mount");
             return kinds[static_cast<size_t>(mount) < static_cast<size_t>(Mount::Count) ? static_cast<size_t>(mount) : 0];
@@ -252,9 +253,16 @@ namespace Tomulo {
             return kind >= 1 && kind < static_cast<int>(Mount::Count) ? static_cast<Mount>(kind) : Mount::None;
         }
         inline int coatOf(uint8_t packed) { return packed >> 6; }
+        // A mount that flies (a griffin, or an animal with the wings of a flyer: Chickens::mountFlies) is not bound to the
+        // ground: Space climbs, Ctrl (Crouch) dives, neither holds its height; it never swims; and it climbs no higher than
+        // FlightCeiling over the ground below. It lands where the rider gets off (the server will not let them off higher
+        // than FlightDismountHeight).
+        constexpr float FlyClimbSpeed = 6.0f;
+        constexpr float FlightCeiling = 80.0f;
+        constexpr float FlightDismountHeight = 2.0f;
         void ride(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, Mount mount, const Tomulo::Terrain::Field* terrain,
                   const std::vector<Box>* boxes = nullptr, const std::vector<glm::dvec3>* others = nullptr, glm::vec3* push = nullptr,
-                  const std::vector<Body>* animals = nullptr);
+                  const std::vector<Body>* animals = nullptr, bool flying = false);
         // How fast a shove fades (per second), and the fastest one.
         constexpr float PushDecay = 5.0f;
         constexpr float MaxPush = 14.0f;
