@@ -85,6 +85,9 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             config.maxObjects = static_cast<size_t>(maxObjects);
         } else if (arg == "--accounts" && hasValue) {
             config.accountsPath = argv[++i];
+        } else if (arg == "--mail-webhook" && hasValue) {
+            config.mailWebhook = argv[++i];
+            if (config.mailWebhook.compare(0, 7, "http://") != 0 && config.mailWebhook.compare(0, 8, "https://") != 0) throw std::invalid_argument("--mail-webhook is an http:// or https:// address");
         } else if (arg == "--no-accounts") {
             config.requireAccounts = false;
         } else if (arg == "--parcel-config" && hasValue) {
@@ -125,7 +128,7 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             // New worlds use the hotspot generator (Terrain::HotspotSeedBit).
             config.terrainSeed = static_cast<uint32_t>(seed) | Tomulo::Terrain::HotspotSeedBit;
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --area-rate KB, --network-threads N, --water-step CM, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --parcel-config PATH, --follow-price 0|1, --map-fog 0|1, --terrain-save-minutes N, --cluster HOST:PORT,..., --node N, --cluster-key KEY)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --area-rate KB, --network-threads N, --water-step CM, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --mail-webhook URL, --parcel-config PATH, --follow-price 0|1, --map-fog 0|1, --terrain-save-minutes N, --cluster HOST:PORT,..., --node N, --cluster-key KEY)");
         }
     }
     if (!config.clusterAddresses.empty() && config.clusterNode < 0) {

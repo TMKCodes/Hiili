@@ -30,6 +30,8 @@ namespace Tomulo {
     //
     //   KeyRequest     client -> server  reliable    (empty) a client's first word: what to seal a Hello to?
     //   ServerKey      server -> client  reliable    publicKey str, challenge str: the answer, and what a Hello waits for
+    //   ResetPassword  client -> server  reliable    name str, sealed str (empty: e-mail me a code; else the new password and the code)
+    //   ResetResult    server -> client  reliable    status u8 (Net::ResetStatus)
     //   Hello          client -> server  reliable    version u16, name str, sealed str (password and date of birth, Net/sealed.hpp),
     //                                                register u8, terms u16
     //   Welcome        server -> client  reliable    playerId u32, tickRate f32, snapshotInterval u8, terrainSeed u32,
@@ -450,7 +452,10 @@ namespace Tomulo {
             // One of our lots was paid for.
             MarketSold = 99,
             ServerKey = 100,
-            KeyRequest = 101
+            KeyRequest = 101,
+            // A lost password (before any login): the client asks for a code to be e-mailed, then sends the code with a new password.
+            ResetPassword = 102,
+            ResetResult = 103
         };
 
         // Sent as ENet disconnect data.
@@ -492,6 +497,27 @@ namespace Tomulo {
         struct ServerKeyMessage {
             std::string publicKey;
             std::string challenge;
+        };
+        // client -> server, without a login: sealed empty asks for a code to be e-mailed to the account's address; else it is
+        // sealed to the server's key like a Hello (Net/sealed.hpp) with the NEW password and the 8-digit code in the place
+        // of the date of birth.
+        struct ResetPasswordMessage {
+            std::string name;
+            std::string sealed;
+        };
+        enum ResetStatus : uint8_t {
+            // Asked for: if the account has an address, a code is on its way (told the same either way).
+            ResetCodeSent = 0,
+            // This server sends no e-mail.
+            ResetMailOff = 1,
+            // Too many asks lately.
+            ResetWait = 2,
+            ResetChanged = 3,
+            ResetBadCode = 4,
+            ResetBadPassword = 5
+        };
+        struct ResetResultMessage {
+            uint8_t status = 0;
         };
         struct WelcomeMessage {
             uint32_t playerId = 0;
@@ -1904,6 +1930,10 @@ namespace Tomulo {
 
         // Type byte of a packet, or 0 for an empty packet.
         std::vector<uint8_t> encodeKeyRequest();
+        std::vector<uint8_t> encode(const ResetPasswordMessage& message);
+        bool decode(const uint8_t* data, size_t size, ResetPasswordMessage& message);
+        std::vector<uint8_t> encode(const ResetResultMessage& message);
+        bool decode(const uint8_t* data, size_t size, ResetResultMessage& message);
         std::vector<uint8_t> encode(const ServerKeyMessage& message);
         bool decode(const uint8_t* data, size_t size, ServerKeyMessage& message);
         uint8_t peekType(const uint8_t* data, size_t size);

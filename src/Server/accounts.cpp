@@ -193,6 +193,43 @@ namespace Tomulo {
         save(error);
         return true;
     }
+    bool Accounts::validEmail(const std::string& address) {
+        if (address.size() < 5 || address.size() > 100) {
+            return false;
+        }
+        const size_t at = address.find('@');
+        if (at == std::string::npos || at == 0 || address.find('@', at + 1) != std::string::npos) {
+            return false;
+        }
+        const size_t dot = address.find('.', at);
+        if (dot == std::string::npos || dot == at + 1 || dot + 1 >= address.size() || address.back() == '.') {
+            return false;
+        }
+        for (unsigned char c : address) {
+            if (!(std::isalnum(c) || c == '.' || c == '_' || c == '+' || c == '-' || c == '%' || c == '@')) {
+                return false;
+            }
+        }
+        return true;
+    }
+    std::string Accounts::email(const std::string& name) const {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = accounts.find(key(name));
+        return found == accounts.end() ? std::string() : found->second.email;
+    }
+    bool Accounts::setEmail(const std::string& name, const std::string& address, std::string& error) {
+        if (!address.empty() && !validEmail(address)) {
+            return false;
+        }
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = accounts.find(key(name));
+        if (found == accounts.end()) {
+            return false;
+        }
+        found->second.email = address;
+        save(error);
+        return true;
+    }
     std::string Accounts::randomPassword() {
         // No 0/O/1/l/I: it is read out and typed by hand.
         static const char letters[] = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -376,13 +413,15 @@ namespace Tomulo {
                 account.banned = true;
             } else if (flag.compare(0, 5, "born=") == 0 && flag.size() == 13 && flag.find_first_not_of("0123456789", 5) == std::string::npos) {
                 account.birth = static_cast<uint32_t>(std::stoul(flag.substr(5)));
+            } else if (flag.compare(0, 6, "email=") == 0 && validEmail(flag.substr(6))) {
+                account.email = flag.substr(6);
             } else if (flag.compare(0, 6, "terms=") == 0 && flag.find_first_not_of("0123456789:", 6) == std::string::npos && flag.find(':') != std::string::npos
                        && flag.find(':') > 6 && flag.find(':') < 12 && flag.size() > flag.find(':') + 1 && flag.size() < flag.find(':') + 21) {
                 const size_t colon = flag.find(':');
                 account.terms = static_cast<uint16_t>(std::stoul(flag.substr(6, colon - 6)));
                 account.termsAt = static_cast<int64_t>(std::stoll(flag.substr(colon + 1)));
             } else {
-                error = ": unknown flag " + flag + " (admin, banned, born=YYYYMMDD or terms=VERSION:SECONDS)";
+                error = ": unknown flag " + flag + " (admin, banned, born=YYYYMMDD, email=ADDRESS or terms=VERSION:SECONDS)";
                 return false;
             }
         }
@@ -399,6 +438,7 @@ namespace Tomulo {
         const Account& account = found->second;
         return "account " + account.name + " " + account.salt + " " + account.hash + " " + std::to_string(account.created)
                + (account.admin ? " admin" : "") + (account.banned ? " banned" : "") + (account.birth != 0 ? " born=" + std::to_string(account.birth) : "")
+               + (account.email.empty() ? "" : " email=" + account.email)
                + (account.terms != 0 ? " terms=" + std::to_string(account.terms) + ":" + std::to_string(account.termsAt) : "");
     }
     bool Accounts::applyLine(const std::string& text, std::string& error) {
@@ -444,6 +484,7 @@ namespace Tomulo {
                 file << "account " << entry.second.name << " " << entry.second.salt << " " << entry.second.hash << " " << entry.second.created
                      << (entry.second.admin ? " admin" : "") << (entry.second.banned ? " banned" : "")
                      << (entry.second.birth != 0 ? " born=" + std::to_string(entry.second.birth) : std::string())
+                     << (entry.second.email.empty() ? std::string() : " email=" + entry.second.email)
                      << (entry.second.terms != 0 ? " terms=" + std::to_string(entry.second.terms) + ":" + std::to_string(entry.second.termsAt) : std::string()) << "\n";
             }
             file.flush();

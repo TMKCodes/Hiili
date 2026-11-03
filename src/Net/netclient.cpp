@@ -147,6 +147,111 @@ namespace Tomulo {
         if (verbose) std::cout << "Connected, player id " << playerId << ", server tick rate " << tickRate << " Hz, others drawn "
                   << static_cast<int>(interpolationDelay * 1000.0 + 0.5) << " ms behind" << std::endl;
     }
+    bool NetClient::resetPassword(const std::string& hostName, uint16_t port, const std::string& name, uint32_t code, const std::string& newPassword,
+                                  std::string& message) {
+        ENetAddress serverAddress;
+        if (enet_address_set_host(&serverAddress, hostName.c_str()) != 0) {
+            message = "Unknown server host: " + hostName;
+            return false;
+        }
+        serverAddress.port = port;
+        const uint8_t* octets = reinterpret_cast<const uint8_t*>(&serverAddress.host);
+        ENetAddress localAddress;
+        ENetAddress* bindAddress = nullptr;
+        if (octets[0] == 127) {
+            localAddress.host = serverAddress.host;
+            localAddress.port = 0;
+            bindAddress = &localAddress;
+        }
+        host = enet_host_create(bindAddress, 1, Net::ChannelCount, 0, 0);
+        if (host == nullptr) {
+            message = "Failed to create the network client";
+            return false;
+        }
+        peer = enet_host_connect(host, &serverAddress, Net::ChannelCount, 0);
+        if (peer == nullptr) {
+            destroyHost();
+            message = "No free peer for the connection";
+            return false;
+        }
+        bool asked = false;
+        bool ok = false;
+        message = "Could not reach " + hostName + ":" + std::to_string(port);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (std::chrono::steady_clock::now() < deadline) {
+            ENetEvent event;
+            if (enet_host_service(host, &event, 50) <= 0) {
+                continue;
+            }
+            if (event.type == ENET_EVENT_TYPE_CONNECT) {
+                connected = true;
+                send(Net::encodeKeyRequest(), Net::ReliableChannel, true);
+            } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                Net::ServerKeyMessage key;
+                Net::ResetResultMessage result;
+                if (!asked && Net::decode(event.packet->data, event.packet->dataLength, key)) {
+                    std::copy(key.publicKey.begin(), key.publicKey.end(), serverKey.begin());
+                    std::copy(key.challenge.begin(), key.challenge.end(), serverChallenge.begin());
+                    if (!checkServerKey(hostName + ":" + std::to_string(port))) {
+                        message = "Server key changed, nothing sent. See " + knownServers;
+                        enet_packet_destroy(event.packet);
+                        break;
+                    }
+                    Net::ResetPasswordMessage ask;
+                    ask.name = name;
+                    if (code != 0 || !newPassword.empty()) {
+                        ask.sealed = Net::sealCredentials(serverKey, serverChallenge, newPassword, code);
+                        if (ask.sealed.empty()) {
+                            message = "Could not protect the password on this computer";
+                            enet_packet_destroy(event.packet);
+                            break;
+                        }
+                    }
+                    send(Net::encode(ask), Net::ReliableChannel, true);
+                    asked = true;
+                } else if (asked && Net::decode(event.packet->data, event.packet->dataLength, result)) {
+                    switch (result.status) {
+                        case Net::ResetCodeSent:
+                            message = "If that account has an e-mail address, a code was sent to it. Type the code and a new password";
+                            ok = true;
+                            break;
+                        case Net::ResetMailOff:
+                            message = "This server sends no e-mail: ask an admin to reset it (/passwd)";
+                            break;
+                        case Net::ResetWait:
+                            message = "Too many tries: wait a minute";
+                            break;
+                        case Net::ResetChanged:
+                            message = "Password changed. Log in with it";
+                            ok = true;
+                            break;
+                        case Net::ResetBadCode:
+                            message = "That code is wrong or has expired";
+                            break;
+                        case Net::ResetBadPassword:
+                            message = "Password: 4 or more characters";
+                            break;
+                        default:
+                            message = "Unknown answer from the server";
+                    }
+                    enet_packet_destroy(event.packet);
+                    break;
+                }
+                enet_packet_destroy(event.packet);
+            } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
+                connected = false;
+                message = std::string("Server refused: ") + Net::disconnectReasonText(event.data);
+                break;
+            }
+        }
+        if (peer != nullptr && host != nullptr) {
+            enet_peer_disconnect_now(peer, 0);
+            enet_host_flush(host);
+        }
+        destroyHost();
+        connected = false;
+        return ok;
+    }
     void NetClient::service() {
         if (host == nullptr) {
             return;

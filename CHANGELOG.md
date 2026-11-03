@@ -12,6 +12,9 @@ Network protocol 175: clients and servers of 0.42.0 do not talk to this one: a l
 - `hiili-server-linux.sh` writes a log per day in `logs/` and deletes those older than 90 days (`HIILI_LOG_DAYS`): the logs hold IP addresses and chat.
 - The Windows package has `THIRD-PARTY-NOTICES.txt`, and no longer copies Windows' own `winhttp.dll` and `bcrypt.dll`.
 
+### Accounts
+- A lost password can be reset in the game. `/email <address>` keeps an e-mail address on the account; "Forgot password?" on the login screen (F3) has the server e-mail an 8-digit code (15 minutes, 5 tries, one per name per minute), and the code with a new password sets it. The answer is the same for names without an account or address. The server hands mail to a web address given with `--mail-webhook` (`tools/mailrelay.py` is a relay for it); without it a lost password is an admin's `/passwd <player> [new password]`, which also sets a random password if none is given. `hiili_logintest --mail-file FILE` tests the reset.
+
 ### Game
 - Flying mounts: a griffin can be ridden (E at one that is in reach, as it dives at you), and so can any rideable animal bred with the wings of a flyer (a griffin's, an eagle's, a drake's: not a chicken's, a duck's or an ostrich's). In the saddle of one, Space climbs (6 m/s), Ctrl dives, neither holds the height, and it never swims. It flies up to 80 m over the ground below; the griffin goes 8 m/s (12.8 galloping). E lands you only within 2 m of the ground ("Land the griffin first"); a rider who disconnects or dies in the air is set down on the ground below.
 

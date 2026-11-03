@@ -551,11 +551,13 @@ Admins: stop the server, add the word `admin` at the end of your account's line 
 (`account <name> <salt> <hash> <created> admin`) and start it again. An admin types commands in the chat; only the
 admin sees them and their answers: `/tp <x> <z>` (onto the ground there), `/tp <x> <y> <z>`, `/tp <player>`,
 `/where`, `/town` (to the village nearest the spawn), `/kick <player> [reason]`, `/ban <player> [reason]` (kicks too, and the account cannot log in again),
-`/unban <player>`, `/bans`, `/op <player>` (makes another account an admin), `/admins`, `/give <item> [count]` (puts
+`/unban <player>`, `/bans`, `/op <player>` (makes another account an admin), `/admins`, `/passwd <player> [new password]` (resets a lost password; without a password it makes a random one and shows it to the admin only), `/give <item> [count]` (puts
 items in the admin's own bag, as many as fit: `/give iron pickaxe`, `/give lava 20`, `/give oak wood 64`; a name is what
 the bag calls the item, spaces optional, or its item kind number, and part of a name lists what it matches) and `/help`. `/op` and `/ban`
 write the `admin` and `banned` flags into `accounts.txt`. Admins cannot kick or ban each other; take an admin's flag off
 in the file (with the server stopped, as it rewrites the file). With `--no-accounts` there are no admins.
+
+Lost passwords: a player can reset their own if the account keeps an e-mail address. In the game `/email <address>` keeps one (`/email none` removes it; the server reminds players who have none), and it is saved as `email=ADDRESS` on the account's line. On the login screen, "Forgot password?" (F3) asks the server to e-mail an 8-digit code to that address; type the code and a new password in the same screen and press the button again. A code works for 15 minutes and for 5 tries, only one is sent per name per minute, a connection may ask only a few times, and the answer is the same for names with no account or no address, so it does not tell which names exist. The server sends no mail itself: start it with `--mail-webhook URL` and it POSTs `{"to", "subject", "text"}` as JSON to that address for every mail (any 2xx answer counts as sent). `tools/mailrelay.py` is a small relay for it that records the mails in a file, or sends them over SMTP (STARTTLS) if given a mail account; keep it on the server's own machine. Without `--mail-webhook` the screen says so, and a lost password is an admin's `/passwd`. In a cluster, ask for the code and use it on the same server.
 
 Server options: `--bind ADDRESS` (default all interfaces; `127.0.0.1` keeps it local and avoids the
 Windows Firewall prompt), `--port N` (default 7777), `--tick-rate N` (default 20, the design target),

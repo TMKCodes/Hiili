@@ -84,6 +84,8 @@ namespace Tomulo {
             server = "87.95.242.9";
         }
         bool registerAccount = config.registerAccount;
+        // A lost password: the fourth field takes the code e-mailed to the account's address (the third, the new password).
+        bool forgot = false;
         // A new account's date of birth, typed as digits DDMMYYYY (shown DD.MM.YYYY): the server keeps it, and the HTN
         // wallet opens from age 18.
         std::string birthDigits;
@@ -125,7 +127,8 @@ namespace Tomulo {
                           {makeQuad("textures/ui_field.png"), 0.0f, -0.09f, 1.22f, 0.105f}, {makeQuad("textures/ui_field.png"), 0.0f, -0.26f, 1.22f, 0.105f}};
         Shape check{makeQuad("textures/ui_check.png"), -0.55f, -0.365f, 0.075f, 0.075f};
         // The whole row of the checkbox can be clicked.
-        Shape checkRow{nullptr, 0.0f, -0.365f, 1.22f, 0.075f};
+        Shape checkRow{nullptr, -0.2f, -0.365f, 0.82f, 0.075f};
+        Shape forgotLink{nullptr, 0.44f, -0.365f, 0.36f, 0.075f};
         Shape termsCheck{makeQuad("textures/ui_check.png"), -0.55f, -0.44f, 0.075f, 0.075f};
         Shape termsRow{nullptr, 0.0f, -0.44f, 1.22f, 0.075f};
         Shape termsLink{nullptr, 0.0f, -0.735f, 1.4f, 0.05f};
@@ -252,7 +255,7 @@ namespace Tomulo {
             renderer->setViewRange(terrainView->getViewDistance(), terrainView->getViewFloor());
 
             std::string* texts[4] = {&server, &name, &password, &birthDigits};
-            const int fields = registerAccount ? 4 : 3;
+            const int fields = registerAccount || forgot ? 4 : 3;
             if (field >= fields) {
                 field = 2;
             }
@@ -268,6 +271,16 @@ namespace Tomulo {
                 }
                 if (over(checkRow)) {
                     registerAccount = !registerAccount;
+                    if (registerAccount && forgot) {
+                        forgot = false;
+                        birthDigits.clear();
+                    }
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+                } else if (over(forgotLink)) {
+                    forgot = !forgot;
+                    registerAccount = false;
+                    birthDigits.clear();
+                    status.clear();
                     Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
                 } else if (needTerms && over(termsRow)) {
                     termsTicked = !termsTicked;
@@ -312,6 +325,16 @@ namespace Tomulo {
             }
             if (cameraController->keyPressed(GLFW_KEY_F2)) {
                 registerAccount = !registerAccount;
+                if (registerAccount && forgot) {
+                    forgot = false;
+                    birthDigits.clear();
+                }
+            }
+            if (cameraController->keyPressed(GLFW_KEY_F3)) {
+                forgot = !forgot;
+                registerAccount = false;
+                birthDigits.clear();
+                status.clear();
             }
             if (cameraController->keyPressed(GLFW_KEY_ENTER) || cameraController->keyPressed(GLFW_KEY_KP_ENTER)) {
                 connectNow = true;
@@ -483,12 +506,12 @@ namespace Tomulo {
             text("HIILI", 0.0f, 0.5f, 0.15f, true);
             text("DIG  BUILD  CHOP  EXPLORE", 0.0f, 0.385f, 0.04f, true);
             const bool cursorOn = std::fmod(now, 1.0) < 0.55;
-            const char* labels[4] = {"SERVER", "NAME", "PASSWORD", "DATE OF BIRTH  DD.MM.YYYY"};
-            boxes[3].object->visible = registerAccount;
+            const char* labels[4] = {"SERVER", "NAME", forgot ? "NEW PASSWORD" : "PASSWORD", forgot ? "CODE FROM THE E-MAIL" : "DATE OF BIRTH  DD.MM.YYYY"};
+            boxes[3].object->visible = registerAccount || forgot;
             for (int i = 0; i < fields; i++) {
                 shape(boxes[i], field == i ? "textures/ui_field_focus.png" : "textures/ui_field.png", 1.0f);
                 text(labels[i], boxes[i].x - boxes[i].w * 0.5f + 0.01f, boxes[i].y + 0.092f, 0.042f, false);
-                std::string shown = i == 2 ? std::string(std::min(password.size(), VisibleChars), '*') : i == 3 ? birthShown(birthDigits) : tail(*texts[i]);
+                std::string shown = i == 2 ? std::string(std::min(password.size(), VisibleChars), '*') : i == 3 ? (forgot ? birthDigits : birthShown(birthDigits)) : tail(*texts[i]);
                 if (field == i && cursorOn) {
                     shown += '_';
                 }
@@ -502,7 +525,8 @@ namespace Tomulo {
                 text("I AM 13+ AND ACCEPT THE TERMS", termsCheck.x + 0.065f, termsCheck.y, 0.042f, false);
             }
             shape(loginButton, over(loginButton) ? "textures/ui_button_hot.png" : "textures/ui_button.png", 1.0f);
-            text(registerAccount ? "REGISTER" : "LOG IN", loginButton.x, loginButton.y, 0.065f, true);
+            text(forgot ? (birthDigits.empty() ? "E-MAIL ME A CODE" : "SET NEW PASSWORD") : registerAccount ? "REGISTER" : "LOG IN", loginButton.x, loginButton.y, 0.065f, true);
+            text(forgot ? "BACK TO LOG IN" : "FORGOT PASSWORD?", forgotLink.x, forgotLink.y, 0.028f, true);
             // The message (what went wrong), in lines that fit; the hint makes room for a second line.
             std::vector<std::string> lines = wrap(status, 36);
             for (size_t line = 0; line < lines.size() && line < 2; line++) {
@@ -519,6 +543,48 @@ namespace Tomulo {
                     status = "Type your name first";
                     field = 1;
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
+                } else if (forgot) {
+                    // Without a code typed: the server e-mails one. With it: the password is changed.
+                    const bool sendCode = birthDigits.empty();
+                    std::string host;
+                    uint16_t port = Tomulo::Net::DefaultPort;
+                    if (!Tomulo::Net::parseHostPort(server, host, port) || host.empty()) {
+                        status = "Bad server address";
+                        field = 0;
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
+                    } else if (!sendCode && birthDigits.size() != 8) {
+                        status = "The code has 8 digits";
+                        field = 3;
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
+                    } else if (!sendCode && password.size() < 4) {
+                        status = "New password: 4 or more characters";
+                        field = 2;
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.4f);
+                    } else {
+                        status = "Connecting...";
+                        for (GameObject* glyph : glyphs) {
+                            glyph->visible = false;
+                        }
+                        used = 0;
+                        text(status, 0.0f, 0.0f, 0.08f, true);
+                        renderer->drawFrame(*camera, *scene, 0.0f);
+                        Tomulo::NetClient resetter;
+                        resetter.setKnownServers("hiili-known-servers.txt");
+                        resetter.setVerbose(false);
+                        std::string answer;
+                        const bool worked = resetter.resetPassword(host, port, Tomulo::Net::sanitizeName(name), sendCode ? 0u : static_cast<uint32_t>(std::stoul(birthDigits)),
+                                                                   sendCode ? std::string() : password, answer);
+                        status = answer;
+                        if (worked && !sendCode) {
+                            // Changed: back to the log in, with the new password still typed.
+                            forgot = false;
+                            birthDigits.clear();
+                            field = 2;
+                        } else if (worked) {
+                            field = 3;
+                        }
+                        Tomulo::Audio::playUi(worked ? Tomulo::Sfx::Ui : Tomulo::Sfx::Deny, 0.4f);
+                    }
                 } else if (password.size() < 4) {
                     status = "Password: 4 or more characters";
                     field = 2;

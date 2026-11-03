@@ -152,6 +152,11 @@ namespace Tomulo {
             // birth: the date of birth (YYYYMMDD) a new account is registered with.
             void connect(const std::string& host, uint16_t port, const std::string& name, const std::string& password, bool registerAccount, uint32_t birth = 0,
                          double timeoutSeconds = 5.0);
+            // A lost password, without logging in. With no code (0) the server is asked to e-mail one to the address the account
+            // keeps; with the code from the mail (8 digits) and a new password, the password is changed. Waits for the answer
+            // (up to 10 seconds). True: the step worked (message says what happens next); false: it did not (message says why).
+            // Does not leave a connection behind: call it on a NetClient that has not connected.
+            bool resetPassword(const std::string& host, uint16_t port, const std::string& name, uint32_t code, const std::string& newPassword, std::string& message);
             // The file that remembers each server's key (host:port and the key, a line each). A server whose key is not the one
             // remembered gets no password. Empty (the tools): nothing is remembered.
             void setKnownServers(const std::string& path) { knownServers = path; }

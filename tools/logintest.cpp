@@ -1,6 +1,8 @@
 // Tests how a login is protected, against a real server with accounts:
 //   HiiliServer --port 7790 --world none --accounts test-accounts.txt
 //   hiili_logintest --port 7790
+// With --mail-file FILE, also a lost password: start the server with --mail-webhook pointing at a relay that writes every mail's
+// JSON to FILE (tools/mailrelay.py does), and the test e-mails itself a code and sets a new password with it.
 // A password and a date of birth are sealed to the server's key, a recording can't be sent again, the server refuses those under
 // 13 and those who did not accept the Terms, and the client refuses a server whose key has changed. Exit code 0: all good.
 
@@ -16,6 +18,7 @@
 #include <cstdio>
 #include <ctime>
 #include <fstream>
+#include <iterator>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -145,6 +148,88 @@ namespace {
         return std::string();
     }
 
+    // The newest 8-digit code in the mail relay's file ("Your code: 12345678"), empty if none (yet).
+    std::string mailedCode(const std::string& file) {
+        for (int i = 0; i < 100; i++) {
+            std::ifstream in(file);
+            std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+            const size_t at = text.rfind("Your code: ");
+            if (at != std::string::npos && text.size() >= at + 11 + 8) {
+                return text.substr(at + 11, 8);
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        return std::string();
+    }
+
+    void testReset(uint16_t port, const std::string& mailFile) {
+        const std::string tag = std::to_string(static_cast<long long>(std::time(nullptr)) % 1000000);
+        const std::string name = "lost" + tag;
+        std::remove(mailFile.c_str());
+        {
+            NetClient client;
+            client.setVerbose(false);
+            check("reset: an account registers", connectError(client, port, name, "old-pass-1", true, yearsAgo(30)).empty());
+            client.sendChat("/email lost" + tag + "@example.com");
+            for (int i = 0; i < 20; i++) {
+                client.service();
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            }
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        std::string message;
+        {
+            NetClient client;
+            client.setVerbose(false);
+            check("reset: a code is asked for (" + message + ")", client.resetPassword("127.0.0.1", port, name, 0, std::string(), message));
+        }
+        const std::string code = mailedCode(mailFile);
+        check("reset: the code arrives by mail (" + code + ")", code.size() == 8);
+        {
+            NetClient client;
+            client.setVerbose(false);
+            check("reset: asking again at once waits", !client.resetPassword("127.0.0.1", port, name, 0, std::string(), message) && message.find("wait") != std::string::npos);
+        }
+        {
+            NetClient client;
+            client.setVerbose(false);
+            const uint32_t wrong = (static_cast<uint32_t>(std::stoul(code)) + 1) % 100000000u;
+            check("reset: a wrong code is refused (" + message + ")", !client.resetPassword("127.0.0.1", port, name, wrong, "new-pass-1", message) && message.find("code") != std::string::npos);
+        }
+        {
+            NetClient client;
+            client.setVerbose(false);
+            check("reset: a too short password is refused, the code stays good", !client.resetPassword("127.0.0.1", port, name, static_cast<uint32_t>(std::stoul(code)), "abc", message));
+        }
+        {
+            NetClient client;
+            client.setVerbose(false);
+            check("reset: the right code sets the new password (" + message + ")", client.resetPassword("127.0.0.1", port, name, static_cast<uint32_t>(std::stoul(code)), "new-pass-1", message));
+        }
+        {
+            NetClient client;
+            client.setVerbose(false);
+            check("reset: the code works once", !client.resetPassword("127.0.0.1", port, name, static_cast<uint32_t>(std::stoul(code)), "other-pass-1", message));
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        {
+            NetClient client;
+            client.setVerbose(false);
+            check("reset: the old password is refused", connectError(client, port, name, "old-pass-1", false, 0).find("wrong password") != std::string::npos);
+        }
+        std::this_thread::sleep_for(std::chrono::seconds(1));
+        {
+            NetClient client;
+            client.setVerbose(false);
+            check("reset: the new password logs in", connectError(client, port, name, "new-pass-1", false, 0).empty());
+        }
+        {
+            NetClient client;
+            client.setVerbose(false);
+            check("reset: a name without an account is answered the same", client.resetPassword("127.0.0.1", port, "nobody" + tag, 0, std::string(), message));
+        }
+    }
+
     void testServer(uint16_t port) {
         const std::string tag = std::to_string(static_cast<long long>(std::time(nullptr)) % 1000000);
         const std::string adult = "adult" + tag;
@@ -263,15 +348,23 @@ namespace {
 
 int main(int argc, char** argv) {
     uint16_t port = 0;
+    std::string mailFile;
     for (int i = 1; i + 1 < argc; i++) {
         if (std::string(argv[i]) == "--port") {
             port = static_cast<uint16_t>(std::stoi(argv[i + 1]));
+        }
+        if (std::string(argv[i]) == "--mail-file") {
+            mailFile = argv[i + 1];
         }
     }
     enet_initialize();
     testSealing();
     if (port != 0) {
         testServer(port);
+        if (!mailFile.empty()) {
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+            testReset(port, mailFile);
+        }
     }
     std::cout << "INFO coins can be sold on a market stall: " << (Market::sellable(Terrain::CoinItem) ? "yes" : "no") << std::endl;
     enet_deinitialize();

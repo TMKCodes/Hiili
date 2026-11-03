@@ -188,6 +188,7 @@ namespace {
         }
         if (this->config.requireAccounts) {
             accounts.setPath(this->config.accountsPath);
+            mailer.setWebhook(this->config.mailWebhook);
             std::string accountsError;
             if (!accounts.load(accountsError)) {
                 throw std::runtime_error("Accounts file: " + accountsError);
@@ -593,6 +594,7 @@ namespace {
                             handleDisconnect(queued.peer);
                             peerConnections.erase(queued.peer);
                             peerChallenges.erase(queued.peer);
+                            resetAsks.erase(queued.peer);
                             break;
                         default:
                             break;
@@ -1087,6 +1089,9 @@ namespace {
             deliverCoins(player);
         }
         deliverMail(player);
+        if (config.requireAccounts && mailer.enabled() && accounts.email(playerName).empty()) {
+            tellPlayer(player, "Add an e-mail address with /email <address> so you can reset your password if you lose it");
+        }
     }
 
     void Server::deliverCoins(Player& player) {
@@ -1133,6 +1138,105 @@ namespace {
         key.publicKey.assign(loginPublic.begin(), loginPublic.end());
         key.challenge.assign(found->second.begin(), found->second.end());
         send(peer, Net::encode(key), Net::ReliableChannel, true);
+    }
+    void Server::handleResetPassword(ENetPeer* peer, const Net::ResetPasswordMessage& message) {
+        auto answer = [&](uint8_t status) {
+            Net::ResetResultMessage result;
+            result.status = status;
+            send(peer, Net::encode(result), Net::ReliableChannel, true);
+        };
+        auto lower = [](std::string text) {
+            std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return text;
+        };
+        if (!config.requireAccounts) {
+            return;
+        }
+        const double now = steadySeconds();
+        // A connection may ask a few times (a code, then some tries at it), however many names it tries.
+        if (++resetAsks[peer] > 8) {
+            answer(Net::ResetWait);
+            return;
+        }
+        std::string name = Net::sanitizeName(message.name), canonical;
+        const bool known = accounts.find(name, canonical);
+        const std::string key = lower(known ? canonical : name);
+        if (message.sealed.empty()) {
+            if (!mailer.enabled()) {
+                answer(Net::ResetMailOff);
+                return;
+            }
+            // One code a minute per name (names without an account too, and the answer is the same either way: this does
+            // not say which names exist).
+            auto asked = resetAsked.find(key);
+            if (asked != resetAsked.end() && now - asked->second < 60.0) {
+                answer(Net::ResetWait);
+                return;
+            }
+            if (resetAsked.size() > 20000) {
+                resetAsked.clear();
+            }
+            resetAsked[key] = now;
+            const std::string address = known ? accounts.email(canonical) : std::string();
+            uint8_t bytes[4];
+            if (!address.empty() && Net::randomBytes(bytes, 4)) {
+                const uint32_t value = (static_cast<uint32_t>(bytes[0]) | static_cast<uint32_t>(bytes[1]) << 8 | static_cast<uint32_t>(bytes[2]) << 16 | static_cast<uint32_t>(bytes[3]) << 24) % 100000000u;
+                char digits[16];
+                std::snprintf(digits, sizeof(digits), "%08u", value);
+                ResetCode& reset = resetCodes[key];
+                reset.code = digits;
+                reset.expires = now + 900.0;
+                reset.tries = 0;
+                mailer.send(address, "Your Hiili password reset code",
+                            "Someone (hopefully you) asked to reset the password of the Hiili account " + canonical + ".\n\nYour code: " + reset.code
+                                + "\n\nIt works for 15 minutes. Type it on the login screen (Forgot password) with the new password you want.\n"
+                                  "If you did not ask for this, ignore this mail: your password has not changed.\n");
+                std::cout << "[server] a password reset code was e-mailed for " << canonical << " (asked from " << peerAddress(peer) << ")" << std::endl;
+            }
+            answer(Net::ResetCodeSent);
+            return;
+        }
+        auto challenge = peerChallenges.find(peer);
+        std::string password;
+        uint32_t number = 0;
+        if (challenge == peerChallenges.end() || !Net::openCredentials(loginSecret, loginPublic, challenge->second, message.sealed, password, number)) {
+            disconnectLater(peer, Net::ReasonBadMessage);
+            return;
+        }
+        auto reset = resetCodes.find(key);
+        if (!known || reset == resetCodes.end() || reset->second.expires < now) {
+            if (reset != resetCodes.end()) {
+                resetCodes.erase(reset);
+            }
+            answer(Net::ResetBadCode);
+            return;
+        }
+        char digits[16];
+        std::snprintf(digits, sizeof(digits), "%08u", number);
+        // Compared without stopping at the first difference; five wrong tries end the code.
+        unsigned char difference = 0;
+        for (size_t i = 0; i < 8; i++) {
+            difference |= static_cast<unsigned char>(digits[i] ^ reset->second.code[i]);
+        }
+        if (difference != 0) {
+            if (++reset->second.tries >= 5) {
+                resetCodes.erase(reset);
+            }
+            std::cout << "[server] wrong password reset code for " << canonical << " from " << peerAddress(peer) << std::endl;
+            answer(Net::ResetBadCode);
+            return;
+        }
+        std::string error;
+        if (password.size() < Accounts::MinPasswordLength || !accounts.setPassword(canonical, password, error)) {
+            // (The code stays good for a better password.)
+            answer(Net::ResetBadPassword);
+            return;
+        }
+        resetCodes.erase(reset);
+        std::cout << "[server] " << canonical << " reset the password with an e-mailed code (from " << peerAddress(peer) << ")" << std::endl;
+        if (!error.empty()) std::cout << "[server] saving the accounts failed: " << error << std::endl;
+        sendAccount(canonical);
+        answer(Net::ResetChanged);
     }
     void Server::disconnectLater(ENetPeer* peer, uint32_t reason) {
         Outgoing out;
@@ -1270,6 +1374,18 @@ namespace {
                 if (id == 0) {
                     handleKeyRequest(peer);
                 }
+                break;
+            }
+            case Net::MessageType::ResetPassword: {
+                Net::ResetPasswordMessage message;
+                if (id != 0) {
+                    break;
+                }
+                if (!Net::decode(data, size, message)) {
+                    disconnectLater(peer, Net::ReasonBadMessage);
+                    break;
+                }
+                handleResetPassword(peer, message);
                 break;
             }
             case Net::MessageType::Hello: {
@@ -10603,8 +10719,32 @@ namespace {
             handlePetCommand(player, command, name);
             return;
         }
+        // Everyone's: the address a lost password's code is sent to.
+        if (command == "email") {
+            if (!config.requireAccounts) {
+                tellPlayer(player, "This server has no accounts");
+                return;
+            }
+            if (args.empty()) {
+                const std::string current = accounts.email(player.name);
+                tellPlayer(player, current.empty() ? "No e-mail address is kept for your account. /email <address> adds one, so a lost password can be reset"
+                                                   : "Your e-mail address is " + current + " (/email <address> changes it, /email none removes it)");
+                return;
+            }
+            std::string error;
+            const bool remove = args[0] == "none";
+            if (args.size() != 1 || !accounts.setEmail(player.name, remove ? std::string() : args[0], error)) {
+                tellPlayer(player, "That is not an e-mail address (name@example.com)");
+                return;
+            }
+            std::cout << "[server] " << player.name << (remove ? " removed" : " set") << " an e-mail address" << std::endl;
+            if (!error.empty()) std::cout << "[server] saving the accounts failed: " << error << std::endl;
+            tellPlayer(player, remove ? "Your e-mail address is removed" : "Your e-mail address is kept: a lost password's code goes there");
+            sendAccount(player.name);
+            return;
+        }
         if (!player.admin) {
-            tellPlayer(player, "Unknown command /" + command + " (commands are for admins; /follow [name] and /stay lead your tagged animals, /release <name> lets one go)");
+            tellPlayer(player, "Unknown command /" + command + " (commands are for admins; /email <address> keeps your address for a lost password, /follow [name] and /stay lead your tagged animals, /release <name> lets one go)");
             return;
         }
         if (command == "help") {

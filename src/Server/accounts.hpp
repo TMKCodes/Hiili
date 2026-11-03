@@ -79,6 +79,12 @@ namespace Tomulo {
             bool setPassword(const std::string& name, const std::string& password, std::string& error);
             // A random password of 12 easy-to-read characters, to hand to a player who lost his.
             static std::string randomPassword();
+            // The e-mail address a lost password's code is sent to (empty: none). setEmail keeps one and saves (empty clears it).
+            // False: no such account, or an address that is not allowed (validEmail); error is set if saving failed.
+            std::string email(const std::string& name) const;
+            bool setEmail(const std::string& name, const std::string& address, std::string& error);
+            // Plain letters, digits and . _ + - % around one @, a dot in the domain, at most 100 characters.
+            static bool validEmail(const std::string& address);
             // The accounts with the flag, as registered.
             std::vector<std::string> admins() const;
             std::vector<std::string> banned() const;
@@ -106,6 +112,8 @@ namespace Tomulo {
                 int64_t termsAt = 0;
                 bool admin = false;
                 bool banned = false;
+                // Where a password reset code is sent (saved as email=ADDRESS), empty: none.
+                std::string email;
                 // Wrong passwords in a row, and when the next try is allowed (seconds, steady clock).
                 int failures = 0;
                 double lockedUntil = 0.0;

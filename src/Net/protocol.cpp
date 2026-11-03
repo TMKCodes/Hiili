@@ -270,6 +270,30 @@ namespace Tomulo {
             Writer w = begin(MessageType::KeyRequest);
             return w.take();
         }
+        std::vector<uint8_t> encode(const ResetPasswordMessage& message) {
+            Writer w = begin(MessageType::ResetPassword);
+            w.str(message.name);
+            w.str(message.sealed);
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, ResetPasswordMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::ResetPassword)) return false;
+            message.name = r.str();
+            message.sealed = r.str();
+            return finish(r);
+        }
+        std::vector<uint8_t> encode(const ResetResultMessage& message) {
+            Writer w = begin(MessageType::ResetResult);
+            w.u8(message.status);
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, ResetResultMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::ResetResult)) return false;
+            message.status = r.u8();
+            return finish(r);
+        }
         std::vector<uint8_t> encode(const ServerKeyMessage& message) {
             Writer w = begin(MessageType::ServerKey);
             w.str(message.publicKey);

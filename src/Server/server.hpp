@@ -28,6 +28,7 @@
 #include "Game/sorcery.hpp"
 #include "Game/storm.hpp"
 #include "accounts.hpp"
+#include "mailer.hpp"
 #include "Net/sealed.hpp"
 #include "parcelledger.hpp"
 #include "mapservice.hpp"
@@ -87,6 +88,9 @@ namespace Tomulo {
         // --no-accounts lets anyone join under any name (for tests and a trusted network).
         bool requireAccounts = true;
         std::string accountsPath = "accounts.txt";
+        // Where mail is handed to (Server/mailer.hpp): lets a player whose account has an e-mail address reset a lost password
+        // (--mail-webhook). Empty: no mail is sent, and a lost password is an admin's /passwd.
+        std::string mailWebhook;
         // Land parcels sold for HTN (Server/parcelledger.hpp): the settings file, empty = parcels.cfg next to the world file
         // (written with the defaults if it is missing). What was bought is kept next to the world (<world>.parcels).
         std::string parcelConfigPath;
@@ -258,6 +262,18 @@ namespace Tomulo {
             Net::SecretKey loginSecret{};
             Net::PublicKey loginPublic{};
             std::unordered_map<_ENetPeer*, Net::Challenge> peerChallenges;
+            // Lost passwords (handleResetPassword): the code e-mailed to each name (lower case), when each name was last asked
+            // about, and how many asks a connection has made.
+            struct ResetCode {
+                std::string code;
+                double expires = 0.0;
+                int tries = 0;
+            };
+            Mailer mailer;
+            std::unordered_map<std::string, ResetCode> resetCodes;
+            std::unordered_map<std::string, double> resetAsked;
+            std::unordered_map<_ENetPeer*, int> resetAsks;
+            void handleResetPassword(_ENetPeer* peer, const Net::ResetPasswordMessage& message);
             std::pair<_ENetPeer*, uint32_t> target(_ENetPeer* peer) const;
             bool backlogged(_ENetPeer* peer) const;
             // The network threads' own numbers for --stats ("network:", all of them together): time they spent working (not
