@@ -2730,7 +2730,7 @@ namespace Tomulo {
                     const float from = root->previous.rotation.y;
                     const float diff = std::fmod(root->transform.rotation.y - from + 540.0f, 360.0f) - 180.0f;
                     yaw = from + diff * simulation->interpolationAlpha();
-                    riddenThisFrame.push_back({entry.first, Tomulo::Chickens::mountSpecies(kind), Tomulo::World::coatOf(mount), position, yaw, mountHead, mountTail, mountWings, mountShiny});
+                    riddenThisFrame.push_back({entry.first, Tomulo::Chickens::mountSpecies(kind), Tomulo::World::coatOf(mount), position, yaw, mountHead, mountTail, mountWings, mountShiny, mountFlying(kind) && rig.airTime > 0.1f});
                 }
                 if ((mount != 0) != (rig.ride > 0.5f)) {
                     // Getting on or off moves the body at once: no run to get there.

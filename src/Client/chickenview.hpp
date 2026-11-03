@@ -114,6 +114,8 @@ namespace Tomulo {
                 uint8_t tail = Tomulo::Breeding::NoHead;
                 uint8_t wings = Tomulo::Breeding::NoHead;
                 bool shiny = false;
+                // It is on the wing (World::ride's flying, off the ground): its wings open and beat.
+                bool flying = false;
             };
             void updateRidden(const std::vector<Ridden>& ridden, float deltaTime);
             // A noise an animal makes: now and then on its own, when it is hurt (a chicken squawks, a cow bellows). The boss
@@ -204,6 +206,9 @@ namespace Tomulo {
                 float glide = 0.0f;
                 // Seconds a bird shot in the air has been falling (-1: it is not).
                 float falling = -1.0f;
+                // A ridden flyer: how far its wings are open (0 folded to 1 beating) and where in the beat they are.
+                float open = 0.0f;
+                float flapClock = 0.0f;
             };
             Tomulo::Assets* assets;
             Tomulo::Scene* scene;

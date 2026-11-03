@@ -577,6 +577,35 @@ namespace Tomulo {
             }
             return found->second;
         }
+        // The rig a kind gives its head, tail or wings to a hybrid by: its own, or for a bird (placed part by part, with no rig of
+        // its own) one worked out from its parts, for the grafting only.
+        const Tomulo::Gait::Rig& donorRigOf(uint8_t species) {
+            if (!Tomulo::Chickens::bird(species)) {
+                return rigOf(species);
+            }
+            static std::map<uint8_t, Tomulo::Gait::Rig> rigs;
+            auto found = rigs.find(species);
+            if (found == rigs.end()) {
+                const SpeciesLook& look = lookOf(species);
+                found = rigs.emplace(species, look.parts != nullptr ? Tomulo::Gait::rig(look.parts, look.count) : Tomulo::Gait::Rig()).first;
+            }
+            return found->second;
+        }
+        // Which of a look's parts are wings (Hybrid::wing), by its rig: the ones that beat when the animal flies. Made once a look.
+        const std::vector<char>& wingParts(const SpeciesLook& look, const Tomulo::Gait::Rig& rig) {
+            static std::map<const Part*, std::vector<char>> made;
+            auto found = made.find(look.parts);
+            if (found == made.end()) {
+                std::vector<char> flags(look.count, 0);
+                if (rig.torso >= 0 && rig.role.size() >= look.count) {
+                    for (size_t i = 0; i < look.count; i++) {
+                        flags[i] = Tomulo::Hybrid::wing(look.parts[i], look.parts[rig.torso], rig.role[i]) ? 1 : 0;
+                    }
+                }
+                found = made.emplace(look.parts, std::move(flags)).first;
+            }
+            return found->second;
+        }
         // A hybrid's look (Game/breeding.hpp, hybrid.hpp): its body kind's parts with its head kind's head, its tail kind's
         // tail and its wings kind's wings (the kinds, not NoHead). Made once a make-up.
         const SpeciesLook& hybridLookOf(uint8_t body, uint8_t head, uint8_t tail, uint8_t wings) {
@@ -588,9 +617,9 @@ namespace Tomulo {
                 const SpeciesLook& h = lookOf(head);
                 const SpeciesLook& t = lookOf(tail);
                 const SpeciesLook& w = lookOf(wings);
-                std::vector<Part> parts = Tomulo::Hybrid::parts(b.parts, b.count, rigOf(body), head != body ? h.parts : nullptr, h.count, rigOf(head),
-                                                                tail != body ? t.parts : nullptr, t.count, rigOf(tail), wings != body ? w.parts : nullptr, w.count,
-                                                                rigOf(wings));
+                std::vector<Part> parts = Tomulo::Hybrid::parts(b.parts, b.count, rigOf(body), head != body ? h.parts : nullptr, h.count, donorRigOf(head),
+                                                                tail != body ? t.parts : nullptr, t.count, donorRigOf(tail), wings != body ? w.parts : nullptr, w.count,
+                                                                donorRigOf(wings));
                 found = made.emplace(key, std::make_pair(std::move(parts), b)).first;
                 if (!found->second.first.empty()) {
                     found->second.second.parts = found->second.first.data();
@@ -847,6 +876,8 @@ namespace Tomulo {
             Tomulo::Gait::pose(rig, motion, view.bones, breathe);
             const glm::vec3 middle(0.0f, look.pivot, 0.0f);
             const glm::mat4 world = rotY(view.yaw) * shift(glm::vec3(0.0f, (look.half - look.pivot) * view.lying, 0.0f)) * about(middle, rotX(-90.0f * view.lying));
+            static const std::vector<char> noWings;
+            const std::vector<char>& wings = view.open > 0.01f ? wingParts(look, rig) : noWings;
             for (size_t i = 0; i < look.count && i < view.parts.size(); i++) {
                 Tomulo::GameObject* object = scene->findById(view.parts[i]);
                 if (object == nullptr) {
@@ -861,7 +892,18 @@ namespace Tomulo {
                         offset.y += 0.08f * std::max(peck, running && view.lying < 0.5f ? std::fabs(std::sin(view.time * 9.0f)) : 0.0f);
                     }
                 }
-                const glm::mat4 m = world * view.bones[i] * shift(offset);
+                // Flying, the wings spread (folded ones swing out from their top edge, spread ones from their root) and beat.
+                glm::mat4 beat(1.0f);
+                if (view.open > 0.01f && i < wings.size() && wings[i]) {
+                    const float side = part.offset.z < 0.0f ? -1.0f : 1.0f;
+                    const float stroke = std::sin(view.flapClock);
+                    if (part.size.z <= part.size.y) {
+                        beat = about(glm::vec3(offset.x, offset.y + 0.5f * part.size.y, offset.z), rotX(-side * view.open * (60.0f + 35.0f * stroke)));
+                    } else {
+                        beat = about(glm::vec3(offset.x, offset.y, side * (std::fabs(offset.z) - 0.5f * part.size.z)), rotX(-side * view.open * 40.0f * stroke));
+                    }
+                }
+                const glm::mat4 m = world * view.bones[i] * beat * shift(offset);
                 const glm::vec3 size = static_cast<int>(i) == rig.torso ? part.size * breathe : part.size;
                 // (A young one is the same, smaller.)
                 object->transform = Tomulo::Transform(view.position + glm::dvec3(glm::vec3(m[3]) * view.size), eulerYXZ(glm::mat3(m)), size * view.size);
@@ -1271,6 +1313,11 @@ namespace Tomulo {
             const float travelled = static_cast<float>(glm::length(glm::dvec2(view.position.x - before.x, view.position.z - before.z))) / dt;
             view.speed += (std::min(travelled, 20.0f) - view.speed) * std::min(1.0f, dt * 8.0f);
             view.time += dt;
+            // On the wing the wings open and beat (about 2.5 times a second); landed, they fold.
+            view.open += ((entry.flying ? 1.0f : 0.0f) - view.open) * std::min(1.0f, dt * 6.0f);
+            if (view.open > 0.01f) {
+                view.flapClock = std::fmod(view.flapClock + dt * 2.5f * 2.0f * Pi, 2.0f * Pi);
+            }
             advance(view, dt, false);
             if (view.phase > 2000.0f * Pi) {
                 view.phase = std::fmod(view.phase, 2.0f * Pi);

@@ -258,7 +258,7 @@ namespace Tomulo {
         // FlightCeiling over the ground below. It lands where the rider gets off (the server will not let them off higher
         // than FlightDismountHeight).
         constexpr float FlyClimbSpeed = 6.0f;
-        constexpr float FlightCeiling = 80.0f;
+        constexpr float FlightCeiling = 250.0f;
         constexpr float FlightDismountHeight = 2.0f;
         void ride(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, Mount mount, const Tomulo::Terrain::Field* terrain,
                   const std::vector<Box>* boxes = nullptr, const std::vector<glm::dvec3>* others = nullptr, glm::vec3* push = nullptr,
