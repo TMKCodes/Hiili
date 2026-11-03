@@ -17,6 +17,10 @@ Network protocol 174: clients and servers of 0.41.0 do not talk to this one (nor
 - Fix: opening the options or the sound page with an unlocked wallet linked it to the server, which learned its addresses. That now waits until you look at the land parcels or coins.
 
 ### Graphics
+- Players and the people of the world have real bodies now, not boxes: rounded heads with a nose and ears, eyes that stay white on every skin with an iris of their own colour, brows in the colour of the hair, hair lying over the head in locks (short, long, crop, ponytail, bun), shoulders, a waist, knees and calves, hands with fingers and a thumb, long sleeves with cuffs (as the arm in first person always had), a collar, a belt with a buckle and boots with soles. Only the shoulders moved in (a little more on a female body), so the arms hang against the chest; tools and shields follow the hand.
+- The knees and elbows bend: running with the knees coming through and the elbows bent, feet that stay on the ground as the hips move, a real crouch, sitting with the shins down and riding with them hanging. A weapon is held up and ready. A strike goes up over the shoulder and comes down with the body behind it, a shield comes up across the chest on bent knees, and drawing a bow pulls the string back to the face. Traders and villagers walk and run the same way.
+- Armour follows the new bodies: a helmet with a comb, a brow band and a nose guard, a breastplate down over the hips, shoulder domes and forearm plates, knee guards and boots with toe caps. A bun is left out under a helmet (it came through). The ring sits on a finger now, and the first person arms have rounded fists with fingers and a thumb.
+- A body more than 40 m away is drawn with a quarter of the triangles and with arms and legs in one piece each (held straight toward where they would end), so a crowd costs about what it did. No effect close up.
 - Lightning: a jagged bolt with branches from the clouds to the ground, seen from kilometers away, that flickers as its strokes run down it. Its flash lights the clouds and the land, most on its own side of the sky, and one close by lights what is around it. In a storm the sky and the land go darker, the rain falls aslant and the grass bends harder.
 - The ground has real surfaces now, not one grey noise under every colour: grass has blades, soil, clay and gravel have clods and pebbles, rock has slabs and cracks, sand and snow have wind ripples and grain. The light of the sun, the moon and torches falls on these near you. The pattern is sharper and no longer repeats every few meters, and meadows have lusher and drier patches, so a far hill is not one flat colour. No change for the server or the protocol.
 
@@ -27,6 +31,9 @@ Network protocol 174: clients and servers of 0.41.0 do not talk to this one (nor
 - Walking made over: a foot comes down heel first and rolls off the toe, and every ground has its own step: grass, bare soil, clay, sand, gravel, rock, snow, ice, wooden floors (which now and then creak) and shallow water. Crouching is quiet, a sprint heavy and quick, and no two steps are the same.
 - Fix: much of the grass sounded like clay or rock, and thin snow like the ground under it. A step reads the top of the ground now, not what lies beneath it.
 - Other players' steps are heard to 24 m, and in a big crowd they leave the sound's voices to everything else.
+
+### Tools
+- `hiili_playersheet OUT.png [faces|bodies|armour|poses|hands]` draws the player's body to a PNG with no window and no GPU (a software rasterizer) and checks its meshes: triangle counts, normals pointing out, armour lying outside both bodies. It runs from the build directory.
 
 ## 0.41.0 (31.10.2026)
 

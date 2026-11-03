@@ -1,0 +1,612 @@
+// hiili_playersheet: draws the player's body (Primitives::playerPart, the armour and the jewellery) with no window, no GPU
+// and no game, into a PNG to look at: a software rasterizer with the game's joints (Application::updateRigs), its back face
+// culling and its atlas. Also checks the meshes: triangle counts, normals that point out, and how the parts fit.
+//
+//   hiili_playersheet OUT.png [faces|bodies|armour|poses|hands]     run from the build directory (textures/player_base.png)
+#include "Renderer/primitives.hpp"
+
+#include <glm/gtc/matrix_transform.hpp>
+
+#define STB_IMAGE_IMPLEMENTATION
+#include "stb/stb_image.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace {
+    using namespace Tomulo;
+    using Look = Appearance::Look;
+    struct Mesh {
+        std::vector<Vertex> vertices;
+        std::vector<uint32_t> indices;
+    };
+    struct Atlas {
+        int width = 0, height = 0;
+        std::vector<glm::vec3> linear;
+        glm::vec3 sample(glm::vec2 uv) const {
+            // Bilinear, like the game's sampler (mip 0).
+            const float x = std::clamp(uv.x, 0.0f, 1.0f) * static_cast<float>(width) - 0.5f, y = std::clamp(uv.y, 0.0f, 1.0f) * static_cast<float>(height) - 0.5f;
+            const int x0 = std::clamp(static_cast<int>(std::floor(x)), 0, width - 1), y0 = std::clamp(static_cast<int>(std::floor(y)), 0, height - 1);
+            const int x1 = std::min(x0 + 1, width - 1), y1 = std::min(y0 + 1, height - 1);
+            const float fx = std::clamp(x - static_cast<float>(x0), 0.0f, 1.0f), fy = std::clamp(y - static_cast<float>(y0), 0.0f, 1.0f);
+            const auto at = [&](int px, int py) -> const glm::vec3& { return linear[static_cast<size_t>(py * width + px)]; };
+            return glm::mix(glm::mix(at(x0, y0), at(x1, y0), fx), glm::mix(at(x0, y1), at(x1, y1), fx), fy);
+        }
+    };
+    struct Image {
+        int width, height;
+        std::vector<glm::vec3> colour;
+        std::vector<float> depth;
+        Image(int w, int h, glm::vec3 background) : width(w), height(h), colour(static_cast<size_t>(w) * h, background), depth(static_cast<size_t>(w) * h, std::numeric_limits<float>::max()) {}
+    };
+    struct Camera {
+        glm::mat4 viewProj;
+        glm::vec3 eye;
+        // Where on the image this view goes.
+        int x, y, width, height;
+    };
+    Camera lookAt(glm::vec3 eye, glm::vec3 target, float fovDegrees, int x, int y, int width, int height) {
+        const glm::mat4 view = glm::lookAt(eye, target, glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::mat4 proj = glm::perspective(glm::radians(fovDegrees), static_cast<float>(width) / static_cast<float>(height), 0.05f, 50.0f);
+        return {proj * view, eye, x, y, width, height};
+    }
+    float edge(glm::vec2 a, glm::vec2 b, glm::vec2 p) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); }
+    void draw(Image& image, const Camera& camera, const Atlas& atlas, const Mesh& mesh, const glm::mat4& model) {
+        const glm::mat3 normalMatrix = glm::transpose(glm::inverse(glm::mat3(model)));
+        const glm::vec3 sun = glm::normalize(glm::vec3(0.45f, 0.8f, 0.4f));
+        for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+            glm::vec4 clip[3];
+            glm::vec2 screen[3];
+            float inverse[3];
+            bool behind = false;
+            const Vertex* corners[3];
+            for (int c = 0; c < 3; c++) {
+                corners[c] = &mesh.vertices[mesh.indices[i + static_cast<size_t>(c)]];
+                clip[c] = camera.viewProj * model * glm::vec4(corners[c]->pos, 1.0f);
+                if (clip[c].w <= 0.01f) {
+                    behind = true;
+                    break;
+                }
+                inverse[c] = 1.0f / clip[c].w;
+                screen[c] = glm::vec2(static_cast<float>(camera.x) + (clip[c].x * inverse[c] * 0.5f + 0.5f) * static_cast<float>(camera.width),
+                                      static_cast<float>(camera.y) + (0.5f - clip[c].y * inverse[c] * 0.5f) * static_cast<float>(camera.height));
+            }
+            if (behind) {
+                continue;
+            }
+            // Counter clockwise seen from outside, with y down on the screen: the area is negative. The game culls the rest too.
+            const float area = edge(screen[0], screen[1], screen[2]);
+            if (area >= 0.0f) {
+                continue;
+            }
+            const int minX = std::max(camera.x, static_cast<int>(std::floor(std::min({screen[0].x, screen[1].x, screen[2].x}))));
+            const int maxX = std::min(camera.x + camera.width - 1, static_cast<int>(std::ceil(std::max({screen[0].x, screen[1].x, screen[2].x}))));
+            const int minY = std::max(camera.y, static_cast<int>(std::floor(std::min({screen[0].y, screen[1].y, screen[2].y}))));
+            const int maxY = std::min(camera.y + camera.height - 1, static_cast<int>(std::ceil(std::max({screen[0].y, screen[1].y, screen[2].y}))));
+            for (int py = minY; py <= maxY; py++) {
+                for (int px = minX; px <= maxX; px++) {
+                    const glm::vec2 p(static_cast<float>(px) + 0.5f, static_cast<float>(py) + 0.5f);
+                    const float w0 = edge(screen[1], screen[2], p) / area, w1 = edge(screen[2], screen[0], p) / area, w2 = edge(screen[0], screen[1], p) / area;
+                    if (w0 < 0.0f || w1 < 0.0f || w2 < 0.0f) {
+                        continue;
+                    }
+                    const float depth = w0 * clip[0].z * inverse[0] + w1 * clip[1].z * inverse[1] + w2 * clip[2].z * inverse[2];
+                    const size_t index = static_cast<size_t>(py) * image.width + px;
+                    if (depth >= image.depth[index]) {
+                        continue;
+                    }
+                    const float perspective = 1.0f / (w0 * inverse[0] + w1 * inverse[1] + w2 * inverse[2]);
+                    const float a = w0 * inverse[0] * perspective, b = w1 * inverse[1] * perspective, c = w2 * inverse[2] * perspective;
+                    const glm::vec3 tint = corners[0]->color * a + corners[1]->color * b + corners[2]->color * c;
+                    const glm::vec2 uv = corners[0]->texCoord * a + corners[1]->texCoord * b + corners[2]->texCoord * c;
+                    const glm::vec3 normal = glm::normalize(normalMatrix * (corners[0]->normal * a + corners[1]->normal * b + corners[2]->normal * c));
+                    const float direct = std::max(glm::dot(normal, sun), 0.0f);
+                    const float sky = 0.5f + 0.5f * normal.y;
+                    const glm::vec3 light = glm::vec3(1.0f, 0.96f, 0.9f) * direct * 1.15f + glm::mix(glm::vec3(0.16f, 0.15f, 0.13f), glm::vec3(0.42f, 0.47f, 0.55f), sky);
+                    image.colour[index] = tint * atlas.sample(uv) * light;
+                    image.depth[index] = depth;
+                }
+            }
+        }
+    }
+    // Stored (not compressed) deflate: this is for looking at once.
+    void writePng(const std::string& path, const Image& image, int down) {
+        const int width = image.width / down, height = image.height / down;
+        std::vector<uint8_t> raw;
+        raw.reserve(static_cast<size_t>(height) * (static_cast<size_t>(width) * 3 + 1));
+        const auto encode = [](float v) { return static_cast<uint8_t>(std::clamp(std::pow(std::clamp(v, 0.0f, 1.0f), 1.0f / 2.2f) * 255.0f + 0.5f, 0.0f, 255.0f)); };
+        for (int y = 0; y < height; y++) {
+            raw.push_back(0);
+            for (int x = 0; x < width; x++) {
+                glm::vec3 sum(0.0f);
+                for (int sy = 0; sy < down; sy++) {
+                    for (int sx = 0; sx < down; sx++) {
+                        sum += image.colour[static_cast<size_t>((y * down + sy)) * image.width + x * down + sx];
+                    }
+                }
+                sum /= static_cast<float>(down * down);
+                raw.push_back(encode(sum.x));
+                raw.push_back(encode(sum.y));
+                raw.push_back(encode(sum.z));
+            }
+        }
+        std::vector<uint32_t> table(256);
+        for (uint32_t n = 0; n < 256; n++) {
+            uint32_t c = n;
+            for (int k = 0; k < 8; k++) {
+                c = (c & 1) != 0 ? 0xedb88320u ^ (c >> 1) : c >> 1;
+            }
+            table[n] = c;
+        }
+        FILE* file = std::fopen(path.c_str(), "wb");
+        if (file == nullptr) {
+            std::fprintf(stderr, "cannot write %s\n", path.c_str());
+            std::exit(1);
+        }
+        const auto chunk = [&](const char* kind, const std::vector<uint8_t>& data) {
+            const uint32_t size = static_cast<uint32_t>(data.size());
+            const uint8_t sizeBytes[4] = {static_cast<uint8_t>(size >> 24), static_cast<uint8_t>(size >> 16), static_cast<uint8_t>(size >> 8), static_cast<uint8_t>(size)};
+            std::fwrite(sizeBytes, 1, 4, file);
+            std::fwrite(kind, 1, 4, file);
+            std::fwrite(data.data(), 1, data.size(), file);
+            uint32_t crc = 0xffffffffu;
+            for (int i = 0; i < 4; i++) {
+                crc = table[(crc ^ static_cast<uint8_t>(kind[i])) & 0xff] ^ (crc >> 8);
+            }
+            for (uint8_t byte : data) {
+                crc = table[(crc ^ byte) & 0xff] ^ (crc >> 8);
+            }
+            crc ^= 0xffffffffu;
+            const uint8_t crcBytes[4] = {static_cast<uint8_t>(crc >> 24), static_cast<uint8_t>(crc >> 16), static_cast<uint8_t>(crc >> 8), static_cast<uint8_t>(crc)};
+            std::fwrite(crcBytes, 1, 4, file);
+        };
+        const uint8_t signature[8] = {0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a};
+        std::fwrite(signature, 1, 8, file);
+        const uint32_t w = static_cast<uint32_t>(width), h = static_cast<uint32_t>(height);
+        chunk("IHDR", {static_cast<uint8_t>(w >> 24), static_cast<uint8_t>(w >> 16), static_cast<uint8_t>(w >> 8), static_cast<uint8_t>(w),
+                       static_cast<uint8_t>(h >> 24), static_cast<uint8_t>(h >> 16), static_cast<uint8_t>(h >> 8), static_cast<uint8_t>(h), 8, 2, 0, 0, 0});
+        std::vector<uint8_t> packed = {0x78, 0x01};
+        uint32_t s1 = 1, s2 = 0;
+        for (uint8_t byte : raw) {
+            s1 = (s1 + byte) % 65521;
+            s2 = (s2 + s1) % 65521;
+        }
+        for (size_t at = 0; at < raw.size();) {
+            const size_t length = std::min<size_t>(raw.size() - at, 65535);
+            packed.push_back(at + length == raw.size() ? 1 : 0);
+            packed.push_back(static_cast<uint8_t>(length));
+            packed.push_back(static_cast<uint8_t>(length >> 8));
+            packed.push_back(static_cast<uint8_t>(~length));
+            packed.push_back(static_cast<uint8_t>((~length) >> 8));
+            packed.insert(packed.end(), raw.begin() + static_cast<std::ptrdiff_t>(at), raw.begin() + static_cast<std::ptrdiff_t>(at + length));
+            at += length;
+        }
+        const uint32_t adler = (s2 << 16) | s1;
+        packed.push_back(static_cast<uint8_t>(adler >> 24));
+        packed.push_back(static_cast<uint8_t>(adler >> 16));
+        packed.push_back(static_cast<uint8_t>(adler >> 8));
+        packed.push_back(static_cast<uint8_t>(adler));
+        chunk("IDAT", packed);
+        chunk("IEND", {});
+        std::fclose(file);
+    }
+    // A pose, as Application::updateRigs turns the parts.
+    struct Pose {
+        float armL = 0.0f, armR = 0.0f, legL = 0.0f, legR = 0.0f, lean = 0.0f;
+        float elbowL = 8.0f, elbowR = 8.0f, kneeL = 4.0f, kneeR = 4.0f;
+        // How much of the feet's rise the hips come down by (Application::updateRigs: 1 standing, 0.42 in a stride, 0 seated).
+        float settle = 1.0f;
+    };
+    struct Figure {
+        Look look;
+        // The metals one up (0: none): helmet, chestplate, leggings, boots.
+        int armour[4] = {0, 0, 0, 0};
+        // The jewellery worn: -1 none, else its metal (0 silver, 1 gold). The stone is gem 0.
+        int ring = -1, necklace = -1;
+        bool far = false;
+    };
+    void drawFigure(Image& image, const Camera& camera, const Atlas& atlas, const Figure& figure, Pose pose, glm::vec3 at, float yaw) {
+        Mesh parts[6];
+        for (int part = 0; part < 6; part++) {
+            Primitives::playerPart(static_cast<Primitives::PlayerPart>(part), figure.look, parts[part].vertices, parts[part].indices, figure.far);
+        }
+        Mesh plates[6];
+        Primitives::armourOnPart(0, figure.armour[0] - 1, -1, plates[0].vertices, plates[0].indices);
+        Primitives::armourOnPart(1, figure.armour[1] - 1, -1, plates[1].vertices, plates[1].indices);
+        Primitives::armourOnPart(figure.far ? Primitives::ArmourWholeArm : 2, figure.armour[1] - 1, -1, plates[2].vertices, plates[2].indices);
+        Primitives::armourOnPart(figure.far ? Primitives::ArmourWholeLeg : 3, figure.armour[2] - 1, figure.far ? figure.armour[3] - 1 : -1, plates[3].vertices, plates[3].indices);
+        Primitives::armourOnPart(4, figure.armour[1] - 1, -1, plates[4].vertices, plates[4].indices);
+        Primitives::armourOnPart(5, figure.armour[2] - 1, figure.armour[3] - 1, plates[5].vertices, plates[5].indices);
+        Mesh ring, necklace;
+        if (figure.ring >= 0) {
+            Primitives::jewellery(figure.ring, 0, 0, true, ring.vertices, ring.indices);
+        }
+        if (figure.necklace >= 0) {
+            Primitives::jewellery(figure.necklace, 1, 0, true, necklace.vertices, necklace.indices);
+        }
+        const float reachL = Primitives::ThighLength * std::cos(glm::radians(pose.legL)) + Primitives::ShinLength * std::cos(glm::radians(pose.legL - pose.kneeL));
+        const float reachR = Primitives::ThighLength * std::cos(glm::radians(pose.legR)) + Primitives::ShinLength * std::cos(glm::radians(pose.legR - pose.kneeR));
+        const float drop = (Primitives::ThighLength + Primitives::ShinLength - std::max(reachL, reachR)) * pose.settle;
+        const glm::mat4 base = glm::translate(glm::rotate(glm::translate(glm::mat4(1.0f), at), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f)), glm::vec3(0.0f, -drop, 0.0f));
+        if (figure.far) {
+            // As updateRigs: straight from the joint to where the bones would end.
+            const auto chord = [](float upper, float bend, float a, float b) {
+                const float from = glm::radians(upper), to = glm::radians(upper + bend);
+                return glm::degrees(std::atan2(a * std::sin(from) + b * std::sin(to), a * std::cos(from) + b * std::cos(to)));
+            };
+            pose.armL = chord(pose.armL, pose.elbowL, Primitives::UpperArmLength, Primitives::ForearmLength);
+            pose.armR = chord(pose.armR, pose.elbowR, Primitives::UpperArmLength, Primitives::ForearmLength);
+            pose.legL = chord(pose.legL, -pose.kneeL, Primitives::ThighLength, Primitives::ShinLength);
+            pose.legR = chord(pose.legR, -pose.kneeR, Primitives::ThighLength, Primitives::ShinLength);
+        }
+        const glm::vec3 hips(0.0f, 0.76f, 0.0f);
+        const float cosLean = std::cos(glm::radians(pose.lean)), sinLean = std::sin(glm::radians(pose.lean));
+        const auto put = [&](int kind, glm::vec3 pivot, float swing, const Mesh* jewel) {
+            const glm::mat4 model = glm::rotate(glm::translate(base, pivot), glm::radians(swing), glm::vec3(0.0f, 0.0f, 1.0f));
+            draw(image, camera, atlas, parts[kind], model);
+            draw(image, camera, atlas, plates[kind], model);
+            if (jewel != nullptr && !jewel->vertices.empty()) {
+                draw(image, camera, atlas, *jewel, model);
+            }
+        };
+        // A limb: the upper bone from its joint, then the lower one from its end.
+        const auto limb = [&](int upperKind, int lowerKind, glm::vec3 pivot, float swing, float bend, float length, bool upper, const Mesh* jewel) {
+            if (upper) {
+                const glm::vec3 relative = pivot - hips;
+                pivot = hips + glm::vec3(relative.x * cosLean - relative.y * sinLean, relative.x * sinLean + relative.y * cosLean, relative.z);
+                swing += pose.lean;
+            }
+            put(upperKind, pivot, swing, nullptr);
+            if (!figure.far) {
+                const float above = glm::radians(swing);
+                put(lowerKind, pivot + length * glm::vec3(std::sin(above), -std::cos(above), 0.0f), swing + bend, jewel);
+            }
+        };
+        const auto upperPivot = [&](glm::vec3 pivot) {
+            const glm::vec3 relative = pivot - hips;
+            return hips + glm::vec3(relative.x * cosLean - relative.y * sinLean, relative.x * sinLean + relative.y * cosLean, relative.z);
+        };
+        put(0, upperPivot(glm::vec3(0.0f, 1.40f, 0.0f)), pose.lean, nullptr);
+        put(1, hips, pose.lean, &necklace);
+        const float shoulder = Primitives::playerShoulder(figure.look);
+        limb(2, 4, glm::vec3(0.0f, 1.30f, -shoulder), pose.armL, pose.elbowL, Primitives::UpperArmLength, true, &ring);
+        limb(2, 4, glm::vec3(0.0f, 1.30f, shoulder), pose.armR, pose.elbowR, Primitives::UpperArmLength, true, nullptr);
+        limb(3, 5, glm::vec3(0.0f, 0.76f, -0.115f), pose.legL, -pose.kneeL, Primitives::ThighLength, false, nullptr);
+        limb(3, 5, glm::vec3(0.0f, 0.76f, 0.115f), pose.legR, -pose.kneeR, Primitives::ThighLength, false, nullptr);
+    }
+    Look makeLook(int body, int skin, int hairStyle, int hair, int shirt, int trousers) {
+        Look look;
+        look.body = static_cast<uint8_t>(body);
+        look.skin = static_cast<uint8_t>(skin);
+        look.hairStyle = static_cast<uint8_t>(hairStyle);
+        look.hair = static_cast<uint8_t>(hair);
+        look.shirt = static_cast<uint8_t>(shirt);
+        look.trousers = static_cast<uint8_t>(trousers);
+        return look;
+    }
+    int failures = 0;
+    void checkMesh(const char* name, const Mesh& mesh) {
+        // Which way the triangles wind against their normals, and whether the normals are unit length.
+        int inside = 0, bad = 0, triangles = 0;
+        for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+            const Vertex& a = mesh.vertices[mesh.indices[i]];
+            const Vertex& b = mesh.vertices[mesh.indices[i + 1]];
+            const Vertex& c = mesh.vertices[mesh.indices[i + 2]];
+            const glm::vec3 face = glm::cross(b.pos - a.pos, c.pos - a.pos);
+            if (glm::length(face) < 1.0e-9f) {
+                continue;
+            }
+            triangles++;
+            if (glm::dot(face, a.normal + b.normal + c.normal) <= 0.0f) {
+                inside++;
+            }
+        }
+        for (const Vertex& vertex : mesh.vertices) {
+            if (std::fabs(glm::length(vertex.normal) - 1.0f) > 0.01f || !(vertex.pos == vertex.pos)) {
+                bad++;
+            }
+        }
+        std::printf("  %-26s %6d vertices %6d triangles", name, static_cast<int>(mesh.vertices.size()), triangles);
+        if (inside != 0 || bad != 0) {
+            std::printf("   %d wound against their normals, %d bad normals", inside, bad);
+            // (On a far mesh a triangle or two folds over where the hair's edge drops steeply and turns in. Not a part drawn inside out.)
+            if (inside * 100 > triangles || bad != 0) {
+                failures++;
+            }
+        }
+        std::printf("\n");
+    }
+    void checkMeshes() {
+        const char* partNames[6] = {"head", "torso", "arm", "leg", "forearm", "shin"};
+        for (int far = 0; far <= 1; far++) {
+            std::printf("%s:\n", far != 0 ? "far" : "near");
+            int largest = 0;
+            for (int body = 0; body < Appearance::Bodies; body++) {
+                for (int style = 0; style < Appearance::HairStyles; style++) {
+                    Look look = makeLook(body, 1, style, 1, 0, 0);
+                    int total = 0;
+                    for (int part = 0; part < (far != 0 ? 4 : 6); part++) {
+                        Mesh mesh;
+                        Primitives::playerPart(static_cast<Primitives::PlayerPart>(part), look, mesh.vertices, mesh.indices, far != 0);
+                        total += static_cast<int>(mesh.indices.size()) / 3 * (part >= 2 ? 2 : 1);
+                        const std::string name = std::string(partNames[part]) + (body != 0 ? " female" : " male") + " " + Appearance::choiceName(Appearance::Part::HairStyle, style);
+                        checkMesh(name.c_str(), mesh);
+                    }
+                    largest = std::max(largest, total);
+                }
+            }
+            std::printf("  the largest whole body: %d triangles\n", largest);
+        }
+        std::printf("armour and hands:\n");
+        for (int part = 0; part < 6; part++) {
+            Mesh mesh;
+            Primitives::armourOnPart(part, 1, part == 5 ? 1 : -1, mesh.vertices, mesh.indices);
+            checkMesh((std::string("armour on ") + partNames[part]).c_str(), mesh);
+        }
+        Mesh arm;
+        Primitives::firstPersonArm(makeLook(0, 1, 0, 0, 0, 0), arm.vertices, arm.indices);
+        checkMesh("first person arm", arm);
+        // The armour must lie outside the body it covers, for both bodies: no vertex of the body beyond its shell on either
+        // side, over the stretch each plate covers (in each part's own coordinates).
+        for (int body = 0; body < 2; body++) {
+            for (int part = 1; part < 6; part++) {
+                Mesh skin, plates;
+                Primitives::playerPart(static_cast<Primitives::PlayerPart>(part), makeLook(body, 1, 0, 0, 0, 0), skin.vertices, skin.indices);
+                Primitives::armourOnPart(part, 1, part == 5 ? 1 : -1, plates.vertices, plates.indices);
+                glm::vec3 skinMin(1e9f), skinMax(-1e9f), plateMin(1e9f), plateMax(-1e9f);
+                const float lows[6] = {0.0f, 0.13f, -0.08f, -0.3f, -0.15f, -0.2f};
+                const float highs[6] = {0.0f, 0.58f, 0.1f, 0.0f, -0.05f, -0.1f};
+                const float low = lows[part], high = highs[part];
+                for (const Vertex& vertex : skin.vertices) {
+                    if (vertex.pos.y > low && vertex.pos.y < high) {
+                        skinMin = glm::min(skinMin, vertex.pos);
+                        skinMax = glm::max(skinMax, vertex.pos);
+                    }
+                }
+                for (const Vertex& vertex : plates.vertices) {
+                    if (vertex.pos.y > low && vertex.pos.y < high) {
+                        plateMin = glm::min(plateMin, vertex.pos);
+                        plateMax = glm::max(plateMax, vertex.pos);
+                    }
+                }
+                const bool fits = plateMin.x <= skinMin.x && plateMin.z <= skinMin.z && plateMax.x >= skinMax.x && plateMax.z >= skinMax.z;
+                std::printf("  %-26s %s: body x %.3f..%.3f z +-%.3f, plates x %.3f..%.3f z +-%.3f\n", partNames[part], body != 0 ? "female" : "male", skinMin.x, skinMax.x, skinMax.z, plateMin.x, plateMax.x, plateMax.z);
+                if (!fits) {
+                    std::printf("    the body shows through\n");
+                    failures++;
+                }
+            }
+        }
+        // A joint bent as far as it goes must stay closed: the ends of the two bones are balls of one size about the joint.
+        for (int body = 0; body < 2; body++) {
+            for (int part : {2, 3}) {
+                Mesh upper, lower;
+                Primitives::playerPart(static_cast<Primitives::PlayerPart>(part), makeLook(body, 1, 0, 0, 0, 0), upper.vertices, upper.indices);
+                Primitives::playerPart(static_cast<Primitives::PlayerPart>(part + 2), makeLook(body, 1, 0, 0, 0, 0), lower.vertices, lower.indices);
+                const float length = part == 2 ? Primitives::UpperArmLength : Primitives::ThighLength;
+                float upperEnd = 1e9f, lowerEnd = -1e9f;
+                for (const Vertex& vertex : upper.vertices) upperEnd = std::min(upperEnd, vertex.pos.y);
+                for (const Vertex& vertex : lower.vertices) lowerEnd = std::max(lowerEnd, vertex.pos.y);
+                std::printf("  %-26s %s: past the joint by %.3f and %.3f\n", part == 2 ? "elbow" : "knee", body != 0 ? "female" : "male", -upperEnd - length, lowerEnd);
+                if (-upperEnd - length < 0.03f || lowerEnd < 0.03f) {
+                    std::printf("    the joint opens when it bends\n");
+                    failures++;
+                }
+            }
+        }
+    }
+}
+
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        std::fprintf(stderr, "usage: hiili_playersheet OUT.png [faces|bodies|armour|poses|hands]\n");
+        return 2;
+    }
+    const std::string what = argc > 2 ? argv[2] : "bodies";
+    checkMeshes();
+    Atlas atlas;
+    {
+        int channels = 0;
+        stbi_uc* pixels = stbi_load("textures/player_base.png", &atlas.width, &atlas.height, &channels, 3);
+        if (pixels == nullptr) {
+            std::fprintf(stderr, "run from the build directory: no textures/player_base.png\n");
+            return 1;
+        }
+        atlas.linear.resize(static_cast<size_t>(atlas.width) * atlas.height);
+        for (size_t i = 0; i < atlas.linear.size(); i++) {
+            atlas.linear[i] = glm::pow(glm::vec3(pixels[i * 3], pixels[i * 3 + 1], pixels[i * 3 + 2]) / 255.0f, glm::vec3(2.2f));
+        }
+        stbi_image_free(pixels);
+    }
+    const int SS = 3;
+    const glm::vec3 background(0.30f, 0.34f, 0.30f);
+    if (what == "faces") {
+        // Every hair style on both bodies, from in front and turned, with their skins and hair.
+        const int cell = 260 * SS;
+        Image image(cell * 6, cell * 4, background);
+        const int skins[6] = {0, 1, 3, 5, 7, 2};
+        const int hairs[6] = {1, 4, 0, 6, 8, 9};
+        for (int body = 0; body < 2; body++) {
+            for (int style = 0; style < 6; style++) {
+                Figure figure;
+                figure.look = makeLook(body, skins[style], style, hairs[style], style * 2, 0);
+                const glm::vec3 head(0.0f, 1.56f, 0.0f);
+                const Camera front = lookAt(head + glm::vec3(1.25f, 0.05f, 0.0f), head, 26.0f, style * cell, (body * 2) * cell, cell, cell);
+                drawFigure(image, front, atlas, figure, Pose{}, glm::vec3(0.0f), 0.0f);
+                const Camera turned = lookAt(head + glm::vec3(-0.7f, 0.15f, 1.05f), head, 26.0f, style * cell, (body * 2 + 1) * cell, cell, cell);
+                drawFigure(image, turned, atlas, figure, Pose{}, glm::vec3(0.0f), 0.0f);
+            }
+        }
+        writePng(argv[1], image, SS);
+    } else if (what == "armour") {
+        const int cell = 300 * SS;
+        Image image(cell * 6, static_cast<int>(cell * 1.6f) * 2, background);
+        const int cellHigh = static_cast<int>(cell * 1.6f);
+        const int metals[6] = {2, 3, 5, 8, 11, 13};
+        for (int row = 0; row < 2; row++) {
+            for (int i = 0; i < 6; i++) {
+                Figure figure;
+                figure.look = makeLook(i % 2, 1 + i, i % 6, i, i * 2, i);
+                const int metal = metals[i];
+                figure.armour[0] = i == 5 && row == 0 ? 0 : metal;
+                figure.armour[1] = metal;
+                figure.armour[2] = i == 1 ? 0 : metal;
+                figure.armour[3] = metal;
+                figure.ring = i % 2;
+                figure.necklace = i == 5 ? 1 : -1;
+                const glm::vec3 eye = row == 0 ? glm::vec3(3.0f, 1.25f, 1.7f) : glm::vec3(-2.6f, 1.5f, -1.9f);
+                const Camera camera = lookAt(eye, glm::vec3(0.0f, 0.93f, 0.0f), 32.0f, i * cell, row * cellHigh, cell, cellHigh);
+                drawFigure(image, camera, atlas, figure, Pose{}, glm::vec3(0.0f), 0.0f);
+            }
+        }
+        writePng(argv[1], image, SS);
+    } else if (what == "hands") {
+        // The arms in first person, where Application::updateFeel puts them at rest, in the view's frame (x forward, z right).
+        const int width = 800 * SS, height = 500 * SS;
+        Image image(width, height, background);
+        const glm::mat4 view = glm::lookAt(glm::vec3(0.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        const glm::mat4 proj = glm::perspective(glm::radians(70.0f), static_cast<float>(width) / static_cast<float>(height), 0.01f, 50.0f);
+        const Camera camera{proj * view, glm::vec3(0.0f), 0, 0, width, height};
+        Mesh arm;
+        Primitives::firstPersonArm(makeLook(0, 2, 0, 0, 6, 0), arm.vertices, arm.indices);
+        const float armScale = 0.34f;
+        const auto placeArm = [&](glm::vec3 hand, glm::vec3 reach) {
+            const glm::vec3 armY = -reach;
+            const glm::vec3 armZ = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), armY));
+            const glm::mat3 axes(glm::cross(armY, armZ), armY, armZ);
+            glm::mat4 model(axes);
+            model[3] = glm::vec4(hand - reach * (0.64f * armScale), 1.0f);
+            draw(image, camera, atlas, arm, glm::scale(model, glm::vec3(armScale)));
+        };
+        placeArm(glm::vec3(0.36f, -0.17f, 0.19f), glm::normalize(glm::vec3(0.62f, 0.26f, -0.55f)));
+        placeArm(glm::vec3(0.35f, -0.19f, -0.205f), glm::normalize(glm::vec3(0.6f, 0.3f, 0.5f)));
+        writePng(argv[1], image, SS);
+    } else if (what == "poses") {
+        const int cell = 300 * SS;
+        const int cellHigh = static_cast<int>(cell * 1.45f);
+        const int columns = 5;
+        // As Application::updateRigs makes them. The sheet shows them from the side and turned a little.
+        const auto stride = [](float phase) {
+            Pose pose;
+            const float s = std::sin(phase);
+            const auto lift = [](float at) { const float k = std::max(0.0f, std::cos(at + 0.35f)); return k * k; };
+            pose.legL = 8.0f + 30.0f * s;
+            pose.legR = 8.0f - 30.0f * s;
+            pose.kneeL = 12.0f + 58.0f * lift(phase);
+            pose.kneeR = 12.0f + 58.0f * lift(phase + 3.14159265f);
+            pose.armL = -34.0f * s;
+            pose.armR = 34.0f * s;
+            pose.elbowL = pose.elbowR = 48.0f;
+            pose.lean = -7.0f;
+            pose.settle = 0.42f;
+            return pose;
+        };
+        Pose run = stride(0.6f);
+        run.legL = 8.0f + 38.0f * std::sin(0.6f);
+        run.legR = 8.0f - 38.0f * std::sin(0.6f);
+        run.kneeL = 12.0f + 88.0f * 0.28f;
+        run.kneeR = 12.0f + 2.0f;
+        run.armL = -34.0f * std::sin(0.6f);
+        run.armR = 34.0f * std::sin(0.6f);
+        run.elbowL = run.elbowR = 83.0f;
+        run.lean = -13.0f;
+        Pose ready;
+        ready.armR = 16.0f;
+        ready.elbowR = 66.0f;
+        ready.legL = 9.0f;
+        ready.legR = -7.0f;
+        ready.kneeL = 12.0f;
+        ready.kneeR = 19.0f;
+        Pose windup = ready;
+        windup.armR = 128.0f;
+        windup.elbowR = 66.0f;
+        windup.lean = 6.0f;
+        Pose strike = ready;
+        strike.armR = 58.0f;
+        strike.elbowR = 6.0f;
+        strike.armL = -26.0f;
+        strike.legL = 16.0f;
+        strike.legR = -16.0f;
+        strike.lean = -13.0f;
+        Pose block;
+        block.armL = 40.0f;
+        block.elbowL = 98.0f;
+        block.armR = 8.0f;
+        block.elbowR = 30.0f;
+        block.legL = 12.0f;
+        block.legR = -4.0f;
+        block.kneeL = 18.0f;
+        block.kneeR = 26.0f;
+        block.lean = -8.0f;
+        Pose bow;
+        bow.armR = 84.0f;
+        bow.elbowR = 4.0f;
+        bow.armL = 76.0f;
+        bow.elbowL = 128.0f;
+        Pose crouch;
+        crouch.legL = 52.0f * 0.85f;
+        crouch.legR = 44.0f * 0.85f;
+        crouch.kneeL = 4.0f + 90.0f * 0.85f;
+        crouch.kneeR = 4.0f + 84.0f * 0.85f;
+        crouch.elbowL = crouch.elbowR = 8.0f + 22.0f * 0.85f;
+        crouch.lean = -14.0f * 0.85f;
+        Pose sit;
+        sit.armL = sit.armR = 18.0f;
+        sit.elbowL = sit.elbowR = 58.0f;
+        sit.legL = sit.legR = 84.0f;
+        sit.kneeL = sit.kneeR = 88.0f;
+        sit.lean = -3.0f;
+        sit.settle = 0.0f;
+        Pose jump;
+        jump.armL = 68.0f;
+        jump.elbowL = 62.0f;
+        jump.armR = 56.0f;
+        jump.elbowR = 74.0f;
+        jump.legL = 62.0f;
+        jump.kneeL = 92.0f;
+        jump.legR = -6.0f;
+        jump.kneeR = 34.0f;
+        jump.settle = 0.0f;
+        const Pose poses[10] = {stride(0.0f), stride(1.57f), run, ready, windup, strike, block, bow, crouch, sit};
+        Image image(cell * columns, cellHigh * 2, background);
+        for (int i = 0; i < 10; i++) {
+            Figure figure;
+            figure.look = makeLook(i % 2, 1 + i % 7, i % 6, i % 10, (i * 2 + 1) % 12, i % 8);
+            if (i >= 3 && i <= 6) {
+                figure.armour[1] = i == 6 ? 5 : 0;
+            }
+            const Camera camera = lookAt(glm::vec3(0.9f, 1.3f, 4.1f), glm::vec3(0.0f, 0.86f, 0.0f), 32.0f, (i % columns) * cell, (i / columns) * cellHigh, cell, cellHigh);
+            drawFigure(image, camera, atlas, figure, poses[i], glm::vec3(0.0f), 0.0f);
+        }
+        writePng(argv[1], image, SS);
+    } else {
+        // The whole bodies, from four sides, near and far meshes.
+        const int cell = 300 * SS;
+        const int cellHigh = static_cast<int>(cell * 1.6f);
+        Image image(cell * 6, cellHigh * 2, background);
+        for (int row = 0; row < 2; row++) {
+            const glm::vec3 eyes[3] = {glm::vec3(3.9f, 1.15f, 0.0f), glm::vec3(2.7f, 1.3f, 2.5f), glm::vec3(-3.0f, 1.3f, 2.2f)};
+            for (int i = 0; i < 6; i++) {
+                Figure figure;
+                const int body = i / 3;
+                figure.look = row == 0 ? makeLook(body, body == 0 ? 2 : 4, body == 0 ? 0 : 4, body == 0 ? 1 : 2, body == 0 ? 6 : 0, body == 0 ? 3 : 0)
+                                       : makeLook(body, body == 0 ? 6 : 1, body == 0 ? 3 : 1, body == 0 ? 0 : 4, body == 0 ? 4 : 8, body == 0 ? 4 : 5);
+                figure.far = row == 1 && i % 3 == 2;
+                const Camera camera = lookAt(eyes[i % 3], glm::vec3(0.0f, 0.93f, 0.0f), 32.0f, i * cell, row * cellHigh, cell, cellHigh);
+                drawFigure(image, camera, atlas, figure, Pose{}, glm::vec3(0.0f), 0.0f);
+            }
+        }
+        writePng(argv[1], image, SS);
+    }
+    std::printf("wrote %s\n", argv[1]);
+    if (failures != 0) {
+        std::printf("%d FAILED\n", failures);
+        return 1;
+    }
+    return 0;
+}

@@ -1,6 +1,8 @@
 #include "primitives.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <iterator>
 
 #include "Terrain/terrain.hpp"
 #include "Game/building.hpp"
@@ -79,107 +81,675 @@ namespace Tomulo {
     void Primitives::coloredBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec2 uv, float spread, glm::vec3 tint) {
         addBox(vertices, indices, center, size, uv, nullptr, spread, tint);
     }
-    void Primitives::playerPart(PlayerPart part, const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    namespace {
+        // A cross section of a rounded part: its middle and half sizes along the two axes of its loft. shade darkens the
+        // tint there (the folds and the undersides a torch or the sun would not reach).
+        struct Ring {
+            glm::vec3 center;
+            float deep, across;
+            float shade = 1.0f;
+        };
+        // How a loft is drawn. The sections lie in the plane of a and b; square is the exponent of the outline, 2 an
+        // ellipse and higher toward a rectangle. A cell of the player atlas fills it from uv - spread to uv + spread.
+        struct LoftStyle {
+            int sides;
+            glm::vec2 uv;
+            glm::vec3 tint;
+            float square = 2.0f;
+            float spread = 0.06f;
+            glm::vec3 a = glm::vec3(1.0f, 0.0f, 0.0f);
+            glm::vec3 b = glm::vec3(0.0f, 0.0f, 1.0f);
+            // The part of the way round (radians, 0 along a): the head's front and back take different cells.
+            float from = 0.0f;
+            float to = 6.2831853f;
+            // Maps the head's front onto the face's cell (u0, v0, u1, v1), not the cell's middle.
+            const glm::vec4* faceCell = nullptr;
+        };
+        constexpr float HeadSize = 0.34f;
+        // A point on a rounded outline: cos and sin bent into the exponent 2 / square keeps it on |x|^square + |y|^square = 1.
+        float bend(float value, float square) {
+            return std::copysign(std::pow(std::fabs(value), 2.0f / square), value);
+        }
+        // A sheet of quads with smooth normals, from rows of points. A mesh of its own vertices (nothing is shared with the
+        // next sheet: that is where a colour changes). Which side is out is told by the rows' middles.
+        void addSheet(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const std::vector<glm::vec3>& points, const std::vector<glm::vec3>& colours,
+                      const std::vector<glm::vec2>& uvs, const std::vector<glm::vec3>& middles, int rows, int columns, bool closed) {
+            const auto at = [&](int row, int column) -> const glm::vec3& { return points[static_cast<size_t>(row * columns + column)]; };
+            const int last = closed ? columns - 1 : columns;
+            std::vector<glm::vec3> normals(points.size());
+            float outward = 0.0f;
+            for (int row = 0; row < rows; row++) {
+                const int up = std::max(row - 1, 0), down = std::min(row + 1, rows - 1);
+                for (int column = 0; column < columns; column++) {
+                    int before = column - 1, after = column + 1;
+                    if (closed) {
+                        before = (column + last - 1) % last;
+                        after = (column + 1) % last;
+                    } else {
+                        before = std::max(before, 0);
+                        after = std::min(after, columns - 1);
+                    }
+                    const glm::vec3 normal = glm::cross(at(row, after) - at(row, before), at(down, column) - at(up, column));
+                    normals[static_cast<size_t>(row * columns + column)] = normal;
+                    outward += glm::dot(normal, at(row, column) - middles[static_cast<size_t>(row)]);
+                }
+            }
+            const bool flip = outward < 0.0f;
+            const uint32_t base = static_cast<uint32_t>(vertices.size());
+            for (int row = 0; row < rows; row++) {
+                for (int column = 0; column < columns; column++) {
+                    const size_t index = static_cast<size_t>(row * columns + column);
+                    glm::vec3 normal = normals[index] * (flip ? -1.0f : 1.0f);
+                    const float size = glm::length(normal);
+                    if (size > 1.0e-9f) {
+                        normal /= size;
+                    } else {
+                        // The tip of a closed end, where its neighbours all meet: straight out along the part.
+                        const glm::vec3 inner = middles[static_cast<size_t>(row == 0 ? 1 : rows - 2)];
+                        normal = glm::normalize(middles[static_cast<size_t>(row)] - inner + glm::vec3(0.0f, 1.0e-6f, 0.0f));
+                    }
+                    vertices.push_back({points[index], colours[index], uvs[index], normal});
+                }
+            }
+            for (int row = 0; row + 1 < rows; row++) {
+                for (int column = 0; column + 1 < columns; column++) {
+                    // (cross(b - a, c - a) is cross(round, along), what the normals above took as out.)
+                    const uint32_t a = base + static_cast<uint32_t>(row * columns + column), b = a + 1;
+                    const uint32_t d = a + static_cast<uint32_t>(columns), c = d + 1;
+                    const uint32_t quad[6] = {a, flip ? c : b, flip ? b : c, a, flip ? d : c, flip ? c : d};
+                    indices.insert(indices.end(), quad, quad + 6);
+                }
+            }
+        }
+        // A rounded part through these sections, closed where a section has no size.
+        void addLoft(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const std::vector<Ring>& rings, const LoftStyle& style) {
+            const int rows = static_cast<int>(rings.size()), columns = style.sides + 1;
+            const bool closed = style.to - style.from > 6.28f;
+            std::vector<glm::vec3> points, colours, middles;
+            std::vector<glm::vec2> uvs;
+            for (int row = 0; row < rows; row++) {
+                const Ring& ring = rings[static_cast<size_t>(row)];
+                middles.push_back(ring.center);
+                const float along = rows > 1 ? static_cast<float>(row) / static_cast<float>(rows - 1) : 0.0f;
+                for (int column = 0; column < columns; column++) {
+                    const float round = static_cast<float>(column) / static_cast<float>(style.sides);
+                    const float angle = style.from + (style.to - style.from) * round;
+                    const glm::vec3 point = ring.center + style.a * (ring.deep * bend(std::cos(angle), style.square)) + style.b * (ring.across * bend(std::sin(angle), style.square));
+                    points.push_back(point);
+                    colours.push_back(style.tint * ring.shade);
+                    if (style.faceCell != nullptr) {
+                        const float u = (HeadSize * 0.5f - point.z) / HeadSize, v = (HeadSize - point.y) / HeadSize;
+                        uvs.push_back({glm::mix(style.faceCell->x, style.faceCell->z, u), glm::mix(style.faceCell->y, style.faceCell->w, v)});
+                    } else {
+                        // There and back across the cell, so the two ends of the way round meet.
+                        uvs.push_back(style.uv + glm::vec2(std::fabs(round * 2.0f - 1.0f) * 2.0f - 1.0f, along * 2.0f - 1.0f) * style.spread);
+                    }
+                }
+            }
+            addSheet(vertices, indices, points, colours, uvs, middles, rows, columns, closed);
+        }
+        // Half the sections, for a far mesh (the two ends stay). A short loft has none to spare.
+        std::vector<Ring> everyOther(const std::vector<Ring>& rings) {
+            if (rings.size() < 6) {
+                return rings;
+            }
+            std::vector<Ring> fewer;
+            for (size_t i = 0; i < rings.size(); i++) {
+                if (i % 2 == 0 || i + 1 == rings.size()) {
+                    fewer.push_back(rings[i]);
+                }
+            }
+            return fewer;
+        }
+
+        // The round end of a limb at a joint, added to a loft: a ball of the limb's size about the joint, so nothing opens
+        // however far the joint bends (deep is also its height: the joint turns in the plane of x and y). Out from the
+        // joint to the tip, or in from the tip to the joint.
+        void addJointEnd(std::vector<Ring>& rings, glm::vec3 joint, float deep, float across, float direction, bool outward) {
+            const float angles[4] = {0.0f, 0.7f, 1.3f, 1.5707963f};
+            for (int i = 0; i < 4; i++) {
+                const float angle = angles[outward ? i : 3 - i];
+                const float round = i == (outward ? 3 : 0) ? 0.0f : std::cos(angle);
+                rings.push_back({joint + glm::vec3(0.0f, direction * deep * std::sin(angle), 0.0f), deep * round, across * round});
+            }
+        }
+
+        // The head, from the chin up, with its origin at the neck: where its surface is, for the face and what lies on it.
+        struct HeadSection {
+            float y, x, deep, across;
+        };
+        constexpr float HeadSquare = 2.35f;
+        constexpr float HeadTop = 0.34f;
+        constexpr HeadSection MaleHeadSections[] = {
+            {0.018f, 0.070f, 0.040f, 0.052f}, {0.040f, 0.052f, 0.082f, 0.086f}, {0.075f, 0.030f, 0.118f, 0.114f}, {0.120f, 0.014f, 0.146f, 0.134f},
+            {0.175f, 0.004f, 0.163f, 0.147f}, {0.235f, -0.002f, 0.168f, 0.151f}, {0.285f, -0.006f, 0.156f, 0.142f}, {0.320f, -0.009f, 0.124f, 0.112f}, {0.340f, -0.010f, 0.070f, 0.064f},
+        };
+        constexpr HeadSection FemaleHeadSections[] = {
+            {0.026f, 0.066f, 0.032f, 0.040f}, {0.046f, 0.052f, 0.070f, 0.072f}, {0.080f, 0.032f, 0.108f, 0.102f}, {0.125f, 0.015f, 0.141f, 0.127f},
+            {0.180f, 0.004f, 0.160f, 0.142f}, {0.235f, -0.002f, 0.165f, 0.147f}, {0.285f, -0.006f, 0.154f, 0.139f}, {0.320f, -0.009f, 0.122f, 0.110f}, {0.340f, -0.010f, 0.070f, 0.064f},
+        };
+        struct HeadShape {
+            const HeadSection* sections;
+            int count;
+            HeadSection at(float y) const {
+                if (y <= sections[0].y) return sections[0];
+                for (int i = 0; i + 1 < count; i++) {
+                    if (y <= sections[i + 1].y) {
+                        const HeadSection& a = sections[i];
+                        const HeadSection& b = sections[i + 1];
+                        const float t = (y - a.y) / (b.y - a.y);
+                        return {y, glm::mix(a.x, b.x, t), glm::mix(a.deep, b.deep, t), glm::mix(a.across, b.across, t)};
+                    }
+                }
+                return sections[count - 1];
+            }
+            // The front of the head at this height, this far to the side, raised by lift along its normal.
+            glm::vec3 front(float y, float z, float lift, glm::vec3* normal = nullptr) const {
+                const HeadSection section = at(y);
+                const float across = std::min(std::fabs(z) / section.across, 0.999f);
+                const float x = section.deep * std::pow(1.0f - std::pow(across, HeadSquare), 1.0f / HeadSquare);
+                glm::vec3 out = glm::normalize(glm::vec3(std::pow(x / section.deep, HeadSquare - 1.0f) / section.deep, 0.0f, std::copysign(std::pow(across, HeadSquare - 1.0f), z) / section.across));
+                if (normal != nullptr) {
+                    *normal = out;
+                }
+                return glm::vec3(section.x + x, y, z) + out * lift;
+            }
+        };
+        HeadShape headShape(bool female) {
+            return female ? HeadShape{FemaleHeadSections, static_cast<int>(std::size(FemaleHeadSections))}
+                          : HeadShape{MaleHeadSections, static_cast<int>(std::size(MaleHeadSections))};
+        }
+        // A shell over the head from the crown down to a line round it (hairline: degrees round from the front to the height
+        // there), lift above the skin and folded in under its edge: the hair and a helmet. Below fallBelow it hangs straight.
+        template <typename Line>
+        void addHeadShell(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const HeadShape& head, Line hairline, float lift, int sides, int rows, glm::vec2 uv, float spread,
+                          const glm::vec3& tint, float streaks, float fallBelow) {
+            const int columns = sides + 1;
+            const float top = 0.345f + lift;
+            std::vector<glm::vec3> points, colours, middles;
+            std::vector<glm::vec2> uvs;
+            for (int row = 0; row <= rows; row++) {
+                // (The last row before the edge close to it: the fold in under the edge turns the normals, and that shades only so far.)
+                const float t = row >= rows - 1 ? 1.0f : 0.96f * static_cast<float>(row) / static_cast<float>(rows - 2);
+                glm::vec3 middle(0.0f);
+                for (int column = 0; column < columns; column++) {
+                    const float round = static_cast<float>(column) / static_cast<float>(sides);
+                    const float degrees = round * 360.0f - 180.0f;
+                    const float angle = glm::radians(degrees);
+                    const float y = glm::mix(top, hairline(degrees), 1.0f - std::cos(t * 1.5707963f));
+                    const HeadSection section = head.at(std::max(y, fallBelow));
+                    const float raised = row == rows ? -0.008f : lift * (1.0f - 0.25f * t) + 0.004f * (1.0f - t);
+                    // (Above the head's own top it rounds off to a point.)
+                    const float above = std::clamp((y - HeadTop) / (top - HeadTop), 0.0f, 1.0f);
+                    const float dome = std::sqrt(1.0f - above * above);
+                    const float deep = (section.deep + raised) * dome, across = (section.across + raised) * dome;
+                    const glm::vec3 point(section.x + deep * bend(std::cos(angle), HeadSquare), y, across * bend(std::sin(angle), HeadSquare));
+                    points.push_back(point);
+                    middle += glm::vec3(section.x, y, 0.0f);
+                    colours.push_back(tint * (1.0f + streaks * std::sin(angle * 7.0f + t * 2.0f)) * (1.04f - 0.2f * t * t));
+                    uvs.push_back(uv + glm::vec2(std::fabs(round * 2.0f - 1.0f) * 2.0f - 1.0f, t * 2.0f - 1.0f) * spread);
+                }
+                middles.push_back(middle / static_cast<float>(columns));
+            }
+            addSheet(vertices, indices, points, colours, uvs, middles, rows + 1, columns, true);
+        }
+        // A line drawn on the face: a thin strip lying just above the surface, its two ends tapered.
+        void addFaceStroke(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const HeadShape& head, const std::vector<glm::vec2>& line, float width, float lift, const glm::vec3& tint, glm::vec2 uv) {
+            const uint32_t base = static_cast<uint32_t>(vertices.size());
+            const int count = static_cast<int>(line.size());
+            for (int i = 0; i < count; i++) {
+                const float end = i == 0 || i == count - 1 ? 0.45f : 1.0f;
+                const glm::vec2 point = line[static_cast<size_t>(i)];
+                glm::vec3 normal;
+                vertices.push_back({head.front(point.y - width * end, point.x, lift), tint, uv, glm::vec3(0.0f)});
+                vertices.push_back({head.front(point.y + width * end, point.x, lift, &normal), tint, uv, glm::vec3(0.0f)});
+                vertices[vertices.size() - 2].normal = normal;
+                vertices[vertices.size() - 1].normal = normal;
+            }
+            // Seen from in front +z is to the left, so a line going that way winds the other way round.
+            const bool toward = line.back().x > line.front().x;
+            for (int i = 0; i + 1 < count; i++) {
+                const uint32_t a = base + static_cast<uint32_t>(i * 2), b = a + 1, c = a + 2, d = a + 3;
+                const uint32_t quad[6] = {a, toward ? b : c, d, a, d, toward ? c : b};
+                indices.insert(indices.end(), quad, quad + 6);
+            }
+        }
+        // A flat patch on the face round a point (a fan: the outline of an eye, an iris).
+        void addFacePatch(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const HeadShape& head, glm::vec2 center, const std::vector<glm::vec2>& outline, float lift, const glm::vec3& tint, glm::vec2 uv) {
+            const uint32_t base = static_cast<uint32_t>(vertices.size());
+            glm::vec3 normal;
+            const glm::vec3 middle = head.front(center.y, center.x, lift, &normal);
+            vertices.push_back({middle, tint, uv, normal});
+            for (const glm::vec2& point : outline) {
+                vertices.push_back({head.front(center.y + point.y, center.x + point.x, lift), tint, uv, normal});
+            }
+            const uint32_t count = static_cast<uint32_t>(outline.size());
+            for (uint32_t i = 0; i < count; i++) {
+                // (Seen from in front +z is to the left: an outline going round from +z to +y to -z winds counter clockwise.)
+                const uint32_t tri[3] = {base, base + 1 + (i + 1) % count, base + 1 + i};
+                indices.insert(indices.end(), tri, tri + 3);
+            }
+        }
+        std::vector<glm::vec2> ovalOutline(float across, float high, int points) {
+            std::vector<glm::vec2> outline;
+            for (int i = 0; i < points; i++) {
+                const float angle = 6.2831853f * static_cast<float>(i) / static_cast<float>(points);
+                outline.push_back({across * std::cos(angle), high * std::sin(angle)});
+            }
+            return outline;
+        }
+        // The cells of the player atlas that are more than a colour (tools/generate_player_textures.py).
+        constexpr glm::vec2 HairCell(0.625f, 0.625f);
+        constexpr glm::vec2 ClothCell(0.875f, 0.625f);
+        constexpr glm::vec2 LeatherCell(0.125f, 0.875f);
+        // The face's cell, within its margin.
+        constexpr glm::vec4 MaleFaceCell(0.01f, 0.01f, 0.24f, 0.24f);
+        constexpr glm::vec4 FemaleFaceCell(0.26f, 0.51f, 0.49f, 0.74f);
+        const glm::vec2 PlainCell(0.375f, 0.125f);
+
+        // A foot, along X from the heel to the toe, flat below on the sole at y -0.76 (grown by more, for a metal boot).
+        std::vector<Ring> footRings(float more, float shade) {
+            return {
+                {{-0.102f - more, -0.700f, 0.0f}, 0.0f, 0.0f, shade * 0.85f},
+                {{-0.098f - more, -0.700f, 0.0f}, 0.026f + more, 0.028f + more, shade * 0.9f},
+                {{-0.075f, -0.694f, 0.0f}, 0.052f + more, 0.052f + more, shade},
+                {{-0.020f, -0.690f, 0.0f}, 0.058f + more, 0.058f + more, shade},
+                {{0.040f, -0.702f, 0.0f}, 0.046f + more, 0.062f + more, shade},
+                {{0.100f, -0.716f, 0.0f}, 0.034f + more, 0.064f + more, shade},
+                {{0.160f, -0.725f, 0.0f}, 0.025f + more, 0.058f + more, shade},
+                {{0.188f + more, -0.731f, 0.0f}, 0.016f + more * 0.5f, 0.036f + more, shade * 0.95f},
+                {{0.196f + more, -0.733f, 0.0f}, 0.0f, 0.0f, shade * 0.9f},
+            };
+        }
+    }
+    float Primitives::playerShoulder(const Tomulo::Appearance::Look& look) {
+        return look.body == Tomulo::Appearance::Female ? 0.225f : 0.245f;
+    }
+    void Primitives::playerPart(PlayerPart part, const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool far) {
         vertices.clear();
         indices.clear();
         // Cell centers of the 4 x 4 atlas (u right, v down), see tools/generate_player_textures.py.
         auto cell = [](int column, int row) { return glm::vec2((static_cast<float>(column) + 0.5f) / 4.0f, (static_cast<float>(row) + 0.5f) / 4.0f); };
-        const glm::vec2 skin = cell(1, 0), hair = cell(2, 0), shirt = cell(3, 0);
-        const glm::vec2 sleeve = cell(0, 1), trousers = cell(1, 1), shoes = cell(2, 1), belt = cell(3, 1), darkSkin = cell(0, 2);
-        // A female body has its own face (cell (1, 2): lashes and fuller lips), a waist and a bust, slimmer forearms and
-        // smaller shoes. The shoulders stay as wide: the arms hang at the same joints.
+        const glm::vec2 skin = cell(1, 0);
+        const glm::vec2 belt = cell(3, 1);
+        // A female body has its own face (cell (1, 2): lashes and fuller lips), a waist, wider hips and a bust, slimmer limbs,
+        // narrower shoulders (playerShoulder) and smaller feet.
         const bool female = look.body == Tomulo::Appearance::Female;
-        const glm::vec4 face = female ? glm::vec4(0.26f, 0.51f, 0.49f, 0.74f) : glm::vec4(0.01f, 0.01f, 0.24f, 0.24f);
-        const float spread = 0.06f;
         // The texture is white: the colours come from the vertices.
         const glm::vec3 skinTint = Tomulo::Appearance::skinColor(look.skin);
-        const glm::vec3 darkSkinTint = skinTint * 0.8f;
         const glm::vec3 hairTint = Tomulo::Appearance::hairColor(look.hair);
         const glm::vec3 shirtTint = Tomulo::Appearance::shirtColor(look.shirt);
-        const glm::vec3 sleeveTint = shirtTint * 0.85f;
+        const glm::vec3 sleeveTint = shirtTint * 0.92f;
         const glm::vec3 trouserTint = Tomulo::Appearance::trouserColor(look.trousers);
-        const glm::vec3 shoeTint(0.04f, 0.025f, 0.02f);
-        const glm::vec3 beltTint(0.03f, 0.025f, 0.02f);
-        auto box = [&](glm::vec3 center, glm::vec3 size, glm::vec2 uv, const glm::vec3& tint, const glm::vec4* faceUV = nullptr) {
-            addBox(vertices, indices, center, size, uv, faceUV, spread, tint);
+        const glm::vec3 leatherTint(0.085f, 0.052f, 0.032f);
+        const glm::vec3 soleTint(0.022f, 0.018f, 0.016f);
+        const glm::vec3 beltTint(0.045f, 0.03f, 0.02f);
+        const glm::vec3 buckleTint(0.62f, 0.46f, 0.18f);
+        auto loft = [&](const std::vector<Ring>& rings, int sides, glm::vec2 uv, const glm::vec3& tint, float square = 2.2f) {
+            LoftStyle style{};
+            // (Always even: an odd number leaves the face at the back with one u from side to side, and the weave as bands.)
+            style.sides = far ? std::max(4, (sides / 4) * 2) : sides;
+            style.uv = uv;
+            style.tint = tint;
+            style.square = square;
+            addLoft(vertices, indices, far ? everyOther(rings) : rings, style);
         };
         switch (part) {
-            case PlayerHead:
-                // Origin at the neck; the head is 0.34 across.
-                box({0.0f, 0.17f, 0.0f}, {0.34f, 0.34f, 0.34f}, skin, skinTint, &face);
-                box({0.0f, 0.15f, 0.18f}, {0.05f, 0.07f, 0.03f}, darkSkin, darkSkinTint);
-                box({0.0f, 0.15f, -0.18f}, {0.05f, 0.07f, 0.03f}, darkSkin, darkSkinTint);
-                box({0.19f, 0.15f, 0.0f}, {0.04f, 0.06f, 0.05f}, darkSkin, darkSkinTint);
-                // The hair: the pieces overlap, a gap between them would show the skin as a line.
+            case PlayerHead: {
+                // Origin at the neck; the head is 0.34 tall and across, the features facing +X.
+                const HeadShape head = headShape(female);
+                std::vector<Ring> skull;
+                skull.push_back({{head.sections[0].x, head.sections[0].y - 0.006f, 0.0f}, 0.0f, 0.0f, 0.86f});
+                for (int i = 0; i < head.count; i++) {
+                    const HeadSection& s = head.sections[i];
+                    // (Its top a little smaller: what the hair or a helmet lies on, so its corners don't come through their flats.)
+                    const float under = glm::smoothstep(0.25f, 0.3f, s.y) * 0.012f;
+                    skull.push_back({{s.x, s.y, 0.0f}, s.deep - under, s.across - under, i == 0 ? 0.9f : i == 1 ? 0.96f : 1.0f});
+                }
+                skull.push_back({{-0.010f, 0.346f, 0.0f}, 0.0f, 0.0f});
+                // The face's half and the back's: only the front looks at the face's cell.
+                LoftStyle style{};
+                style.sides = far ? 6 : 10;
+                style.tint = skinTint;
+                style.square = HeadSquare;
+                style.uv = skin;
+                style.from = 1.5707963f;
+                style.to = 4.712389f;
+                addLoft(vertices, indices, far ? everyOther(skull) : skull, style);
+                const glm::vec4 faceCell = female ? FemaleFaceCell : MaleFaceCell;
+                style.from = -1.5707963f;
+                style.to = 1.5707963f;
+                style.faceCell = &faceCell;
+                addLoft(vertices, indices, far ? everyOther(skull) : skull, style);
+                // The neck goes down into the collar, so it still fills the gap with the head looking up (swimming).
+                const float neck = female ? 0.052f : 0.062f;
+                loft({{{0.002f, -0.05f, 0.0f}, neck, neck, 0.72f}, {{0.008f, 0.06f, 0.0f}, neck, neck, 0.78f}}, 8, skin, skinTint);
+                // The nose, and an ear each side.
+                const float noseSize = female ? 0.86f : 1.0f;
+                if (!far) {
+                    loft({{{0.153f, 0.198f, 0.0f}, 0.008f, 0.011f * noseSize},
+                          {{0.158f, 0.165f, 0.0f}, 0.012f * noseSize, 0.0125f * noseSize},
+                          {{0.164f, 0.132f, 0.0f}, 0.018f * noseSize, 0.0175f * noseSize},
+                          {{0.160f, 0.112f, 0.0f}, 0.015f * noseSize, 0.016f * noseSize, 0.86f},
+                          {{0.155f, 0.104f, 0.0f}, 0.0f, 0.0f, 0.8f}}, 8, skin, skinTint);
+                } else {
+                    loft({{{0.158f, 0.19f, 0.0f}, 0.01f, 0.012f}, {{0.164f, 0.13f, 0.0f}, 0.017f, 0.017f}, {{0.155f, 0.104f, 0.0f}, 0.0f, 0.0f, 0.8f}}, 4, skin, skinTint);
+                }
+                // (Long hair covers them.)
+                for (float side : {-1.0f, 1.0f}) {
+                    if (look.hairStyle == 1) {
+                        break;
+                    }
+                    const float z = side * head.at(0.165f).across;
+                    LoftStyle ear{};
+                    ear.sides = far ? 4 : 8;
+                    ear.uv = skin;
+                    ear.tint = skinTint;
+                    ear.a = glm::vec3(1.0f, 0.0f, 0.0f);
+                    ear.b = glm::vec3(0.0f, 1.0f, 0.0f);
+                    const std::vector<Ring> rings = {
+                        {{-0.012f, 0.165f, z - side * 0.012f}, 0.03f, 0.05f, 0.8f},
+                        {{-0.014f, 0.167f, z + side * 0.008f}, 0.030f, 0.050f, 0.92f},
+                        {{-0.016f, 0.168f, z + side * 0.016f}, 0.0f, 0.0f, 0.82f},
+                    };
+                    addLoft(vertices, indices, rings, ear);
+                }
+                if (!far) {
+                    // The eyes: the white, an iris of its own colour (a look has none: it goes with the hair and the skin), the
+                    // pupil and a glint, drawn on the face so they stay white on every skin.
+                    static const glm::vec3 irises[5] = {{0.13f, 0.06f, 0.025f}, {0.22f, 0.13f, 0.04f}, {0.09f, 0.22f, 0.42f}, {0.09f, 0.26f, 0.13f}, {0.26f, 0.30f, 0.34f}};
+                    const glm::vec3 iris = irises[(look.hair * 3 + look.skin * 2) % 5];
+                    const glm::vec3 eyeWhite(0.86f, 0.85f, 0.82f);
+                    const glm::vec3 lid = skinTint * 0.28f + glm::vec3(0.012f);
+                    const glm::vec3 brow = hairTint * 0.7f + glm::vec3(0.004f);
+                    const float eyeHigh = female ? 0.0185f : 0.016f, eyeWide = female ? 0.031f : 0.029f;
+                    for (float side : {-1.0f, 1.0f}) {
+                        const glm::vec2 eye(side * 0.064f, 0.183f);
+                        std::vector<glm::vec2> almond;
+                        for (int i = 0; i < 10; i++) {
+                            const float angle = 6.2831853f * static_cast<float>(i) / 10.0f;
+                            const float s = std::sin(angle);
+                            almond.push_back({eyeWide * std::cos(angle), eyeHigh * s * (s > 0.0f ? 1.0f : 0.72f)});
+                        }
+                        addFacePatch(vertices, indices, head, eye, almond, 0.003f, eyeWhite, PlainCell);
+                        addFacePatch(vertices, indices, head, eye + glm::vec2(-side * 0.003f, 0.001f), ovalOutline(0.0148f, 0.0148f, 10), 0.0052f, iris, PlainCell);
+                        addFacePatch(vertices, indices, head, eye + glm::vec2(-side * 0.003f, 0.001f), ovalOutline(0.0072f, 0.0072f, 8), 0.0068f, glm::vec3(0.008f), PlainCell);
+                        addFacePatch(vertices, indices, head, eye + glm::vec2(-side * 0.0005f, 0.0065f), ovalOutline(0.003f, 0.003f, 5), 0.0078f, glm::vec3(1.0f), PlainCell);
+                        // The upper lid, heavier on a female face and flicking out at the corner, and the brow.
+                        std::vector<glm::vec2> upper;
+                        for (int i = 0; i <= 4; i++) {
+                            const float f = static_cast<float>(i) / 4.0f;
+                            const float out = -1.0f + 2.0f * f;
+                            upper.push_back({eye.x + side * eyeWide * out * 1.04f, eye.y + eyeHigh * (1.0f - out * out) + 0.003f});
+                        }
+                        if (female) {
+                            upper.push_back({eye.x + side * eyeWide * 1.32f, eye.y + eyeHigh * 0.62f});
+                        }
+                        addFaceStroke(vertices, indices, head, upper, female ? 0.0040f : 0.0032f, 0.0058f, lid, PlainCell);
+                        const float browY = eye.y + (female ? 0.043f : 0.038f);
+                        const std::vector<glm::vec2> browLine = female
+                            ? std::vector<glm::vec2>{{side * 0.027f, browY - 0.004f}, {side * 0.052f, browY + 0.004f}, {side * 0.078f, browY + 0.006f}, {side * 0.106f, browY - 0.008f}}
+                            : std::vector<glm::vec2>{{side * 0.024f, browY - 0.006f}, {side * 0.052f, browY}, {side * 0.080f, browY + 0.002f}, {side * 0.106f, browY - 0.006f}};
+                        addFaceStroke(vertices, indices, head, browLine, female ? 0.0048f : 0.0082f, 0.0065f, brow, PlainCell);
+                    }
+                }
+                // The hair: a shell from the crown to a line round the head (hair just above the skin, nothing under the
+                // line). Its front edge is uneven, in locks; pulled back, as for the ponytail, it is even.
+                const float fringe = 0.283f;
+                auto locks = [](float degrees, float size) {
+                    return size * std::fabs(std::sin(glm::radians(degrees) * 9.0f));
+                };
+                const int hairSides = far ? 10 : 22, hairRows = far ? 6 : 8;
+                auto shell = [&](auto line, float lift, float fall = 0.0f) { addHeadShell(vertices, indices, head, line, lift, hairSides, hairRows, HairCell, 0.1f, hairTint, 0.07f, fall); };
+                auto backOfHead = [&](float degrees, float frontY, float sideY, float backY, float temple) {
+                    const float round = std::fabs(degrees);
+                    if (round < temple) {
+                        return frontY;
+                    }
+                    if (round < 95.0f) {
+                        return glm::mix(frontY, sideY, glm::smoothstep(temple, 95.0f, round));
+                    }
+                    return glm::mix(sideY, backY, glm::smoothstep(95.0f, 150.0f, round));
+                };
                 switch (look.hairStyle) {
                     case 0:
-                        // Short: a cap over the top and the back, and a fringe over the forehead.
-                        box({0.0f, 0.355f, 0.0f}, {0.37f, 0.08f, 0.37f}, hair, hairTint);
-                        box({-0.14f, 0.19f, 0.0f}, {0.09f, 0.30f, 0.37f}, hair, hairTint);
-                        box({0.176f, 0.315f, 0.0f}, {0.02f, 0.07f, 0.35f}, hair, hairTint);
+                        // Short: over the top and the back, down to the ears, with an uneven fringe.
+                        shell([&](float degrees) { return backOfHead(degrees, fringe - locks(degrees, 0.022f), 0.175f, 0.085f, 58.0f); }, 0.016f);
                         break;
                     case 1:
                         // Long: down the back to the shoulders and along the sides of the face.
-                        box({0.0f, 0.355f, 0.0f}, {0.37f, 0.08f, 0.37f}, hair, hairTint);
-                        box({-0.14f, 0.07f, 0.0f}, {0.09f, 0.54f, 0.37f}, hair, hairTint);
-                        box({-0.04f, 0.15f, 0.18f}, {0.20f, 0.36f, 0.03f}, hair, hairTint);
-                        box({-0.04f, 0.15f, -0.18f}, {0.20f, 0.36f, 0.03f}, hair, hairTint);
-                        box({0.176f, 0.315f, 0.0f}, {0.02f, 0.07f, 0.35f}, hair, hairTint);
+                        shell([&](float degrees) {
+                            const float round = std::fabs(degrees);
+                            if (round < 40.0f) {
+                                return fringe - locks(degrees, 0.018f);
+                            }
+                            if (round < 62.0f) {
+                                return glm::mix(fringe - 0.012f, -0.03f, glm::smoothstep(40.0f, 62.0f, round));
+                            }
+                            return glm::mix(-0.03f, -0.19f, glm::smoothstep(62.0f, 150.0f, round)) - locks(degrees, 0.018f);
+                        }, 0.019f, 0.15f);
+                        loft({{{-0.085f, 0.15f, 0.0f}, 0.052f, 0.128f, 0.55f}, {{-0.095f, -0.14f, 0.0f}, 0.05f, 0.118f, 0.45f}}, 10, HairCell, hairTint, 2.6f);
                         break;
                     case 2:
                         // Crop: close to the head.
-                        box({0.0f, 0.348f, 0.0f}, {0.355f, 0.05f, 0.355f}, hair, hairTint);
-                        box({-0.165f, 0.25f, 0.0f}, {0.03f, 0.16f, 0.355f}, hair, hairTint);
+                        shell([&](float degrees) { return backOfHead(degrees, 0.296f, 0.205f, 0.125f, 52.0f); }, 0.0065f);
                         break;
                     case 4:
-                        // Ponytail: the short cap pulled back, tied at the back of the head and hanging down.
-                        box({0.0f, 0.355f, 0.0f}, {0.37f, 0.08f, 0.37f}, hair, hairTint);
-                        box({-0.14f, 0.19f, 0.0f}, {0.09f, 0.30f, 0.37f}, hair, hairTint);
-                        box({0.176f, 0.33f, 0.0f}, {0.02f, 0.04f, 0.35f}, hair, hairTint);
-                        box({-0.2f, 0.27f, 0.0f}, {0.05f, 0.05f, 0.1f}, hair, hairTint * 0.45f);
-                        box({-0.225f, 0.1f, 0.0f}, {0.06f, 0.3f, 0.09f}, hair, hairTint);
+                    case 5: {
+                        // Pulled back, then tied: a ponytail hanging from the back of the head, or a knot on the crown.
+                        shell([&](float degrees) { return backOfHead(degrees, 0.297f, 0.18f, 0.09f, 50.0f); }, 0.011f);
+                        const glm::vec3 tieTint = hairTint * 0.45f;
+                        if (look.hairStyle == 4) {
+                            loft({{{-0.172f, 0.285f, 0.0f}, 0.0f, 0.0f, 0.9f},
+                                  {{-0.178f, 0.275f, 0.0f}, 0.022f, 0.027f, 0.9f},
+                                  {{-0.195f, 0.235f, 0.0f}, 0.027f, 0.033f},
+                                  {{-0.213f, 0.15f, 0.0f}, 0.031f, 0.038f},
+                                  {{-0.212f, 0.05f, 0.0f}, 0.027f, 0.034f},
+                                  {{-0.200f, -0.05f, 0.0f}, 0.016f, 0.02f, 0.86f},
+                                  {{-0.195f, -0.09f, 0.0f}, 0.0f, 0.0f, 0.8f}}, 8, HairCell, hairTint);
+                            loft({{{-0.183f, 0.268f, 0.0f}, 0.027f, 0.032f}, {{-0.187f, 0.25f, 0.0f}, 0.028f, 0.033f}}, 8, belt, tieTint);
+                        } else {
+                            loft({{{-0.158f, 0.292f, 0.0f}, 0.0f, 0.0f, 0.82f},
+                                  {{-0.166f, 0.302f, 0.0f}, 0.042f, 0.048f, 0.88f},
+                                  {{-0.178f, 0.335f, 0.0f}, 0.066f, 0.074f},
+                                  {{-0.186f, 0.372f, 0.0f}, 0.058f, 0.064f},
+                                  {{-0.190f, 0.402f, 0.0f}, 0.026f, 0.03f},
+                                  {{-0.191f, 0.410f, 0.0f}, 0.0f, 0.0f}}, 10, HairCell, hairTint);
+                            loft({{{-0.158f, 0.298f, 0.0f}, 0.044f, 0.05f}, {{-0.163f, 0.312f, 0.0f}, 0.05f, 0.056f}}, 8, belt, tieTint);
+                        }
                         break;
-                    case 5:
-                        // Bun: the short cap pulled back, with a knot on the back of the crown.
-                        box({0.0f, 0.355f, 0.0f}, {0.37f, 0.08f, 0.37f}, hair, hairTint);
-                        box({-0.14f, 0.19f, 0.0f}, {0.09f, 0.30f, 0.37f}, hair, hairTint);
-                        box({0.176f, 0.33f, 0.0f}, {0.02f, 0.04f, 0.35f}, hair, hairTint);
-                        box({-0.19f, 0.34f, 0.0f}, {0.12f, 0.12f, 0.14f}, hair, hairTint);
-                        break;
+                    }
                     default:
                         // Bald.
                         break;
                 }
                 break;
+            }
             case PlayerTorso:
-                // Origin at the hips.
+                // Origin at the hips, the shoulders at 0.54 (the arms' joints), the neck coming out at 0.6. What it is in a
+                // straight line from the belt to the collar: the trousers' seat below, the shirt tucked in above.
+                loft({{{0.0f, -0.125f, 0.0f}, 0.0f, 0.0f, 0.82f},
+                      {{0.0f, -0.105f, 0.0f}, 0.072f, 0.075f, 0.88f},
+                      {{0.0f, -0.03f, 0.0f}, female ? 0.122f : 0.114f, female ? 0.205f : 0.195f},
+                      {{0.0f, 0.04f, 0.0f}, female ? 0.112f : 0.112f, female ? 0.188f : 0.184f}}, 12, ClothCell, trouserTint, 2.5f);
                 if (female) {
-                    // The waist narrower than the shoulders and the hips, and a bust (inside a chestplate's front).
-                    box({0.0f, 0.21f, 0.0f}, {0.22f, 0.32f, 0.36f}, shirt, shirtTint);
-                    box({0.0f, 0.49f, 0.0f}, {0.24f, 0.28f, 0.44f}, shirt, shirtTint);
-                    box({0.125f, 0.45f, 0.0f}, {0.04f, 0.12f, 0.34f}, shirt, shirtTint);
-                    box({0.0f, 0.03f, 0.0f}, {0.26f, 0.07f, 0.46f}, belt, beltTint);
-                    box({0.0f, 0.63f, 0.0f}, {0.11f, 0.07f, 0.12f}, skin, skinTint);
+                    // The waist narrower than the shoulders and the hips, and a bust (inside a chestplate's front). The
+                    // shoulders go out to the arms' joints, so an arm hangs against the side of the chest.
+                    loft({{{0.0f, 0.045f, 0.0f}, 0.104f, 0.172f, 0.9f},
+                          {{0.0f, 0.09f, 0.0f}, 0.100f, 0.158f},
+                          {{0.0f, 0.19f, 0.0f}, 0.090f, 0.130f},
+                          {{0.004f, 0.29f, 0.0f}, 0.098f, 0.146f},
+                          {{0.004f, 0.40f, 0.0f}, 0.104f, 0.164f},
+                          {{0.002f, 0.47f, 0.0f}, 0.102f, 0.176f},
+                          {{0.0f, 0.525f, 0.0f}, 0.092f, 0.212f},
+                          {{-0.004f, 0.565f, 0.0f}, 0.076f, 0.208f, 0.98f},
+                          {{-0.006f, 0.6f, 0.0f}, 0.058f, 0.125f, 0.94f},
+                          {{-0.006f, 0.625f, 0.0f}, 0.0f, 0.0f, 0.86f}}, 14, ClothCell, shirtTint, 2.4f);
+                    // One each side, meeting in the middle: fuller low down, sloping up into the chest.
+                    for (float side : {-1.0f, 1.0f}) {
+                        const float z = side * 0.07f;
+                        loft({{{0.046f, 0.305f, z}, 0.0f, 0.0f, 0.9f},
+                              {{0.048f, 0.318f, z}, 0.05f, 0.054f, 0.92f},
+                              {{0.054f, 0.35f, z}, 0.073f, 0.078f, 0.97f},
+                              {{0.058f, 0.388f, z}, 0.076f, 0.084f},
+                              {{0.052f, 0.428f, z}, 0.068f, 0.08f},
+                              {{0.04f, 0.47f, z}, 0.054f, 0.07f},
+                              {{0.022f, 0.52f, z}, 0.0f, 0.0f}}, 10, ClothCell, shirtTint);
+                    }
                 } else {
-                    box({0.0f, 0.33f, 0.0f}, {0.26f, 0.58f, 0.44f}, shirt, shirtTint);
-                    box({0.0f, 0.03f, 0.0f}, {0.28f, 0.07f, 0.46f}, belt, beltTint);
-                    box({0.0f, 0.63f, 0.0f}, {0.12f, 0.07f, 0.14f}, skin, skinTint);
+                    loft({{{0.0f, 0.045f, 0.0f}, 0.108f, 0.170f, 0.9f},
+                          {{0.0f, 0.09f, 0.0f}, 0.106f, 0.162f},
+                          {{0.0f, 0.2f, 0.0f}, 0.106f, 0.158f},
+                          {{0.006f, 0.32f, 0.0f}, 0.118f, 0.178f},
+                          {{0.009f, 0.42f, 0.0f}, 0.128f, 0.2f},
+                          {{0.005f, 0.48f, 0.0f}, 0.124f, 0.212f},
+                          {{-0.001f, 0.525f, 0.0f}, 0.108f, 0.24f},
+                          {{-0.005f, 0.565f, 0.0f}, 0.086f, 0.232f, 0.98f},
+                          {{-0.008f, 0.6f, 0.0f}, 0.066f, 0.155f, 0.94f},
+                          {{-0.008f, 0.632f, 0.0f}, 0.0f, 0.0f, 0.86f}}, 14, ClothCell, shirtTint, 2.4f);
                 }
+                // The belt and its buckle.
+                loft({{{0.0f, 0.02f, 0.0f}, 0.0f, 0.0f, 0.7f},
+                      {{0.0f, 0.02f, 0.0f}, female ? 0.118f : 0.117f, female ? 0.194f : 0.190f},
+                      {{0.0f, 0.072f, 0.0f}, female ? 0.112f : 0.116f, female ? 0.178f : 0.180f},
+                      {{0.0f, 0.072f, 0.0f}, female ? 0.09f : 0.09f, female ? 0.15f : 0.15f, 0.7f}}, 12, belt, beltTint, 2.6f);
+                addBox(vertices, indices, {female ? 0.117f : 0.118f, 0.046f, 0.0f}, {0.012f, 0.042f, 0.05f}, PlainCell, nullptr, 0.05f, buckleTint);
+                if (!far) {
+                    // The front of the shirt: a darker band down it, a collar round the neck.
+                    addBox(vertices, indices, {female ? 0.098f : 0.108f, 0.15f, 0.0f}, {0.006f, 0.15f, 0.028f}, ClothCell, nullptr, 0.04f, shirtTint * 0.82f);
+                    loft({{{-0.008f, 0.585f, 0.0f}, 0.072f, 0.078f, 0.86f}, {{-0.004f, 0.625f, 0.0f}, 0.066f, 0.07f}, {{-0.004f, 0.63f, 0.0f}, 0.052f, 0.056f, 0.7f}}, 10, ClothCell, shirtTint * 0.78f);
+                }
+                // The neck.
+                loft({{{-0.008f, 0.58f, 0.0f}, female ? 0.05f : 0.058f, female ? 0.05f : 0.058f, 0.74f}, {{-0.004f, 0.68f, 0.0f}, female ? 0.05f : 0.058f, female ? 0.05f : 0.058f, 0.8f}}, 8, skin, skinTint);
                 break;
             case PlayerArm:
-                // Origin at the shoulder, hanging down.
-                box({0.0f, -0.17f, 0.0f}, {0.15f, 0.34f, 0.15f}, sleeve, sleeveTint);
-                box({0.0f, -0.49f, 0.0f}, female ? glm::vec3(0.105f, 0.30f, 0.105f) : glm::vec3(0.12f, 0.30f, 0.12f), skin, skinTint);
-                break;
-            case PlayerLeg:
-                // Origin at the hip, the shoe's sole is 0.76 below.
-                box({0.0f, -0.30f, 0.0f}, female ? glm::vec3(0.16f, 0.60f, 0.16f) : glm::vec3(0.17f, 0.60f, 0.17f), trousers, trouserTint);
-                if (female) {
-                    box({0.035f, -0.69f, 0.0f}, {0.25f, 0.14f, 0.17f}, shoes, shoeTint);
+            case PlayerForearm: {
+                // The shoulder's origin, hanging down, the elbow at 0.31 and the wrist at 0.5: a long sleeve with a cuff, then
+                // the hand, palm to the body, thumb forward, the fingers ending 0.66 below the shoulder. (One mesh for both
+                // arms: it is the same either way.) A forearm is moved up at the end to have its origin at the elbow.
+                const float slim = female ? 0.88f : 1.0f;
+                const glm::vec3 elbow(0.0f, -UpperArmLength, 0.0f);
+                std::vector<Ring> sleeve;
+                if (part == PlayerArm) {
+                    sleeve = {{{0.0f, 0.056f, 0.0f}, 0.0f, 0.0f},
+                              {{0.0f, 0.046f, 0.0f}, 0.04f * slim, 0.042f * slim},
+                              {{0.0f, 0.016f, 0.0f}, 0.066f * slim, 0.066f * slim},
+                              {{0.0f, -0.05f, 0.0f}, 0.072f * slim, 0.070f * slim},
+                              {{0.0f, -0.14f, 0.0f}, 0.068f * slim, 0.065f * slim},
+                              {{-0.002f, -0.24f, 0.0f}, 0.061f * slim, 0.058f * slim}};
+                    if (far) {
+                        sleeve.push_back({elbow, 0.059f * slim, 0.055f * slim});
+                    } else {
+                        addJointEnd(sleeve, elbow, 0.059f * slim, 0.055f * slim, -1.0f, true);
+                    }
                 } else {
-                    box({0.04f, -0.68f, 0.0f}, {0.28f, 0.16f, 0.19f}, shoes, shoeTint);
+                    addJointEnd(sleeve, elbow, 0.059f * slim, 0.055f * slim, 1.0f, false);
+                }
+                if (part == PlayerForearm || far) {
+                    sleeve.push_back({{0.0f, -0.40f, 0.0f}, 0.058f * slim, 0.053f * slim});
+                    sleeve.push_back({{0.006f, -0.49f, 0.0f}, 0.047f * slim, 0.043f * slim});
+                }
+                loft(sleeve, 10, ClothCell, sleeveTint);
+                if (part == PlayerForearm || far) {
+                    loft({{{0.006f, -0.468f, 0.0f}, 0.052f * slim, 0.048f * slim, 0.92f},
+                          {{0.007f, -0.505f, 0.0f}, 0.052f * slim, 0.048f * slim},
+                          {{0.007f, -0.51f, 0.0f}, 0.034f, 0.03f, 0.6f},
+                          {{0.007f, -0.51f, 0.0f}, 0.0f, 0.0f, 0.6f}}, 10, ClothCell, sleeveTint * 0.8f);
+                    // The wrist and the palm.
+                    loft({{{0.008f, -0.495f, 0.0f}, 0.036f * slim, 0.03f * slim, 0.9f},
+                          {{0.01f, -0.53f, 0.0f}, 0.05f * slim, 0.033f * slim},
+                          {{0.012f, -0.58f, 0.0f}, 0.058f * slim, 0.036f * slim},
+                          {{0.012f, -0.612f, 0.0f}, 0.056f * slim, 0.033f * slim},
+                          {{0.012f, -0.625f, 0.0f}, 0.0f, 0.0f, 0.86f}}, 8, skin, skinTint, 2.6f);
+                    if (far) {
+                        // The fingers as one, and the thumb.
+                        loft({{{0.012f, -0.6f, 0.0f}, 0.052f * slim, 0.03f * slim}, {{0.012f, -0.655f, 0.0f}, 0.045f * slim, 0.024f * slim, 0.92f}, {{0.012f, -0.668f, 0.0f}, 0.0f, 0.0f, 0.82f}}, 8, skin, skinTint, 2.6f);
+                        loft({{{0.058f * slim, -0.535f, 0.0f}, 0.018f * slim, 0.018f * slim}, {{0.078f * slim, -0.592f, 0.0f}, 0.012f * slim, 0.013f * slim}, {{0.08f * slim, -0.606f, 0.0f}, 0.0f, 0.0f, 0.86f}}, 8, skin, skinTint);
+                    } else {
+                        // The fingers, the longest in the middle, and the thumb on the front of the hand.
+                        const float lengths[4] = {0.052f, 0.062f, 0.058f, 0.046f};
+                        for (int finger = 0; finger < 4; finger++) {
+                            const float x = 0.012f + (static_cast<float>(finger) - 1.5f) * 0.0275f * slim;
+                            const float length = lengths[finger];
+                            loft({{{x, -0.60f, 0.0f}, 0.0135f * slim, 0.0165f * slim},
+                                  {{x, -0.60f - length * 0.55f, 0.0f}, 0.0125f * slim, 0.015f * slim},
+                                  {{x, -0.60f - length, 0.0f}, 0.0098f * slim, 0.0118f * slim, 0.92f},
+                                  {{x, -0.60f - length - 0.009f, 0.0f}, 0.0f, 0.0f, 0.86f}}, 6, skin, skinTint, 2.0f);
+                        }
+                        loft({{{0.058f * slim, -0.53f, 0.0f}, 0.018f * slim, 0.018f * slim},
+                              {{0.076f * slim, -0.572f, 0.0f}, 0.015f * slim, 0.016f * slim},
+                              {{0.08f * slim, -0.60f, 0.0f}, 0.012f * slim, 0.013f * slim, 0.92f},
+                              {{0.08f * slim, -0.61f, 0.0f}, 0.0f, 0.0f, 0.86f}}, 6, skin, skinTint, 2.0f);
+                    }
+                }
+                if (part == PlayerForearm) {
+                    for (Vertex& vertex : vertices) {
+                        vertex.pos.y += UpperArmLength;
+                    }
                 }
                 break;
+            }
+            case PlayerLeg:
+            case PlayerShin: {
+                // The hip's origin, the knee at 0.37 and the sole at 0.76: the trousers to the top of the boot, then the boot. A
+                // shin is moved up at the end to have its origin at the knee.
+                const float slim = female ? 0.93f : 1.0f;
+                const glm::vec3 knee(0.0f, -ThighLength, 0.0f);
+                std::vector<Ring> trouser;
+                if (part == PlayerLeg) {
+                    trouser = {{{0.0f, 0.058f, 0.0f}, 0.0f, 0.0f},
+                               {{0.0f, 0.045f, 0.0f}, 0.058f * slim, 0.058f * slim},
+                               {{0.0f, 0.01f, 0.0f}, 0.094f * slim, 0.09f * slim},
+                               {{0.003f, -0.1f, 0.0f}, 0.096f * slim, 0.089f * slim},
+                               {{0.004f, -0.23f, 0.0f}, 0.08f * slim, 0.076f * slim},
+                               {{0.002f, -0.31f, 0.0f}, 0.069f * slim, 0.066f * slim}};
+                    if (far) {
+                        trouser.push_back({knee, 0.066f * slim, 0.063f * slim});
+                    } else {
+                        addJointEnd(trouser, knee, 0.066f * slim, 0.063f * slim, -1.0f, true);
+                    }
+                } else {
+                    addJointEnd(trouser, knee, 0.066f * slim, 0.063f * slim, 1.0f, false);
+                }
+                if (part == PlayerShin || far) {
+                    trouser.push_back({{-0.006f, -0.46f, 0.0f}, 0.068f * slim, 0.062f * slim});
+                    trouser.push_back({{-0.008f, -0.56f, 0.0f}, 0.056f * slim, 0.054f * slim});
+                    trouser.push_back({{-0.006f, -0.615f, 0.0f}, 0.062f * slim, 0.06f * slim});
+                }
+                loft(trouser, 10, ClothCell, trouserTint);
+                if (part == PlayerShin || far) {
+                    loft({{{-0.006f, -0.615f, 0.0f}, 0.0f, 0.0f, 0.7f}, {{-0.006f, -0.615f, 0.0f}, 0.062f * slim, 0.06f * slim, 0.8f}}, 10, ClothCell, trouserTint);
+                    // The boot's top, in the trousers, then the foot.
+                    loft({{{-0.008f, -0.58f, 0.0f}, 0.052f * slim, 0.05f * slim, 0.92f}, {{-0.012f, -0.66f, 0.0f}, 0.058f * slim, 0.054f * slim}, {{-0.02f, -0.71f, 0.0f}, 0.062f * slim, 0.056f * slim}}, 10, LeatherCell, leatherTint, 2.4f);
+                    LoftStyle foot{};
+                    foot.sides = far ? 6 : 10;
+                    foot.uv = LeatherCell;
+                    foot.tint = leatherTint;
+                    foot.square = 2.7f;
+                    foot.a = glm::vec3(0.0f, 1.0f, 0.0f);
+                    foot.b = glm::vec3(0.0f, 0.0f, 1.0f);
+                    std::vector<Ring> rings = footRings(0.0f, 1.0f);
+                    if (female) {
+                        for (Ring& ring : rings) {
+                            ring.center.x *= 0.92f;
+                            ring.across *= slim;
+                        }
+                    }
+                    addLoft(vertices, indices, far ? everyOther(rings) : rings, foot);
+                    // The sole: a flat, darker outline under the foot.
+                    const float length = female ? 0.135f : 0.148f;
+                    loft({{{0.046f * (female ? 0.92f : 1.0f), -0.76f, 0.0f}, 0.0f, 0.0f, 0.7f},
+                          {{0.046f * (female ? 0.92f : 1.0f), -0.76f, 0.0f}, length, 0.058f * slim},
+                          {{0.046f * (female ? 0.92f : 1.0f), -0.738f, 0.0f}, length + 0.002f, 0.06f * slim},
+                          {{0.046f * (female ? 0.92f : 1.0f), -0.738f, 0.0f}, 0.0f, 0.0f}}, 12, belt, soleTint, 2.9f);
+                }
+                if (part == PlayerShin) {
+                    for (Vertex& vertex : vertices) {
+                        vertex.pos.y += ThighLength;
+                    }
+                }
+                break;
+            }
         }
     }
     void Primitives::firstPersonArm(const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
@@ -188,13 +758,53 @@ namespace Tomulo {
         // The same atlas cells and tints as playerPart.
         auto cell = [](int column, int row) { return glm::vec2((static_cast<float>(column) + 0.5f) / 4.0f, (static_cast<float>(row) + 0.5f) / 4.0f); };
         const glm::vec3 skinTint = Tomulo::Appearance::skinColor(look.skin);
-        const glm::vec3 sleeveTint = Tomulo::Appearance::shirtColor(look.shirt) * 0.85f;
+        const glm::vec3 sleeveTint = Tomulo::Appearance::shirtColor(look.shirt) * 0.92f;
+        const glm::vec2 skin = cell(1, 0);
+        auto loft = [&](const std::vector<Ring>& rings, int sides, glm::vec2 uv, const glm::vec3& tint, float square = 2.2f) {
+            LoftStyle style{};
+            style.sides = sides;
+            style.uv = uv;
+            style.tint = tint;
+            style.square = square;
+            addLoft(vertices, indices, rings, style);
+        };
         // The sleeve reaches far back past the shoulder (to +1.6): the view only ever shows the forearm, and its far end
         // must stay off the edge of the screen in every pose and field of view.
-        addBox(vertices, indices, {0.0f, 0.55f, 0.0f}, {0.15f, 2.10f, 0.15f}, cell(0, 1), nullptr, 0.06f, sleeveTint);
-        addBox(vertices, indices, {0.0f, -0.505f, 0.0f}, {0.155f, 0.03f, 0.155f}, cell(0, 1), nullptr, 0.06f, sleeveTint * 0.8f);
+        loft({{{0.0f, 1.6f, 0.0f}, 0.08f, 0.08f}, {{0.0f, -0.2f, 0.0f}, 0.08f, 0.08f}, {{0.0f, -0.4f, 0.0f}, 0.072f, 0.072f}, {{0.0f, -0.49f, 0.0f}, 0.066f, 0.066f}}, 14, ClothCell, sleeveTint);
+        loft({{{0.0f, -0.46f, 0.0f}, 0.076f, 0.076f, 0.9f}, {{0.0f, -0.51f, 0.0f}, 0.076f, 0.076f}, {{0.0f, -0.515f, 0.0f}, 0.05f, 0.05f, 0.6f}}, 14, ClothCell, sleeveTint * 0.8f);
         // The closed fist, a little wider than the wrist so a gripped handle passes through it with the fingers round it.
-        addBox(vertices, indices, {0.0f, -0.58f, 0.0f}, {0.175f, 0.15f, 0.175f}, cell(1, 0), nullptr, 0.06f, skinTint);
+        // The handle runs along X (up the view, the thumb's side up), so the fingers lie one above another across the end.
+        loft({{{0.0f, -0.5f, 0.0f}, 0.058f, 0.05f, 0.9f},
+              {{0.0f, -0.54f, 0.0f}, 0.082f, 0.07f},
+              {{0.0f, -0.6f, 0.0f}, 0.088f, 0.078f},
+              {{0.0f, -0.635f, 0.0f}, 0.078f, 0.066f, 0.92f},
+              {{0.0f, -0.645f, 0.0f}, 0.0f, 0.0f, 0.86f}}, 12, skin, skinTint, 2.8f);
+        for (int finger = 0; finger < 4; finger++) {
+            const float x = (static_cast<float>(finger) - 1.5f) * 0.0425f;
+            LoftStyle roll{};
+            roll.sides = 8;
+            roll.uv = skin;
+            roll.tint = skinTint;
+            roll.a = glm::vec3(1.0f, 0.0f, 0.0f);
+            roll.b = glm::vec3(0.0f, 1.0f, 0.0f);
+            addLoft(vertices, indices, {{{x, -0.612f, -0.082f}, 0.0f, 0.0f, 0.86f},
+                                        {{x, -0.612f, -0.074f}, 0.021f, 0.034f, 0.92f},
+                                        {{x, -0.612f, 0.0f}, 0.0225f, 0.043f},
+                                        {{x, -0.612f, 0.074f}, 0.021f, 0.034f, 0.92f},
+                                        {{x, -0.612f, 0.082f}, 0.0f, 0.0f, 0.86f}}, roll);
+        }
+        // The thumb, over the fingers on the top of the fist.
+        LoftStyle thumb{};
+        thumb.sides = 8;
+        thumb.uv = skin;
+        thumb.tint = skinTint * 0.98f;
+        thumb.a = glm::vec3(1.0f, 0.0f, 0.0f);
+        thumb.b = glm::vec3(0.0f, 1.0f, 0.0f);
+        addLoft(vertices, indices, {{{0.082f, -0.565f, -0.052f}, 0.0f, 0.0f, 0.9f},
+                                    {{0.084f, -0.572f, -0.046f}, 0.018f, 0.022f},
+                                    {{0.089f, -0.59f, 0.014f}, 0.019f, 0.023f},
+                                    {{0.087f, -0.602f, 0.052f}, 0.015f, 0.018f, 0.94f},
+                                    {{0.085f, -0.606f, 0.06f}, 0.0f, 0.0f, 0.88f}}, thumb);
     }
     void Primitives::flatQuad(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         glm::vec3 white(1.0f);
@@ -1132,42 +1742,138 @@ namespace Tomulo {
         }
     }
     namespace {
-        // The plates of one armour piece, around its body part's origin (as Primitives::playerPart builds the part).
+        // The plates of one armour piece, around its body part's origin (as Primitives::playerPart builds the part): shells a
+        // little outside the body, which fit both body shapes.
         void addArmourPiece(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int piece, int metal, glm::vec3 shift, float side) {
+            (void)side;
             const glm::vec2 white(0.375f, 0.125f);
-            const float spread = 0.05f;
             const glm::vec3 tint = metalTint(metal);
-            const glm::vec3 dark = tint * 0.75f;
-            auto plate = [&](glm::vec3 center, glm::vec3 size, const glm::vec3& colour) {
-                addBox(vertices, indices, center + shift, size, white, nullptr, spread, colour);
+            const glm::vec3 dark = tint * 0.68f;
+            const size_t first = vertices.size();
+            auto plate = [&](const std::vector<Ring>& rings, int sides, const glm::vec3& colour, float square = 2.3f, glm::vec3 a = glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3 b = glm::vec3(0.0f, 0.0f, 1.0f)) {
+                LoftStyle style{};
+                style.sides = sides;
+                style.uv = white;
+                style.tint = colour;
+                style.square = square;
+                style.spread = 0.05f;
+                style.a = a;
+                style.b = b;
+                addLoft(vertices, indices, rings, style);
             };
             switch (piece) {
-                case 0:
-                    // Helmet: a cap over the top, the back and the sides, open in front with a nose guard.
-                    plate({0.0f, 0.365f, 0.0f}, {0.4f, 0.08f, 0.4f}, tint);
-                    plate({-0.17f, 0.22f, 0.0f}, {0.07f, 0.3f, 0.4f}, tint);
-                    plate({0.0f, 0.27f, 0.19f}, {0.36f, 0.12f, 0.04f}, tint);
-                    plate({0.0f, 0.27f, -0.19f}, {0.36f, 0.12f, 0.04f}, tint);
-                    plate({0.2f, 0.22f, 0.0f}, {0.03f, 0.12f, 0.05f}, dark);
+                case 0: {
+                    // Helmet: a shell over the top, the back and the sides, open in front, cheeks and a nose guard, a band round
+                    // the brow and a ridge from the front to the back.
+                    const HeadShape head = headShape(false);
+                    auto line = [](float degrees) {
+                        const float round = std::fabs(degrees);
+                        if (round < 44.0f) {
+                            return 0.262f;
+                        }
+                        if (round < 72.0f) {
+                            return glm::mix(0.262f, 0.05f, glm::smoothstep(44.0f, 72.0f, round));
+                        }
+                        return glm::mix(0.05f, 0.03f, glm::smoothstep(72.0f, 180.0f, round));
+                    };
+                    addHeadShell(vertices, indices, head, line, 0.04f, 22, 10, white, 0.05f, tint, 0.0f, 0.06f);
+                    plate({{{-0.006f, 0.258f, 0.0f}, 0.2f, 0.182f, 0.8f}, {{-0.006f, 0.262f, 0.0f}, 0.21f, 0.192f}, {{-0.006f, 0.292f, 0.0f}, 0.203f, 0.185f}, {{-0.006f, 0.296f, 0.0f}, 0.19f, 0.172f, 0.8f}}, 22, dark);
+                    plate({{{0.192f, 0.275f, 0.0f}, 0.008f, 0.012f}, {{0.197f, 0.235f, 0.0f}, 0.009f, 0.014f}, {{0.196f, 0.178f, 0.0f}, 0.008f, 0.015f}, {{0.188f, 0.158f, 0.0f}, 0.0f, 0.0f}}, 6, dark);
+                    plate({{{-0.178f, 0.235f, 0.0f}, 0.0f, 0.0f, 0.8f},
+                           {{-0.17f, 0.285f, 0.0f}, 0.016f, 0.012f},
+                           {{-0.105f, 0.36f, 0.0f}, 0.018f, 0.014f},
+                           {{-0.01f, 0.385f, 0.0f}, 0.02f, 0.015f},
+                           {{0.09f, 0.36f, 0.0f}, 0.018f, 0.014f},
+                           {{0.16f, 0.305f, 0.0f}, 0.013f, 0.012f},
+                           {{0.178f, 0.28f, 0.0f}, 0.0f, 0.0f, 0.8f}}, 6, dark, 2.0f, glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
                     break;
+                }
                 case 1:
-                    // Chestplate: a breastplate over the shirt, with a dark rim at the waist.
-                    plate({0.0f, 0.37f, 0.0f}, {0.3f, 0.46f, 0.48f}, tint);
-                    plate({0.0f, 0.13f, 0.0f}, {0.31f, 0.05f, 0.49f}, dark);
+                    // Chestplate: a breastplate over the shirt, shaped to the chest and rising to a collar, with a dark rim at the
+                    // waist and a ridge down its front.
+                    plate({{{0.0f, 0.125f, 0.0f}, 0.128f, 0.178f},
+                           {{0.002f, 0.2f, 0.0f}, 0.124f, 0.174f},
+                           {{0.008f, 0.32f, 0.0f}, 0.14f, 0.194f},
+                           {{0.012f, 0.42f, 0.0f}, 0.15f, 0.216f},
+                           {{0.006f, 0.48f, 0.0f}, 0.142f, 0.228f},
+                           {{0.0f, 0.525f, 0.0f}, 0.122f, 0.256f},
+                           {{-0.005f, 0.572f, 0.0f}, 0.1f, 0.248f},
+                           {{-0.008f, 0.615f, 0.0f}, 0.074f, 0.152f, 0.94f},
+                           {{-0.008f, 0.632f, 0.0f}, 0.066f, 0.096f, 0.9f}}, 16, tint, 2.4f);
+                    plate({{{0.0f, -0.05f, 0.0f}, 0.122f, 0.21f, 0.8f},
+                           {{0.0f, -0.045f, 0.0f}, 0.136f, 0.222f},
+                           {{0.0f, 0.04f, 0.0f}, 0.136f, 0.212f},
+                           {{0.0f, 0.135f, 0.0f}, 0.134f, 0.202f},
+                           {{0.0f, 0.15f, 0.0f}, 0.128f, 0.195f, 0.8f}}, 16, dark, 2.4f);
+                    plate({{{-0.008f, 0.615f, 0.0f}, 0.076f, 0.09f}, {{-0.006f, 0.645f, 0.0f}, 0.076f, 0.082f}, {{-0.006f, 0.648f, 0.0f}, 0.058f, 0.062f, 0.7f}}, 14, dark);
+                    plate({{{0.116f, 0.16f, 0.0f}, 0.0f, 0.0f},
+                           {{0.12f, 0.2f, 0.0f}, 0.008f, 0.02f},
+                           {{0.141f, 0.32f, 0.0f}, 0.009f, 0.022f},
+                           {{0.155f, 0.42f, 0.0f}, 0.009f, 0.022f},
+                           {{0.14f, 0.5f, 0.0f}, 0.008f, 0.018f},
+                           {{0.115f, 0.545f, 0.0f}, 0.0f, 0.0f}}, 6, dark, 2.6f);
                     break;
                 case 4:
-                    // A shoulder plate (on an arm, with the chestplate).
-                    plate({0.0f, -0.06f, side * 0.005f}, {0.19f, 0.14f, 0.19f}, tint);
+                    // A shoulder plate (on an arm, with the chestplate): a dome with a rim, over the top of the arm.
+                    plate({{{0.0f, 0.09f, 0.0f}, 0.0f, 0.0f},
+                           {{0.0f, 0.078f, 0.0f}, 0.05f, 0.05f},
+                           {{0.0f, 0.05f, 0.0f}, 0.088f, 0.086f},
+                           {{0.0f, 0.0f, 0.0f}, 0.1f, 0.096f},
+                           {{0.0f, -0.055f, 0.0f}, 0.1f, 0.095f}}, 12, tint);
+                    plate({{{0.0f, -0.072f, 0.0f}, 0.076f, 0.074f, 0.8f}, {{0.0f, -0.068f, 0.0f}, 0.104f, 0.099f}, {{0.0f, -0.04f, 0.0f}, 0.106f, 0.101f}}, 12, dark);
+                    break;
+                case 5:
+                    // A plate round the forearm and a cap on the point of the elbow (with the chestplate).
+                    plate({{{0.0f, -0.345f, 0.0f}, 0.056f, 0.052f, 0.8f},
+                           {{0.0f, -0.355f, 0.0f}, 0.07f, 0.065f},
+                           {{0.003f, -0.42f, 0.0f}, 0.068f, 0.062f},
+                           {{0.006f, -0.462f, 0.0f}, 0.062f, 0.057f},
+                           {{0.006f, -0.472f, 0.0f}, 0.046f, 0.042f, 0.8f}}, 10, dark);
+                    plate({{{-0.008f, -0.262f, 0.0f}, 0.0f, 0.0f},
+                           {{-0.012f, -0.278f, 0.0f}, 0.05f, 0.052f},
+                           {{-0.016f, -0.31f, 0.0f}, 0.058f, 0.06f},
+                           {{-0.012f, -0.342f, 0.0f}, 0.05f, 0.052f},
+                           {{-0.008f, -0.358f, 0.0f}, 0.0f, 0.0f}}, 8, tint);
                     break;
                 case 2:
-                    // Leggings: a plate down the leg, a knee guard.
-                    plate({0.0f, -0.25f, 0.0f}, {0.2f, 0.42f, 0.2f}, tint);
-                    plate({0.1f, -0.36f, 0.0f}, {0.04f, 0.1f, 0.16f}, dark);
+                    // Leggings, the thigh's plate: down to the knee, round it, and a guard in front of it.
+                    {
+                        std::vector<Ring> rings = {{{0.003f, 0.03f, 0.0f}, 0.092f, 0.09f, 0.8f},
+                                                   {{0.003f, 0.012f, 0.0f}, 0.106f, 0.102f},
+                                                   {{0.005f, -0.1f, 0.0f}, 0.108f, 0.1f},
+                                                   {{0.006f, -0.23f, 0.0f}, 0.092f, 0.087f},
+                                                   {{0.003f, -0.31f, 0.0f}, 0.081f, 0.078f}};
+                        addJointEnd(rings, glm::vec3(0.0f, -0.37f, 0.0f), 0.078f, 0.075f, -1.0f, true);
+                        plate(rings, 12, tint);
+                    }
+                    plate({{{0.05f, -0.285f, 0.0f}, 0.0f, 0.0f},
+                           {{0.054f, -0.3f, 0.0f}, 0.022f, 0.052f},
+                           {{0.062f, -0.355f, 0.0f}, 0.03f, 0.066f},
+                           {{0.054f, -0.41f, 0.0f}, 0.022f, 0.05f},
+                           {{0.05f, -0.425f, 0.0f}, 0.0f, 0.0f}}, 8, dark);
                     break;
-                case 3:
-                    // Boots: over the shoe.
-                    plate({0.04f, -0.665f, 0.0f}, {0.31f, 0.2f, 0.22f}, tint);
+                case 6: {
+                    // Leggings, the shin's plate: from the knee down to the boot.
+                    std::vector<Ring> rings;
+                    addJointEnd(rings, glm::vec3(0.0f, -0.37f, 0.0f), 0.078f, 0.075f, 1.0f, false);
+                    rings.push_back({{-0.004f, -0.46f, 0.0f}, 0.08f, 0.073f});
+                    rings.push_back({{-0.008f, -0.56f, 0.0f}, 0.067f, 0.064f});
+                    rings.push_back({{-0.006f, -0.585f, 0.0f}, 0.068f, 0.066f});
+                    rings.push_back({{-0.006f, -0.59f, 0.0f}, 0.05f, 0.05f, 0.7f});
+                    plate(rings, 12, tint);
                     break;
+                }
+                case 3: {
+                    // Boots: over the foot, with a cuff round the shin and a darker toe.
+                    plate({{{-0.008f, -0.565f, 0.0f}, 0.058f, 0.056f, 0.8f}, {{-0.008f, -0.575f, 0.0f}, 0.072f, 0.07f}, {{-0.012f, -0.66f, 0.0f}, 0.072f, 0.067f}, {{-0.02f, -0.715f, 0.0f}, 0.075f, 0.068f}}, 12, tint, 2.4f);
+                    plate(footRings(0.012f, 1.0f), 10, tint, 2.7f, glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+                    plate({{{0.052f, -0.76f, 0.0f}, 0.0f, 0.0f, 0.7f}, {{0.052f, -0.76f, 0.0f}, 0.156f, 0.07f}, {{0.052f, -0.737f, 0.0f}, 0.158f, 0.072f}, {{0.052f, -0.737f, 0.0f}, 0.0f, 0.0f}}, 12, dark, 2.9f);
+                    plate({{{0.2f, -0.733f, 0.0f}, 0.0f, 0.0f}, {{0.195f, -0.733f, 0.0f}, 0.022f, 0.044f}, {{0.156f, -0.724f, 0.0f}, 0.04f, 0.073f}, {{0.125f, -0.718f, 0.0f}, 0.0f, 0.0f}}, 10, dark, 2.7f, glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+                    break;
+                }
+            }
+            for (size_t i = first; i < vertices.size(); i++) {
+                vertices[i].pos += shift;
             }
         }
     }
@@ -1366,19 +2072,30 @@ namespace Tomulo {
     void Primitives::armourOnPart(int part, int first, int second, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
-        // Head: the helmet; torso: the chestplate; arm: its shoulder plate; leg: the leggings (first) and the boots (second).
+        // Head: the helmet; torso: the chestplate; arm: its shoulder plate, forearm: its plates; thigh: the leggings (first); shin:
+        // the leggings (first) and the boots (second). A far mesh's whole limb has what its two parts have.
+        const glm::vec3 none(0.0f), onForearm(0.0f, UpperArmLength, 0.0f), onShin(0.0f, ThighLength, 0.0f);
         if (part == PlayerHead && first >= 0) {
-            addArmourPiece(vertices, indices, 0, first, glm::vec3(0.0f), 0.0f);
+            addArmourPiece(vertices, indices, 0, first, none, 0.0f);
         } else if (part == PlayerTorso && first >= 0) {
-            addArmourPiece(vertices, indices, 1, first, glm::vec3(0.0f), 0.0f);
-        } else if (part == PlayerArm && first >= 0) {
-            addArmourPiece(vertices, indices, 4, first, glm::vec3(0.0f), 0.0f);
-        } else if (part == PlayerLeg) {
-            if (first >= 0) {
-                addArmourPiece(vertices, indices, 2, first, glm::vec3(0.0f), 0.0f);
+            addArmourPiece(vertices, indices, 1, first, none, 0.0f);
+        } else if ((part == PlayerArm || part == ArmourWholeArm) && first >= 0) {
+            addArmourPiece(vertices, indices, 4, first, none, 0.0f);
+            if (part == ArmourWholeArm) {
+                addArmourPiece(vertices, indices, 5, first, none, 0.0f);
             }
-            if (second >= 0) {
-                addArmourPiece(vertices, indices, 3, second, glm::vec3(0.0f), 0.0f);
+        } else if (part == PlayerForearm && first >= 0) {
+            addArmourPiece(vertices, indices, 5, first, onForearm, 0.0f);
+        } else if (part == PlayerLeg || part == PlayerShin || part == ArmourWholeLeg) {
+            const glm::vec3 shift = part == PlayerShin ? onShin : none;
+            if (first >= 0 && part != PlayerShin) {
+                addArmourPiece(vertices, indices, 2, first, none, 0.0f);
+            }
+            if (first >= 0 && part != PlayerLeg) {
+                addArmourPiece(vertices, indices, 6, first, shift, 0.0f);
+            }
+            if (second >= 0 && part != PlayerLeg) {
+                addArmourPiece(vertices, indices, 3, second, shift, 0.0f);
             }
         }
         if (vertices.empty()) {
@@ -1402,7 +2119,9 @@ namespace Tomulo {
                 break;
             case 2:
                 addArmourPiece(vertices, indices, 2, metal, glm::vec3(0.0f, 0.25f, 0.11f), 0.0f);
+                addArmourPiece(vertices, indices, 6, metal, glm::vec3(0.0f, 0.25f, 0.11f), 0.0f);
                 addArmourPiece(vertices, indices, 2, metal, glm::vec3(0.0f, 0.25f, -0.11f), 0.0f);
+                addArmourPiece(vertices, indices, 6, metal, glm::vec3(0.0f, 0.25f, -0.11f), 0.0f);
                 break;
             default:
                 addArmourPiece(vertices, indices, 3, metal, glm::vec3(0.0f, 0.66f, 0.13f), 0.0f);
@@ -1437,24 +2156,27 @@ namespace Tomulo {
         auto box = [&](glm::vec3 center, glm::vec3 size, const glm::vec3& colour) { addBox(vertices, indices, center, size, white, nullptr, spread, colour); };
         auto rod = [&](glm::vec3 a, glm::vec3 b, float thick, const glm::vec3& colour) { addRod(vertices, indices, a, b, glm::vec2(thick, thick), white, colour); };
         if (worn && type == 0) {
-            // A band round the hand (an arm's skin box, 0.12 across, its end 0.64 below the shoulder), the stone on its back.
-            box({0.0f, -0.6f, 0.0f}, {0.135f, 0.026f, 0.135f}, tint);
+            // A band round the second finger (Primitives::playerPart's fingers, on the forearm: its origin at the elbow), the
+            // stone on its back.
+            const glm::vec3 finger(-0.0098f, -0.322f, 0.0f);
+            box(finger, {0.034f, 0.012f, 0.04f}, tint);
             if (gem >= 0) {
-                box({0.072f, -0.6f, 0.0f}, {0.02f, 0.04f, 0.04f}, stone);
-                box({0.082f, -0.59f, 0.008f}, {0.006f, 0.012f, 0.012f}, glm::vec3(1.0f));
+                box(finger + glm::vec3(0.0f, 0.0f, 0.0f), {0.02f, 0.02f, 0.048f}, stone);
+                box(finger + glm::vec3(0.0f, 0.006f, 0.02f), {0.008f, 0.006f, 0.012f}, glm::vec3(1.0f));
+                box(finger + glm::vec3(0.0f, 0.006f, -0.02f), {0.008f, 0.006f, 0.012f}, glm::vec3(1.0f));
             }
         } else if (worn) {
-            // A chain round the back of the neck (the torso's skin box at 0.63), down over the chest to a pendant in front of
-            // the shirt and a chestplate (its front 0.15 from the middle).
-            const float y = 0.64f;
-            const glm::vec3 pendant(0.17f, 0.47f, 0.0f);
+            // A chain round the back of the neck (the torso's neck at 0.63), down over the chest to a pendant in front of
+            // the shirt and a chestplate (its front 0.16 from the middle).
+            const float y = 0.635f;
+            const glm::vec3 pendant(0.178f, 0.43f, 0.0f);
             for (int side = -1; side <= 1; side += 2) {
                 const float z = static_cast<float>(side);
-                rod({0.035f, y, 0.075f * z}, {-0.07f, y, 0.05f * z}, 0.016f, tint);
-                rod({0.035f, y, 0.075f * z}, {0.165f, 0.55f, 0.06f * z}, 0.016f, tint);
-                rod({0.165f, 0.55f, 0.06f * z}, pendant + glm::vec3(0.0f, 0.02f, 0.0f), 0.016f, tint);
+                rod({0.05f, y, 0.075f * z}, {-0.08f, y, 0.055f * z}, 0.014f, tint);
+                rod({0.05f, y, 0.075f * z}, {0.135f, 0.56f, 0.08f * z}, 0.014f, tint);
+                rod({0.135f, 0.56f, 0.08f * z}, pendant + glm::vec3(0.0f, 0.02f, 0.0f), 0.014f, tint);
             }
-            rod({-0.07f, y, 0.05f}, {-0.07f, y, -0.05f}, 0.016f, tint);
+            rod({-0.08f, y, 0.055f}, {-0.08f, y, -0.055f}, 0.014f, tint);
             if (gem >= 0) {
                 box(pendant, {0.03f, 0.05f, 0.05f}, stone);
                 box(pendant + glm::vec3(0.0f, 0.03f, 0.0f), {0.032f, 0.015f, 0.03f}, dark);

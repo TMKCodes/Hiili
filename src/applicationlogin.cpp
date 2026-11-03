@@ -1,5 +1,6 @@
 #include "application.hpp"
 #include "Audio/audio.hpp"
+#include "Renderer/primitives.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -150,8 +151,9 @@ namespace Tomulo {
             }
             startButton.object = makeQuad("textures/ui_button.png");
             randomButton.object = makeQuad("textures/ui_button.png");
-            static const char* partModels[6] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg"};
-            for (int i = 0; i < 6; i++) {
+            static const char* partModels[10] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg",
+                                                         "primitive:player_forearm", "primitive:player_forearm", "primitive:player_shin", "primitive:player_shin"};
+            for (int i = 0; i < 10; i++) {
                 GameObject& part = scene->addObject("login:body", nullptr, nullptr);
                 part.modelName = partModels[i];
                 part.materialName = "textures/player_base.png";
@@ -421,10 +423,11 @@ namespace Tomulo {
                 // The player, small and in front of the form, turning a little to each side. Sizes in meters, scaled so
                 // that 1.9 m are about 0.95 screen units (the form is 1 m from the camera; the player stands in front).
                 {
-                    static const char* partModels[6] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg"};
+                    static const char* partModels[10] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg",
+                                                         "primitive:player_forearm", "primitive:player_forearm", "primitive:player_shin", "primitive:player_shin"};
                     const std::string code = Tomulo::Appearance::code(look);
                     if (code != bodyLook) {
-                        for (size_t i = 0; i < 6; i++) {
+                        for (size_t i = 0; i < 10; i++) {
                             bodyParts[i]->modelName = std::string(partModels[i]) + "#" + code;
                             bodyParts[i]->model = resolveModel(bodyParts[i]->modelName);
                         }
@@ -438,9 +441,15 @@ namespace Tomulo {
                     toCamera = glm::length(toCamera) > 1e-4f ? glm::normalize(toCamera) : glm::vec2(1.0f, 0.0f);
                     const float bodyYaw = glm::degrees(std::atan2(-toCamera.y, toCamera.x)) + 38.0f * std::sin(static_cast<float>(now) * 0.9f);
                     const glm::mat4 turnBody = glm::rotate(glm::mat4(1.0f), glm::radians(bodyYaw), glm::vec3(0.0f, 1.0f, 0.0f));
-                    const glm::vec3 pivots[6] = {{0.0f, 1.40f, 0.0f}, {0.0f, 0.76f, 0.0f}, {0.0f, 1.30f, -0.30f}, {0.0f, 1.30f, 0.30f}, {0.0f, 0.76f, -0.115f}, {0.0f, 0.76f, 0.115f}};
-                    for (size_t i = 0; i < 6; i++) {
-                        bodyParts[i]->transform = Transform(feet + glm::dvec3(glm::vec3(turnBody * glm::vec4(pivots[i] * k, 0.0f))), glm::vec3(0.0f, bodyYaw, 0.0f), glm::vec3(k));
+                    const float shoulder = Primitives::playerShoulder(look);
+                    // (The arms hang loosely, a little bent at the elbows.)
+                    const float elbowBend = 14.0f;
+                    const glm::vec3 pivots[10] = {{0.0f, 1.40f, 0.0f}, {0.0f, 0.76f, 0.0f}, {0.0f, 1.30f, -shoulder}, {0.0f, 1.30f, shoulder}, {0.0f, 0.76f, -0.115f}, {0.0f, 0.76f, 0.115f},
+                                                  {0.0f, 1.30f - Primitives::UpperArmLength, -shoulder}, {0.0f, 1.30f - Primitives::UpperArmLength, shoulder},
+                                                  {0.0f, 0.76f - Primitives::ThighLength, -0.115f}, {0.0f, 0.76f - Primitives::ThighLength, 0.115f}};
+                    for (size_t i = 0; i < 10; i++) {
+                        const float bend = i == 6 || i == 7 ? elbowBend : 0.0f;
+                        bodyParts[i]->transform = Transform(feet + glm::dvec3(glm::vec3(turnBody * glm::vec4(pivots[i] * k, 0.0f))), glm::vec3(0.0f, bodyYaw, bend), glm::vec3(k));
                         bodyParts[i]->snap();
                     }
                 }

@@ -576,7 +576,28 @@ namespace Tomulo {
     }
     // How long the body takes to turn round in a whirlwind (Combat::Whirlwind).
     static constexpr float WhirlwindSeconds = 0.45f;
-    static const char* PlayerPartModels[6] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg"};
+    static const char* PlayerPartModels[10] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg",
+                                               "primitive:player_forearm", "primitive:player_forearm", "primitive:player_shin", "primitive:player_shin"};
+    // How far the feet are below the hips with a thigh turned so far (degrees forward) and its knee bent so far (back).
+    static float legReach(float thigh, float knee) {
+        return Tomulo::Primitives::ThighLength * std::cos(glm::radians(thigh)) + Tomulo::Primitives::ShinLength * std::cos(glm::radians(thigh - knee));
+    }
+    // The angle a straight limb would have from its joint to where the two bones end: how a far mesh, one piece, holds a pose.
+    static float limbChord(float upper, float bend, float upperLength, float lowerLength) {
+        const float from = glm::radians(upper), to = glm::radians(upper + bend);
+        return glm::degrees(std::atan2(upperLength * std::sin(from) + lowerLength * std::sin(to), upperLength * std::cos(from) + lowerLength * std::cos(to)));
+    }
+    // How far into its lift a leg is: the knee bends as the leg comes forward (a little before it passes under the hips)
+    // and is nearly straight by the time the foot lands. at: the phase of the leg's swing, sin(at) forward.
+    static float kneeLift(float at) {
+        const float lift = std::max(0.0f, std::cos(at + 0.35f));
+        return lift * lift;
+    }
+    // Past how many meters a player's body is drawn with its far meshes (Primitives::playerPart: "~" at the end of the part's
+    // name), and how near it must come to get the near ones back: apart, so one walking along the line doesn't keep changing.
+    // At those distances a head is some 10 pixels high. What a crowd costs the graphics card is mostly bodies this far off.
+    static constexpr double PlayerFarMeshAt = 40.0;
+    static constexpr double PlayerNearMeshAt = 34.0;
     static const char* SkyModel = "primitive:sky";
     static const char* SkyMaterial = "textures/sky.png";
     static const char* RainModel = "primitive:rain";
@@ -929,10 +950,11 @@ namespace Tomulo {
             Tomulo::Primitives::firstPersonArm(look, vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
-        for (int part = 0; part < 4; part++) {
+        for (int part = 0; part < 6; part++) {
             // One mesh per kind of part, shared by the arms and by the legs.
             // A part is named "primitive:player_head#<look code>": the character it is made for.
-            const std::string partName = PlayerPartModels[part == 3 ? 4 : part];
+            static const int modelOf[6] = {0, 1, 2, 4, 6, 8};
+            const std::string partName = PlayerPartModels[modelOf[part]];
             if (name.compare(0, partName.size(), partName) == 0 && (name.size() == partName.size() || name[partName.size()] == '#')) {
                 Tomulo::Appearance::Look look = Tomulo::Appearance::defaultLook(0);
                 if (name.size() > partName.size() + 1) {
@@ -941,7 +963,7 @@ namespace Tomulo {
                         look = Tomulo::Appearance::defaultLook(0);
                     }
                 }
-                Tomulo::Primitives::playerPart(static_cast<Tomulo::Primitives::PlayerPart>(part == 3 ? 3 : part), look, vertices, indices);
+                Tomulo::Primitives::playerPart(static_cast<Tomulo::Primitives::PlayerPart>(part), look, vertices, indices, name.back() == '~');
                 return assets->createModel(name, vertices, indices);
             }
         }
@@ -2475,44 +2497,80 @@ namespace Tomulo {
                 continue;
             }
             PlayerRig& rig = rigs[entry.first];
-            // The character: what the player made (it can change while playing).
-            std::string lookCode = Tomulo::Appearance::code(Tomulo::Appearance::defaultLook(0));
+            // The character: what the player made (it can change while playing), near or far off.
+            Tomulo::Appearance::Look look = Tomulo::Appearance::defaultLook(0);
+            bool helmet = false;
             {
                 const auto& entities = net->getEntities();
                 auto entity = entities.find(entry.first);
                 if (entity != entities.end()) {
-                    lookCode = Tomulo::Appearance::code(entity->second.look);
+                    look = entity->second.look;
+                    helmet = Tomulo::Combat::unpackWorn(static_cast<uint32_t>(entity->second.armour)).metal[Tomulo::Combat::Helmet] >= 0;
                 }
             }
+            const double farFromCamera = glm::distance(camera->getPosition(), root->transform.position);
+            rig.farMesh = farFromCamera > (rig.farMesh ? PlayerNearMeshAt : PlayerFarMeshAt);
+            std::string lookCode = Tomulo::Appearance::code(look);
+            // A knot of hair on the crown would come through a helmet: under one it is cropped.
+            Tomulo::Appearance::Look headLook = look;
+            if (helmet && headLook.hairStyle == 5) {
+                headLook.hairStyle = 2;
+            }
+            const char* const meshEnd = rig.farMesh ? "~" : "";
+            const std::string headCode = Tomulo::Appearance::code(headLook) + meshEnd;
+            lookCode += meshEnd;
+            // (A forearm or a shin is only ever near.)
+            const auto partModel = [&](int i) { return std::string(PlayerPartModels[i]) + "#" + (i == 0 ? headCode : i >= 6 ? Tomulo::Appearance::code(look) : lookCode); };
             if (rig.parts[0] == nullptr) {
                 for (int i = 0; i < 6; i++) {
                     Tomulo::GameObject& part = scene->addObject("rig", nullptr, nullptr);
-                    part.modelName = std::string(PlayerPartModels[i]) + "#" + lookCode;
+                    part.modelName = partModel(i);
                     part.materialName = PlayerMaterial;
                     part.solid = false;
                     bindRenderResources(part);
                     rig.parts[i] = &part;
                 }
                 rig.lookCode = lookCode;
-            } else if (rig.lookCode != lookCode) {
-                for (int i = 0; i < 6; i++) {
-                    rig.parts[i]->modelName = std::string(PlayerPartModels[i]) + "#" + lookCode;
-                    rig.parts[i]->model = resolveModel(rig.parts[i]->modelName);
+                rig.headCode = headCode;
+            } else if (rig.lookCode != lookCode || rig.headCode != headCode) {
+                for (int i = 0; i < 10; i++) {
+                    if (rig.parts[i] != nullptr) {
+                        rig.parts[i]->modelName = partModel(i);
+                        rig.parts[i]->model = resolveModel(rig.parts[i]->modelName);
+                    }
                 }
                 rig.lookCode = lookCode;
+                rig.headCode = headCode;
+            }
+            if (!rig.farMesh && rig.parts[6] == nullptr) {
+                for (int i = 6; i < 10; i++) {
+                    Tomulo::GameObject& part = scene->addObject("rig", nullptr, nullptr);
+                    part.modelName = partModel(i);
+                    part.materialName = PlayerMaterial;
+                    part.solid = false;
+                    bindRenderResources(part);
+                    rig.parts[i] = &part;
+                }
             }
             // The armour worn (from the snapshots): plates over the head, the torso and arms, and the legs.
             {
                 auto worn = net->getEntities().find(entry.first);
                 const int packed = worn != net->getEntities().end() ? worn->second.armour : 0;
-                if (packed != rig.armourWorn) {
+                if (packed != rig.armourWorn || rig.farMesh != rig.armourFar) {
                     rig.armourWorn = packed;
+                    rig.armourFar = rig.farMesh;
                     const Tomulo::Combat::Worn pieces = Tomulo::Combat::unpackWorn(static_cast<uint32_t>(packed));
-                    for (int i = 0; i < 6; i++) {
-                        // Part 0 the head (helmet), 1 the torso and 2, 3 the arms (chestplate), 4, 5 the legs (leggings, boots).
-                        const int partKind = i == 0 ? 0 : i == 1 ? 1 : i < 4 ? 2 : 3;
-                        const int first = i == 0 ? pieces.metal[Tomulo::Combat::Helmet] : i < 4 ? pieces.metal[Tomulo::Combat::Chestplate] : pieces.metal[Tomulo::Combat::Leggings];
-                        const int second = i >= 4 ? pieces.metal[Tomulo::Combat::Boots] : -1;
+                    for (int i = 0; i < (rig.farMesh ? 6 : 10); i++) {
+                        // Part 0 the head (helmet), 1 the torso and the arms (chestplate), the rest of the limbs the leggings and
+                        // the boots: near, the boots on the shin; far, all of it on the leg, in one piece.
+                        const bool arm = i == 2 || i == 3 || i == 6 || i == 7;
+                        const bool leg = i == 4 || i == 5 || i >= 8;
+                        const int partKind = i < 2 ? i
+                                             : i < 4 ? (rig.farMesh ? Tomulo::Primitives::ArmourWholeArm : Tomulo::Primitives::PlayerArm)
+                                             : i < 6 ? (rig.farMesh ? Tomulo::Primitives::ArmourWholeLeg : Tomulo::Primitives::PlayerLeg)
+                                             : i < 8 ? Tomulo::Primitives::PlayerForearm : Tomulo::Primitives::PlayerShin;
+                        const int first = i == 0 ? pieces.metal[Tomulo::Combat::Helmet] : (i == 1 || arm) ? pieces.metal[Tomulo::Combat::Chestplate] : pieces.metal[Tomulo::Combat::Leggings];
+                        const int second = leg && (i >= 8 || rig.farMesh) ? pieces.metal[Tomulo::Combat::Boots] : -1;
                         rig.armourShown[i] = first >= 0 || second >= 0;
                         const std::string model = "primitive:armour_" + std::to_string(partKind) + "_" + std::to_string(first + 1) + "_" + std::to_string(second + 1);
                         if (rig.armour[i] == nullptr) {
@@ -2826,24 +2884,34 @@ namespace Tomulo {
             const float stride = std::sin(rig.phase);
             const float breath = std::sin(rig.time * 2.2f);
             const float idle = 1.0f - walk;
-            // Swing angles (degrees, positive = forward) of left arm, right arm, left leg, right leg.
-            // Climbing lifts the knees higher; going down takes shorter steps.
-            const float legReach = 42.0f * (1.0f + 0.5f * up - 0.25f * down);
-            float legL = legReach * walk * stride + 14.0f * up * walk;
-            float legR = -legReach * walk * stride + 14.0f * up * walk;
+            // Above a jog: running flat out.
+            const float sprint = std::clamp((rig.speed - Tomulo::World::PlayerSpeed) / (Tomulo::World::PlayerSpeed * (Tomulo::World::SprintSpeed - 1.0f)), 0.0f, 1.0f) * (1.0f - riding);
+            // Swing angles (degrees, positive = forward) of left arm, right arm, left leg, right leg, and how far the elbows bend
+            // (forward) and the knees (back).
+            // Climbing lifts the knees higher; going down takes shorter steps and keeps them bent.
+            const float legStride = (30.0f + 8.0f * sprint) * (1.0f + 0.5f * up - 0.25f * down);
+            float legL = legStride * walk * stride + (8.0f + 14.0f * up) * walk;
+            float legR = -legStride * walk * stride + (8.0f + 14.0f * up) * walk;
+            const float kneeSwing = (58.0f + 30.0f * sprint + 25.0f * up) * walk;
+            const float kneeStand = 4.0f + (8.0f + 10.0f * down) * walk;
+            float kneeL = kneeStand + kneeSwing * kneeLift(rig.phase);
+            float kneeR = kneeStand + kneeSwing * kneeLift(rig.phase + pi);
             float armL = -34.0f * walk * stride + 3.0f * idle * std::sin(rig.time * 1.3f);
             float armR = 34.0f * walk * stride + 3.0f * idle * std::sin(rig.time * 1.3f + 1.7f);
+            float elbowL = 8.0f + 40.0f * walk + 35.0f * sprint;
+            float elbowR = elbowL;
             // Air: a jump (rising) throws the arms up and tucks a leg; a fall flails the arms and
             // pedals the legs.
             const float flail = std::sin(rig.time * 16.0f);
-            float armLAir = rising ? 105.0f : 62.0f + 24.0f * flail;
-            float armRAir = rising ? 100.0f : 62.0f - 24.0f * flail;
-            float legLAir = rising ? 34.0f : 22.0f + 16.0f * std::sin(rig.time * 14.0f);
-            float legRAir = rising ? -12.0f : -22.0f - 16.0f * std::sin(rig.time * 14.0f);
-            armL = glm::mix(armL, armLAir, air);
-            armR = glm::mix(armR, armRAir, air);
-            legL = glm::mix(legL, legLAir, air);
-            legR = glm::mix(legR, legRAir, air);
+            armL = glm::mix(armL, rising ? 68.0f : 62.0f + 24.0f * flail, air);
+            armR = glm::mix(armR, rising ? 56.0f : 62.0f - 24.0f * flail, air);
+            elbowL = glm::mix(elbowL, rising ? 62.0f : 30.0f, air);
+            elbowR = glm::mix(elbowR, rising ? 74.0f : 30.0f, air);
+            const float pedal = std::sin(rig.time * 14.0f);
+            legL = glm::mix(legL, rising ? 62.0f : 22.0f + 16.0f * pedal, air);
+            legR = glm::mix(legR, rising ? -6.0f : -22.0f - 16.0f * pedal, air);
+            kneeL = glm::mix(kneeL, rising ? 92.0f : 36.0f + 26.0f * pedal, air);
+            kneeR = glm::mix(kneeR, rising ? 34.0f : 36.0f - 26.0f * pedal, air);
             // Swimming (front crawl): the arms turn over one after the other, the legs flutter behind; standing
             // still in the water they paddle slowly.
             const float swimDegrees = glm::degrees(rig.swimPhase);
@@ -2857,38 +2925,84 @@ namespace Tomulo {
             float armRPaddle = 28.0f * std::sin(rig.swimPhase * 1.6f + pi);
             // The full stroke only once the body is in the water pose: no big sweep while it lies down or gets up.
             const float strokeAmount = rig.swimMove * swimming01 * swimming01;
-            float armLSwim = glm::mix(armLPaddle, armLStroke, strokeAmount);
-            float armRSwim = glm::mix(armRPaddle, armRStroke, strokeAmount);
-            float legLSwim = 20.0f * std::sin(rig.swimPhase * 3.0f);
-            float legRSwim = -20.0f * std::sin(rig.swimPhase * 3.0f);
-            armL = glm::mix(armL, armLSwim, swimming01);
-            armR = glm::mix(armR, armRSwim, swimming01);
-            legL = glm::mix(legL, legLSwim, swimming01);
-            legR = glm::mix(legR, legRSwim, swimming01);
-            // On a seat: sitting, the legs straight out in front and the hands on the knees; lying on the back, the legs along
-            // the bed and the arms at the sides (the lean below lays the upper body down).
+            armL = glm::mix(armL, glm::mix(armLPaddle, armLStroke, strokeAmount), swimming01);
+            armR = glm::mix(armR, glm::mix(armRPaddle, armRStroke, strokeAmount), swimming01);
+            // (The elbow leads the arm over: it bends as the arm comes up out of the water.)
+            elbowL = glm::mix(elbowL, 18.0f + 34.0f * strokeAmount * std::max(0.0f, std::sin(glm::radians(-swimDegrees + 20.0f))), swimming01);
+            elbowR = glm::mix(elbowR, 18.0f + 34.0f * strokeAmount * std::max(0.0f, std::sin(glm::radians(-swimDegrees + 200.0f))), swimming01);
+            legL = glm::mix(legL, 20.0f * std::sin(rig.swimPhase * 3.0f), swimming01);
+            legR = glm::mix(legR, -20.0f * std::sin(rig.swimPhase * 3.0f), swimming01);
+            kneeL = glm::mix(kneeL, 14.0f + 12.0f * std::cos(rig.swimPhase * 3.0f), swimming01);
+            kneeR = glm::mix(kneeR, 14.0f - 12.0f * std::cos(rig.swimPhase * 3.0f), swimming01);
+            // On a seat: sitting, the thighs out in front, the shins down and the hands on the knees; lying on the back, the legs
+            // along the bed and the arms at the sides (the lean below lays the upper body down).
             {
                 const float sitting = rig.sit, lying = rig.lie;
-                armL = glm::mix(glm::mix(armL, 22.0f, sitting), 0.0f, lying);
-                armR = glm::mix(glm::mix(armR, 22.0f, sitting), 0.0f, lying);
-                legL = glm::mix(glm::mix(legL, 86.0f, sitting), 90.0f, lying);
-                legR = glm::mix(glm::mix(legR, 86.0f, sitting), 90.0f, lying);
-                // Astride: the legs a little forward down the flanks (on a low back stuck out in front, on a broad one
-                // laid along the top: World::MountKind), the hands out in front on the reins.
+                armL = glm::mix(glm::mix(armL, 18.0f, sitting), 0.0f, lying);
+                armR = glm::mix(glm::mix(armR, 18.0f, sitting), 0.0f, lying);
+                elbowL = glm::mix(glm::mix(elbowL, 58.0f, sitting), 6.0f, lying);
+                elbowR = glm::mix(glm::mix(elbowR, 58.0f, sitting), 6.0f, lying);
+                legL = glm::mix(glm::mix(legL, 84.0f, sitting), 90.0f, lying);
+                legR = glm::mix(glm::mix(legR, 84.0f, sitting), 90.0f, lying);
+                kneeL = glm::mix(glm::mix(kneeL, 88.0f, sitting), 3.0f, lying);
+                kneeR = glm::mix(glm::mix(kneeR, 88.0f, sitting), 3.0f, lying);
+                // Astride: the thighs a little forward down the flanks and the shins hanging (on a low back stuck out in front,
+                // on a broad one laid along the top: World::MountKind), the hands out in front on the reins.
                 const float astride = Tomulo::World::mountKind(mounted).astride;
+                const float astrideKnee = astride >= 70.0f ? 25.0f : astride + 18.0f;
                 legL = glm::mix(legL, astride, riding);
                 legR = glm::mix(legR, astride, riding);
-                armL = glm::mix(armL, 38.0f, riding);
-                armR = glm::mix(armR, 38.0f, riding);
+                kneeL = glm::mix(kneeL, astrideKnee, riding);
+                kneeR = glm::mix(kneeR, astrideKnee, riding);
+                armL = glm::mix(armL, 26.0f, riding);
+                armR = glm::mix(armR, 26.0f, riding);
+                elbowL = glm::mix(elbowL, 56.0f, riding);
+                elbowR = glm::mix(elbowR, 56.0f, riding);
             }
-            // Using a tool: the right arm swings over.
+            // What the right hand holds, and how it is held: a weapon or a tool up and ready in front, the arm hardly swinging.
+            auto heldEntry = heldKinds.find(entry.first);
+            const Tomulo::Items::Kind heldNow = own ? heldItem().kind : heldEntry != heldKinds.end() ? static_cast<Tomulo::Items::Kind>(heldEntry->second & 15) : Tomulo::Items::Kind::Hand;
+            const bool heldFighting = heldNow == Tomulo::Items::Kind::Sword;
+            const bool heldChopping = heldFighting || heldNow == Tomulo::Items::Kind::Pickaxe || heldNow == Tomulo::Items::Kind::Axe;
+            const float onFoot = (1.0f - swimming01) * (1.0f - std::max(rig.sit, rig.lie));
+            if (heldChopping) {
+                const float ready = onFoot * (1.0f - air);
+                armR = glm::mix(armR, armR * 0.4f + (heldFighting ? 16.0f : 8.0f), ready);
+                elbowR = glm::mix(elbowR, std::max(elbowR, heldFighting ? 66.0f : 44.0f), ready);
+                if (heldFighting) {
+                    // Ready to fight: the left foot a little ahead, the knees loose.
+                    legL = glm::mix(legL, legL + 9.0f, ready * idle);
+                    legR = glm::mix(legR, legR - 7.0f, ready * idle);
+                    kneeL += 8.0f * ready * idle;
+                    kneeR += 15.0f * ready * idle;
+                }
+            }
+            // Using a tool: the right arm goes up over the shoulder, then comes down and through with the body behind it (the same
+            // beats as the tool's own swing below and in updateFeel: up by 0.3 of the way, down by 0.55).
             if (!own) {
                 rig.swingAge += dt;
             }
             const float armSwingAge = own ? static_cast<float>(swingAge) : rig.swingAge;
+            float swingLean = 0.0f;
             if (armSwingAge < 0.35f && swimming01 < 0.5f) {
-                float t = armSwingAge / 0.35f;
-                armR = 115.0f * std::sin(pi * t);
+                const float t = armSwingAge / 0.35f;
+                if (heldNow == Tomulo::Items::Kind::Shovel || heldNow == Tomulo::Items::Kind::Leveller) {
+                    // A shovel: pushed in low, then lifted.
+                    const float push = std::sin(pi * t);
+                    armR = glm::mix(armR, 62.0f, push);
+                    elbowR = glm::mix(elbowR, 24.0f, push);
+                    swingLean = -9.0f * push;
+                } else {
+                    const float raised = glm::smoothstep(0.0f, 0.3f, t) * (1.0f - glm::smoothstep(0.3f, 0.55f, t));
+                    const float struck = glm::smoothstep(0.3f, 0.55f, t) * (1.0f - glm::smoothstep(0.55f, 1.0f, t));
+                    armR = armR * (1.0f - raised - struck) + 128.0f * raised + 58.0f * struck;
+                    elbowR = elbowR * (1.0f - raised - struck) + 66.0f * raised + 6.0f * struck;
+                    // The other arm goes back as this one comes through, and the back bends into it.
+                    armL -= 26.0f * struck * onFoot;
+                    swingLean = (6.0f * raised - 13.0f * struck) * onFoot;
+                    legL += 7.0f * struck * onFoot;
+                    legR -= 9.0f * struck * onFoot;
+                }
             }
             // Pouring from a bucket: the arm held out in front while the stream runs (the bucket tips, below).
             if (!own) {
@@ -2897,47 +3011,84 @@ namespace Tomulo {
             const float pouring = own ? pourTip : rig.pourTip;
             if (pouring > 0.0f && swimming01 < 0.5f) {
                 armR = glm::mix(armR, 55.0f, pouring);
+                elbowR = glm::mix(elbowR, 10.0f, pouring);
             }
-            // A bow is held out in front, raised level to aim while it is drawn. A staff is held steady a little in front (the
-            // arm swinging with the steps went through its shaft), and a cast thrusts it forward and up.
+            // A bow is held out in front in the right hand, raised level to aim while it is drawn, and the left hand pulls the string
+            // back to the face. A staff is held steady a little in front (the arm swinging with the steps went through its shaft),
+            // and a cast thrusts it forward and up.
             {
-                auto held = heldKinds.find(entry.first);
                 const Tomulo::Items::Kind ownKind = own ? heldItem().kind : Tomulo::Items::Kind::Hand;
                 const int code = own ? (ownKind == Tomulo::Items::Kind::Bow ? static_cast<int>(Tomulo::Items::Kind::Bow) | (bowDraw() > 0.0f ? 16 : 0)
                                         : ownKind == Tomulo::Items::Kind::Staff ? static_cast<int>(Tomulo::Items::Kind::Staff) : 0)
-                                     : held != heldKinds.end() ? held->second : 0;
+                                     : heldEntry != heldKinds.end() ? heldEntry->second : 0;
                 if ((code & 15) == static_cast<int>(Tomulo::Items::Kind::Bow) && swimming01 < 0.5f) {
-                    armR = glm::mix(armR, ((code >> 4) & 15) != 0 ? 84.0f : 28.0f, 1.0f - std::max(rig.sit, rig.lie) * 0.5f);
+                    const float seatedHold = 1.0f - std::max(rig.sit, rig.lie) * 0.5f;
+                    const bool drawing = ((code >> 4) & 15) != 0;
+                    armR = glm::mix(armR, drawing ? 84.0f : 20.0f, seatedHold);
+                    elbowR = glm::mix(elbowR, drawing ? 4.0f : 38.0f, seatedHold);
+                    if (drawing) {
+                        armL = glm::mix(armL, 76.0f, seatedHold);
+                        elbowL = glm::mix(elbowL, 128.0f, seatedHold);
+                    }
                 }
                 if ((code & 15) == static_cast<int>(Tomulo::Items::Kind::Staff) && swimming01 < 0.5f) {
                     const float hold = armSwingAge < 0.35f ? StaffHoldDegrees + 45.0f * std::sin(pi * armSwingAge / 0.35f) : StaffHoldDegrees;
                     armR = glm::mix(armR, hold, 1.0f - std::max(rig.sit, rig.lie) * 0.5f);
+                    elbowR = glm::mix(elbowR, armSwingAge < 0.35f ? 42.0f - 32.0f * std::sin(pi * armSwingAge / 0.35f) : 42.0f, 1.0f - std::max(rig.sit, rig.lie) * 0.5f);
                 }
             }
-            // A shield worn on the left arm, raised in front of the body to block.
+            // A shield worn on the left arm, raised in front of the body to block: the forearm comes up across the chest, and the
+            // body leans behind it on bent knees. Not raised, the arm carries it low, hardly bent.
             int shieldCode = 0;
+            float blockLean = 0.0f;
             {
                 auto entity = net->getEntities().find(entry.first);
                 shieldCode = own ? Tomulo::Combat::packShield(carried().shield, shieldUp) : entity != net->getEntities().end() ? entity->second.shield : 0;
                 if ((shieldCode & Tomulo::Combat::ShieldRaised) != 0 && swimming01 < 0.5f) {
-                    armL = 72.0f;
+                    armL = 40.0f;
+                    elbowL = 98.0f;
+                    blockLean = -8.0f * onFoot;
+                    kneeL += 14.0f * onFoot;
+                    kneeR += 22.0f * onFoot;
+                    legL += 12.0f * onFoot * idle;
+                    legR -= 4.0f * onFoot * idle;
+                } else if ((shieldCode & 3) != 0 && swimming01 < 0.5f) {
+                    elbowL = std::min(elbowL, 26.0f);
                 }
             }
+            // Crouching (held down, or landing hard): the hips go down on bent knees and the arms come in.
+            legL += 52.0f * crouch * (1.0f - riding);
+            legR += 44.0f * crouch * (1.0f - riding);
+            kneeL += 90.0f * crouch * (1.0f - riding);
+            kneeR += 84.0f * crouch * (1.0f - riding);
+            elbowL += 22.0f * crouch;
+            elbowR += 22.0f * crouch;
             // The upper body leans into a climb, back on the way down, and forward into a landing; it
-            // bobs with each step, breathes at rest and sinks when landing hard.
-            // In the water the whole body lies almost flat, face down, and the hips ride a little higher so the back is at the
-            // surface.
+            // breathes at rest. In the water the whole body lies almost flat, face down, and the hips ride a little higher so the
+            // back is at the surface.
             const float swimTilt = -78.0f * swimming01;
-            float lean = glm::mix(-(7.0f * walk + 10.0f * up - 6.0f * down + 14.0f * crouch + 10.0f * air * (rising ? 0.0f : 0.5f)), swimTilt, swimming01);
-            float bob = glm::mix(std::fabs(stride) * 0.03f * walk * (1.0f - air) - 0.09f * crouch, 0.03f * std::sin(rig.time * 2.0f), swimming01);
+            float lean = glm::mix(-(7.0f * walk + 6.0f * sprint + 10.0f * up - 6.0f * down + 14.0f * crouch + 10.0f * air * (rising ? 0.0f : 0.5f)) + swingLean + blockLean, swimTilt, swimming01);
+            float bob = glm::mix(0.0f, 0.03f * std::sin(rig.time * 2.0f), swimming01);
             // Sitting up straight, or lying on the back (the upper body tips back by a right angle around the hips).
             lean = glm::mix(glm::mix(lean, -3.0f, rig.sit), 90.0f, rig.lie);
             bob *= 1.0f - std::max(rig.sit, rig.lie);
             // On horseback the hips are up on its back, bobbing with its stride (faster at a gallop).
             const float gait = std::clamp(rig.speed / Tomulo::World::mountSpeed(mounted), 0.0f, 1.5f);
-            const float lift = 0.45f * swimming01
-                               + riding * (Tomulo::World::saddleHeight(mounted) - 0.76f + 0.05f * gait * std::fabs(std::sin(rig.time * (6.0f + 4.0f * gait))));
+            float lift = 0.45f * swimming01
+                         + riding * (Tomulo::World::saddleHeight(mounted) - 0.76f + 0.05f * gait * std::fabs(std::sin(rig.time * (6.0f + 4.0f * gait))));
+            // The feet on the ground: the hips come down as far as the lower foot has come up, all the way standing and crouching,
+            // part of the way in a stride (running, both feet leave the ground for a moment). This is the bob of the steps too.
+            lift -= (Tomulo::Primitives::ThighLength + Tomulo::Primitives::ShinLength - std::max(legReach(legL, kneeL), legReach(legR, kneeR)))
+                    * glm::mix(1.0f, 0.42f, walk) * (1.0f - air) * (1.0f - riding) * (1.0f - swimming01) * (1.0f - std::max(rig.sit, rig.lie));
             const float chest = 1.0f + 0.012f * breath * idle;
+            // Far off the limbs are one piece each: straight, from the joint to where the two bones would end.
+            if (rig.farMesh) {
+                armL = limbChord(armL, elbowL, Tomulo::Primitives::UpperArmLength, Tomulo::Primitives::ForearmLength);
+                armR = limbChord(armR, elbowR, Tomulo::Primitives::UpperArmLength, Tomulo::Primitives::ForearmLength);
+                legL = limbChord(legL, -kneeL, Tomulo::Primitives::ThighLength, Tomulo::Primitives::ShinLength);
+                legR = limbChord(legR, -kneeR, Tomulo::Primitives::ThighLength, Tomulo::Primitives::ShinLength);
+                elbowL = elbowR = kneeL = kneeR = 0.0f;
+            }
 
             const bool visible = !(own && cameraMode == CameraMode::FirstPerson);
             const glm::mat4 turn = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
@@ -2947,7 +3098,9 @@ namespace Tomulo {
             const float cosLean = std::cos(leanRadians), sinLean = std::sin(leanRadians);
             glm::dvec3 otherHand(0.0);
             bool otherHandValid = false;
-            glm::dvec3 leftHand(0.0), leftShoulder(0.0);
+            glm::dvec3 leftHand(0.0), leftElbow(0.0);
+            glm::vec3 placedPivot[6];
+            float placedSwing[6] = {};
             auto place = [&](int index, glm::vec3 pivot, float swing, glm::vec3 scale, bool upper) {
                 Tomulo::GameObject* part = rig.parts[index];
                 if (upper) {
@@ -2955,37 +3108,66 @@ namespace Tomulo {
                     pivot = hips + glm::vec3(relative.x * cosLean - relative.y * sinLean, relative.x * sinLean + relative.y * cosLean, relative.z);
                     swing += lean;
                 }
+                placedPivot[index] = pivot;
+                placedSwing[index] = swing;
                 const glm::dvec3 world = position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
-                if (index == 3 && own && visible) {
-                    // The right hand: the end of the arm, which hangs 0.62 below the shoulder.
-                    float phi = glm::radians(swing);
-                    glm::vec3 handLocal = pivot + glm::vec3(0.62f * std::sin(phi), -0.62f * std::cos(phi), 0.0f);
-                    ownHandWorld = position + glm::dvec3(glm::vec3(turn * glm::vec4(handLocal, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
-                    ownHandValid = true;
-                } else if (index == 3 && !own) {
-                    float phi = glm::radians(swing);
-                    glm::vec3 handLocal = pivot + glm::vec3(0.62f * std::sin(phi), -0.62f * std::cos(phi), 0.0f);
-                    otherHand = position + glm::dvec3(glm::vec3(turn * glm::vec4(handLocal, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
-                    otherHandValid = true;
-                } else if (index == 2) {
-                    const float phi = glm::radians(swing);
-                    const glm::vec3 handLocal = pivot + glm::vec3(0.62f * std::sin(phi), -0.62f * std::cos(phi), 0.0f);
-                    leftHand = position + glm::dvec3(glm::vec3(turn * glm::vec4(handLocal, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
-                    leftShoulder = world;
-                }
                 part->transform = Tomulo::Transform(world, glm::vec3(0.0f, yaw, swing), scale);
                 part->visible = visible;
                 part->snap();
-                // The armour worn over this part moves with it, and the necklace (on the torso) and the ring (on the left arm).
+                // The armour worn over this part moves with it, and the necklace (on the torso).
                 if (Tomulo::GameObject* plates = rig.armour[index]) {
                     plates->transform = part->transform;
                     plates->visible = visible && rig.armourShown[index];
                     plates->snap();
                 }
-                if (index == 1 || index == 2) {
-                    if (Tomulo::GameObject* jewel = rig.jewellery[index == 1 ? Tomulo::Jewellery::Necklace : Tomulo::Jewellery::Ring]) {
+                if (index == 1) {
+                    if (Tomulo::GameObject* jewel = rig.jewellery[Tomulo::Jewellery::Necklace]) {
                         jewel->transform = part->transform;
                         jewel->visible = visible;
+                        jewel->snap();
+                    }
+                }
+            };
+            // A forearm or a shin, hanging from the end of the bone above it, bent so far from it (elbows forward, knees back).
+            // The hands are worked out here, at the ends of the forearms (far off, with no forearm, where the arm's hand is).
+            auto placeBelow = [&](int index, int parent, float length, float bend) {
+                const float above = glm::radians(placedSwing[parent]);
+                const glm::vec3 pivot = placedPivot[parent] + length * glm::vec3(std::sin(above), -std::cos(above), 0.0f);
+                const float swing = placedSwing[parent] + bend;
+                const glm::dvec3 world = position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
+                if (index == 6 || index == 7) {
+                    const float phi = glm::radians(swing);
+                    const glm::vec3 handLocal = pivot + Tomulo::Primitives::ForearmLength * glm::vec3(std::sin(phi), -std::cos(phi), 0.0f);
+                    const glm::dvec3 hand = position + glm::dvec3(glm::vec3(turn * glm::vec4(handLocal, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
+                    if (index == 6) {
+                        leftHand = hand;
+                        leftElbow = world;
+                    } else if (own && visible) {
+                        ownHandWorld = hand;
+                        ownHandValid = true;
+                    } else if (!own) {
+                        otherHand = hand;
+                        otherHandValid = true;
+                    }
+                }
+                Tomulo::GameObject* part = rig.parts[index];
+                if (part == nullptr) {
+                    return;
+                }
+                const bool shown = visible && !rig.farMesh;
+                part->transform = Tomulo::Transform(world, glm::vec3(0.0f, yaw, swing), glm::vec3(1.0f));
+                part->visible = shown;
+                part->snap();
+                if (Tomulo::GameObject* plates = rig.armour[index]) {
+                    plates->transform = part->transform;
+                    plates->visible = shown && rig.armourShown[index];
+                    plates->snap();
+                }
+                // The ring on the left hand.
+                if (index == 6) {
+                    if (Tomulo::GameObject* jewel = rig.jewellery[Tomulo::Jewellery::Ring]) {
+                        jewel->transform = part->transform;
+                        jewel->visible = shown;
                         jewel->snap();
                     }
                 }
@@ -2994,12 +3176,17 @@ namespace Tomulo {
             // (The head looks up from the water.)
             place(0, glm::vec3(0.0f, 1.40f + 0.012f * breath * idle, 0.0f), 52.0f * swimming01, one, true);
             place(1, glm::vec3(0.0f, 0.76f, 0.0f), 0.0f, glm::vec3(1.0f, chest, 1.0f), true);
-            place(2, glm::vec3(0.0f, 1.30f, -0.30f), armL, one, true);
-            place(3, glm::vec3(0.0f, 1.30f, 0.30f), armR, one, true);
+            const float shoulder = Tomulo::Primitives::playerShoulder(look);
+            place(2, glm::vec3(0.0f, 1.30f, -shoulder), armL, one, true);
+            place(3, glm::vec3(0.0f, 1.30f, shoulder), armR, one, true);
             // (Astride, the legs go round the animal's body.)
             const float straddle = 0.115f + Tomulo::World::mountKind(mounted).straddle * riding;
             place(4, glm::vec3(0.0f, 0.76f, -straddle), legL + swimTilt, one, false);
             place(5, glm::vec3(0.0f, 0.76f, straddle), legR + swimTilt, one, false);
+            placeBelow(6, 2, Tomulo::Primitives::UpperArmLength, elbowL);
+            placeBelow(7, 3, Tomulo::Primitives::UpperArmLength, elbowR);
+            placeBelow(8, 4, Tomulo::Primitives::ThighLength, -kneeL);
+            placeBelow(9, 5, Tomulo::Primitives::ThighLength, -kneeR);
             {
                 Tomulo::GameObject* shield = rig.shieldId != 0 ? scene->findById(rig.shieldId) : nullptr;
                 if (shield == nullptr) {
@@ -3020,7 +3207,7 @@ namespace Tomulo {
                         shield->transform = Tomulo::Transform(leftHand + glm::dvec3(glm::vec3(turn * glm::vec4(0.08f, 0.1f, 0.16f, 0.0f))), glm::vec3(0.0f, yaw, 0.0f), glm::vec3(1.0f));
                     } else {
                         // Strapped on the outside of the forearm, its face out to the left.
-                        const glm::dvec3 forearm = glm::mix(leftShoulder, leftHand, 0.62);
+                        const glm::dvec3 forearm = glm::mix(leftElbow, leftHand, 0.25);
                         shield->transform = Tomulo::Transform(forearm + glm::dvec3(glm::vec3(turn * glm::vec4(0.0f, 0.0f, -0.13f, 0.0f))), glm::vec3(0.0f, yaw + 90.0f, 0.0f), glm::vec3(1.0f));
                     }
                     shield->snap();
@@ -12089,11 +12276,12 @@ namespace Tomulo {
         for (const Tomulo::ChickenView::Figure& figure : peopleThisFrame) {
             PersonFigure& drawn = personFigures[figure.id];
             drawn.live = true;
-            const std::string look = Tomulo::Appearance::code(Tomulo::Npc::look(seed, figure.species, figure.person));
+            const Tomulo::Appearance::Look personLook = Tomulo::Npc::look(seed, figure.species, figure.person);
+            const std::string look = Tomulo::Appearance::code(personLook);
             const std::string headModel = std::string(PlayerPartModels[0]) + "#" + look;
             Tomulo::GameObject* head = drawn.parts[0] != 0 ? scene->findById(drawn.parts[0]) : nullptr;
             if (head == nullptr) {
-                for (int part = 0; part < 6; part++) {
+                for (int part = 0; part < 10; part++) {
                     Tomulo::GameObject& body = scene->addObject(std::string("person:") + Tomulo::Npc::name(figure.species), nullptr, nullptr);
                     body.modelName = std::string(PlayerPartModels[part]) + "#" + look;
                     body.materialName = PlayerMaterial;
@@ -12102,7 +12290,7 @@ namespace Tomulo {
                     drawn.parts[static_cast<size_t>(part)] = body.id;
                 }
             } else if (head->modelName != headModel) {
-                for (int part = 0; part < 6; part++) {
+                for (int part = 0; part < 10; part++) {
                     if (Tomulo::GameObject* body = scene->findById(drawn.parts[static_cast<size_t>(part)])) {
                         body->modelName = std::string(PlayerPartModels[part]) + "#" + look;
                         body->model = resolveModel(body->modelName);
@@ -12119,13 +12307,20 @@ namespace Tomulo {
             // (A float of the unix time does not change from one frame to the next, so the legs never swung.)
             const double strideAngle = std::fmod(unixSeconds() * (figure.running ? 11.0 : 7.0) + static_cast<double>(figure.id % 97u) * 1.7, 6.283185307179586);
             const float stride = static_cast<float>(std::sin(strideAngle)) * moving;
-            const float swingLeg = figure.running ? 55.0f : 42.0f;
-            const float swingArm = figure.running ? 50.0f : 34.0f;
-            const float legL = swingLeg * stride;
-            const float legR = -legL;
+            const float swingLeg = figure.running ? 40.0f : 28.0f;
+            const float swingArm = figure.running ? 46.0f : 30.0f;
+            const float forward = (figure.running ? 10.0f : 6.0f) * moving;
+            const float legL = forward + swingLeg * stride;
+            const float legR = forward - swingLeg * stride;
             const float armL = -swingArm * stride;
             const float armR = swingArm * stride;
-            const float bob = std::fabs(stride) * 0.03f;
+            const float kneeSwing = (figure.running ? 84.0f : 54.0f) * moving;
+            const float kneeStand = (3.0f + 8.0f * moving) * alive;
+            const float kneeL = kneeStand + kneeSwing * kneeLift(static_cast<float>(strideAngle));
+            const float kneeR = kneeStand + kneeSwing * kneeLift(static_cast<float>(strideAngle) + 3.14159265f);
+            const float elbow = (7.0f + (figure.running ? 76.0f : 26.0f) * moving) * alive;
+            // The feet on the ground (as updateRigs does for a player).
+            const float bob = -(Tomulo::Primitives::ThighLength + Tomulo::Primitives::ShinLength - std::max(legReach(legL, kneeL), legReach(legR, kneeR))) * glm::mix(1.0f, 0.5f, moving);
             const float lean = -(figure.running ? 12.0f : 7.0f) * moving;
             const float breath = 0.012f * std::sin(static_cast<float>(std::fmod(unixSeconds() * 2.2, 6.283185307179586))) * alive * (1.0f - moving);
             const bool show = glm::distance(camera->getPosition(), figure.position) < 150.0f;
@@ -12137,27 +12332,45 @@ namespace Tomulo {
             const float leanRadians = glm::radians(lean);
             const float cosLean = std::cos(leanRadians);
             const float sinLean = std::sin(leanRadians);
-            auto place = [&](int index, glm::vec3 pivot, float swing, glm::vec3 scale, bool upper) {
+            glm::vec3 placedPivot[6];
+            float placedSwing[6] = {};
+            auto setPart = [&](int index, const glm::vec3& pivot, float swing, const glm::vec3& scale) {
                 Tomulo::GameObject* part = scene->findById(drawn.parts[static_cast<size_t>(index)]);
                 if (part == nullptr) {
                     return;
-                }
-                if (upper) {
-                    const glm::vec3 relative = pivot - glm::vec3(0.0f, 0.76f, 0.0f);
-                    pivot = hips + glm::vec3(relative.x * cosLean - relative.y * sinLean, relative.x * sinLean + relative.y * cosLean, relative.z);
-                    swing += lean;
                 }
                 part->transform = Tomulo::Transform(figure.position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 1.0f))), glm::vec3(lie, figure.yaw, swing), scale);
                 part->visible = show;
                 part->snap();
             };
+            auto place = [&](int index, glm::vec3 pivot, float swing, glm::vec3 scale, bool upper) {
+                if (upper) {
+                    const glm::vec3 relative = pivot - glm::vec3(0.0f, 0.76f, 0.0f);
+                    pivot = hips + glm::vec3(relative.x * cosLean - relative.y * sinLean, relative.x * sinLean + relative.y * cosLean, relative.z);
+                    swing += lean;
+                } else {
+                    pivot.y += bob;
+                }
+                placedPivot[index] = pivot;
+                placedSwing[index] = swing;
+                setPart(index, pivot, swing, scale);
+            };
+            auto placeBelow = [&](int index, int parent, float length, float bend) {
+                const float above = glm::radians(placedSwing[parent]);
+                setPart(index, placedPivot[parent] + length * glm::vec3(std::sin(above), -std::cos(above), 0.0f), placedSwing[parent] + bend, glm::vec3(1.0f));
+            };
             const glm::vec3 one(1.0f);
             place(0, glm::vec3(0.0f, 1.40f + breath, 0.0f), 0.0f, one, true);
             place(1, glm::vec3(0.0f, 0.76f, 0.0f), 0.0f, glm::vec3(1.0f, 1.0f + breath, 1.0f), true);
-            place(2, glm::vec3(0.0f, 1.30f, -0.30f), armL, one, true);
-            place(3, glm::vec3(0.0f, 1.30f, 0.30f), armR, one, true);
+            const float shoulder = Tomulo::Primitives::playerShoulder(personLook);
+            place(2, glm::vec3(0.0f, 1.30f, -shoulder), armL, one, true);
+            place(3, glm::vec3(0.0f, 1.30f, shoulder), armR, one, true);
             place(4, glm::vec3(0.0f, 0.76f, -0.115f), legL, one, false);
             place(5, glm::vec3(0.0f, 0.76f, 0.115f), legR, one, false);
+            placeBelow(6, 2, Tomulo::Primitives::UpperArmLength, elbow);
+            placeBelow(7, 3, Tomulo::Primitives::UpperArmLength, elbow);
+            placeBelow(8, 4, Tomulo::Primitives::ThighLength, -kneeL);
+            placeBelow(9, 5, Tomulo::Primitives::ThighLength, -kneeR);
         }
         // Gone (looted, left behind): its figure too.
         for (auto it = personFigures.begin(); it != personFigures.end();) {

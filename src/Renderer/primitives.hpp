@@ -31,9 +31,23 @@ namespace Tomulo {
             // Appends an axis-aligned box to a mesh: UVs sample a small area around uv (spread, in texture
             // units) and the vertex color tints the texture.
             static void coloredBox(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 center, glm::vec3 size, glm::vec2 uv, float spread, glm::vec3 tint);
-            enum PlayerPart { PlayerHead = 0, PlayerTorso = 1, PlayerArm = 2, PlayerLeg = 3 };
-            // One body part of a player with this look (textures/player_base.png tinted with its colours).
-            static void playerPart(PlayerPart part, const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // PlayerArm and PlayerLeg are the upper arm and the thigh, or on a far mesh the whole limb in one piece, straight.
+            // PlayerForearm and PlayerShin (near only) have their origins at the elbow and the knee, where they turn.
+            enum PlayerPart { PlayerHead = 0, PlayerTorso = 1, PlayerArm = 2, PlayerLeg = 3, PlayerForearm = 4, PlayerShin = 5 };
+            // The bones (meters): shoulder to elbow, elbow to where the hand grips, hip to knee, knee to the sole.
+            static constexpr float UpperArmLength = 0.31f;
+            static constexpr float ForearmLength = 0.31f;
+            static constexpr float ThighLength = 0.37f;
+            static constexpr float ShinLength = 0.39f;
+            // What armourOnPart covers beyond the PlayerParts: a far mesh's whole limb.
+            static constexpr int ArmourWholeArm = 6;
+            static constexpr int ArmourWholeLeg = 7;
+            // One body part of a player with this look (textures/player_base.png tinted with its colours): rounded shapes round
+            // those joints, the same size as ever. far: a mesh with a quarter of the triangles for a body a long way off, the
+            // eyes and the fingers only in the face's cell and in one piece (Application::updateRigs).
+            static void playerPart(PlayerPart part, const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool far = false);
+            // How far to the side of the middle a body's shoulder joints are: what turns an arm, for whoever places the parts.
+            static float playerShoulder(const Tomulo::Appearance::Look& look);
             // The arm seen in first person: the player's arm (origin at the shoulder, hanging down 0.655 to the end of the
             // fist, its middle at 0.58), mostly sleeve, which runs on far past the shoulder so its end never shows.
             static void firstPersonArm(const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);

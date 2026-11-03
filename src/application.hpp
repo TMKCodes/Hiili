@@ -354,19 +354,25 @@ namespace Tomulo {
             // Frame behind the selected carried-material counter.
             // The animated body of a player (parts follow the player object, see updateRigs).
             struct PlayerRig {
-                // Head, torso, left arm, right arm, left leg, right leg.
-                Tomulo::GameObject* parts[6] = {};
+                // Head, torso, left arm, right arm, left leg, right leg, then the left and right forearm and the left and right
+                // shin. Those four are made when the body first comes near (Application::PlayerFarMeshAt): far off the limbs are
+                // one piece each, which is what lets a crowd cost what it did.
+                Tomulo::GameObject* parts[10] = {};
                 // The armour over each part (Combat: from the snapshots), whether there is any on it, and what was worn when
                 // the plates were made.
-                Tomulo::GameObject* armour[6] = {};
-                bool armourShown[6] = {};
+                Tomulo::GameObject* armour[10] = {};
+                bool armourShown[10] = {};
                 int armourWorn = -1;
+                bool armourFar = false;
                 // The ring (on the left hand) and the necklace (round the neck) worn (Jewellery::pack, from the snapshots),
                 // null when none, and what was worn when they were made.
                 Tomulo::GameObject* jewellery[2] = {};
                 int jewelleryWorn = -1;
-                // The look the parts were made for (Appearance::code).
+                // The look the parts were made for (Appearance::code, with "~" for the far meshes), the head's apart (it can
+                // differ under a helmet), and whether the far meshes are on.
                 std::string lookCode;
+                std::string headCode;
+                bool farMesh = false;
                 // The name above the head of other players, one quad per character.
                 std::vector<Tomulo::GameObject*> nameGlyphs;
                 glm::dvec3 lastPosition = glm::dvec3(0.0);
@@ -1024,7 +1030,7 @@ namespace Tomulo {
                 uint8_t species = 0;
                 Tomulo::Npc::Person person;
                 bool live = false;
-                std::array<uint32_t, 6> parts{};
+                std::array<uint32_t, 10> parts{};
             };
             std::unordered_map<uint32_t, PersonFigure> personFigures;
             std::vector<Tomulo::ChickenView::Figure> peopleThisFrame;

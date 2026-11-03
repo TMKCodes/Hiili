@@ -329,6 +329,19 @@ if (HIILI_BUILD_CLIENT)
     ${PROJECT_SOURCE_DIR}/external/tinygltf
     ${GLM_PATH})
 
+  # Draws the player's body to a PNG with no window (and checks its meshes): the body parts of Primitives on a software
+  # rasterizer. See tools/playersheet.cpp.
+  add_executable(hiili_playersheet
+    tools/playersheet.cpp
+    src/Renderer/primitives.cpp)
+  target_include_directories(hiili_playersheet PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/Renderer
+    ${PROJECT_SOURCE_DIR}/external
+    ${GLM_PATH}
+    ${GLFW_PATH}/include
+    ${VULKAN_SDK_PATH}/Include)
+  target_link_libraries(hiili_playersheet HiiliShared)
+
   ############## Build SHADERS #######################
 
   # Find all vertex and fragment sources within shaders directory
