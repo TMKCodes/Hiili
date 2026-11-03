@@ -13,6 +13,7 @@ Network protocol 175: clients and servers of 0.42.0 do not talk to this one: a l
 - The Windows package has `THIRD-PARTY-NOTICES.txt`, and no longer copies Windows' own `winhttp.dll` and `bcrypt.dll`.
 
 ### Accounts
+- LOG OUT in the menu closes the game and starts it again at the login screen. A player who does nothing for 15 minutes (no keys, no turning of the camera, no chat or other action) is sent away; `--idle-minutes N` on the server changes that (0: never). A server that load tests or bots stand on needs `--idle-minutes 0`.
 - A lost password can be reset in the game. `/email <address>` keeps an e-mail address on the account; "Forgot password?" on the login screen (F3) has the server e-mail an 8-digit code (15 minutes, 5 tries, one per name per minute), and the code with a new password sets it. The answer is the same for names without an account or address. The server hands mail to a web address given with `--mail-webhook` (`tools/mailrelay.py` is a relay for it); without it a lost password is an admin's `/passwd <player> [new password]`, which also sets a random password if none is given. `hiili_logintest --mail-file FILE` tests the reset.
 
 ### Game

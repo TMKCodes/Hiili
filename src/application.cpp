@@ -9766,7 +9766,7 @@ void Application::reconcile() {
 
         bool opened = false;
         if (menuPage == 0) {
-            put(menuPanelId, 0.0f, 0.0f, 1.1f, 1.6f, -0.02f);
+            put(menuPanelId, 0.0f, -0.05f, 1.1f, 1.74f, -0.02f);
             label(0.0f, 0.66f, 0.1f, "MENU", true);
             if (button(0.0f, 0.48f, 0.8f, 0.11f, "RESUME", 0.055f)) {
                 menuOpen = false;
@@ -9808,10 +9808,14 @@ void Application::reconcile() {
                 menuPage = 13;
                 opened = true;
             }
-            if (button(0.0f, -0.57f, 0.8f, 0.11f, "QUIT GAME", 0.055f)) {
+            if (button(0.0f, -0.57f, 0.8f, 0.11f, "LOG OUT", 0.055f)) {
+                logoutRequested = true;
                 glfwSetWindowShouldClose(renderer->getWindow(), GLFW_TRUE);
             }
-            label(0.0f, -0.72f, 0.03f, "ESC: BACK TO THE GAME", true);
+            if (button(0.0f, -0.72f, 0.8f, 0.11f, "QUIT GAME", 0.055f)) {
+                glfwSetWindowShouldClose(renderer->getWindow(), GLFW_TRUE);
+            }
+            label(0.0f, -0.85f, 0.03f, "ESC: BACK TO THE GAME", true);
         } else if (menuPage == 13) {
             put(menuPanelId, 0.0f, 0.0f, 1.5f, 1.5f, -0.02f);
             label(0.0f, 0.6f, 0.08f, "CREDITS", true);

@@ -3,6 +3,7 @@
 //   hiili_logintest --port 7790
 // With --mail-file FILE, also a lost password: start the server with --mail-webhook pointing at a relay that writes every mail's
 // JSON to FILE (tools/mailrelay.py does), and the test e-mails itself a code and sets a new password with it.
+// With --idle-test (the server started with --idle-minutes 0.1), a player who does nothing is sent away after 6 seconds.
 // A password and a date of birth are sealed to the server's key, a recording can't be sent again, the server refuses those under
 // 13 and those who did not accept the Terms, and the client refuses a server whose key has changed. Exit code 0: all good.
 
@@ -230,6 +231,27 @@ namespace {
         }
     }
 
+    void testIdle(uint16_t port) {
+        const std::string tag = std::to_string(static_cast<long long>(std::time(nullptr)) % 1000000);
+        NetClient client;
+        client.setVerbose(false);
+        check("idle: an account registers", connectError(client, port, "idle" + tag, "secret-1234", true, yearsAgo(30)).empty());
+        // Chat is something done: it keeps the player here past the first 6 seconds.
+        const auto start = std::chrono::steady_clock::now();
+        bool chatted = false;
+        while (client.isConnected() && std::chrono::steady_clock::now() - start < std::chrono::seconds(15)) {
+            if (!chatted && std::chrono::steady_clock::now() - start > std::chrono::seconds(4)) {
+                client.sendChat("still here");
+                chatted = true;
+            }
+            client.service();
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        const double stayed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        check("idle: sent away after being quiet (stayed " + std::to_string(stayed) + " s, " + client.getDisconnectReason() + ")",
+              !client.isConnected() && stayed > 9.0 && stayed < 14.0 && client.getDisconnectReason().find("away") != std::string::npos);
+    }
+
     void testServer(uint16_t port) {
         const std::string tag = std::to_string(static_cast<long long>(std::time(nullptr)) % 1000000);
         const std::string adult = "adult" + tag;
@@ -349,18 +371,26 @@ namespace {
 int main(int argc, char** argv) {
     uint16_t port = 0;
     std::string mailFile;
-    for (int i = 1; i + 1 < argc; i++) {
-        if (std::string(argv[i]) == "--port") {
+    bool idleTest = false;
+    for (int i = 1; i < argc; i++) {
+        if (std::string(argv[i]) == "--port" && i + 1 < argc) {
             port = static_cast<uint16_t>(std::stoi(argv[i + 1]));
         }
-        if (std::string(argv[i]) == "--mail-file") {
+        if (std::string(argv[i]) == "--idle-test") {
+            idleTest = true;
+        }
+        if (std::string(argv[i]) == "--mail-file" && i + 1 < argc) {
             mailFile = argv[i + 1];
         }
     }
     enet_initialize();
     testSealing();
     if (port != 0) {
-        testServer(port);
+        if (idleTest) {
+            testIdle(port);
+        } else {
+            testServer(port);
+        }
         if (!mailFile.empty()) {
             std::this_thread::sleep_for(std::chrono::seconds(1));
             testReset(port, mailFile);

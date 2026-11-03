@@ -478,7 +478,9 @@ namespace Tomulo {
             ReasonBirthDate = 11,
             // Under 13 (Accounts::MinAge), or the Terms of Service not accepted.
             ReasonTooYoung = 12,
-            ReasonTerms = 13
+            ReasonTerms = 13,
+            // Away from the keyboard too long (--idle-minutes).
+            ReasonIdle = 14
         };
         const char* disconnectReasonText(uint32_t reason);
 

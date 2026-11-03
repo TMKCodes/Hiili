@@ -121,6 +121,8 @@ namespace Tomulo {
             bool connectToServer(const std::string& server, const std::string& name, const std::string& password, bool registerAccount, uint32_t birth,
                                  std::string& error);
             bool quitRequested = false;
+            // The player chose LOG OUT in the menu: run() has returned, and main starts the game again at the login screen.
+            bool logoutRequested = false;
         private:
             // ThirdPerson: orbit behind our player. FirstPerson: from our player's eyes (own body hidden).
             enum class CameraMode { ThirdPerson, FirstPerson };

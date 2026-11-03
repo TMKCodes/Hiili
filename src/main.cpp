@@ -16,7 +16,10 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
+#include <vector>
 
 // Options: --stats (print rates once per second),
 //          --connect HOST[:PORT] (join a HiiliServer, default port 7777), --name NAME,
@@ -103,13 +106,66 @@ static void renameOldFiles() {
     }
 }
 
+// After LOG OUT in the menu: the game starts again, at the login screen. The options stay, but not the ones that log in by
+// themselves (a --connect would log straight back in), nor HIILI_PASSWORD. A new process, so nothing of the last session is left.
+static void startAgainAtLogin(int argc, char* argv[]) {
+    std::vector<std::string> args;
+    for (int i = 1; i < argc; i++) {
+        const std::string arg = argv[i];
+        if (arg == "--register" || arg == "--demo-input") {
+            continue;
+        }
+        if (arg == "--connect" || arg == "--name" || arg == "--password" || arg == "--birth" || arg == "--sim-latency" || arg == "--sim-jitter" || arg == "--sim-loss") {
+            i++;
+            continue;
+        }
+        args.push_back(arg);
+    }
+#ifdef _WIN32
+    _putenv_s("HIILI_PASSWORD", "");
+    char path[MAX_PATH * 4];
+    const DWORD length = GetModuleFileNameA(nullptr, path, sizeof(path));
+    if (length == 0 || length >= sizeof(path)) {
+        return;
+    }
+    std::string command = std::string("\"") + path + "\"";
+    for (const std::string& arg : args) {
+        command += " \"" + arg + "\"";
+    }
+    STARTUPINFOA startup{};
+    startup.cb = sizeof(startup);
+    PROCESS_INFORMATION started{};
+    if (CreateProcessA(path, &command[0], nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &started)) {
+        CloseHandle(started.hThread);
+        CloseHandle(started.hProcess);
+    }
+#else
+    unsetenv("HIILI_PASSWORD");
+    std::vector<char*> list;
+    list.push_back(argv[0]);
+    for (std::string& arg : args) {
+        list.push_back(&arg[0]);
+    }
+    list.push_back(nullptr);
+    execv("/proc/self/exe", list.data());
+#endif
+}
+
 int main(int argc, char* argv[]) {
     // A crash or an uncaught exception, on any thread, leaves its stack in hiili-crash.txt.
     Tomulo::CrashLog::install();
     try {
         renameOldFiles();
-        Tomulo::Application app(parseArguments(argc, argv));
-        app.run();
+        bool loggedOut = false;
+        {
+            Tomulo::Application app(parseArguments(argc, argv));
+            app.run();
+            loggedOut = app.logoutRequested;
+        }
+        // (The window and the connection are closed by now.)
+        if (loggedOut) {
+            startAgainAtLogin(argc, argv);
+        }
     } catch (const std::exception& e) {
         std::cerr << e.what() << std::endl;
         // Started from Explorer the console goes with the game: the error stays in hiili-crash.txt, and is said once.
