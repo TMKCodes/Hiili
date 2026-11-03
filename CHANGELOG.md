@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.42.0 (3.11.2026)
 
 Network protocol 174: clients and servers of 0.41.0 do not talk to this one (nor the servers of a cluster): a client that knew nothing of fire would burn in flames it cannot see. Worlds saved by 0.41.0 load as they are.
 
