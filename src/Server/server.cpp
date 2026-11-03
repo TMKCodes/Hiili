@@ -637,6 +637,7 @@ namespace {
             }
             section(SectionAreas);
             updateCluster(steadySeconds());
+            sendAwayIdle(steadySeconds());
             handOutbox();
             section(SectionCluster);
             // (This wake-up's parts, taken before the stats line starts them again from nothing.)
@@ -1017,6 +1018,7 @@ namespace {
             return;
         }
         Player& player = addPlayer(playerName, peer, false);
+        player.lastActive = steadySeconds();
         setPeerPlayer(peer, player.id);
         player.admin = config.requireAccounts && accounts.isAdmin(playerName);
         if (player.admin) {
@@ -1369,6 +1371,12 @@ namespace {
             return;
         }
         uint32_t id = peerPlayer(peer);
+        if (id != 0 && Net::peekType(data, size) != static_cast<uint8_t>(Net::MessageType::Input)) {
+            auto active = players.find(id);
+            if (active != players.end()) {
+                active->second.lastActive = steadySeconds();
+            }
+        }
         switch (static_cast<Net::MessageType>(Net::peekType(data, size))) {
             case Net::MessageType::KeyRequest: {
                 if (id == 0) {
@@ -1506,6 +1514,12 @@ namespace {
                 // Each message repeats recent inputs; queue only the ones not seen yet. Sequence gaps
                 // (inputs lost beyond the repeats) are skipped, the client's reconciliation fixes them.
                 Player& player = it->second;
+                for (const Tomulo::PlayerInput& input : message.inputs) {
+                    if (input.buttons != 0 || input.yaw != player.lastYaw) {
+                        player.lastActive = steadySeconds();
+                        player.lastYaw = input.yaw;
+                    }
+                }
                 // (Taken in when its next snapshot is made.)
                 if (message.snapshotAck != 0 && player.acks.size() < 8) {
                     player.acks.push_back(message.snapshotAck);
@@ -10626,6 +10640,22 @@ namespace {
         send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
     }
 
+    void Server::sendAwayIdle(double nowSeconds) {
+        if (config.idleMinutes <= 0.0 || nowSeconds < nextIdleCheck) {
+            return;
+        }
+        nextIdleCheck = nowSeconds + 1.0;
+        for (auto& entry : players) {
+            Player& player = entry.second;
+            if (player.bot || player.remote() || player.peer == nullptr || nowSeconds - player.lastActive < config.idleMinutes * 60.0) {
+                continue;
+            }
+            std::cout << "[server] " << player.name << " was away for " << config.idleMinutes << " minutes: sent away" << std::endl;
+            // (The disconnect comes through the outbox; asking again until it does would send it twice, so wait a while.)
+            player.lastActive = nowSeconds;
+            kick(player, Net::ReasonIdle, "You were away from the keyboard for " + std::to_string(static_cast<int>(config.idleMinutes)) + " minutes");
+        }
+    }
     void Server::kick(Player& player, uint32_t reason, const std::string& why) {
         if (player.peer == nullptr) {
             return;
@@ -10769,11 +10799,16 @@ namespace {
             tellPlayer(player, "/rain [seconds] makes it rain now (5 min by default), /rain off stops it");
             tellPlayer(player, "/storm [seconds] brings a storm now with its rain and lightning (5 min by default), /storm off stops it");
             tellPlayer(player, "/bolt [meters] lets lightning fall that far ahead of you (25 by default, 0 on you), /bolt <x> <z> at a place");
-            tellPlayer(player, "/breed [shiny] <body> [head] [tail] [wings] puts a grown hybrid of them (or a plain one) in front of you, tagged yours: /breed cow pig, /breed brown bear elephant, /breed shiny cow pig wolf, /breed pig pig pig chicken");
+            tellPlayer(player, "/breed [shiny] <body> [head] [tail] [wings] puts a grown hybrid of them (or a plain one) in front of you, tagged yours: /breed cow pig, /breed brown bear elephant, /breed shiny cow pig wolf, /breed pig pig pig chicken (a flyer, as a griffin, gives its wings: /breed horse horse horse griffin)");
+            tellPlayer(player, "/fly puts you on a griffin, /fly <body> <wings> on a rideable animal with a flyer's wings: /fly horse griffin, /fly unicorn eagle");
             return;
         }
         if (command == "breed") {
             adminBreed(player, args);
+            return;
+        }
+        if (command == "fly") {
+            adminFly(player, args);
             return;
         }
         if (command == "rain") {

@@ -172,7 +172,7 @@ namespace Tomulo {
             return;
         }
         // A kind by its name, any case, spaces and underscores left out ("brown bear", "brown_bear", "BrownBear"); -1 for none
-        // (or one that takes no tag).
+        // (or one that takes no tag, unless it is a flyer: its wings can be given to another kind).
         auto squash = [](const std::string& text) {
             std::string out;
             for (char c : text) {
@@ -180,10 +180,11 @@ namespace Tomulo {
             }
             return out;
         };
+        auto flyerWings = [](uint8_t species) { return Breeding::winged(species) && species != Net::Species::Chicken && species != Net::Species::Duck; };
         auto kindNamed = [&](const std::string& words) {
             const std::string wanted = squash(words);
             for (int species = 0; species < Net::Species::Count; species++) {
-                if (squash(Tomulo::Chickens::speciesName(static_cast<uint8_t>(species))) == wanted && Breeding::tameable(static_cast<uint8_t>(species))) {
+                if (squash(Tomulo::Chickens::speciesName(static_cast<uint8_t>(species))) == wanted && (Breeding::tameable(static_cast<uint8_t>(species)) || flyerWings(static_cast<uint8_t>(species)))) {
                     return species;
                 }
             }
@@ -225,6 +226,11 @@ namespace Tomulo {
         }
         const int body = kinds[0], head = kinds.size() > 1 ? kinds[1] : body;
         const int tail = kinds.size() > 2 ? kinds[2] : head, wings = kinds.size() > 3 ? kinds[3] : head;
+        // (A kind that takes no tag gives only its wings: /breed horse horse horse griffin.)
+        if (!Breeding::tameable(static_cast<uint8_t>(body)) || !Breeding::tameable(static_cast<uint8_t>(head)) || !Breeding::tameable(static_cast<uint8_t>(tail))) {
+            tellPlayer(player, "A kind that takes no tag (a griffin, an eagle, a drake) gives only its wings, the fourth kind: /breed horse horse horse griffin (or /fly horse griffin)");
+            return;
+        }
         // Grown, the admin's, called after its kind ("Coig"), a few meters in front of them on the ground there.
         Breeding::Pet pet;
         pet.species = static_cast<uint8_t>(body);
@@ -250,6 +256,87 @@ namespace Tomulo {
                                                            : std::string(Tomulo::Chickens::speciesName(pet.species));
         tellPlayer(player, "Bred a " + kind + ": " + pet.tag.name + ", yours (/release " + pet.tag.name + " lets it go)");
         std::cout << "[server] admin " << player.name << " bred a " << kind << std::endl;
+    }
+
+    void Server::adminFly(Player& player, const std::vector<std::string>& args) {
+        Tomulo::GameObject* self = scene.findById(player.id);
+        if (self == nullptr) {
+            return;
+        }
+        if (player.riding || player.boatWood >= 0 || player.passengerOf != 0 || player.seat != 0) {
+            tellPlayer(player, "Get off first (E)");
+            return;
+        }
+        auto squash = [](const std::string& text) {
+            std::string out;
+            for (char c : text) {
+                if (c != ' ' && c != '_' && c != '-') out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            }
+            return out;
+        };
+        auto kindNamed = [&](const std::string& words) {
+            const std::string wanted = squash(words);
+            for (int species = 0; species < Net::Species::Count; species++) {
+                if (squash(Tomulo::Chickens::speciesName(static_cast<uint8_t>(species))) == wanted) {
+                    return species;
+                }
+            }
+            return -1;
+        };
+        // No words: a griffin. Else the words are a body that can be ridden and the flyer whose wings it gets, split where each
+        // part names a kind ("horse griffin", "brown bear eagle").
+        int body = Net::Species::Griffin, wings = -1;
+        if (!args.empty()) {
+            body = -1;
+            for (size_t to = 1; to <= args.size() && body < 0; to++) {
+                std::string first, second;
+                for (size_t i = 0; i < args.size(); i++) (i < to ? first : second) += (i == 0 || i == to ? "" : " ") + args[i];
+                const int one = kindNamed(first);
+                if (one >= 0 && to == args.size()) {
+                    body = one;
+                } else if (one >= 0 && kindNamed(second) >= 0) {
+                    body = one;
+                    wings = kindNamed(second);
+                }
+            }
+        }
+        if (body < 0 || !Tomulo::Chickens::rideable(static_cast<uint8_t>(body)) || !Tomulo::Chickens::mountFlies(static_cast<uint8_t>(body), wings >= 0 ? static_cast<uint8_t>(wings) : Breeding::NoHead)) {
+            tellPlayer(player, "/fly puts you on a griffin; /fly <body> <wings> on a rideable animal with a flyer's wings: /fly horse griffin, /fly brown bear eagle, /fly unicorn vaultwyrm");
+            return;
+        }
+        // Grown, and put under the admin's feet: a plain griffin is wild (it hunts once you are off), a hybrid is tagged theirs.
+        Breeding::Pet pet;
+        pet.species = static_cast<uint8_t>(body);
+        pet.position = self->transform.position;
+        pet.yaw = self->transform.rotation.y;
+        if (wings >= 0) {
+            pet.tag.pet = flock.newPetNumber();
+            pet.tag.owner = player.name;
+            Breeding::setMakeup(pet.tag, pet.species, pet.species, pet.species, static_cast<uint8_t>(wings), false);
+            std::string name = Breeding::kindName(pet.species, pet.tag.head, pet.tag.tail, pet.tag.wings, false);
+            name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+            pet.tag.name = Breeding::cleanName(name);
+            pet.tag.home = glm::dvec2(pet.position.x, pet.position.z);
+        }
+        const uint32_t id = flock.addPet(pet);
+        Tomulo::Chickens::Chicken taken;
+        if (!flock.takeMount(id, taken)) {
+            tellPlayer(player, "It would not carry you");
+            return;
+        }
+        player.riding = true;
+        player.mount = taken;
+        self->transform.position = taken.position;
+        self->transform.rotation = glm::vec3(0.0f, taken.yaw, 0.0f);
+        self->snap();
+        player.verticalSpeed = 0.0f;
+        player.push = glm::vec3(0.0f);
+        player.crouched = false;
+        player.fallSpeed = 0.0f;
+        syncPets();
+        const std::string kind = wings >= 0 ? Breeding::kindName(taken.species, taken.tag) : std::string(Tomulo::Chickens::speciesName(taken.species));
+        tellPlayer(player, "You are on a " + kind + ": Space climbs, Ctrl dives, E lands you (within 2 m of the ground)");
+        std::cout << "[server] admin " << player.name << " got on a " << kind << " with /fly" << std::endl;
     }
 
     void Server::handlePetCommand(Player& player, const std::string& command, const std::string& name) {

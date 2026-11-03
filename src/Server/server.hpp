@@ -91,6 +91,9 @@ namespace Tomulo {
         // Where mail is handed to (Server/mailer.hpp): lets a player whose account has an e-mail address reset a lost password
         // (--mail-webhook). Empty: no mail is sent, and a lost password is an admin's /passwd.
         std::string mailWebhook;
+        // Minutes a player may do nothing (no keys, no turning of the camera, no chat or any other action) before the server
+        // sends them away (--idle-minutes). 0: never.
+        double idleMinutes = 15.0;
         // Land parcels sold for HTN (Server/parcelledger.hpp): the settings file, empty = parcels.cfg next to the world file
         // (written with the defaults if it is missing). What was bought is kept next to the world (<world>.parcels).
         std::string parcelConfigPath;
@@ -274,6 +277,9 @@ namespace Tomulo {
             std::unordered_map<std::string, double> resetAsked;
             std::unordered_map<_ENetPeer*, int> resetAsks;
             void handleResetPassword(_ENetPeer* peer, const Net::ResetPasswordMessage& message);
+            // Sends away the players who have done nothing for config.idleMinutes (checked once a second).
+            void sendAwayIdle(double nowSeconds);
+            double nextIdleCheck = 0.0;
             std::pair<_ENetPeer*, uint32_t> target(_ENetPeer* peer) const;
             bool backlogged(_ENetPeer* peer) const;
             // The network threads' own numbers for --stats ("network:", all of them together): time they spent working (not
@@ -639,6 +645,9 @@ namespace Tomulo {
                 // node and the player's id there (-1: one of this server's own). Its body goes where that server says
                 // (remoteState); this one never moves it, saves it or changes what it carries.
                 int node = -1;
+                // When the player last did something (the server's steady clock, seconds), and the yaw of their last input.
+                double lastActive = 0.0;
+                float lastYaw = -90.0f;
                 uint32_t originId = 0;
                 Net::EntityState remoteState;
                 bool remote() const { return node >= 0; }
@@ -1115,6 +1124,9 @@ namespace Tomulo {
             // head, tail and wings (a hybrid; the tail and wings the head's kind if none is given, the same kind or none: a plain
             // one), shiny if asked and a hybrid, tagged as the admin's, put down in front of them at once.
             void adminBreed(Player& player, const std::vector<std::string>& args);
+            // The admins' "/fly [body] [wings]": put on a fresh griffin, or on a rideable animal with the wings of a flyer (/fly
+            // horse griffin), at once, to try flying.
+            void adminFly(Player& player, const std::vector<std::string>& args);
             void updatePets(float deltaTime);
             void syncPets();
             void petChat(const Player& player, const std::string& text);
