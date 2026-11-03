@@ -5,9 +5,11 @@
   python tools/mailrelay.py 8099 mails.txt smtp.example.com 587 USER PASSWORD FROM
 
 The server POSTs {"to": ..., "subject": ..., "text": ...}. With the SMTP arguments the relay sends a real mail over STARTTLS;
-without them it only records the mail. Listens on 127.0.0.1 only: keep it on the server's own machine.
+without them it only records the mail. Listens on 127.0.0.1 only, unless MAILRELAY_BIND is set (MAILRELAY_BIND=0.0.0.0 for
+every interface). The relay has no password: anyone who can reach it can send mail as FROM, so open it to a trusted network only.
 """
 import json
+import os
 import smtplib
 import sys
 from email.message import EmailMessage
@@ -42,4 +44,5 @@ class Relay(BaseHTTPRequestHandler):
         pass
 
 
-HTTPServer(("127.0.0.1", port), Relay).serve_forever()
+bind = os.environ.get("MAILRELAY_BIND", "127.0.0.1")
+HTTPServer((bind, port), Relay).serve_forever()
