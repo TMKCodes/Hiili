@@ -1422,6 +1422,7 @@ namespace Tomulo {
             // interpolated between the last two.
             simulation->advance(frameSeconds);
             updateNetwork(frameSeconds);
+            updateSales();
             updatePlayerCamera();
             updateInteraction();
             updateSculpts(frameSeconds);
@@ -1762,6 +1763,9 @@ namespace Tomulo {
                 }
                 case Tomulo::NetClient::WorldEvent::Type::Chat:
                     addChatLine(event.chat.name + ": " + event.chat.text);
+                    if (event.chat.name == "Market stall") {
+                        noteSale(event.chat.text);
+                    }
                     if (autoRaid.stage == AutoRaid::Stage::Asking && event.chat.name == "Server" && event.chat.text == "Autoraid: granted") {
                         autoRaidGranted();
                     }

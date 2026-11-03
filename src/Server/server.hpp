@@ -1487,6 +1487,8 @@ namespace Tomulo {
             // whether prices could be given at the last look (players are told when that changes).
             std::unique_ptr<Prices::Worker> priceWorker;
             double nextPriceFetch = 0.0;
+            // Purchases (the first this many waiting in the ledger) the running price round was started for.
+            size_t purchasesCovered = 0;
             bool pricesUsable = false;
             std::string priceSourcesFailing;
             void updatePrices(double clock, int64_t now);

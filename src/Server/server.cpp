@@ -11668,13 +11668,29 @@ namespace {
 
     void Server::updatePrices(double clock, int64_t now) {
         if (!priceWorker) {
+            // Fixed prices: there is no rate to look up.
+            if (ledger) ledger->flushPurchases(ledger->purchasesWaiting(), false, 0.0, 0);
             return;
         }
         if (clock >= nextPriceFetch && priceWorker->ask()) {
             nextPriceFetch = clock + parcelConfig.priceRefreshMinutes * 60.0;
+            purchasesCovered = ledger->purchasesWaiting();
+        }
+        // Purchases granted since the round that is running began: ask for a round of their own, so each is logged with the
+        // price at the time it was paid, not the last scheduled one.
+        if (ledger->purchasesWaiting() > purchasesCovered && priceWorker->ask()) {
+            purchasesCovered = ledger->purchasesWaiting();
+        }
+        // A purchase that gets no answer for 3 minutes is logged with the last good rate.
+        if (ledger->purchasesWaiting() > 0 && now - ledger->oldestPurchase() > 180) {
+            std::cout << "[server] parcels: no fresh HTN price for a purchase, logging the last one" << std::endl;
+            ledger->flushPurchases(ledger->purchasesWaiting(), false, 0.0, 0);
+            purchasesCovered = 0;
         }
         Prices::Fetched fetched;
         if (priceWorker->poll(fetched)) {
+            const size_t covered = purchasesCovered;
+            purchasesCovered = 0;
             std::vector<double> quotes;
             std::ostringstream seen;
             for (const auto& quote : fetched.quotes) {
@@ -11687,6 +11703,8 @@ namespace {
                 std::string note;
                 const double before = ledger->rate();
                 ledger->setRate(rate, now, note);
+                // The rate the sources gave, not the one limited by priceMaxJump.
+                ledger->flushPurchases(covered, true, rate, now);
                 // Logged when something changed (the price, or which sources fail).
                 std::ostringstream failing;
                 for (const std::string& error : fetched.errors) failing << error.substr(0, error.find(':')) << " ";
@@ -11706,6 +11724,7 @@ namespace {
                 }
                 pricesUsable = true;
             } else {
+                ledger->flushPurchases(covered, false, 0.0, 0);
                 // Keep the last good rate; ask again in a minute.
                 std::cout << "[server] parcels: no usable HTN price:" << seen.str() << "; keeping " << ledger->rate() << " USD from "
                           << (ledger->rateTime() > 0 ? std::to_string(now - ledger->rateTime()) + " s ago" : std::string("never")) << std::endl;

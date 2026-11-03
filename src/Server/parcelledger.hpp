@@ -318,10 +318,28 @@ namespace Tomulo {
             int64_t usdPerHtnAt = 0;
             Claim* findClaim(uint32_t invoice);
             void grant(const Claim& claim, int64_t now, std::vector<Notice>& notices);
-            // Appends the purchase and the HTN/USD rate at that moment to "<ledger file>.purchases.csv" (for taxes). Never
-            // rewritten, so it keeps every purchase even if the ledger file is.
-            void logPurchase(const Claim& claim, int64_t now) const;
+            // A purchase waits here for a live HTN/USD rate (the server asks the price sources when it is granted), then goes
+            // to "<ledger file>.purchases.csv" (for taxes). That file is only appended to, so it keeps every purchase even if the
+            // ledger file is rewritten.
+            struct PurchaseLog {
+                int64_t time = 0;
+                const char* kind = "";
+                uint32_t invoice = 0;
+                std::string txid;
+                std::string owner;
+                uint64_t amount = 0;
+            };
+            std::vector<PurchaseLog> purchaseLog;
+            void logPurchase(const Claim& claim, int64_t now);
+            void writePurchases(size_t count, double rate, int64_t rateAt, bool live);
         public:
+            ~ParcelLedger();
+            // Purchases granted and not yet written (waiting for a rate).
+            size_t purchasesWaiting() const { return purchaseLog.size(); }
+            // Writes the first count waiting purchases: with a rate just fetched (live, at rateAt), or else the last good one.
+            void flushPurchases(size_t count, bool live, double rate, int64_t rateAt);
+            // When the oldest waiting purchase was granted (unix seconds, 0: none).
+            int64_t oldestPurchase() const { return purchaseLog.empty() ? 0 : purchaseLog.front().time; }
             // A parcel of this radius given to owner by an admin (/give parcel), unplaced like one just bought; its tier is
             // the size on sale nearest it. Its payment id is a made-up one ("ad", zeros and the parcel's id in hex), so it
             // never stands for a real payment. The new parcel's id.

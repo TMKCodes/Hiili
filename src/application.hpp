@@ -37,6 +37,7 @@
 #include "Client/waterlife.hpp"
 #include "Client/videorecorder.hpp"
 #include "Wallet/wallet.hpp"
+#include "Server/pricefeed.hpp"
 #include "Game/parcels.hpp"
 
 namespace Tomulo {
@@ -1015,6 +1016,19 @@ namespace Tomulo {
             // last said is on the stall, a new lot being put together (how many of the selected hotbar stack, at what price),
             // whether the buyer is looking at what a purchase will pay, and the address they agreed to pay.
             bool stallOpen = false;
+            // Sales we made on a stall wait for the price of HTN, then go to hiili-sales-<player>.csv (applicationsales.cpp).
+            struct PendingSale {
+                std::string what;
+                uint64_t sompi = 0;
+                int64_t time = 0;
+                double asked = 0.0;
+            };
+            std::vector<PendingSale> pendingSales;
+            size_t salesCovered = 0;
+            std::unique_ptr<Tomulo::Prices::Worker> salesPrices;
+            void noteSale(const std::string& text);
+            void writeSales(size_t count, double usdPerHtn, int64_t rateAt, const char* source);
+            void updateSales();
             std::string stallOwner;
             std::string stallPayTo;
             std::vector<Tomulo::Market::Lot> stallLots;
