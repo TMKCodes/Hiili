@@ -2429,7 +2429,8 @@ namespace Tomulo {
                                                                                               : Tomulo::Terrain::NoGroundBelow - 1.0f;
                         chicken.position.y = std::max(ground > Tomulo::Terrain::NoGroundBelow ? ground : chicken.position.y, chicken.position.y - 9.0f * dt);
                     }
-                } else if (chicken.species == Net::Species::Griffin) {
+                } else if (chicken.species == Net::Species::Griffin && !tagged(chicken)) {
+                    // (A tagged one is somebody's pet: it walks and rests like any other, and attacks no one: step.)
                     stepGriffin(chicken, dt, around, struck);
                 } else if (chicken.species == Net::Species::Krikkenkakkelkookel) {
                     stepBoss(chicken, dt, around, struck);
