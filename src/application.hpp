@@ -438,6 +438,8 @@ namespace Tomulo {
             int ownStrikeStyle = -1;
             float ownStrikeThrough = 0.0f;
             glm::dvec3 ownHandWorld = glm::dvec3(0.0);
+            // How far our chest is turned against our hips (degrees, updateRigs), for the tool in the hand.
+            float ownTwist = 0.0f;
             bool ownHandValid = false;
             // Which way our body faces this frame (degrees around Y).
             float ownYaw = 0.0f;

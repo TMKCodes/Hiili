@@ -3171,6 +3171,16 @@ namespace Tomulo {
             float bob = glm::mix(0.0f, 0.03f * std::sin(rig.time * 2.0f), swimming01);
             // Sitting up straight, or lying on the back (the upper body tips back by a right angle around the hips).
             lean = glm::mix(glm::mix(lean, -3.0f, rig.sit), 90.0f, rig.lie);
+            // The waist turns: the shoulders swing against the hips (the right one forward as the left foot is), by as much as the
+            // stride is long, and a strike puts the chest into it (back in the wind-up, through with the blow).
+            const float standing = onFoot * (1.0f - riding) * (1.0f - rig.sit);
+            const float twist = (std::clamp(0.09f * (legL - legR), -7.0f, 7.0f) * walk - 0.9f * swingLean) * standing;
+            if (own) {
+                ownTwist = twist;
+            }
+            const float cosTwist = std::cos(glm::radians(twist)), sinTwist = std::sin(glm::radians(twist));
+            // (A turn about the body's up, as the yaw is, for what hangs off the chest.)
+            auto twisted = [&](glm::vec3 v) { return glm::vec3(v.x * cosTwist + v.z * sinTwist, v.y, -v.x * sinTwist + v.z * cosTwist); };
             bob *= 1.0f - std::max(rig.sit, rig.lie);
             // On horseback the hips are up on its back, bobbing with its stride (faster at a gallop).
             const float gait = std::clamp(rig.speed / Tomulo::World::mountSpeed(mounted), 0.0f, 1.5f);
@@ -3209,14 +3219,14 @@ namespace Tomulo {
                 Tomulo::GameObject* part = rig.parts[index];
                 if (upper) {
                     glm::vec3 relative = pivot - glm::vec3(0.0f, 0.76f, 0.0f);
-                    pivot = hips + glm::vec3(relative.x * cosLean - relative.y * sinLean, relative.x * sinLean + relative.y * cosLean, relative.z);
+                    pivot = hips + twisted(glm::vec3(relative.x * cosLean - relative.y * sinLean, relative.x * sinLean + relative.y * cosLean, relative.z));
                     swing += lean;
                 }
                 placedPivot[index] = pivot;
                 placedSwing[index] = swing;
                 placedSide[index] = side;
                 const glm::dvec3 world = position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
-                part->transform = Tomulo::Transform(world, glm::vec3(side, yaw, swing), scale);
+                part->transform = Tomulo::Transform(world, glm::vec3(side, yaw + (upper ? twist : 0.0f), swing), scale);
                 part->visible = visible;
                 part->snap();
                 // The armour worn over this part moves with it, and the necklace (on the torso).
@@ -3237,12 +3247,14 @@ namespace Tomulo {
             // The hands are worked out here, at the ends of the forearms (far off, with no forearm, where the arm's hand is).
             auto placeBelow = [&](int index, int parent, float length, float bend, float side) {
                 const float above = glm::radians(placedSwing[parent]);
-                const glm::vec3 pivot = placedPivot[parent] + limbTurned(placedSide[parent], length * glm::vec3(std::sin(above), -std::cos(above), 0.0f));
+                const bool arm = index == 6 || index == 7;
+                const glm::vec3 hang = limbTurned(placedSide[parent], length * glm::vec3(std::sin(above), -std::cos(above), 0.0f));
+                const glm::vec3 pivot = placedPivot[parent] + (arm ? twisted(hang) : hang);
                 const float swing = placedSwing[parent] + bend;
                 const glm::dvec3 world = position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
                 if (index == 6 || index == 7) {
                     const float phi = glm::radians(swing);
-                    const glm::vec3 handLocal = pivot + limbTurned(side, Tomulo::Primitives::ForearmLength * glm::vec3(std::sin(phi), -std::cos(phi), 0.0f));
+                    const glm::vec3 handLocal = pivot + twisted(limbTurned(side, Tomulo::Primitives::ForearmLength * glm::vec3(std::sin(phi), -std::cos(phi), 0.0f)));
                     if (index == 6) {
                         leftForearmSwing = swing;
                     }
@@ -3263,7 +3275,7 @@ namespace Tomulo {
                     return;
                 }
                 const bool shown = visible && !rig.farMesh;
-                part->transform = Tomulo::Transform(world, glm::vec3(side, yaw, swing), glm::vec3(1.0f));
+                part->transform = Tomulo::Transform(world, glm::vec3(side, yaw + (arm ? twist : 0.0f), swing), glm::vec3(1.0f));
                 part->visible = shown;
                 part->snap();
                 if (Tomulo::GameObject* plates = rig.armour[index]) {
@@ -3317,13 +3329,13 @@ namespace Tomulo {
                     }
                     if ((shieldCode & Tomulo::Combat::ShieldRaised) != 0) {
                         // Up in front of the chest, its face forward, the fist behind it (its grip, the model's origin, in the fist).
-                        shield->transform = Tomulo::Transform(leftHand + glm::dvec3(glm::vec3(turn * glm::vec4(0.065f, 0.0f, 0.0f, 0.0f))), glm::vec3(0.0f, yaw, 0.0f), glm::vec3(1.0f));
+                        shield->transform = Tomulo::Transform(leftHand + glm::dvec3(glm::vec3(turn * glm::vec4(twisted(glm::vec3(0.065f, 0.0f, 0.0f)), 0.0f))), glm::vec3(0.0f, yaw + twist, 0.0f), glm::vec3(1.0f));
                     } else {
                         // Strapped on the outside of the forearm, its middle halfway along it, the face out to the left. It leans
                         // with the forearm, but less: on a raised forearm it stays upright, not lying along it (under the yaw's
                         // quarter turn, a turn about the body's side is its pitch).
                         const glm::dvec3 forearm = glm::mix(leftElbow, leftHand, 0.5);
-                        shield->transform = Tomulo::Transform(forearm + glm::dvec3(glm::vec3(turn * glm::vec4(0.0f, 0.0f, -0.075f, 0.0f))), glm::vec3(-leftForearmSwing * 0.5f, yaw + 90.0f, 0.0f), glm::vec3(1.0f));
+                        shield->transform = Tomulo::Transform(forearm + glm::dvec3(glm::vec3(turn * glm::vec4(twisted(glm::vec3(0.0f, 0.0f, -0.075f)), 0.0f))), glm::vec3(-leftForearmSwing * 0.5f, yaw + twist + 90.0f, 0.0f), glm::vec3(1.0f));
                     }
                     shield->snap();
                     shield->visible = true;
@@ -3391,8 +3403,8 @@ namespace Tomulo {
                     const float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : bow ? 2.0f : shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
                     const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : chisel ? 0.08f : rod ? -0.07f : bow || staff ? 0.0f : kind == Tomulo::Items::Kind::Sword ? Tomulo::Strikes::weaponGrip(weaponType) : -0.12f, 0.0f);
                     const glm::mat4 toolTurn = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
-                    const glm::vec3 offset = glm::vec3(turn * glm::vec4(glm::vec3(toolTurn * glm::vec4(-grip * scale, 0.0f)) + (staff ? StaffBeside : glm::vec3(0.0f)), 0.0f));
-                    tool->transform = Tomulo::Transform(otherHand + glm::dvec3(offset), glm::vec3(0.0f, yaw, angle), glm::vec3(scale));
+                    const glm::vec3 offset = glm::vec3(turn * glm::vec4(twisted(glm::vec3(toolTurn * glm::vec4(-grip * scale, 0.0f)) + (staff ? StaffBeside : glm::vec3(0.0f))), 0.0f));
+                    tool->transform = Tomulo::Transform(otherHand + glm::dvec3(offset), glm::vec3(0.0f, yaw + twist, angle), glm::vec3(scale));
                     tool->snap();
                     tool->visible = true;
                     if (bucket) {
@@ -14317,7 +14329,7 @@ void Application::reconcile() {
                 Net::meleeOf(heldWeapon(), type, metal);
                 grip.y = Tomulo::Strikes::weaponGrip(type);
             }
-            float yaw = ownYaw;
+            float yaw = ownYaw + ownTwist;
             glm::mat4 body = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
             glm::mat4 tool = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
             // (A staff stands just outside the fist, so the shaft passes beside the forearm, not through it.)
