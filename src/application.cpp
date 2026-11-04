@@ -664,7 +664,11 @@ namespace Tomulo {
     static const char* NameFontMaterial = "textures/hud_font_name.png";
     static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>abcdefghijklmnopqrstuvwxyz;\"#$%&+<=@[\\]^`{|}~" "\xC5\xC4\xD6\xE5\xE4\xF6";
     static const size_t HudMessageGlyphs = 64;
-    static const size_t HudBagGlyphs = 64;
+    // The hint line under the messages is cut into rows of up to HudBagRowGlyphs characters (at the gaps between hints), as
+    // many as HudBagRows, the first on top.
+    static const size_t HudBagRowGlyphs = 88;
+    static const size_t HudBagRows = 3;
+    static const size_t HudBagGlyphs = HudBagRowGlyphs * HudBagRows;
     static const size_t HudCoordGlyphs = 56;
     static const size_t HudBossGlyphs = 64;
     static const size_t HudHtnGlyphs = 32;
@@ -10650,7 +10654,7 @@ void Application::reconcile() {
             } else if (heldItem().kind == Tomulo::Items::Kind::Chisel) {
                 // The chisel's own line: what it adds and how to change it.
                 const uint8_t material = chiselMaterial();
-                std::string name = material != 0 ? Tomulo::Terrain::carriedName(material) : "nothing";
+                std::string name = material != 0 ? Tomulo::Sculpt::cellName(material) : "nothing";
                 std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
                 bag << "CHISEL: " << name << "   Z C: MATERIAL   LEFT: ADD   X: CARVE";
                 // At a sculpture: its two behaviours (J the first, K the second, E does them) and P, which lifts it off
@@ -10710,8 +10714,61 @@ void Application::reconcile() {
                 }
             }
             // The inventory covers this part of the screen: its own hint is there instead.
-            layoutLine(bagGlyphIds, (inventoryOpen || tradeOpen) ? std::string() : bag.str(), bagHeight);
-            layoutLine(glyphIds, (inventoryOpen || tradeOpen) ? std::string() : hudMessage, bagHeight + glyphHeight * 1.25f);
+            // A hint line longer than a row of the screen goes on several, cut at the gaps between hints; the first row is the
+            // top one, and everything that stands above them (the message, the bars) is lifted by the rows beyond the first.
+            const std::string hint = (inventoryOpen || tradeOpen) ? std::string() : bag.str();
+            std::vector<std::string> hintRows;
+            if (hint.size() <= HudBagRowGlyphs) {
+                hintRows.push_back(hint);
+            } else {
+                std::string row;
+                size_t at = 0;
+                while (at < hint.size()) {
+                    // The next hint: up to the next gap of three spaces (and the gap itself).
+                    size_t end = hint.find("   ", at);
+                    end = end == std::string::npos ? hint.size() : end;
+                    const size_t gap = end;
+                    while (end < hint.size() && hint[end] == ' ') {
+                        end++;
+                    }
+                    std::string piece = hint.substr(at, end - at);
+                    while (!row.empty() && row.size() + gap - at > HudBagRowGlyphs && hintRows.size() + 1 < HudBagRows) {
+                        hintRows.push_back(row);
+                        row.clear();
+                    }
+                    row += piece;
+                    at = end;
+                }
+                if (!row.empty()) {
+                    hintRows.push_back(row);
+                }
+                for (std::string& each : hintRows) {
+                    while (!each.empty() && each.back() == ' ') {
+                        each.pop_back();
+                    }
+                    each = each.substr(0, HudBagRowGlyphs);
+                }
+            }
+            const float rowStep = glyphHeight * 1.25f;
+            const float aboveHeight = bagHeight + rowStep * static_cast<float>(hintRows.size() - 1);
+            if (hintRows.size() == 1) {
+                layoutLine(bagGlyphIds, hintRows[0], bagHeight);
+            } else {
+                for (size_t r = 0; r < hintRows.size(); r++) {
+                    const std::vector<uint32_t> ids(bagGlyphIds.begin() + static_cast<long>(r * HudBagRowGlyphs),
+                                                    bagGlyphIds.begin() + static_cast<long>((r + 1) * HudBagRowGlyphs));
+                    layoutLine(ids, hintRows[r], bagHeight + rowStep * static_cast<float>(hintRows.size() - 1 - r));
+                }
+            }
+            // The rows not used are not drawn.
+            for (size_t r = hintRows.size(); r < HudBagRows; r++) {
+                for (size_t g = r * HudBagRowGlyphs; g < (r + 1) * HudBagRowGlyphs && g < bagGlyphIds.size(); g++) {
+                    if (Tomulo::GameObject* glyph = scene->findById(bagGlyphIds[g])) {
+                        glyph->visible = false;
+                    }
+                }
+            }
+            layoutLine(glyphIds, (inventoryOpen || tradeOpen) ? std::string() : hudMessage, aboveHeight + glyphHeight * 1.25f);
             // A dark frame, a darker track and a coloured fill: the GUI bar used for health, breath, the boss and the
             // bow's draw, all below. Covers none of the track when empty.
             auto barPieces = [](float width, float height, float fraction, const char* fillColour) {
@@ -10731,19 +10788,19 @@ void Application::reconcile() {
             {
                 const char* fillColour = health > 0.5f ? "2f8a3e" : health > 0.25f ? "c9a227" : "b8322a";
                 const std::vector<HudBarPiece> pieces = (hudHidden || !net) ? std::vector<HudBarPiece>() : barPieces(barWidth, barHeight, health, fillColour);
-                layoutHudBar(healthBarIds, pieces, center + up * (bagHeight + glyphHeight * 2.6f), right, up, front, "hud:health bar");
+                layoutHudBar(healthBarIds, pieces, center + up * (aboveHeight + glyphHeight * 2.6f), right, up, front, "hud:health bar");
             }
             // Mana (Game/sorcery.hpp): while short of full, and while a gem is held.
             const bool manaShown = !hudHidden && net && (mana < 0.995f || heldGem() >= 0);
             const bool breathShown = !hudHidden && net && breath < 0.995f;
             {
                 const std::vector<HudBarPiece> pieces = manaShown ? barPieces(barWidth, barHeight, mana, "7a52d6") : std::vector<HudBarPiece>();
-                layoutHudBar(manaBarIds, pieces, center + up * (bagHeight + glyphHeight * 3.5f), right, up, front, "hud:mana bar");
+                layoutHudBar(manaBarIds, pieces, center + up * (aboveHeight + glyphHeight * 3.5f), right, up, front, "hud:mana bar");
             }
             // Breath: only while short of full (held underwater).
             {
                 const std::vector<HudBarPiece> pieces = breathShown ? barPieces(barWidth, barHeight, breath, "3d8fd8") : std::vector<HudBarPiece>();
-                layoutHudBar(breathBarIds, pieces, center + up * (bagHeight + glyphHeight * 4.4f), right, up, front, "hud:breath bar");
+                layoutHudBar(breathBarIds, pieces, center + up * (aboveHeight + glyphHeight * 4.4f), right, up, front, "hud:breath bar");
             }
             // The boss's name and what to do about its move (text), and its health (a GUI bar), while it is awake near us.
             std::string bossLine;
@@ -10764,9 +10821,9 @@ void Application::reconcile() {
                 }
                 bossBarPieces = barPieces(barWidth, barHeight, bossHealth, "b8322a");
             }
-            layoutLine(bossGlyphIds, hudHidden ? std::string() : bossLine, bagHeight + glyphHeight * 4.6f);
-            layoutHudBar(bossBarIds, hudHidden ? std::vector<HudBarPiece>() : bossBarPieces, center + up * (bagHeight + glyphHeight * 4.2f), right, up, front, "hud:boss bar");
-            updateFishMeters(center + up * (bagHeight + glyphHeight * 5.2f), right, up, front, slotSize);
+            layoutLine(bossGlyphIds, hudHidden ? std::string() : bossLine, aboveHeight + glyphHeight * 4.6f);
+            layoutHudBar(bossBarIds, hudHidden ? std::vector<HudBarPiece>() : bossBarPieces, center + up * (aboveHeight + glyphHeight * 4.2f), right, up, front, "hud:boss bar");
+            updateFishMeters(center + up * (aboveHeight + glyphHeight * 5.2f), right, up, front, slotSize);
             {
                 // The bow's crosshair: while looking around (the right button held) the aim is the middle of the screen. A
                 // spell's in first person, where it is always aimed there.
@@ -10796,7 +10853,7 @@ void Application::reconcile() {
                 const bool drawing = heldItem().kind == Tomulo::Items::Kind::Bow && bowDrawStart >= 0.0 && !inventoryOpen && !tradeOpen && !craftOpen;
                 const std::vector<HudBarPiece> pieces = drawing ? barPieces(halfHeight * 0.3f, halfHeight * 0.025f, bowDraw(), "c9a227") : std::vector<HudBarPiece>();
                 const float row = 3.5f + (manaShown ? 0.9f : 0.0f) + (manaShown && breathShown ? 0.9f : 0.0f);
-                layoutHudBar(drawBarIds, pieces, center + up * (bagHeight + glyphHeight * row), right, up, front, "hud:draw bar");
+                layoutHudBar(drawBarIds, pieces, center + up * (aboveHeight + glyphHeight * row), right, up, front, "hud:draw bar");
             }
             updateNoticeBoard(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
             updateNpcPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
