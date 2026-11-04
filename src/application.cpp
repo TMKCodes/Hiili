@@ -7637,31 +7637,75 @@ void Application::reconcile() {
         }
         const float glyphHeight = half * 0.075f;
         const float glyphWidth = glyphHeight * (24.0f / 32.0f);
-        const size_t length = std::min(text.size(), tooltipGlyphIds.size());
+        // A long name goes on several lines, cut at spaces (a word longer than a line is cut where it is).
+        constexpr size_t LineChars = 36;
+        std::vector<std::string> lines;
+        {
+            std::string line;
+            size_t at = 0;
+            while (at < text.size()) {
+                size_t end = text.find(' ', at);
+                end = end == std::string::npos ? text.size() : end + 1;
+                std::string word = text.substr(at, end - at);
+                at = end;
+                while (word.size() > LineChars) {
+                    if (!line.empty()) {
+                        lines.push_back(line);
+                        line.clear();
+                    }
+                    lines.push_back(word.substr(0, LineChars));
+                    word.erase(0, LineChars);
+                }
+                if (line.size() + word.size() > LineChars && !line.empty()) {
+                    lines.push_back(line);
+                    line.clear();
+                }
+                line += word;
+            }
+            if (!line.empty()) {
+                lines.push_back(line);
+            }
+            for (std::string& each : lines) {
+                while (!each.empty() && each.back() == ' ') {
+                    each.pop_back();
+                }
+            }
+        }
+        size_t widest = 0;
+        for (const std::string& each : lines) {
+            widest = std::max(widest, each.size());
+        }
         // Below and to the right of the pointer, kept on screen.
-        const float textWidth = glyphWidth * static_cast<float>(length);
+        const float textWidth = glyphWidth * static_cast<float>(widest);
+        const float lineStep = glyphHeight * 1.2f;
         float x = ndcX * half * aspect + glyphHeight * 0.8f;
         x = std::min(x, half * aspect - textWidth - glyphHeight * 0.3f);
-        const float y = std::max(ndcY * half - glyphHeight * 1.2f, -half + glyphHeight);
+        const float top = std::max(ndcY * half - glyphHeight * 1.2f, -half + glyphHeight + lineStep * static_cast<float>(lines.empty() ? 0 : lines.size() - 1));
         const glm::vec3 origin = glm::vec3(0.0f) + front * distance;
         const glm::mat3 facing(right, up, -front);
-        for (size_t g = 0; g < tooltipGlyphIds.size(); g++) {
-            Tomulo::GameObject* glyph = scene->findById(tooltipGlyphIds[g]);
-            if (glyph == nullptr) {
-                continue;
+        size_t g = 0;
+        for (size_t row = 0; row < lines.size(); row++) {
+            for (size_t column = 0; column < lines[row].size() && g < tooltipGlyphIds.size(); column++, g++) {
+                Tomulo::GameObject* glyph = scene->findById(tooltipGlyphIds[g]);
+                if (glyph == nullptr) {
+                    continue;
+                }
+                glyph->visible = true;
+                const size_t cell = HudFontChars.find(lines[row][column]);
+                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                if (glyph->modelName != model) {
+                    glyph->modelName = model;
+                    glyph->model = resolveModel(model);
+                }
+                glyph->transform = Tomulo::Transform(origin + right * (x + (static_cast<float>(column) + 0.5f) * glyphWidth) + up * (top - lineStep * static_cast<float>(row)),
+                                                     eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                glyph->snap();
             }
-            glyph->visible = g < length;
-            if (g >= length) {
-                continue;
+        }
+        for (; g < tooltipGlyphIds.size(); g++) {
+            if (Tomulo::GameObject* glyph = scene->findById(tooltipGlyphIds[g])) {
+                glyph->visible = false;
             }
-            const size_t cell = HudFontChars.find(text[g]);
-            const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
-            if (glyph->modelName != model) {
-                glyph->modelName = model;
-                glyph->model = resolveModel(model);
-            }
-            glyph->transform = Tomulo::Transform(origin + right * (x + (static_cast<float>(g) + 0.5f) * glyphWidth) + up * y, eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
-            glyph->snap();
         }
     }
 
@@ -10498,7 +10542,7 @@ void Application::reconcile() {
             fpsGlyphIds.push_back(glyph.id);
         }
         // The name of the item under the mouse.
-        for (size_t i = 0; i < 90; i++) {
+        for (size_t i = 0; i < 220; i++) {
             Tomulo::GameObject& glyph = scene->addObject("hud:tooltip", nullptr, nullptr);
             glyph.modelName = "primitive:glyph_0";
             glyph.materialName = NameFontMaterial;
