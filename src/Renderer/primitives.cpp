@@ -1264,12 +1264,12 @@ namespace Tomulo {
         addBox(vertices, indices, {-0.09f, 0.03f, -0.02f}, {0.03f, 0.016f, 0.10f}, white, nullptr, spread, bone);
         addBox(vertices, indices, {-0.06f, 0.03f, -0.05f}, {0.08f, 0.016f, 0.025f}, white, nullptr, spread, bone);
     }
-    void Primitives::wool(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    void Primitives::wool(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& tint) {
         vertices.clear();
         indices.clear();
         const glm::vec2 white(0.375f, 0.125f);
         const float spread = 0.06f;
-        const glm::vec3 light(0.97f, 0.96f, 0.92f), shade(0.88f, 0.86f, 0.80f);
+        const glm::vec3 light = glm::vec3(0.97f, 0.96f, 0.92f) * tint, shade = glm::vec3(0.88f, 0.86f, 0.80f) * tint;
         // A fluffy ball: a core and tufts bulging out of it all round, and a loose strand.
         addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.22f, 0.20f, 0.20f}, white, nullptr, spread, light);
         addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.27f, 0.13f, 0.14f}, white, nullptr, spread, shade);
@@ -1535,6 +1535,14 @@ namespace Tomulo {
         }
         // A glint.
         addBox(vertices, indices, {-0.045f, -0.04f, 0.081f}, {0.02f, 0.06f, 0.005f}, white, nullptr, spread, glm::vec3(1.0f));
+    }
+    void Primitives::dyeVial(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& dye) {
+        vial(vertices, indices, 0);
+        // The same vial, its belly filled with the dye (a little wider than the glass so it shows) and a drop in the neck.
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.06f;
+        addBox(vertices, indices, {0.0f, -0.085f, 0.0f}, {0.16f, 0.10f, 0.16f}, white, nullptr, spread, dye);
+        addBox(vertices, indices, {0.0f, 0.04f, 0.0f}, {0.04f, 0.05f, 0.04f}, white, nullptr, spread, dye);
     }
     void Primitives::woodenTag(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();

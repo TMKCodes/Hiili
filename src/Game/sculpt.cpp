@@ -11,21 +11,32 @@ namespace Tomulo {
             return std::all_of(cells.begin(), cells.end(), [](uint8_t cell) { return cell == 0; });
         }
 
-        std::array<uint32_t, Tomulo::Terrain::MaterialCount> bill(const Block& block) {
-            std::array<uint32_t, Tomulo::Terrain::MaterialCount> cells{};
+        Bill bill(const Block& block) {
+            std::array<uint32_t, 256> cells{};
             for (uint8_t cell : block.cells) {
-                if (cell != 0 && cell < Tomulo::Terrain::MaterialCount) {
+                if (cell != 0) {
                     cells[cell]++;
                 }
             }
-            std::array<uint32_t, Tomulo::Terrain::MaterialCount> units{};
+            Bill units{};
             for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
                 units[static_cast<size_t>(m)] = cellCost(static_cast<uint8_t>(m), cells[static_cast<size_t>(m)]);
             }
+            for (int shade = 0; shade < WoolShades; shade++) {
+                units[static_cast<size_t>(woolBillIndex(shade))] = cells[woolCell(shade)];
+            }
             return units;
         }
-        std::string amountText(uint8_t material, uint32_t units) {
-            const uint32_t per = std::max<uint32_t>(1, Tomulo::Terrain::itemUnits(material));
+        std::string cellName(uint8_t cell) {
+            if (isWoolCell(cell)) {
+                const int shade = woolShade(cell);
+                return shade == Tomulo::Dyeing::NoShade ? std::string("wool") : std::string(Tomulo::Dyeing::name(shade)) + " wool";
+            }
+            return Tomulo::Terrain::carriedName(cell);
+        }
+        std::string amountText(uint8_t kind, uint32_t units) {
+            const bool wool = kind >= Tomulo::Terrain::MaterialCount;
+            const uint32_t per = wool ? WoolCellsPerItem : std::max<uint32_t>(1, Tomulo::Terrain::itemUnits(kind));
             std::ostringstream text;
             if (units % per == 0) {
                 text << units / per;
@@ -34,23 +45,63 @@ namespace Tomulo {
                 const double items = std::max(0.01, std::floor(static_cast<double>(units) * 100.0 / per + 0.5) / 100.0);
                 text << items;
             }
-            text << " " << Tomulo::Terrain::carriedName(material);
+            text << " " << (wool ? cellName(woolCell(kind - Tomulo::Terrain::MaterialCount)) : std::string(Tomulo::Terrain::carriedName(kind)));
             return text.str();
         }
         std::string billText(const Block& block) {
-            const std::array<uint32_t, Tomulo::Terrain::MaterialCount> units = bill(block);
+            const Bill units = bill(block);
             std::vector<int> order;
-            for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
+            for (int m = 1; m < BillKinds; m++) {
                 if (units[static_cast<size_t>(m)] > 0) {
                     order.push_back(m);
                 }
             }
+            // (Wool counts in cells, so its amounts are compared as items of their own: the order is rough.)
             std::stable_sort(order.begin(), order.end(), [&](int a, int b) { return units[static_cast<size_t>(a)] > units[static_cast<size_t>(b)]; });
             std::string text;
             for (int m : order) {
                 text += (text.empty() ? "" : ", ") + amountText(static_cast<uint8_t>(m), units[static_cast<size_t>(m)]);
             }
             return text.empty() ? std::string("nothing") : text;
+        }
+
+        uint32_t woolCellsHave(const Tomulo::Terrain::Inventory& bag, int shade) {
+            if (shade < 0 || shade >= WoolShades) {
+                return 0;
+            }
+            const uint32_t items = bag.loot[static_cast<size_t>(Tomulo::Dyeing::woolLoot(shade))];
+            return items * WoolCellsPerItem + bag.woolCells[static_cast<size_t>(shade)];
+        }
+        namespace {
+            // Puts a number of cells back as whole wools and the rest.
+            void setWool(Tomulo::Terrain::Inventory& bag, int shade, uint64_t cells) {
+                bag.loot[static_cast<size_t>(Tomulo::Dyeing::woolLoot(shade))] = static_cast<uint32_t>(cells / WoolCellsPerItem);
+                bag.woolCells[static_cast<size_t>(shade)] = static_cast<uint32_t>(cells % WoolCellsPerItem);
+            }
+        }
+        bool spendWool(Tomulo::Terrain::Inventory& bag, int shade, uint32_t cells) {
+            const uint32_t have = woolCellsHave(bag, shade);
+            if (cells > have) {
+                return false;
+            }
+            setWool(bag, shade, have - cells);
+            return true;
+        }
+        bool woolFits(const Tomulo::Terrain::Inventory& bag, int shade, uint32_t cells) {
+            if (shade < 0 || shade >= WoolShades) {
+                return false;
+            }
+            const uint64_t total = static_cast<uint64_t>(woolCellsHave(bag, shade)) + cells;
+            const uint32_t before = bag.loot[static_cast<size_t>(Tomulo::Dyeing::woolLoot(shade))];
+            const uint64_t after = total / WoolCellsPerItem;
+            return after <= before || after - before <= bag.roomFor(Tomulo::Dyeing::woolItem(shade));
+        }
+        bool giveWool(Tomulo::Terrain::Inventory& bag, int shade, uint32_t cells) {
+            if (!woolFits(bag, shade, cells)) {
+                return false;
+            }
+            setWool(bag, shade, static_cast<uint64_t>(woolCellsHave(bag, shade)) + cells);
+            return true;
         }
 
         bool frameOf(const glm::vec3& tableSize, const glm::dvec3& position, const glm::mat3& axes, Frame& frame) {
@@ -65,7 +116,7 @@ namespace Tomulo {
         }
 
         bool placeable(Tomulo::Terrain::ItemKind material) {
-            return material != Tomulo::Terrain::Air && material != Tomulo::Terrain::Water && material < Tomulo::Terrain::MaterialCount;
+            return (material != Tomulo::Terrain::Air && material != Tomulo::Terrain::Water && material < Tomulo::Terrain::MaterialCount) || isWoolCell(material);
         }
 
         bool raycast(const Block& block, const Frame& frame, const glm::dvec3& origin, const glm::vec3& direction, float maxDistance,
@@ -193,7 +244,7 @@ namespace Tomulo {
             }
         }
 
-        void carve(Block& block, const Box& box, std::vector<Change>& changes, std::array<uint32_t, Tomulo::Terrain::MaterialCount>& gained) {
+        void carve(Block& block, const Box& box, std::vector<Change>& changes, Bill& gained) {
             std::vector<int> cells;
             boxCells(box, cells);
             for (int cell : cells) {
@@ -201,6 +252,8 @@ namespace Tomulo {
                 if (value != 0) {
                     if (value < Tomulo::Terrain::MaterialCount) {
                         gained[value] += cellCost(value, 1);
+                    } else if (isWoolCell(value)) {
+                        gained[static_cast<size_t>(woolBillIndex(woolShade(value)))] += 1;
                     }
                     value = 0;
                     changes.push_back({static_cast<uint16_t>(cell), 0});

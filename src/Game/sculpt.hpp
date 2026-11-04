@@ -6,6 +6,7 @@
 #include <vector>
 #include <glm/glm.hpp>
 
+#include "Game/dyeing.hpp"
 #include "Terrain/terrain.hpp"
 
 namespace Tomulo {
@@ -35,7 +36,21 @@ namespace Tomulo {
         // Seconds between strokes while a button is held: under the server's 8 requests a second (Terrain::RequestsPerSecond).
         constexpr double StrokeSeconds = 0.15;
 
-        // What each cell holds: 0 empty, else a Terrain::Material. Index = (y * Side + z) * Side + x.
+        // Wool as a material: a cell of WoolCell + shade is wool of that Dyeing::Shade (WoolCell itself plain wool). It is paid
+        // for in wool items (loot) instead of bag units: WoolCellsPerItem cells to the item, the rest kept in
+        // Terrain::Inventory::woolCells, so a cell costs and gives back exactly what it holds.
+        constexpr uint8_t WoolCell = 32;
+        constexpr int WoolShades = Tomulo::Terrain::DyeShades + 1;
+        constexpr uint32_t WoolCellsPerItem = 64;
+        constexpr bool isWoolCell(int cell) { return cell >= WoolCell && cell < WoolCell + WoolShades; }
+        constexpr int woolShade(int cell) { return cell - WoolCell; }
+        constexpr uint8_t woolCell(int shade) { return static_cast<uint8_t>(WoolCell + shade); }
+        // What a bill counts: the terrain materials (Terrain::Material), then a wool of each shade after them, in cells.
+        constexpr int BillKinds = Tomulo::Terrain::MaterialCount + WoolShades;
+        using Bill = std::array<uint32_t, BillKinds>;
+        constexpr int woolBillIndex(int shade) { return Tomulo::Terrain::MaterialCount + shade; }
+
+        // What each cell holds: 0 empty, a Terrain::Material, or wool (isWoolCell). Index = (y * Side + z) * Side + x.
         struct Block {
             std::vector<uint8_t> cells = std::vector<uint8_t>(Cells, 0);
             bool empty() const;
@@ -58,8 +73,17 @@ namespace Tomulo {
         };
         // The block over a table of this size placed here (a table must stand upright). False otherwise.
         bool frameOf(const glm::vec3& tableSize, const glm::dvec3& position, const glm::mat3& axes, Frame& frame);
-        // Materials that can be put in a block: anything carried but air and water.
+        // Materials that can be put in a block: anything carried but air and water, and wool of any colour.
         bool placeable(Tomulo::Terrain::ItemKind material);
+        // The cells of wool of this shade a bag holds (whole wools and the left-over cells), and spending or giving back some.
+        // spendWool false when there are too few; giveWool false (and nothing given) when the whole wools do not fit.
+        uint32_t woolCellsHave(const Tomulo::Terrain::Inventory& bag, int shade);
+        bool spendWool(Tomulo::Terrain::Inventory& bag, int shade, uint32_t cells);
+        bool giveWool(Tomulo::Terrain::Inventory& bag, int shade, uint32_t cells);
+        // Could giveWool take it (without changing the bag).
+        bool woolFits(const Tomulo::Terrain::Inventory& bag, int shade, uint32_t cells);
+        // What a cell is called ("clay", "red wool") and a bill's amount of it (wool in whole and part items).
+        std::string cellName(uint8_t cell);
 
         // The first filled cell along the ray (and the empty cell before it, where an added cell goes), or, through empty
         // cells, the table's top under the block (filled = -1, empty = the cell on it). False if the ray misses the block.
@@ -82,7 +106,7 @@ namespace Tomulo {
         bool brushBox(int filled, int empty, int radius, bool adding, Box& box);
         void boxCells(const Box& box, std::vector<int>& cells);
         // Carves the filled cells of the box; gained gets the units per material.
-        void carve(Block& block, const Box& box, std::vector<Change>& changes, std::array<uint32_t, Tomulo::Terrain::MaterialCount>& gained);
+        void carve(Block& block, const Box& box, std::vector<Change>& changes, Bill& gained);
         // Fills empty cells of the box with the material, at most maxCells of them. A cell only goes on the table's top or
         // next to a filled cell (or one added in this stroke), so nothing floats.
         void add(Block& block, const Box& box, uint8_t material, uint32_t maxCells, std::vector<Change>& changes);
@@ -172,9 +196,10 @@ namespace Tomulo {
             bool blueprint = false;
         };
         // The materials a sculpture is made of: bag units (Terrain::Inventory::units) per material, UnitsPerCell a cell.
-        std::array<uint32_t, Tomulo::Terrain::MaterialCount> bill(const Block& block);
-        // An amount of bag units as the bag shows it: items of the material (Terrain::itemUnits), e.g. "1.25 clay".
-        std::string amountText(uint8_t material, uint32_t units);
+        Bill bill(const Block& block);
+        // An amount of bag units (wool: cells) as the bag shows it: items of the material (Terrain::itemUnits), e.g. "1.25
+        // clay"; kind is a Terrain::Material, or a wool's woolBillIndex.
+        std::string amountText(uint8_t kind, uint32_t units);
         // The bill as text: "1.25 clay, 0.4 stone" (most first), or "nothing".
         std::string billText(const Block& block);
         constexpr size_t NameLength = 32;

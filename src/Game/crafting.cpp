@@ -1,5 +1,6 @@
 #include "crafting.hpp"
 #include "Game/combat.hpp"
+#include "Game/dyeing.hpp"
 #include "Game/fishing.hpp"
 #include "Game/herblore.hpp"
 #include "Game/jewellery.hpp"
@@ -182,7 +183,7 @@ namespace Tomulo {
             using Tomulo::Terrain::lootItem;
             using Tomulo::Terrain::FirstBarLoot;
             // Coal is the fuel of everything that is fired or smelted.
-            static const std::vector<Recipe> all = {
+            static const std::vector<Recipe> base = {
                 {"brick", "Brick", {"CC", "CK"}, {{'C', Clay}, {'K', Coal}}, {Brick, 2}},
                 {"glass", "Glass", {"SSS", " K "}, {{'S', Sand}, {'K', Coal}}, {Glass, 2}},
                 {"iron_ingot", "Iron ingot", {"OOO", " K "}, {{'O', IronOre}, {'K', Coal}}, {IronIngot, 1}},
@@ -523,6 +524,39 @@ namespace Tomulo {
                 {"wanderers_elixir", "Wanderer's elixir", {"HK", "A ", "V "}, {{'H', Tomulo::Terrain::lootItem(Tomulo::Herblore::herbLoot(Tomulo::Herblore::Frostlotus))}, {'K', Tomulo::Terrain::lootItem(Tomulo::Herblore::herbLoot(Tomulo::Herblore::Mirewort))}, {'A', Tomulo::Terrain::materialItem(Tomulo::Terrain::Water)}, {'V', Tomulo::Terrain::lootItem(Tomulo::Herblore::VialLoot)}}, {Tomulo::Terrain::lootItem(Tomulo::Herblore::potionLoot(Tomulo::Herblore::WanderersElixir)), 1}},
                 {"herbal_poultice", "Herbal poultice", {"GM", "WW"}, {{'G', Tomulo::Terrain::lootItem(Tomulo::Herblore::herbLoot(Tomulo::Herblore::Yarrow))}, {'M', Tomulo::Terrain::lootItem(Tomulo::Herblore::herbLoot(Tomulo::Herblore::Chamomile))}, {'W', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}}, {Tomulo::Terrain::lootItem(Tomulo::Herblore::PoulticeLoot), 2}},
             };
+            // Dyeing (Game/dyeing.hpp), after the rest so no recipe number moves: two herbs and a measure of water over a vial
+            // press a vial of dye; two vials of dye beside each other mix two of another colour; three wools around a vial of
+            // dye are three wools of that colour.
+            static const std::vector<Recipe> all = [] {
+                std::vector<Recipe> list = base;
+                const Tomulo::Terrain::ItemKind vial = Tomulo::Terrain::lootItem(Tomulo::Herblore::VialLoot);
+                const Tomulo::Terrain::ItemKind water = Tomulo::Terrain::materialItem(Tomulo::Terrain::Water);
+                const std::string shadeIds[Tomulo::Terrain::DyeShades + 1] = {"", "red", "orange", "yellow", "lime", "green", "teal", "cyan", "blue",
+                                                                              "indigo", "violet", "magenta", "pink", "brown", "white", "grey", "black"};
+                auto title = [&](int shade) {
+                    std::string text = Tomulo::Dyeing::name(shade);
+                    text[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(text[0])));
+                    return text;
+                };
+                for (int i = 0; i < Tomulo::Dyeing::HerbDyeCount; i++) {
+                    const Tomulo::Dyeing::HerbDye press = Tomulo::Dyeing::herbDye(i);
+                    list.push_back({"press_" + shadeIds[press.shade] + "_dye", title(press.shade) + " dye", {"HH", "AV"},
+                                    {{'H', Tomulo::Terrain::lootItem(Tomulo::Herblore::herbLoot(press.herb))}, {'A', water}, {'V', vial}},
+                                    {Tomulo::Dyeing::vialItem(press.shade), 1}});
+                }
+                for (int i = 0; i < Tomulo::Dyeing::MixCount; i++) {
+                    const Tomulo::Dyeing::Mix mixed = Tomulo::Dyeing::mix(i);
+                    list.push_back({"mix_" + shadeIds[mixed.result] + "_dye", "Mixed " + title(mixed.result) + " dye", {"AB"},
+                                    {{'A', Tomulo::Dyeing::vialItem(mixed.a)}, {'B', Tomulo::Dyeing::vialItem(mixed.b)}},
+                                    {Tomulo::Dyeing::vialItem(mixed.result), 2}});
+                }
+                for (int shade = 1; shade <= Tomulo::Terrain::DyeShades; shade++) {
+                    list.push_back({"dye_wool_" + shadeIds[shade], title(shade) + " wool", {"LLL", " V "},
+                                    {{'L', Tomulo::Terrain::lootItem(Tomulo::Terrain::WoolLoot)}, {'V', Tomulo::Dyeing::vialItem(shade)}},
+                                    {Tomulo::Dyeing::woolItem(shade), Tomulo::Dyeing::WoolPerVial}});
+                }
+                return list;
+            }();
             return all;
         }
 
@@ -631,6 +665,15 @@ namespace Tomulo {
                         made = {Tomulo::Skills::Herblore, Tomulo::Herblore::level(potion), Tomulo::Herblore::xp(potion)};
                     } else if (id == "herbal_poultice") {
                         made = {Tomulo::Skills::Herblore, 8, 20.0f};
+                    } else if (id.rfind("press_", 0) == 0) {
+                        made = {Tomulo::Skills::Herblore, Tomulo::Dyeing::HerbDyeLevel, Tomulo::Dyeing::HerbDyeXp};
+                    } else if (id.rfind("mix_", 0) == 0) {
+                        for (int mixIndex = 0; mixIndex < Tomulo::Dyeing::MixCount; mixIndex++) {
+                            const Tomulo::Dyeing::Mix mixed = Tomulo::Dyeing::mix(mixIndex);
+                            if (recipe.output.kind == Tomulo::Dyeing::vialItem(mixed.result)) {
+                                made = {Tomulo::Skills::Herblore, mixed.level, Tomulo::Dyeing::mixXp(mixed.level)};
+                            }
+                        }
                     } else if (id == "vial") {
                         made = {Tomulo::Skills::Crafting, 1, 12.0f};
                     }

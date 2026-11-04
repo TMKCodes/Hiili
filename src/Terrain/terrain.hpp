@@ -408,7 +408,12 @@ namespace Tomulo {
         // mahogany, yew, aetherwood and giant cedar. The plain rod (FishingRodLoot) is of any wood.
         constexpr int FirstRodLoot = WoodenTagLoot + 1;
         constexpr int RodKinds = 8;
-        constexpr int LootKinds = FirstRodLoot + RodKinds;
+        // Then dyeing (Game/dyeing.hpp): a vial of dye in each of DyeShades colours (430 to 445), and wool dyed each colour
+        // (446 to 461). Plain wool is WoolLoot.
+        constexpr int DyeShades = 16;
+        constexpr int FirstDyeVialLoot = FirstRodLoot + RodKinds;
+        constexpr int FirstDyedWoolLoot = FirstDyeVialLoot + DyeShades;
+        constexpr int LootKinds = FirstDyedWoolLoot + DyeShades;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -778,6 +783,10 @@ namespace Tomulo {
         // Material a player carries, in units of 1/ItemsPerFill fill (itemUnits make one item). Index = Material.
         struct Inventory {
             std::array<uint32_t, MaterialCount> units{};
+            // Cells of wool (Game/sculpt.hpp) left over from the whole wools of each shade, 0 to Sculpt::WoolCellsPerItem - 1:
+            // plain wool, then the DyeShades dyed ones. A wool item is that many cells; sculpting spends and carving gives back
+            // cells, the whole wools stay in loot[].
+            std::array<uint32_t, DyeShades + 1> woolCells{};
             // Whole and part items of a material (a part item counts as one; kind = materialItem(material)), or a wood
             // (woodItem(kind)), or any other item.
             uint32_t items(ItemKind kind) const;

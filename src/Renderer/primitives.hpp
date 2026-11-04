@@ -171,7 +171,10 @@ namespace Tomulo {
             static void leather(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // What the animals of the hotspots drop: a ball of wool, a bone (knobs at both ends) and a chunk of meat on the
             // bone (raw, or roasted brown on a campfire).
-            static void wool(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // The ball of wool, off-white or dyed (the colour tints it).
+            static void wool(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& tint = glm::vec3(1.0f));
+            // A vial with dye in it (Game/dyeing.hpp), the dye of this colour.
+            static void dyeVial(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& dye);
             static void bone(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void meat(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool cooked = false);
             // A unicorn's horn: a golden spiral narrowing to its tip, standing up.

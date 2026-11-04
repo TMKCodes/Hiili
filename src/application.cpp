@@ -311,6 +311,9 @@ namespace Tomulo {
     // and 1 to 5 the potions.
     static const char* HerbModelPrefix = "primitive:herb_";
     static const char* VialModelPrefix = "primitive:vial_";
+    // Dyeing (Game/dyeing.hpp): a vial of dye and a ball of dyed wool, by shade (1 to 16).
+    static const char* DyeVialModelPrefix = "primitive:dyevial_";
+    static const char* DyedWoolModelPrefix = "primitive:dyedwool_";
     // Wild herb plants (Game/herbplants.hpp): "primitive:herbplant_0" to 8 by herb, 99 a picked one growing back.
     static const char* HerbPlantModelPrefix = "primitive:herbplant_";
     // The picture of what an animal dropped or a crafting table made (Terrain::lootItem(kind) as an item kind).
@@ -416,6 +419,21 @@ namespace Tomulo {
             }
             if (potion >= Tomulo::Herblore::FirstPotionKinds) {
                 return vialNames[static_cast<size_t>(potion + 1)].c_str();
+            }
+        }
+        {
+            // Dye (a vial of the colour) and dyed wool (a ball of it): "primitive:dyevial_<shade>", "primitive:dyedwool_<shade>".
+            const int loot = Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind));
+            static std::vector<std::string> dyeNames;
+            if (dyeNames.empty()) {
+                for (int i = 0; i < Tomulo::Terrain::DyeShades + 1; i++) dyeNames.push_back(std::string(DyeVialModelPrefix) + std::to_string(i));
+                for (int i = 0; i < Tomulo::Terrain::DyeShades + 1; i++) dyeNames.push_back(std::string(DyedWoolModelPrefix) + std::to_string(i));
+            }
+            if (const int shade = Tomulo::Dyeing::shadeOfVial(loot); shade >= 0) {
+                return dyeNames[static_cast<size_t>(shade)].c_str();
+            }
+            if (const int shade = Tomulo::Dyeing::shadeOfWool(loot); shade > 0) {
+                return dyeNames[static_cast<size_t>(Tomulo::Terrain::DyeShades + 1 + shade)].c_str();
             }
         }
         const int caught = Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind)) - Tomulo::Terrain::FirstFishLoot;
@@ -1290,6 +1308,14 @@ namespace Tomulo {
         }
         if (name == WoodenTagModel) {
             Tomulo::Primitives::woodenTag(vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name.rfind(DyeVialModelPrefix, 0) == 0) {
+            Tomulo::Primitives::dyeVial(vertices, indices, Tomulo::Dyeing::color(std::atoi(name.c_str() + std::strlen(DyeVialModelPrefix))));
+            return assets->createModel(name, vertices, indices);
+        }
+        if (name.rfind(DyedWoolModelPrefix, 0) == 0) {
+            Tomulo::Primitives::wool(vertices, indices, Tomulo::Dyeing::color(std::atoi(name.c_str() + std::strlen(DyedWoolModelPrefix))));
             return assets->createModel(name, vertices, indices);
         }
         if (name.rfind(VialModelPrefix, 0) == 0) {
@@ -5279,6 +5305,9 @@ void Application::reconcile() {
     // ---- Sculpting ----
     namespace {
         glm::vec3 sculptColor(uint8_t material) {
+            if (Tomulo::Sculpt::isWoolCell(material)) {
+                return Tomulo::Dyeing::color(Tomulo::Sculpt::woolShade(material));
+            }
             switch (material) {
                 case Tomulo::Terrain::Soil: return glm::vec3(0.52f, 0.37f, 0.24f);
                 case Tomulo::Terrain::Clay: return glm::vec3(0.78f, 0.47f, 0.30f);
@@ -5452,15 +5481,37 @@ void Application::reconcile() {
         }
     }
 
+    namespace {
+        // Can a stroke add this cell from the bag: a material's units, or a whole wool of the shade (the server also counts the
+        // cells left over from one, which the bag we are shown does not tell).
+        bool canSculptWith(const Tomulo::Terrain::Inventory& bag, uint8_t cell) {
+            if (Tomulo::Sculpt::isWoolCell(cell)) {
+                return bag.loot[static_cast<size_t>(Tomulo::Dyeing::woolLoot(Tomulo::Sculpt::woolShade(cell)))] > 0;
+            }
+            return cell < Tomulo::Terrain::MaterialCount && Tomulo::Sculpt::placeable(cell) && bag.units[cell] >= Tomulo::Sculpt::UnitsPerCell;
+        }
+    }
+
     uint8_t Application::chiselMaterial() const {
         const Tomulo::Terrain::Inventory bag = carried();
-        if (sculptMaterial != 0 && bag.units[sculptMaterial] >= Tomulo::Sculpt::UnitsPerCell) {
+        if (sculptMaterial != 0 && canSculptWith(bag, sculptMaterial)) {
             return sculptMaterial;
         }
         uint8_t best = 0;
         for (uint8_t m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
             if (Tomulo::Sculpt::placeable(m) && bag.units[m] >= Tomulo::Sculpt::UnitsPerCell && (best == 0 || bag.units[m] > bag.units[best])) {
                 best = m;
+            }
+        }
+        if (best == 0) {
+            // Nothing dug to sculpt with: wool, the colour we have the most of.
+            uint32_t most = 0;
+            for (int shade = 0; shade < Tomulo::Sculpt::WoolShades; shade++) {
+                const uint32_t have = bag.loot[static_cast<size_t>(Tomulo::Dyeing::woolLoot(shade))];
+                if (have > most) {
+                    most = have;
+                    best = Tomulo::Sculpt::woolCell(shade);
+                }
             }
         }
         return best;
@@ -5517,6 +5568,11 @@ void Application::reconcile() {
                     choices.push_back(m);
                 }
             }
+            for (int shade = 0; shade < Tomulo::Sculpt::WoolShades; shade++) {
+                if (canSculptWith(bag, Tomulo::Sculpt::woolCell(shade))) {
+                    choices.push_back(Tomulo::Sculpt::woolCell(shade));
+                }
+            }
             const int step = (cameraController->keyPressed(GLFW_KEY_C) ? 1 : 0) - (cameraController->keyPressed(GLFW_KEY_Z) ? 1 : 0);
             if (step != 0) {
                 if (choices.empty()) {
@@ -5527,18 +5583,18 @@ void Application::reconcile() {
                     int index = at == choices.end() ? 0 : static_cast<int>(at - choices.begin()) + step;
                     index = (index % static_cast<int>(choices.size()) + static_cast<int>(choices.size())) % static_cast<int>(choices.size());
                     sculptMaterial = choices[static_cast<size_t>(index)];
-                    showMessage(std::string("Sculpting with ") + Tomulo::Terrain::carriedName(sculptMaterial) + " (" + std::to_string(choices.size())
+                    showMessage("Sculpting with " + Tomulo::Sculpt::cellName(sculptMaterial) + " (" + std::to_string(choices.size())
                                 + " to choose from: Z, C)");
                     Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f);
                 }
             }
             if (cameraController->mousePressed(GLFW_MOUSE_BUTTON_MIDDLE) && bestTable != 0 && bestFilled >= 0) {
                 const uint8_t picked = sculpts[bestTable].block.cells[static_cast<size_t>(bestFilled)];
-                if (bag.units[picked] >= Tomulo::Sculpt::UnitsPerCell) {
+                if (canSculptWith(bag, picked)) {
                     sculptMaterial = picked;
-                    showMessage(std::string("Sculpting with ") + Tomulo::Terrain::carriedName(picked));
+                    showMessage("Sculpting with " + Tomulo::Sculpt::cellName(picked));
                 } else {
-                    showMessage(std::string("You carry no ") + Tomulo::Terrain::carriedName(picked) + " to add");
+                    showMessage("You carry no " + Tomulo::Sculpt::cellName(picked) + " to add");
                 }
                 Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f);
             }
@@ -8794,12 +8850,20 @@ void Application::reconcile() {
         const Tomulo::Sculpt::Carried& statue = found->second;
         const std::string name = statue.name.empty() ? std::string("the sculpture") : statue.name;
         if (statue.blueprint) {
-            const std::array<uint32_t, Tomulo::Terrain::MaterialCount> bill = Tomulo::Sculpt::bill(statue.block);
+            const Tomulo::Sculpt::Bill bill = Tomulo::Sculpt::bill(statue.block);
             const Tomulo::Terrain::Inventory bag = carried();
             std::string missing;
             for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
                 if (bill[static_cast<size_t>(m)] > bag.units[static_cast<size_t>(m)]) {
                     missing += (missing.empty() ? "" : ", ") + Tomulo::Sculpt::amountText(static_cast<uint8_t>(m), bill[static_cast<size_t>(m)] - bag.units[static_cast<size_t>(m)]);
+                }
+            }
+            for (int shade = 0; shade < Tomulo::Sculpt::WoolShades; shade++) {
+                // (Whole wools only: the cells left over from one are not in the bag we are shown, so the server has the last word.)
+                const uint32_t have = bag.loot[static_cast<size_t>(Tomulo::Dyeing::woolLoot(shade))] * Tomulo::Sculpt::WoolCellsPerItem;
+                const uint32_t want = bill[static_cast<size_t>(Tomulo::Sculpt::woolBillIndex(shade))];
+                if (want > have + Tomulo::Sculpt::WoolCellsPerItem - 1) {
+                    missing += (missing.empty() ? "" : ", ") + Tomulo::Sculpt::amountText(static_cast<uint8_t>(Tomulo::Sculpt::woolBillIndex(shade)), want - have);
                 }
             }
             if (!missing.empty()) {
@@ -10493,6 +10557,11 @@ void Application::reconcile() {
             selectedMaterial = placingMaterial();
             if (selectedMaterial != 0 && Tomulo::Sculpt::placeable(selectedMaterial)) {
                 sculptMaterial = selectedMaterial;
+            } else if (const size_t held = hotbar.getSelectedIndex(); !inventoryOpen && held < barCells.size() && barCells[held].type == 4 && barCells[held].count > 0) {
+                // Wool on the hotbar (plain or dyed) is picked for sculpting too.
+                if (const int shade = Tomulo::Dyeing::shadeOfWool(Tomulo::Terrain::lootOf(barCells[held].material)); shade >= 0) {
+                    sculptMaterial = Tomulo::Sculpt::woolCell(shade);
+                }
             }
             if (!hudMessage.empty() && now >= hudMessageUntil) {
                 hudMessage.clear();

@@ -5876,7 +5876,7 @@ namespace {
         }
         std::vector<Sculpt::Change> changes;
         if (request.action == Net::SculptRequestMessage::Carve) {
-            std::array<uint32_t, Terrain::MaterialCount> gained{};
+            Sculpt::Bill gained{};
             Sculpt::carve(block, box, changes, gained);
             // What is carved goes back to the bag; if it does not fit, nothing is carved.
             for (int m = 0; m < Terrain::MaterialCount; m++) {
@@ -5885,21 +5885,36 @@ namespace {
                     return;
                 }
             }
+            for (int shade = 0; shade < Sculpt::WoolShades; shade++) {
+                if (!Sculpt::woolFits(player.inventory, shade, gained[static_cast<size_t>(Sculpt::woolBillIndex(shade))])) {
+                    reject(player, 0, Building::Result::InventoryFull);
+                    return;
+                }
+            }
             for (int m = 0; m < Terrain::MaterialCount; m++) {
                 player.inventory.units[static_cast<size_t>(m)] += gained[static_cast<size_t>(m)];
+            }
+            for (int shade = 0; shade < Sculpt::WoolShades; shade++) {
+                Sculpt::giveWool(player.inventory, shade, gained[static_cast<size_t>(Sculpt::woolBillIndex(shade))]);
             }
         } else {
             if (!Sculpt::placeable(request.material)) {
                 reject(player, 0, Building::Result::BadRequest);
                 return;
             }
-            const uint32_t have = player.inventory.units[request.material] / Sculpt::cellCost(request.material, 1);
+            const bool wool = Sculpt::isWoolCell(request.material);
+            const uint32_t have = wool ? Sculpt::woolCellsHave(player.inventory, Sculpt::woolShade(request.material))
+                                       : player.inventory.units[request.material] / Sculpt::cellCost(request.material, 1);
             if (have == 0) {
                 reject(player, 0, Building::Result::NothingToPlace);
                 return;
             }
             Sculpt::add(block, box, request.material, have, changes);
-            player.inventory.units[request.material] -= Sculpt::cellCost(request.material, static_cast<uint32_t>(changes.size()));
+            if (wool) {
+                Sculpt::spendWool(player.inventory, Sculpt::woolShade(request.material), static_cast<uint32_t>(changes.size()));
+            } else {
+                player.inventory.units[request.material] -= Sculpt::cellCost(request.material, static_cast<uint32_t>(changes.size()));
+            }
         }
         if (changes.empty()) {
             return;
@@ -7322,13 +7337,20 @@ namespace {
         if (source.blueprint) {
             // Everything of the bill is there, or nothing is taken: checked, then taken, then the sculpture, all in this
             // one request (the server handles one at a time), so nothing is made twice or from too little.
-            const std::array<uint32_t, Terrain::MaterialCount> bill = Sculpt::bill(source.block);
+            const Sculpt::Bill bill = Sculpt::bill(source.block);
             std::string missing;
             for (int m = 1; m < Terrain::MaterialCount; m++) {
                 const uint32_t want = bill[static_cast<size_t>(m)];
                 const uint32_t have = player.inventory.units[static_cast<size_t>(m)];
                 if (want > have) {
                     missing += (missing.empty() ? "" : ", ") + Sculpt::amountText(static_cast<uint8_t>(m), want - have);
+                }
+            }
+            for (int shade = 0; shade < Sculpt::WoolShades; shade++) {
+                const uint32_t want = bill[static_cast<size_t>(Sculpt::woolBillIndex(shade))];
+                const uint32_t have = Sculpt::woolCellsHave(player.inventory, shade);
+                if (want > have) {
+                    missing += (missing.empty() ? "" : ", ") + Sculpt::amountText(static_cast<uint8_t>(Sculpt::woolBillIndex(shade)), want - have);
                 }
             }
             if (!missing.empty()) {
@@ -7338,6 +7360,9 @@ namespace {
             }
             for (int m = 1; m < Terrain::MaterialCount; m++) {
                 player.inventory.units[static_cast<size_t>(m)] -= bill[static_cast<size_t>(m)];
+            }
+            for (int shade = 0; shade < Sculpt::WoolShades; shade++) {
+                Sculpt::spendWool(player.inventory, shade, bill[static_cast<size_t>(Sculpt::woolBillIndex(shade))]);
             }
             made.blueprint = false;
         } else {
@@ -7387,7 +7412,7 @@ namespace {
                 reject(player, 0, Building::Result::BadRequest);
                 return;
             }
-            const std::array<uint32_t, Terrain::MaterialCount> bill = Sculpt::bill(found->second.block);
+            const Sculpt::Bill bill = Sculpt::bill(found->second.block);
             Terrain::Inventory after = player.inventory;
             after.statues[static_cast<size_t>(place)] = 0;
             for (int m = 1; m < Terrain::MaterialCount; m++) {
@@ -7401,6 +7426,14 @@ namespace {
                     return;
                 }
                 after.units[static_cast<size_t>(m)] += units;
+            }
+            for (int shade = 0; shade < Sculpt::WoolShades; shade++) {
+                const uint32_t cells = bill[static_cast<size_t>(Sculpt::woolBillIndex(shade))];
+                if (cells > 0 && !Sculpt::giveWool(after, shade, cells)) {
+                    tellPlayer(player, "The dismantler would give back " + Sculpt::billText(found->second.block) + ", but that does not fit in your bag");
+                    reject(player, 0, Building::Result::InventoryFull);
+                    return;
+                }
             }
             const std::string text = Sculpt::billText(found->second.block);
             Sculpt::Carried gone;

@@ -2123,6 +2123,19 @@ namespace Tomulo {
                 if (!in.fail() && !name.empty()) {
                     bagOf(name).levellers = count;
                 }
+            } else if (keyword == "woolcells") {
+                // Cells of wool left over from the whole wools a player carries: woolcells <shade> <cells> <name>.
+                int shade = 0;
+                uint32_t cells = 0;
+                in >> shade >> cells;
+                std::string name;
+                std::getline(in, name);
+                size_t start = name.find_first_not_of(" \t");
+                name = start == std::string::npos ? std::string() : name.substr(start);
+                if (in.fail() || name.empty() || shade < 0 || shade >= static_cast<int>(Tomulo::Terrain::Inventory().woolCells.size())) {
+                    return;
+                }
+                bagOf(name).woolCells[static_cast<size_t>(shade)] = cells;
             } else if (keyword == "stash") {
                 // Another material a player carries (sand, gravel, ores, lava): stash <material id> <units> <name>.
                 int material = 0;
@@ -2853,7 +2866,9 @@ namespace Tomulo {
                  << object.position.z << " " << object.rotation.y << " " << object.rotation.x << " " << object.rotation.z << " " << object.owner << "\n";
         }
         void PlacedObjects::writeInventoryLines(std::ostream& file, const std::string& name, const Tomulo::Terrain::Inventory& inventory) {
-            if (inventory.total() > 0 || inventory.totalWood() > 0 || inventory.totalLoot() > 0 || inventory.totalBuilt() > 0) {
+            bool woolLeft = false;
+            for (uint32_t cells : inventory.woolCells) woolLeft = woolLeft || cells > 0;
+            if (inventory.total() > 0 || inventory.totalWood() > 0 || inventory.totalLoot() > 0 || inventory.totalBuilt() > 0 || woolLeft) {
                 file << "inventory " << inventory.units[Tomulo::Terrain::Soil] << " " << inventory.units[Tomulo::Terrain::Clay] << " "
                      << inventory.units[Tomulo::Terrain::Rock] << " " << inventory.woods[0] << " " << name << "\n";
                 for (int k = 1; k < Tomulo::Terrain::WoodKinds; k++) {
@@ -2864,6 +2879,12 @@ namespace Tomulo {
                 for (int k = 0; k < Tomulo::Terrain::LootKinds; k++) {
                     if (inventory.loot[static_cast<size_t>(k)] > 0) {
                         file << "loot " << k << " " << inventory.loot[static_cast<size_t>(k)] << " " << name << "\n";
+                    }
+                }
+                // The cells of wool left over from the whole wools (sculpting): woolcells <shade, 0 plain> <cells> <name>.
+                for (size_t shade = 0; shade < inventory.woolCells.size(); shade++) {
+                    if (inventory.woolCells[shade] > 0) {
+                        file << "woolcells " << shade << " " << inventory.woolCells[shade] << " " << name << "\n";
                     }
                 }
                 if (inventory.units[Tomulo::Terrain::Water] > 0) {

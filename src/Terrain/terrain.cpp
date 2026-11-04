@@ -2207,7 +2207,11 @@ namespace Tomulo {
                                                     "cooked carp", "cooked pike", "cooked perch", "cooked bream", "cooked trout", "cooked eel", "cooked catfish", "cooked golden carp", "cooked sturgeon",
                                                     "wooden tag",
                                                     "oak fishing rod", "willow fishing rod", "cherry fishing rod", "maple fishing rod", "mahogany fishing rod",
-                                                    "yew fishing rod", "aetherwood fishing rod", "giant cedar fishing rod"};
+                                                    "yew fishing rod", "aetherwood fishing rod", "giant cedar fishing rod",
+                                                    "red dye", "orange dye", "yellow dye", "lime dye", "green dye", "teal dye", "cyan dye", "blue dye",
+                                                    "indigo dye", "violet dye", "magenta dye", "pink dye", "brown dye", "white dye", "grey dye", "black dye",
+                                                    "red wool", "orange wool", "yellow wool", "lime wool", "green wool", "teal wool", "cyan wool", "blue wool",
+                                                    "indigo wool", "violet wool", "magenta wool", "pink wool", "brown wool", "white wool", "grey wool", "black wool"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {
