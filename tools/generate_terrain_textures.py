@@ -191,8 +191,10 @@ def grains_height(size, rng):
     for y in range(size):
         row = []
         for x in range(size):
-            wave = math.sin(2.0 * math.pi * ((21 * x + 12 * y) / size + warp[y][x] * 3.0))
-            row.append(wave * 0.13 + (fine[y][x] - 0.5) * 0.75 + (rng.random() - 0.5) * 0.3)
+            # Faint and bent hard: a clean sine here lined up with itself over a long smooth dune (two scales in
+            # shader.frag) as parallel bands.
+            wave = math.sin(2.0 * math.pi * ((21 * x + 12 * y) / size + warp[y][x] * 7.0))
+            row.append(wave * 0.045 +(fine[y][x] - 0.5) * 0.75 + (rng.random() - 0.5) * 0.3)
         height.append(row)
     for _ in range(2200):
         x, y, shade = rng.randrange(size), rng.randrange(size), rng.choice((-0.55, -0.4, 0.4))
