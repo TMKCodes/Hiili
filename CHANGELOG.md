@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.44.0 (4.11.2026)
+
+Network protocol 175, unchanged: clients and servers of 0.43.0 talk to this one. Worlds saved by 0.43.0 load as they are (new item kinds are appended; wool cells are saved as `woolcells` lines).
+
+### Game
+- Dyeing. Two herbs, a measure of water and a vial press a vial of dye in one of seven colours (red, yellow, blue, white, black, brown, green); two vials of dye beside each other mix two of another colour (nine mixes make the other nine of the 16 colours); three wools around a vial of dye are three wools of that colour. Pressing and mixing train Herblore.
+- Wool of any colour is a sculpting material. A wool item is 64 cells; the cells left over from a whole wool are kept in the bag, so a cell costs and gives back exactly what it holds. Blueprint bills, cloning and the dismantler count wool.
+- Jewellery helps in every fight: a gem's ring lifts the Melee, Archery and Toughness levels (30% of its mana bonus), and a gem's necklace makes melee blows (Might) and arrows strike harder as it does spells. The worn-piece tooltip lists these.
+- Any level can wear jewellery: the Sorcery level a gem's ring or necklace took is gone (server check, client message and skill guide lines).
+- Fix: a tagged ground animal that is in the air comes down (6 m/s), not only a griffin. A winged hybrid like a unicorn griffin left up after its rider logged out stayed hanging there.
+
+### Graphics
+- Players have ankles: the near shin ends in a ball and the foot is a part of its own that turns there, flat while it carries the body, toes down as it leaves the ground and toes up reaching forward (boots follow). Far bodies and townspeople keep the one-piece leg.
+- The waist turns: the shoulders swing against the hips as a player walks, and a strike puts the chest into the blow (wound back, then through), carrying the arms, shield and held tool with it.
+- The bust is softer and wider, blending into the chest instead of sitting on it as two balls, and the upper arm swells less at the shoulder.
+
+### Interface
+- The item name tooltip holds 90 characters instead of 24 and wraps onto several lines (36 characters, cut at spaces), staying on screen, so a blueprint's whole bill ("COSTS ...") is readable.
+- The chisel's hint line is no longer cut off: a line longer than a screen row wraps onto up to three rows (cut at the gaps between hints) and the message and bars lift above them. The chisel names wool by its colour instead of "unknown".
+
+### Windows package
+- Startup checks for a working Vulkan driver (loader, instance, a card that can present to a window). If there is none it says what is missing and asks before opening the card maker's driver page or Windows Update. The package ships `vulkan-1.dll` so the game can start and explain itself on a PC with no driver.
+
+### Tools
+- `hiili_dyeprobe` checks the dyes, mixes and wool cells with no server.
+
 ## 0.43.0 (3.11.2026)
 
 Network protocol 175: clients and servers of 0.42.0 do not talk to this one: a login is sealed.
