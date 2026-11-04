@@ -587,14 +587,15 @@ namespace Tomulo {
                           {{-0.006f, 0.625f, 0.0f}, 0.0f, 0.0f, 0.86f}}, 14, ClothCell, shirtTint, 2.4f);
                     // One each side, meeting in the middle: fuller low down, sloping up into the chest.
                     for (float side : {-1.0f, 1.0f}) {
-                        const float z = side * 0.07f;
-                        loft({{{0.046f, 0.305f, z}, 0.0f, 0.0f, 0.9f},
-                              {{0.048f, 0.318f, z}, 0.05f, 0.054f, 0.92f},
-                              {{0.054f, 0.35f, z}, 0.073f, 0.078f, 0.97f},
-                              {{0.058f, 0.388f, z}, 0.076f, 0.084f},
-                              {{0.052f, 0.428f, z}, 0.068f, 0.08f},
-                              {{0.04f, 0.47f, z}, 0.054f, 0.07f},
-                              {{0.022f, 0.52f, z}, 0.0f, 0.0f}}, 10, ClothCell, shirtTint);
+                        const float z = side * 0.062f;
+                        loft({{{0.040f, 0.285f, z}, 0.0f, 0.0f, 0.9f},
+                              {{0.042f, 0.30f, z}, 0.04f, 0.05f, 0.92f},
+                              {{0.050f, 0.335f, z}, 0.062f, 0.076f, 0.97f},
+                              {{0.054f, 0.375f, z}, 0.068f, 0.084f},
+                              {{0.050f, 0.42f, z}, 0.062f, 0.080f},
+                              {{0.036f, 0.465f, z}, 0.046f, 0.066f},
+                              {{0.020f, 0.51f, z}, 0.022f, 0.038f},
+                              {{0.010f, 0.535f, z}, 0.0f, 0.0f}}, 10, ClothCell, shirtTint);
                     }
                 } else {
                     loft({{{0.0f, 0.045f, 0.0f}, 0.108f, 0.170f, 0.9f},
@@ -634,9 +635,10 @@ namespace Tomulo {
                 if (part == PlayerArm) {
                     sleeve = {{{0.0f, 0.056f, 0.0f}, 0.0f, 0.0f},
                               {{0.0f, 0.046f, 0.0f}, 0.04f * slim, 0.042f * slim},
-                              {{0.0f, 0.016f, 0.0f}, 0.066f * slim, 0.066f * slim},
-                              {{0.0f, -0.05f, 0.0f}, 0.072f * slim, 0.070f * slim},
-                              {{0.0f, -0.14f, 0.0f}, 0.068f * slim, 0.065f * slim},
+                              {{0.0f, 0.02f, 0.0f}, 0.060f * slim, 0.060f * slim},
+                              {{0.0f, -0.04f, 0.0f}, 0.069f * slim, 0.067f * slim},
+                              {{0.0f, -0.10f, 0.0f}, 0.071f * slim, 0.068f * slim},
+                              {{0.0f, -0.17f, 0.0f}, 0.066f * slim, 0.063f * slim},
                               {{-0.002f, -0.24f, 0.0f}, 0.061f * slim, 0.058f * slim}};
                     if (far) {
                         sleeve.push_back({elbow, 0.059f * slim, 0.055f * slim});
