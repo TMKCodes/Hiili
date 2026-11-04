@@ -133,6 +133,16 @@ if (Get-Command objdump -ErrorAction SilentlyContinue) {
     }
 }
 
+# The Vulkan loader (Apache-2.0, redistributable) goes next to the exe: the exe links it, so on a PC with no graphics driver
+# Windows would stop it before it could say anything. With it here the game starts, and its own check (Client/vulkancheck)
+# explains that the driver is missing and offers the driver page. The loader still finds the real driver on the PC.
+$loader = Join-Path $env:WINDIR 'System32\vulkan-1.dll'
+if (Test-Path $loader) {
+    Copy-Item $loader $packageDir
+} else {
+    Write-Warning 'vulkan-1.dll not found in System32: the package will not start on a PC without a graphics driver'
+}
+
 if ($Server) {
     # The login screen starts with this server filled in (the player's own choice is saved over it).
     Set-Content -Path (Join-Path $packageDir 'hiili-login.txt') -Value "server $Server" -Encoding ascii
