@@ -3881,21 +3881,10 @@ namespace {
     }
 
     void Server::handleEquip(Player& player, const Net::EquipMessage& request) {
-        // Jewellery (Game/jewellery.hpp): its own two slots after the shield's; a gem's piece takes its spell's Sorcery level.
+        // Jewellery (Game/jewellery.hpp): its own two slots after the shield's; any level may wear any piece.
         int jewelMetal = 0, jewelType = 0, jewelGem = -1;
         const bool jewel = request.kind != 0 && Jewellery::of(request.kind, jewelMetal, jewelType, jewelGem);
         if (jewel || (request.kind == 0 && (request.piece == Jewellery::RingSlot || request.piece == Jewellery::NecklaceSlot))) {
-            if (jewel && player.experience.level(Skills::Magic) < Jewellery::wearLevel(jewelGem)) {
-                if (player.peer != nullptr) {
-                    Net::ChatMessage chat;
-                    chat.name = "Sorcery";
-                    chat.text = "You need Sorcery level " + std::to_string(Jewellery::wearLevel(jewelGem)) + " to wear " + Crafting::kindName(request.kind);
-                    send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
-                }
-                reject(player, 0, Building::Result::NeedIngredients);
-                sendInventory(player);
-                return;
-            }
             const bool done = jewel ? Jewellery::putOn(player.inventory, request.kind) : Jewellery::takeOff(player.inventory, request.piece - Jewellery::RingSlot);
             if (!done) {
                 reject(player, 0, jewel ? Building::Result::NeedIngredients : Building::Result::NoRoom);

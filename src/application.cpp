@@ -7865,9 +7865,6 @@ void Application::reconcile() {
                 if (hoverArmour != Tomulo::Jewellery::slotOf(jewelType)) {
                     showMessage(std::string("That goes in the ") + PieceNames[Tomulo::Jewellery::slotOf(jewelType)] + " slot");
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
-                } else if (skills.level(Tomulo::Skills::Magic) < Tomulo::Jewellery::wearLevel(jewelGem)) {
-                    showMessage("You need Sorcery level " + std::to_string(Tomulo::Jewellery::wearLevel(jewelGem)) + " to wear " + Tomulo::Crafting::kindName(heldCell.material));
-                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
                 } else {
                     Net::EquipMessage equip;
                     equip.piece = static_cast<uint8_t>(hoverArmour);

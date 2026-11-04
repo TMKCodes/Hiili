@@ -16,8 +16,8 @@ namespace Tomulo {
     // under the shield (Inventory::jewellery), a gem's piece helps in every fight: a ring brings the mana back faster
     // (manaBonus) and lifts the Melee, Archery and Toughness levels (liftLevel), a necklace makes spells, melee blows and
     // arrows strike harder (spellBonus, blowBonus, arrowBonus); the rarer the gem the more, and gold half as much
-    // again as silver. Putting one on takes the Sorcery level of its gem's spell (Sorcery::level); a plain one takes
-    // nothing and gives nothing. Jewellery does not wear out. No rendering or networking code.
+    // again as silver. Any level may put one on; a plain one
+    // gives nothing. Jewellery does not wear out. No rendering or networking code.
     namespace Jewellery {
         enum Type : int { Ring = 0, Necklace = 1 };
         enum Metal : int { Silver = 0, Gold = 1 };
@@ -71,8 +71,6 @@ namespace Tomulo {
             constexpr float plain[Pieces] = {10.0f, 20.0f, 15.0f, 20.0f};
             return gem < 0 ? plain[metal * Types + type] : Gems::cutXp(gem) * (type == Necklace ? 1.1f : 0.8f) * (metal == Gold ? 1.25f : 1.0f);
         }
-        // The Sorcery level putting it on takes (1 for a plain piece).
-        constexpr int wearLevel(int gem) { return gem < 0 ? 1 : Sorcery::level(gem); }
 
         // What a gem's piece adds (a share; 0 plain): a ring to how fast the mana comes back, an opal silver ring 10% up to a
         // sunstone gold ring 82%; a necklace to the damage of a spell, a blow or an arrow, 4% up to 33% (49% in gold).

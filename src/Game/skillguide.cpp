@@ -68,9 +68,6 @@ namespace Tomulo {
                     for (int spell = 0; spell < Sorcery::SpellCount; spell++) {
                         add(Sorcery::level(spell), std::string("Cast ") + Sorcery::spellName(spell));
                     }
-                    for (int gem = 0; gem < Terrain::GemKinds; gem++) {
-                        add(Jewellery::wearLevel(gem), std::string("Wear ") + Terrain::lootName(Terrain::FirstGemLoot + gem) + " jewellery");
-                    }
                     gearSets(Combat::MageGear);
                     break;
                 case Skills::Attack:
@@ -162,7 +159,7 @@ namespace Tomulo {
                 case Skills::Defence: return "Less of every hit lands (defensive style). Gates the armour.";
                 case Skills::Hitpoints: return "10 hit points a level. Creatures by combat level.";
                 case Skills::Ranged: return "Arrows land more often and harder. Gates the bows.";
-                case Skills::Magic: return "Spells land more often and harder. Gates spells and jewellery.";
+                case Skills::Magic: return "Spells land more often and harder. Gates spells.";
                 case Skills::Mining: return "Gates the ores a pickaxe breaks.";
                 case Skills::Smithing: return "Bars, arms, armour and tools at a crafting table.";
                 case Skills::Woodcutting: return "Gates the trees an axe chops.";
