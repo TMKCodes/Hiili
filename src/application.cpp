@@ -10498,7 +10498,7 @@ void Application::reconcile() {
             fpsGlyphIds.push_back(glyph.id);
         }
         // The name of the item under the mouse.
-        for (size_t i = 0; i < 24; i++) {
+        for (size_t i = 0; i < 90; i++) {
             Tomulo::GameObject& glyph = scene->addObject("hud:tooltip", nullptr, nullptr);
             glyph.modelName = "primitive:glyph_0";
             glyph.materialName = NameFontMaterial;
