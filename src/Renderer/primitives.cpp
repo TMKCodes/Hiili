@@ -731,10 +731,16 @@ namespace Tomulo {
                 break;
             }
             case PlayerLeg:
-            case PlayerShin: {
+            case PlayerShin:
+            case PlayerAnkleShin:
+            case PlayerFoot: {
                 // The hip's origin, the knee at 0.37 and the sole at 0.76: the trousers to the top of the boot, then the boot. A
-                // shin is moved up at the end to have its origin at the knee.
+                // shin is moved up at the end to have its origin at the knee; a foot (the boot's ankle and below) is moved to
+                // have it at the ankle, which is where the shin's ball ends.
                 const float slim = female ? 0.93f : 1.0f;
+                const bool foot = part == PlayerFoot;
+                const bool split = part == PlayerAnkleShin;
+                const bool lower = part == PlayerShin || split || far;
                 const glm::vec3 knee(0.0f, -ThighLength, 0.0f);
                 std::vector<Ring> trouser;
                 if (part == PlayerLeg) {
@@ -749,26 +755,49 @@ namespace Tomulo {
                     } else {
                         addJointEnd(trouser, knee, 0.066f * slim, 0.063f * slim, -1.0f, true);
                     }
-                } else {
+                } else if (!foot) {
                     addJointEnd(trouser, knee, 0.066f * slim, 0.063f * slim, 1.0f, false);
                 }
-                if (part == PlayerShin || far) {
+                if (lower) {
                     trouser.push_back({{-0.006f, -0.46f, 0.0f}, 0.068f * slim, 0.062f * slim});
                     trouser.push_back({{-0.008f, -0.56f, 0.0f}, 0.056f * slim, 0.054f * slim});
                     trouser.push_back({{-0.006f, -0.615f, 0.0f}, 0.062f * slim, 0.06f * slim});
                 }
-                loft(trouser, 10, ClothCell, trouserTint);
-                if (part == PlayerShin || far) {
+                if (!foot) {
+                    loft(trouser, 10, ClothCell, trouserTint);
+                }
+                if (lower) {
                     loft({{{-0.006f, -0.615f, 0.0f}, 0.0f, 0.0f, 0.7f}, {{-0.006f, -0.615f, 0.0f}, 0.062f * slim, 0.06f * slim, 0.8f}}, 10, ClothCell, trouserTint);
-                    // The boot's top, in the trousers, then the foot.
-                    loft({{{-0.008f, -0.58f, 0.0f}, 0.052f * slim, 0.05f * slim, 0.92f}, {{-0.012f, -0.66f, 0.0f}, 0.058f * slim, 0.054f * slim}, {{-0.02f, -0.71f, 0.0f}, 0.062f * slim, 0.056f * slim}}, 10, LeatherCell, leatherTint, 2.4f);
-                    LoftStyle foot{};
-                    foot.sides = far ? 6 : 10;
-                    foot.uv = LeatherCell;
-                    foot.tint = leatherTint;
-                    foot.square = 2.7f;
-                    foot.a = glm::vec3(0.0f, 1.0f, 0.0f);
-                    foot.b = glm::vec3(0.0f, 0.0f, 1.0f);
+                    if (split) {
+                        // The boot's top, down to the ankle and closed inside the foot's ball there.
+                        loft({{{-0.008f, -0.58f, 0.0f}, 0.052f * slim, 0.05f * slim, 0.92f},
+                              {{-0.012f, -0.66f, 0.0f}, 0.058f * slim, 0.054f * slim},
+                              {{-0.012f, -0.69f, 0.0f}, 0.054f * slim, 0.051f * slim},
+                              {{-0.012f, -0.70f, 0.0f}, 0.0f, 0.0f, 0.9f}}, 10, LeatherCell, leatherTint, 2.4f);
+                    } else {
+                        // The boot's top, in the trousers, then the foot.
+                        loft({{{-0.008f, -0.58f, 0.0f}, 0.052f * slim, 0.05f * slim, 0.92f}, {{-0.012f, -0.66f, 0.0f}, 0.058f * slim, 0.054f * slim}, {{-0.02f, -0.71f, 0.0f}, 0.062f * slim, 0.056f * slim}}, 10, LeatherCell, leatherTint, 2.4f);
+                    }
+                }
+                if (foot || part == PlayerShin || far) {
+                    if (foot) {
+                        // The ankle: a ball about the joint, which looks the same however the foot turns in it.
+                        std::vector<Ring> ball;
+                        const float radius = 0.056f * slim;
+                        for (int step = 0; step <= 4; step++) {
+                            const float angle = glm::radians(25.0f * static_cast<float>(step));
+                            ball.push_back({{-AnkleBack, -(ThighLength + ShinToAnkle) + radius * std::cos(angle), 0.0f}, radius * std::sin(angle), radius * std::sin(angle)});
+                        }
+                        ball.push_back({{-AnkleBack, -(ThighLength + ShinToAnkle) - 0.03f, 0.0f}, 0.0f, 0.0f});
+                        loft(ball, 10, LeatherCell, leatherTint, 2.4f);
+                    }
+                    LoftStyle shoe{};
+                    shoe.sides = far ? 6 : 10;
+                    shoe.uv = LeatherCell;
+                    shoe.tint = leatherTint;
+                    shoe.square = 2.7f;
+                    shoe.a = glm::vec3(0.0f, 1.0f, 0.0f);
+                    shoe.b = glm::vec3(0.0f, 0.0f, 1.0f);
                     std::vector<Ring> rings = footRings(0.0f, 1.0f);
                     if (female) {
                         for (Ring& ring : rings) {
@@ -776,7 +805,7 @@ namespace Tomulo {
                             ring.across *= slim;
                         }
                     }
-                    addLoft(vertices, indices, far ? everyOther(rings) : rings, foot);
+                    addLoft(vertices, indices, far ? everyOther(rings) : rings, shoe);
                     // The sole: a flat, darker outline under the foot.
                     const float length = female ? 0.135f : 0.148f;
                     loft({{{0.046f * (female ? 0.92f : 1.0f), -0.76f, 0.0f}, 0.0f, 0.0f, 0.7f},
@@ -784,9 +813,13 @@ namespace Tomulo {
                           {{0.046f * (female ? 0.92f : 1.0f), -0.738f, 0.0f}, length + 0.002f, 0.06f * slim},
                           {{0.046f * (female ? 0.92f : 1.0f), -0.738f, 0.0f}, 0.0f, 0.0f}}, 12, belt, soleTint, 2.9f);
                 }
-                if (part == PlayerShin) {
+                if (part == PlayerShin || split) {
                     for (Vertex& vertex : vertices) {
                         vertex.pos.y += ThighLength;
+                    }
+                } else if (foot) {
+                    for (Vertex& vertex : vertices) {
+                        vertex.pos += glm::vec3(AnkleBack, ThighLength + ShinToAnkle, 0.0f);
                     }
                 }
                 break;
@@ -1935,6 +1968,25 @@ namespace Tomulo {
                     plate(rings, 12, tint);
                     break;
                 }
+                case 9:
+                    // Boots on a shin that ends in an ankle: the cuff, down to the ankle's ball.
+                    plate({{{-0.008f, -0.565f, 0.0f}, 0.058f, 0.056f, 0.8f}, {{-0.008f, -0.575f, 0.0f}, 0.072f, 0.07f}, {{-0.012f, -0.66f, 0.0f}, 0.072f, 0.067f}, {{-0.012f, -0.69f, 0.0f}, 0.07f, 0.065f}, {{-0.012f, -0.70f, 0.0f}, 0.0f, 0.0f, 0.9f}}, 12, tint, 2.4f);
+                    break;
+                case 8: {
+                    // Boots on a foot: the ball about the ankle, the foot, the sole and the toe (the foot's origin is the ankle: the
+                    // caller moves it there).
+                    std::vector<Ring> ball;
+                    for (int step = 0; step <= 4; step++) {
+                        const float angle = glm::radians(25.0f * static_cast<float>(step));
+                        ball.push_back({{-Primitives::AnkleBack, -(Primitives::ThighLength + Primitives::ShinToAnkle) + 0.068f * std::cos(angle), 0.0f}, 0.068f * std::sin(angle), 0.068f * std::sin(angle)});
+                    }
+                    ball.push_back({{-Primitives::AnkleBack, -(Primitives::ThighLength + Primitives::ShinToAnkle) - 0.03f, 0.0f}, 0.0f, 0.0f});
+                    plate(ball, 12, tint, 2.4f);
+                    plate(footRings(0.012f, 1.0f), 10, tint, 2.7f, glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+                    plate({{{0.052f, -0.76f, 0.0f}, 0.0f, 0.0f, 0.7f}, {{0.052f, -0.76f, 0.0f}, 0.156f, 0.07f}, {{0.052f, -0.737f, 0.0f}, 0.158f, 0.072f}, {{0.052f, -0.737f, 0.0f}, 0.0f, 0.0f}}, 12, dark, 2.9f);
+                    plate({{{0.2f, -0.733f, 0.0f}, 0.0f, 0.0f}, {{0.195f, -0.733f, 0.0f}, 0.022f, 0.044f}, {{0.156f, -0.724f, 0.0f}, 0.04f, 0.073f}, {{0.125f, -0.718f, 0.0f}, 0.0f, 0.0f}}, 10, dark, 2.7f, glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+                    break;
+                }
                 case 3: {
                     // Boots: over the foot, with a cuff round the shin and a darker toe.
                     plate({{{-0.008f, -0.565f, 0.0f}, 0.058f, 0.056f, 0.8f}, {{-0.008f, -0.575f, 0.0f}, 0.072f, 0.07f}, {{-0.012f, -0.66f, 0.0f}, 0.072f, 0.067f}, {{-0.02f, -0.715f, 0.0f}, 0.075f, 0.068f}}, 12, tint, 2.4f);
@@ -2164,6 +2216,17 @@ namespace Tomulo {
             }
         } else if (part == PlayerForearm && first >= 0) {
             addArmourPiece(vertices, indices, 5, first, onForearm, 0.0f);
+        } else if (part == ArmourOnAnkleShin || part == ArmourOnFoot) {
+            if (part == ArmourOnAnkleShin) {
+                if (first >= 0) {
+                    addArmourPiece(vertices, indices, 6, first, onShin, 0.0f);
+                }
+                if (second >= 0) {
+                    addArmourPiece(vertices, indices, 9, second, onShin, 0.0f);
+                }
+            } else if (second >= 0) {
+                addArmourPiece(vertices, indices, 8, second, glm::vec3(AnkleBack, ThighLength + ShinToAnkle, 0.0f), 0.0f);
+            }
         } else if (part == PlayerLeg || part == PlayerShin || part == ArmourWholeLeg) {
             const glm::vec3 shift = part == PlayerShin ? onShin : none;
             if (first >= 0 && part != PlayerShin) {

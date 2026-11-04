@@ -358,13 +358,13 @@ namespace Tomulo {
             // The animated body of a player (parts follow the player object, see updateRigs).
             struct PlayerRig {
                 // Head, torso, left arm, right arm, left leg, right leg, then the left and right forearm and the left and right
-                // shin. Those four are made when the body first comes near (Application::PlayerFarMeshAt): far off the limbs are
+                // shin, then the left and right foot (turning at the ankle). Those six are made when the body first comes near (Application::PlayerFarMeshAt): far off the limbs are
                 // one piece each, which is what lets a crowd cost what it did.
-                Tomulo::GameObject* parts[10] = {};
+                Tomulo::GameObject* parts[12] = {};
                 // The armour over each part (Combat: from the snapshots), whether there is any on it, and what was worn when
                 // the plates were made.
-                Tomulo::GameObject* armour[10] = {};
-                bool armourShown[10] = {};
+                Tomulo::GameObject* armour[12] = {};
+                bool armourShown[12] = {};
                 int armourWorn = -1;
                 bool armourFar = false;
                 // A hand closed round what it holds (the forearm's model): left, right. What the right hand's tool is turned to

@@ -4,6 +4,7 @@
 //
 //   hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|strikes|riding]     run from the build directory (textures/player_base.png)
 #include "Renderer/primitives.hpp"
+#include "Client/ankle.hpp"
 #include "Client/strikes.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -226,17 +227,20 @@ namespace {
         return glm::rotate(glm::rotate(glm::translate(base, pivot), glm::radians(side), glm::vec3(1.0f, 0.0f, 0.0f)), glm::radians(swing), glm::vec3(0.0f, 0.0f, 1.0f));
     }
     void drawFigure(Image& image, const Camera& camera, const Atlas& atlas, const Figure& figure, Pose pose, glm::vec3 at, float yaw) {
-        Mesh parts[7];
-        for (int part = 0; part < 7; part++) {
+        Mesh parts[9];
+        for (int part = 0; part < 9; part++) {
             Primitives::playerPart(static_cast<Primitives::PlayerPart>(part), figure.look, parts[part].vertices, parts[part].indices, figure.far);
         }
-        Mesh plates[6];
+        Mesh plates[8];
         Primitives::armourOnPart(0, figure.armour[0] - 1, -1, plates[0].vertices, plates[0].indices);
         Primitives::armourOnPart(1, figure.armour[1] - 1, figure.armour[2] - 1, plates[1].vertices, plates[1].indices);
         Primitives::armourOnPart(figure.far ? Primitives::ArmourWholeArm : 2, figure.armour[1] - 1, -1, plates[2].vertices, plates[2].indices);
         Primitives::armourOnPart(figure.far ? Primitives::ArmourWholeLeg : 3, figure.armour[2] - 1, figure.far ? figure.armour[3] - 1 : -1, plates[3].vertices, plates[3].indices);
         Primitives::armourOnPart(4, figure.armour[1] - 1, -1, plates[4].vertices, plates[4].indices);
         Primitives::armourOnPart(5, figure.armour[2] - 1, figure.armour[3] - 1, plates[5].vertices, plates[5].indices);
+        // (A near leg: the shin to the ankle, and the foot.)
+        Primitives::armourOnPart(Primitives::ArmourOnAnkleShin, figure.armour[2] - 1, figure.armour[3] - 1, plates[6].vertices, plates[6].indices);
+        Primitives::armourOnPart(Primitives::ArmourOnFoot, -1, figure.armour[3] - 1, plates[7].vertices, plates[7].indices);
         Mesh ring, necklace;
         if (figure.ring >= 0) {
             Primitives::jewellery(figure.ring, 0, 0, true, ring.vertices, ring.indices);
@@ -296,8 +300,24 @@ namespace {
         const float shoulder = Primitives::playerShoulder(figure.look);
         const End left = limb(2, pose.shield == 2 ? 6 : 4, 4, upperPivot(glm::vec3(0.0f, 1.30f, -shoulder)), pose.armL + pose.lean, pose.elbowL, Primitives::UpperArmLength, Primitives::ForearmLength, -pose.acrossL, -pose.acrossL, pose.shield != 0 ? nullptr : &ring);
         const End right = limb(2, pose.weapon >= 0 ? 6 : 4, 4, upperPivot(glm::vec3(0.0f, 1.30f, shoulder)), pose.armR + pose.lean, pose.elbowR, Primitives::UpperArmLength, Primitives::ForearmLength, pose.acrossR, pose.acrossR, nullptr);
-        limb(3, 5, 5, glm::vec3(0.0f, 0.76f, -pose.hip), pose.legL, -pose.kneeL, Primitives::ThighLength, Primitives::ShinLength, pose.splay, -pose.splay * 0.22f, nullptr);
-        limb(3, 5, 5, glm::vec3(0.0f, 0.76f, pose.hip), pose.legR, -pose.kneeR, Primitives::ThighLength, Primitives::ShinLength, -pose.splay, pose.splay * 0.22f, nullptr);
+        // A leg, as Application::updateRigs: the thigh, the shin to the ankle and the foot turning there.
+        const float lowest = std::max(reachL, reachR);
+        const auto leg = [&](glm::vec3 pivot, float swing, float knee, float side, float lowerSide, float reach) {
+            const End end = limb(3, 7, 6, pivot, swing, -knee, Primitives::ThighLength, Primitives::ShinLength, side, lowerSide, nullptr);
+            (void)end;
+            if (figure.far) {
+                return;
+            }
+            const float above = glm::radians(swing);
+            const glm::vec3 kneeAt = pivot + limbTurned(side, Primitives::ThighLength * glm::vec3(std::sin(above), -std::cos(above), 0.0f));
+            const float shin = swing - knee;
+            const float phi = glm::radians(shin);
+            const glm::vec3 ankle(-Primitives::AnkleBack, -Primitives::ShinToAnkle, 0.0f);
+            const glm::vec3 at = kneeAt + limbTurned(lowerSide, glm::vec3(ankle.x * std::cos(phi) - ankle.y * std::sin(phi), ankle.x * std::sin(phi) + ankle.y * std::cos(phi), 0.0f));
+            put(8, 7, at, Ankle::pitch(swing, lowest - reach), lowerSide, nullptr);
+        };
+        leg(glm::vec3(0.0f, 0.76f, -pose.hip), pose.legL, pose.kneeL, pose.splay, -pose.splay * 0.22f, reachL);
+        leg(glm::vec3(0.0f, 0.76f, pose.hip), pose.legR, pose.kneeR, -pose.splay, pose.splay * 0.22f, reachR);
         // What is held, as Application::updateRigs places it.
         if (pose.weapon >= 0 && itemsAtlas != nullptr) {
             Mesh weapon;

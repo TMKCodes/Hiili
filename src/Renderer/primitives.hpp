@@ -35,7 +35,14 @@ namespace Tomulo {
             // PlayerForearm and PlayerShin (near only) have their origins at the elbow and the knee, where they turn.
             // PlayerGripForearm is the forearm with its hand closed round what it holds (a fist, for the middle at ForearmLength below the
             // elbow, a handle passing through it along x).
-            enum PlayerPart { PlayerHead = 0, PlayerTorso = 1, PlayerArm = 2, PlayerLeg = 3, PlayerForearm = 4, PlayerShin = 5, PlayerGripForearm = 6 };
+            enum PlayerPart { PlayerHead = 0, PlayerTorso = 1, PlayerArm = 2, PlayerLeg = 3, PlayerForearm = 4, PlayerShin = 5, PlayerGripForearm = 6,
+                              PlayerAnkleShin = 7, PlayerFoot = 8 };
+            // A player's near leg ends in an ankle: PlayerAnkleShin is the shin down to it (the origin at the knee, the boot's top
+            // ending in a ball) and PlayerFoot the boot below it (the origin at the ankle, in a ball of the same size, so it turns
+            // there with no gap). PlayerShin is both in one piece (a far leg, a person's), straight.
+            static constexpr float ShinToAnkle = 0.32f;
+            // The ankle is this far behind the shin's own line (the line the boot comes down).
+            static constexpr float AnkleBack = 0.012f;
             // The bones (meters): shoulder to elbow, elbow to where the hand grips, hip to knee, knee to the sole.
             static constexpr float UpperArmLength = 0.31f;
             static constexpr float ForearmLength = 0.31f;
@@ -44,6 +51,9 @@ namespace Tomulo {
             // What armourOnPart covers beyond the PlayerParts: a far mesh's whole limb.
             static constexpr int ArmourWholeArm = 6;
             static constexpr int ArmourWholeLeg = 7;
+            // The plates on a PlayerAnkleShin and on a PlayerFoot.
+            static constexpr int ArmourOnAnkleShin = 10;
+            static constexpr int ArmourOnFoot = 11;
             // One body part of a player with this look (textures/player_base.png tinted with its colours): rounded shapes round
             // those joints, the same size as ever. far: a mesh with a quarter of the triangles for a body a long way off, the
             // eyes and the fingers only in the face's cell and in one piece (Application::updateRigs).

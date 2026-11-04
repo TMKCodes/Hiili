@@ -1,4 +1,5 @@
 #include "application.hpp"
+#include "Client/ankle.hpp"
 #include "Client/strikes.hpp"
 #include "Terrain/clutter.hpp"
 #include "Game/skillguide.hpp"
@@ -580,6 +581,11 @@ namespace Tomulo {
     static const char* PlayerGripForearmModel = "primitive:player_gripforearm";
     static const char* PlayerPartModels[10] = {"primitive:player_head", "primitive:player_torso", "primitive:player_arm", "primitive:player_arm", "primitive:player_leg", "primitive:player_leg",
                                                "primitive:player_forearm", "primitive:player_forearm", "primitive:player_shin", "primitive:player_shin"};
+    // What a player's rig part is made of: its shins end in the ankle, and its feet are parts of their own (a person's, which are
+    // not posed, have the one piece: PlayerPartModels).
+    static std::string rigPartModelName(int part) {
+        return part == 8 || part == 9 ? "primitive:player_ankleshin" : part >= 10 ? "primitive:player_foot" : PlayerPartModels[part];
+    }
     // A limb's direction, turned sideways about the way the body faces (Transform's pitch, in degrees).
     static glm::vec3 limbTurned(float degrees, const glm::vec3& along) {
         const float angle = glm::radians(degrees);
@@ -977,11 +983,11 @@ namespace Tomulo {
             Tomulo::Primitives::firstPersonArm(look, vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
-        for (int part = 0; part < 7; part++) {
+        for (int part = 0; part < 9; part++) {
             // One mesh per kind of part, shared by the arms and by the legs.
             // A part is named "primitive:player_head#<look code>": the character it is made for.
-            static const int modelOf[6] = {0, 1, 2, 4, 6, 8};
-            const std::string partName = part == 6 ? PlayerGripForearmModel : PlayerPartModels[modelOf[part]];
+            static const int modelOf[9] = {0, 1, 2, 4, 6, 8, 0, 0, 0};
+            const std::string partName = part == 6 ? PlayerGripForearmModel : part == 7 ? "primitive:player_ankleshin" : part == 8 ? "primitive:player_foot" : PlayerPartModels[modelOf[part]];
             if (name.compare(0, partName.size(), partName) == 0 && (name.size() == partName.size() || name[partName.size()] == '#')) {
                 Tomulo::Appearance::Look look = Tomulo::Appearance::defaultLook(0);
                 if (name.size() > partName.size() + 1) {
@@ -2566,7 +2572,7 @@ namespace Tomulo {
             const std::string headCode = Tomulo::Appearance::code(headLook) + meshEnd;
             lookCode += meshEnd;
             // (A forearm or a shin is only ever near.)
-            const auto partModel = [&](int i) { return std::string(PlayerPartModels[i]) + "#" + (i == 0 ? headCode : i >= 6 ? Tomulo::Appearance::code(look) : lookCode); };
+            const auto partModel = [&](int i) { return rigPartModelName(i) + "#" + (i == 0 ? headCode : i >= 6 ? Tomulo::Appearance::code(look) : lookCode); };
             if (rig.parts[0] == nullptr) {
                 for (int i = 0; i < 6; i++) {
                     Tomulo::GameObject& part = scene->addObject("rig", nullptr, nullptr);
@@ -2579,7 +2585,7 @@ namespace Tomulo {
                 rig.lookCode = lookCode;
                 rig.headCode = headCode;
             } else if (rig.lookCode != lookCode || rig.headCode != headCode) {
-                for (int i = 0; i < 10; i++) {
+                for (int i = 0; i < 12; i++) {
                     if (rig.parts[i] != nullptr) {
                         rig.parts[i]->modelName = partModel(i);
                         rig.parts[i]->model = resolveModel(rig.parts[i]->modelName);
@@ -2590,7 +2596,7 @@ namespace Tomulo {
                 rig.grips[0] = rig.grips[1] = false;
             }
             if (!rig.farMesh && rig.parts[6] == nullptr) {
-                for (int i = 6; i < 10; i++) {
+                for (int i = 6; i < 12; i++) {
                     Tomulo::GameObject& part = scene->addObject("rig", nullptr, nullptr);
                     part.modelName = partModel(i);
                     part.materialName = PlayerMaterial;
@@ -2607,7 +2613,7 @@ namespace Tomulo {
                     rig.armourWorn = packed;
                     rig.armourFar = rig.farMesh;
                     const Tomulo::Combat::Worn pieces = Tomulo::Combat::unpackWorn(static_cast<uint32_t>(packed));
-                    for (int i = 0; i < (rig.farMesh ? 6 : 10); i++) {
+                    for (int i = 0; i < (rig.farMesh ? 6 : 12); i++) {
                         // Part 0 the head (helmet), 1 the torso and the arms (chestplate), the rest of the limbs the leggings and
                         // the boots: near, the boots on the shin; far, all of it on the leg, in one piece.
                         const bool arm = i == 2 || i == 3 || i == 6 || i == 7;
@@ -2615,8 +2621,8 @@ namespace Tomulo {
                         const int partKind = i < 2 ? i
                                              : i < 4 ? (rig.farMesh ? Tomulo::Primitives::ArmourWholeArm : Tomulo::Primitives::PlayerArm)
                                              : i < 6 ? (rig.farMesh ? Tomulo::Primitives::ArmourWholeLeg : Tomulo::Primitives::PlayerLeg)
-                                             : i < 8 ? Tomulo::Primitives::PlayerForearm : Tomulo::Primitives::PlayerShin;
-                        const int first = i == 0 ? pieces.metal[Tomulo::Combat::Helmet] : (i == 1 || arm) ? pieces.metal[Tomulo::Combat::Chestplate] : pieces.metal[Tomulo::Combat::Leggings];
+                                             : i < 8 ? Tomulo::Primitives::PlayerForearm : i < 10 ? Tomulo::Primitives::ArmourOnAnkleShin : Tomulo::Primitives::ArmourOnFoot;
+                        const int first = i >= 10 ? -1 : i == 0 ? pieces.metal[Tomulo::Combat::Helmet] : (i == 1 || arm) ? pieces.metal[Tomulo::Combat::Chestplate] : pieces.metal[Tomulo::Combat::Leggings];
                         const int second = i == 1 ? pieces.metal[Tomulo::Combat::Leggings] : leg && (i >= 8 || rig.farMesh) ? pieces.metal[Tomulo::Combat::Boots] : -1;
                         rig.armourShown[i] = first >= 0 || second >= 0;
                         const std::string model = "primitive:armour_" + std::to_string(partKind) + "_" + std::to_string(first + 1) + "_" + std::to_string(second + 1);
@@ -3312,6 +3318,45 @@ namespace Tomulo {
             placeBelow(7, 3, Tomulo::Primitives::UpperArmLength, elbowR, acrossR);
             placeBelow(8, 4, Tomulo::Primitives::ThighLength, -kneeL, -splay * 0.22f);
             placeBelow(9, 5, Tomulo::Primitives::ThighLength, -kneeR, splay * 0.22f);
+            // The feet turn at the ankles (Client/ankle.hpp): flat while they carry the body, toes down as a foot comes off the
+            // ground behind, toes up reaching forward; in the water the foot goes on with the shin.
+            if (!rig.farMesh) {
+                const float reachL = legReach(legL, kneeL), reachR = legReach(legR, kneeR);
+                const float lowest = std::max(reachL, reachR);
+                auto placeFoot = [&](int index, int thigh, float knee, float legAngle, float reach, float side) {
+                    const float above = glm::radians(placedSwing[thigh]);
+                    const glm::vec3 kneeAt = placedPivot[thigh] + limbTurned(placedSide[thigh], Tomulo::Primitives::ThighLength * glm::vec3(std::sin(above), -std::cos(above), 0.0f));
+                    const float shin = placedSwing[thigh] - knee;
+                    const float phi = glm::radians(shin);
+                    const glm::vec3 ankle(-Tomulo::Primitives::AnkleBack, -Tomulo::Primitives::ShinToAnkle, 0.0f);
+                    const glm::vec3 pivot = kneeAt + limbTurned(side, glm::vec3(ankle.x * std::cos(phi) - ankle.y * std::sin(phi), ankle.x * std::sin(phi) + ankle.y * std::cos(phi), 0.0f));
+                    const float swing = glm::mix(Tomulo::Ankle::pitch(legAngle, lowest - reach), shin, swimming01);
+                    Tomulo::GameObject* part = rig.parts[index];
+                    if (part == nullptr) {
+                        return;
+                    }
+                    const glm::dvec3 world = position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
+                    part->transform = Tomulo::Transform(world, glm::vec3(side, yaw, swing), glm::vec3(1.0f));
+                    part->visible = visible;
+                    part->snap();
+                    if (Tomulo::GameObject* plates = rig.armour[index]) {
+                        plates->transform = part->transform;
+                        plates->visible = visible && rig.armourShown[index];
+                        plates->snap();
+                    }
+                };
+                placeFoot(10, 4, kneeL, legL, reachL, -splay * 0.22f);
+                placeFoot(11, 5, kneeR, legR, reachR, splay * 0.22f);
+            } else {
+                for (int index = 10; index < 12; index++) {
+                    if (rig.parts[index] != nullptr) {
+                        rig.parts[index]->visible = false;
+                    }
+                    if (rig.armour[index] != nullptr) {
+                        rig.armour[index]->visible = false;
+                    }
+                }
+            }
             {
                 Tomulo::GameObject* shield = rig.shieldId != 0 ? scene->findById(rig.shieldId) : nullptr;
                 if (shield == nullptr) {
