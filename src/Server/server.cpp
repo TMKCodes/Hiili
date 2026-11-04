@@ -3992,7 +3992,7 @@ namespace {
         arrow.position = eye + glm::dvec3(direction * 0.6f);
         arrow.velocity = direction * Combat::arrowSpeed(draw);
         arrow.damage = Combat::arrowDamage(draw) * Combat::bowDamage(bow) * Combat::arrowTierDamage(arrowTier) * Skills::damageFactor(player.effectiveLevel(Skills::Ranged))
-                       * Combat::gearDamage(Combat::wornArmour(player.inventory), Combat::ArcherGear);
+                       * Combat::gearDamage(Combat::wornArmour(player.inventory), Combat::ArcherGear) * (1.0f + Jewellery::arrowBonus(player.inventory));
         arrow.arrowTier = static_cast<uint8_t>(arrowTier);
         arrow.throwSpeed = Combat::arrowThrow(draw);
         arrow.peaceful = parcelMap.safe(self->transform.position.x, self->transform.position.z);
@@ -4841,7 +4841,8 @@ namespace {
         }
     }
     float Server::meleeBlow(const Player& player, uint8_t weapon) const {
-        return Net::weaponDamage(weapon) * Skills::damageFactor(player.effectiveLevel(Skills::Strength));
+        // (A gem's necklace worn makes it strike harder: Jewellery::blowBonus.)
+        return Net::weaponDamage(weapon) * Skills::damageFactor(player.effectiveLevel(Skills::Strength)) * (1.0f + Jewellery::blowBonus(player.inventory));
     }
     float Server::strikeAnimal(Tomulo::Chickens::Chicken& animal, float damage, int attack, const Tomulo::Chickens::Target& by, bool arrow, bool* killed, uint8_t spell) {
         // A tagged animal (Game/breeding.hpp) is hurt by no player, its owner neither.

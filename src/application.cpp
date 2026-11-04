@@ -8107,10 +8107,14 @@ void Application::reconcile() {
             int jewelMetal = 0, jewelType = 0, jewelGem = -1;
             if (wornKind != 0 && Tomulo::Jewellery::of(wornKind, jewelMetal, jewelType, jewelGem)) {
                 // What it gives (a plain piece nothing).
-                const int percent = static_cast<int>(std::lround(Tomulo::Jewellery::bonus(jewelMetal, jewelType, jewelGem) * 100.0f));
+                const float share = Tomulo::Jewellery::bonus(jewelMetal, jewelType, jewelGem);
+                const int percent = static_cast<int>(std::lround(share * 100.0f));
+                const int levelPercent = static_cast<int>(std::lround(share * Tomulo::Jewellery::LevelShare * 100.0f));
                 tooltipText = upperCase(Tomulo::Crafting::kindName(wornKind))
                               + (jewelGem < 0 ? std::string("  SET A GEM IN IT FOR A BONUS")
-                                 : "  +" + std::to_string(percent) + (jewelType == Tomulo::Jewellery::Ring ? "% MANA BACK" : "% SPELL DAMAGE"))
+                                 : jewelType == Tomulo::Jewellery::Ring
+                                     ? "  +" + std::to_string(percent) + "% MANA BACK  +" + std::to_string(levelPercent) + "% MELEE, ARCHERY, TOUGHNESS"
+                                     : "  +" + std::to_string(percent) + "% SPELL, MIGHT, ARCHERY DAMAGE")
                               + "   CLICK: TAKE OFF";
             } else if (wornKind != 0) {
                 int metal = -1, piece = -1;

@@ -7,13 +7,15 @@
 #include "Terrain/terrain.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace Tomulo {
     // Jewellery: rings and necklaces of silver or gold, made at a crafting table from a silver bar or a gold ingot, and a cut
     // gem set in one there (the gem over the piece) makes it a gem's ring or necklace. Worn in the two jewellery slots
-    // under the shield (Inventory::jewellery), a gem's piece helps Sorcery: a ring brings the mana back faster
-    // (manaBonus), a necklace makes spells strike harder (spellBonus); the rarer the gem the more, and gold half as much
+    // under the shield (Inventory::jewellery), a gem's piece helps in every fight: a ring brings the mana back faster
+    // (manaBonus) and lifts the Melee, Archery and Toughness levels (liftLevel), a necklace makes spells, melee blows and
+    // arrows strike harder (spellBonus, blowBonus, arrowBonus); the rarer the gem the more, and gold half as much
     // again as silver. Putting one on takes the Sorcery level of its gem's spell (Sorcery::level); a plain one takes
     // nothing and gives nothing. Jewellery does not wear out. No rendering or networking code.
     namespace Jewellery {
@@ -73,7 +75,7 @@ namespace Tomulo {
         constexpr int wearLevel(int gem) { return gem < 0 ? 1 : Sorcery::level(gem); }
 
         // What a gem's piece adds (a share; 0 plain): a ring to how fast the mana comes back, an opal silver ring 10% up to a
-        // sunstone gold ring 82%; a necklace to a spell's damage, 4% up to 33%.
+        // sunstone gold ring 82%; a necklace to the damage of a spell, a blow or an arrow, 4% up to 33% (49% in gold).
         constexpr float bonus(int metal, int type, int gem) {
             if (gem < 0) {
                 return 0.0f;
@@ -88,6 +90,15 @@ namespace Tomulo {
         }
         inline float manaBonus(const Terrain::Inventory& bag) { return wornBonus(bag, Ring); }
         inline float spellBonus(const Terrain::Inventory& bag) { return wornBonus(bag, Necklace); }
+        // The ring also lifts the effective Melee and Archery levels (more of every blow and arrow lands) and the Toughness
+        // one (less of every hit taken lands) by a share of its bonus (LevelShare: a sunstone gold ring 82% mana, +25%);
+        // the necklace makes a melee blow (Might) and an arrow (Archery) strike harder by its whole bonus, as a spell.
+        constexpr float LevelShare = 0.3f;
+        inline int liftLevel(const Terrain::Inventory& bag, int level) {
+            return static_cast<int>(std::lround(static_cast<float>(level) * (1.0f + wornBonus(bag, Ring) * LevelShare)));
+        }
+        inline float blowBonus(const Terrain::Inventory& bag) { return wornBonus(bag, Necklace); }
+        inline float arrowBonus(const Terrain::Inventory& bag) { return wornBonus(bag, Necklace); }
 
         // Takes the piece worn as type off into the bag; false (nothing changed) when there is none or no room.
         inline bool takeOff(Terrain::Inventory& bag, int type) {

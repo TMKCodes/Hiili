@@ -25,6 +25,7 @@
 #include "Game/building.hpp"
 #include "Game/chickens.hpp"
 #include "Game/herblore.hpp"
+#include "Game/jewellery.hpp"
 #include "Game/sorcery.hpp"
 #include "Game/storm.hpp"
 #include "accounts.hpp"
@@ -584,16 +585,19 @@ namespace Tomulo {
                 // An effective combat level (Skills::effectiveLevel): Attack, Strength or Defence with the bonus of the
                 // combat style, Ranged and Magic as they are.
                 // A potion's boost counts on top of the level (Game/herblore.hpp).
+                // A gem's ring worn lifts the Melee and Toughness ones (Jewellery::liftLevel; Archery's in attackLevel).
                 int effectiveLevel(Tomulo::Skills::Skill skill) const {
-                    return Tomulo::Skills::effectiveLevel(experience.level(skill) + potionBoost(skill),
-                                                          skill == Tomulo::Skills::Ranged || skill == Tomulo::Skills::Magic ? 0 : Combat::styleBonus(combatStyle, skill));
+                    const int level = Tomulo::Skills::effectiveLevel(experience.level(skill) + potionBoost(skill),
+                                                                     skill == Tomulo::Skills::Ranged || skill == Tomulo::Skills::Magic ? 0 : Combat::styleBonus(combatStyle, skill));
+                    return skill == Tomulo::Skills::Attack || skill == Tomulo::Skills::Defence ? Tomulo::Jewellery::liftLevel(inventory, level) : level;
                 }
                 // The effective level a shot (Ranged) or a spell (Magic) lands with: the archer's or the mage's armour worn
                 // adds to it (Combat::gearAccuracy); for the rest effectiveLevel.
                 int attackLevel(Tomulo::Skills::Skill skill) const {
                     const int gear = skill == Tomulo::Skills::Ranged ? Combat::gearAccuracy(Combat::wornArmour(inventory), Combat::ArcherGear)
                                    : skill == Tomulo::Skills::Magic ? Combat::gearAccuracy(Combat::wornArmour(inventory), Combat::MageGear) : 0;
-                    return effectiveLevel(skill) + gear;
+                    const int level = effectiveLevel(skill);
+                    return (skill == Tomulo::Skills::Ranged ? Tomulo::Jewellery::liftLevel(inventory, level) : level) + gear;
                 }
                 // Potions drunk (Game/herblore.hpp), and the effects of spells (Herblore::Chilled): steady clock seconds
                 // until each one's effect ends (0: not on), and the levels the Attack, Strength and Defence ones add while
