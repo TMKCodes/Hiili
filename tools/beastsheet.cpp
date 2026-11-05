@@ -638,7 +638,7 @@ int main(int argc, char** argv) {
             low = glm::min(low, look.parts[i].offset - 0.5f * look.parts[i].size);
             high = glm::max(high, look.parts[i].offset + 0.5f * look.parts[i].size);
         }
-        const float across = std::max(high.x - low.x + 0.4f, high.y + 0.3f);
+        const float across = std::max(high.x - low.x + 0.4f, high.y + 0.3f) * (std::getenv("HIILI_SHEET_FLY") != nullptr ? 1.5f : 1.0f);
         const glm::vec3 target(0.5f * (low.x + high.x) + 0.1f, 0.42f * across - 0.05f, 0.0f);
         for (int column = 0; column < Poses; column++) {
             Gait::Motion motion;
@@ -665,11 +665,17 @@ int main(int argc, char** argv) {
             const glm::mat4 proj = glm::perspective(glm::radians(30.0f), 1.0f, 0.05f, 400.0f);
             const int atX = page ? static_cast<int>(row) % PerRow : column, atY = page ? static_cast<int>(row) / PerRow : static_cast<int>(row);
             const Camera camera{proj * view, atX * Cell * SS, atY * Cell * SS, Cell * SS, Cell * SS};
+            // (HIILI_SHEET_FLY set: in the air, its wings opening in the first two stages and beating in the rest.)
+            const bool flying = std::getenv("HIILI_SHEET_FLY") != nullptr;
+            const float openBy = column == 0 ? 0.0f : column == 1 ? 0.5f : 1.0f;
+            const float beatAt = 6.2831853f * static_cast<float>(column) / static_cast<float>(Poses);
+            const std::vector<char>& wingsOf = wingParts(look, rig);
             for (size_t i = 0; i < look.count; i++) {
                 const Part& part = look.parts[i];
                 if (part.saddle) continue;
                 const glm::vec3 size = Gait::neckSized(rig, i, part.size, rodLength);
-                const glm::mat4 model = bones[i] * glm::translate(glm::mat4(1.0f), part.offset) * glm::scale(glm::mat4(1.0f), size);
+                const glm::mat4 beat = flying && i < wingsOf.size() && wingsOf[i] ? wingBeat(part, openBy, beatAt) : glm::mat4(1.0f);
+                const glm::mat4 model = bones[i] * beat * glm::translate(glm::mat4(1.0f), part.offset) * glm::scale(glm::mat4(1.0f), size);
                 draw(image, camera, textureOf(partTexture(part, 0, false)), meshOf(BeastShapes::shapeFor(part.size, part.leg != 0, part.texture != nullptr ? part.texture : "", part.segment)), model);
             }
             // The ground: a dark plate, so a mouth's reach shows.

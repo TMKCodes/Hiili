@@ -11,6 +11,7 @@
 #include <vector>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/matrix_transform.hpp>
 
 #include "Client/beastshapes.hpp"
 #include "Game/beasts.hpp"
@@ -1209,6 +1210,23 @@ namespace Tomulo {
                 found = rigs.emplace(species, look.parts != nullptr ? Tomulo::Gait::rig(look.parts, look.count) : Tomulo::Gait::Rig()).first;
             }
             return found->second;
+        }
+        // A wing's turn in flight (open 0 folded to 1 beating, clock where in the beat, radians), in the animal's own space. A wing folded
+        // along the flank (root at +X, tip at -X) opens from the shoulder as a bird's does: it sweeps out to the side and flattens, its
+        // leading edge coming forward, and beats from there. One held out already beats from its root.
+        glm::mat4 wingBeat(const Part& part, float open, float clock) {
+            const auto about = [](const glm::vec3& joint, const glm::mat4& turn) {
+                return glm::translate(glm::mat4(1.0f), joint) * turn * glm::translate(glm::mat4(1.0f), -joint);
+            };
+            const auto turn = [](float degrees, const glm::vec3& axis) { return glm::rotate(glm::mat4(1.0f), glm::radians(degrees), axis); };
+            const glm::vec3 X(1.0f, 0.0f, 0.0f), Y(0.0f, 1.0f, 0.0f);
+            const float side = part.offset.z < 0.0f ? -1.0f : 1.0f;
+            const float stroke = std::sin(clock);
+            if (part.size.z <= part.size.y) {
+                const glm::vec3 shoulder(part.offset.x + 0.42f * part.size.x, part.offset.y + 0.3f * part.size.y, part.offset.z);
+                return about(shoulder, turn(-side * open * (14.0f + 30.0f * stroke), X) * turn(side * open * 86.0f, Y) * turn(side * open * 90.0f, X));
+            }
+            return about(glm::vec3(part.offset.x, part.offset.y, side * (std::fabs(part.offset.z) - 0.5f * part.size.z)), turn(-side * open * 40.0f * stroke, X));
         }
         // Which of a look's parts are wings (Hybrid::wing), by its rig: the ones that beat when the animal flies. Made once a look.
         const std::vector<char>& wingParts(const SpeciesLook& look, const Tomulo::Gait::Rig& rig) {

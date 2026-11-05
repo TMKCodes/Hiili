@@ -63,6 +63,10 @@ namespace Tomulo::Hybrid {
         if (&p == &torso || p.head || p.leg != 0 || p.saddle || role != Gait::Body) {
             return false;
         }
+        // (Shaped as one already, BeastShapes' wings and feathered wings: it is one, whatever size a hybrid's scale made it.)
+        if ((p.segment >= 40 && p.segment <= 42) || (p.segment >= 44 && p.segment <= 46)) {
+            return true;
+        }
         const float thin = std::min({p.size.x, p.size.y, p.size.z});
         const int axis = p.size.x == thin ? 0 : p.size.y == thin ? 1 : 2;
         bool broad = true;

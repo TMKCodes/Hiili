@@ -247,16 +247,10 @@ namespace Tomulo {
                 }
                 const Part& part = look.parts[i];
                 const glm::vec3 offset = part.offset;
-                // Flying, the wings spread (folded ones swing out from their top edge, spread ones from their root) and beat.
+                // Flying, the wings open and beat (wingBeat).
                 glm::mat4 beat(1.0f);
                 if (view.open > 0.01f && i < wings.size() && wings[i]) {
-                    const float side = part.offset.z < 0.0f ? -1.0f : 1.0f;
-                    const float stroke = std::sin(view.flapClock);
-                    if (part.size.z <= part.size.y) {
-                        beat = about(glm::vec3(offset.x, offset.y + 0.5f * part.size.y, offset.z), rotX(-side * view.open * (60.0f + 35.0f * stroke)));
-                    } else {
-                        beat = about(glm::vec3(offset.x, offset.y, side * (std::fabs(offset.z) - 0.5f * part.size.z)), rotX(-side * view.open * 40.0f * stroke));
-                    }
+                    beat = wingBeat(part, view.open, view.flapClock);
                 }
                 const glm::mat4 m = world * view.bones[i] * beat * shift(offset);
                 const glm::vec3 size = static_cast<int>(i) == rig.torso ? part.size * breathe : Tomulo::Gait::neckSized(rig, i, part.size, rodLength);
