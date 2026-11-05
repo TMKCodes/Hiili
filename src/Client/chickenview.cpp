@@ -43,15 +43,16 @@ namespace Tomulo {
             const Tomulo::Gait::Rig* rig = view.species == Net::Species::Krikkenkakkelkookel ? nullptr : &rigFor(view.species, view.head, view.tail, view.wings);
             const float running = told || view.speed > 1.5f * look.walkSpeed ? 1.0f : 0.0f;
             view.run += (running - view.run) * std::min(1.0f, dt * 3.0f);
+            // Running and charging it steps a little slower than its feet would keep still for: at full pace the legs would blur. (A
+            // crocodile's short legs do at a walk too.)
+            const float cadence = view.species == Net::Species::Crocodile ? 0.75f : 1.0f - 0.22f * view.run;
             if (rig != nullptr && rig->walks) {
                 Tomulo::Gait::Motion motion;
                 motion.moving = std::clamp(view.speed / look.walkSpeed, 0.0f, 1.0f);
                 motion.run = view.run;
-                // (A crocodile's short legs would blur at its pace: it steps a little slower than its feet would keep still for.)
-                const float cadence = view.species == Net::Species::Crocodile ? 0.75f : 1.0f;
                 view.phase += cadence * dt * view.speed * 2.0f * Pi / Tomulo::Gait::stepLength(*rig, motion);
             } else {
-                view.phase += dt * view.speed * (2.0f * Pi / look.stepLength) * 0.5f;
+                view.phase += cadence * dt * view.speed * (2.0f * Pi / look.stepLength) * 0.5f;
             }
         }
         glm::mat4 rotX(float degrees) { return glm::rotate(glm::mat4(1.0f), glm::radians(degrees), glm::vec3(1.0f, 0.0f, 0.0f)); }
