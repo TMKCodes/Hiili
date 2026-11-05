@@ -65,6 +65,8 @@ namespace Tomulo {
             // point of the hock at its top, slim, thickening at the fetlock.
             LimbHam,
             LimbCannon,
+            // A tooth hanging from the jaw: broad at the root, its point down.
+            Fang,
             // A piece of a long tail, narrowing from the rump (+X) out; a tail of hair, full halfway down it and thin at the root.
             TailPieceShape,
             TailHairShape,
@@ -76,7 +78,7 @@ namespace Tomulo {
                                                     "beastshape:limb_upper", "beastshape:limb_lower", "beastshape:torso", "beastshape:skull",
                                                     "beastshape:neck_along", "beastshape:neck_up", "beastshape:torso_equine", "beastshape:torso_lean",
                                                     "beastshape:torso_heavy", "beastshape:torso_round", "beastshape:muzzle", "beastshape:ear_up",
-                                                    "beastshape:ear_out", "beastshape:hoof", "beastshape:limb_ham", "beastshape:limb_cannon",
+                                                    "beastshape:ear_out", "beastshape:hoof", "beastshape:limb_ham", "beastshape:limb_cannon", "beastshape:fang",
                                                     "beastshape:tail_piece", "beastshape:tail_hair"};
             return names[std::clamp(shape, 0, ShapeCount - 1)];
         }
@@ -97,7 +99,8 @@ namespace Tomulo {
             if (segment == 12) return Muzzle;
             if (segment == 17) return LimbCannon;
             if (segment == 19) return LimbHam;
-            if (segment >= 20 && segment <= 22) return TailPieceShape;
+            if (segment == 24) return Fang;
+            if (segment >= 30 && segment <= 35) return TailPieceShape;
             if (segment == 23) return TailHairShape;
             if (segment == 13) return EarUp;
             if (segment == 14) return EarOut;
@@ -333,6 +336,7 @@ namespace Tomulo {
                 case TailHairShape:
                     loft(mesh, 1, 8, 2.0f, {{-0.5f, 0.3f, 0.3f, 0.34f}, {-0.3f, 0.8f, 0.8f, 0.82f}, {-0.05f, 1.0f, 1.0f, 1.0f}, {0.26f, 0.72f, 0.76f, 0.76f}, {0.5f, 0.42f, 0.5f, 0.5f}}, true);
                     break;
+                case Fang: lathe(mesh, 1, 5, {-0.5f, 0.1f, 0.5f}, {0.08f, 0.8f, 1.0f}); break;
                 case Hoof: lathe(mesh, 1, 8, {-0.5f, 0.4f, 0.5f}, {1.06f / 0.9238795f, 0.92f / 0.9238795f, 0.7f / 0.9238795f}); break;
                 case TorsoEquine:
                     loft(mesh, 0, 14, 2.4f, {{-0.5f, 0.55f, 0.5f, 0.55f}, {-0.44f, 0.84f, 0.72f, 0.82f}, {-0.3f, 1.0f, 0.84f, 0.96f}, {-0.08f, 0.94f, 0.92f, 0.94f}, {0.18f, 0.97f, 1.0f, 0.98f},
@@ -368,7 +372,7 @@ namespace Tomulo {
                     break;
                 case NeckAlong:
                     // (Deep where it leaves the shoulder, narrowing to the throat.)
-                    loft(mesh, 0, 10, 2.2f, {{-0.5f, 1.0f, 1.0f, 1.0f}, {-0.2f, 0.98f, 0.96f, 0.94f}, {0.2f, 0.74f, 0.72f, 0.8f}, {0.5f, 0.58f, 0.56f, 0.7f}});
+                    loft(mesh, 0, 10, 2.2f, {{-0.5f, 1.0f, 1.0f, 1.0f}, {-0.2f, 0.98f, 0.96f, 0.94f}, {0.2f, 0.78f, 0.76f, 0.82f}, {0.5f, 0.64f, 0.62f, 0.72f}}, true);
                     break;
                 case NeckUp:
                     loft(mesh, 1, 10, 2.2f, {{-0.5f, 1.0f, 1.0f, 1.0f}, {-0.2f, 0.98f, 0.96f, 0.96f}, {0.2f, 0.82f, 0.8f, 0.86f}, {0.5f, 0.72f, 0.7f, 0.76f}});
@@ -496,6 +500,7 @@ namespace Tomulo {
                     const glm::vec3 fang(0.12f * s.size.y + 0.01f, 0.4f * s.size.y + 0.01f, 0.12f * s.size.y + 0.01f);
                     for (float side : {-1.0f, 1.0f}) {
                         part(s, s.offset + glm::vec3(0.5f * s.size.x - 0.6f * fang.x, -0.5f * s.size.y - 0.3f * fang.y, side * 0.28f * s.size.z), fang, bone);
+                        all.back().segment = 24;
                     }
                 }
             }

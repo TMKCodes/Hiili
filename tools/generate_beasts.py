@@ -170,8 +170,7 @@ beast("jaguar", "jaguar", False, 80, A, "Lowland", (1, 1), 0.7, 6.0, "Growl", [(
       "heavy rosetted cat, broad head")
 beast("coilhart", "Coilhart", True, 84, A, "Forest", (1, 1), 0.7, 6.0, "Growl", [(LE, 2, 3, 100), (MEAT, 2, 3, 100), (BONE, 2, 2, 100), (EMER, 1, 1, 15)],
       quad(L=.8, H=.5, W=.4, leg=.75, legT=.1, coat=T("brown"), belly=T("cream"), head=(.3, .24, .2), neck=.2, neckUp=.35, snout=(.1, .12, .13, T("darkbrown")), eyes=BE, hoof=T("hoof"),
-           extra=[("head", (-.05, .3, .12), (.04, .35, .04), X("boss_antler"), True), ("head", (-.08, .45, .22), (.04, .04, .24), X("boss_antler"), True),
-                  ("body", (-.75, -.35, 0), (.8, .3, .3), T("green"), False), ("body", (-1.4, -.55, .2), (.6, .22, .22), T("green"), False), ("body", (-1.85, -.62, .45), (.4, .15, .15), T("scales"), False)]),
+           tail=(2.0, .26, .28, T("green"), -.1), extra=[("head", (-.05, .3, .12), (.04, .35, .04), X("boss_antler"), True), ("head", (-.08, .45, .22), (.04, .04, .24), X("boss_antler"), True)]),
       "stag front + green serpent hind body")
 beast("gorilla", "gorilla", False, 86, N, "Forest", (3, 5), 0.5, 5.0, "Growl", [(MEAT, 2, 3, 100), (LE, 2, 2, 100), (BONE, 2, 3, 100)],
       quad(L=.8, H=.85, W=.7, leg=.4, legT=.2, coat=T("black"), head=(.32, .34, .32), neckUp=.1, snout=(.08, .16, .2, T("darkgrey")),

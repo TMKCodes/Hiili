@@ -616,6 +616,13 @@ namespace Tomulo {
             }
             const Part torso = parts[fit.torso];
             const float underside = torso.offset.y - 0.5f * torso.size.y, hip = torso.offset.y;
+            // (Four legs stand a little farther forward than they were laid out: a foreleg comes down near the front of the chest, and
+            // a hind leg leans back from its hip.)
+            if (fit.hip.size() == 4) {
+                for (Part& p : parts) {
+                    if (p.leg != 0 && !p.saddle) p.offset.x += 0.05f * torso.size.x;
+                }
+            }
             for (Part& p : parts) {
                 const float top = p.offset.y + 0.5f * p.size.y, bottom = p.offset.y - 0.5f * p.size.y;
                 if (p.leg == 0 || p.saddle || top >= hip || top < underside - 0.05f * torso.size.y || p.size.y < 1.5f * std::max(p.size.x, p.size.z)
@@ -743,16 +750,18 @@ namespace Tomulo {
                     split = true;
                     const float end = tail.offset.x - 0.5f * tail.size.x;
                     const float root = std::max(tail.offset.x + 0.5f * tail.size.x, back + 0.16f * torso.size.x);
-                    const float each = (root - end) / 3.0f;
+                    // (Three pieces, more the longer it is for its thickness, so it bends smoothly.)
+                    const int pieces = std::clamp(static_cast<int>((root - end) / (1.4f * std::max(tail.size.y, tail.size.z))), 3, Tomulo::Gait::MostTailPieces);
+                    const float each = (root - end) / static_cast<float>(pieces);
                     // (Its root in the rump, which closes in behind: not above or below what there is of it there.)
                     const float height = std::clamp(tail.offset.y, torso.offset.y - 0.15f * torso.size.y, torso.offset.y + 0.28f * torso.size.y);
                     // (What is on it, a tuft or rings, comes down with it.)
                     for (size_t j = 0; j < count; j++) {
                         if (j != i && fit.role[j] == Tomulo::Gait::Tail) parts[j].offset.y += height - tail.offset.y;
                     }
-                    for (int k = 0; k < 3; k++) {
+                    for (int k = 0; k < pieces; k++) {
                         Part piece = tail;
-                        const float scale = k == 0 ? 1.0f : k == 1 ? 0.84f : 0.66f;
+                        const float scale = 1.0f - 0.55f * static_cast<float>(k) / static_cast<float>(pieces - 1);
                         piece.size = glm::vec3(1.16f * each, tail.size.y * scale, tail.size.z * scale);
                         piece.offset.x = root - each * (static_cast<float>(k) + 0.5f);
                         piece.offset.y = height;
@@ -878,6 +887,31 @@ namespace Tomulo {
                     }
                 }
                 if (muzzle >= 0) parts[static_cast<size_t>(muzzle)].segment = 12;
+                // Teeth point down from the jaw. One standing below the skull's middle hangs (a boar's tusks, at the jaw, rise); a long
+                // thin stick along the jaw is a row of them, each its own tooth.
+                const size_t before = parts.size();
+                for (size_t i = 0; i < before; i++) {
+                    if (fit.role[i] != Tomulo::Gait::Head || parts[i].segment != 0 || !has(parts[i], "ivory")) continue;
+                    const Part tooth = parts[i];
+                    const bool below = tooth.offset.y < skull.offset.y - 0.2f * skull.size.y;
+                    if (tooth.size.y >= 2.0f * std::max(tooth.size.x, tooth.size.z) && below) {
+                        parts[i].segment = 24;
+                    } else if (tooth.size.x >= 4.0f * std::max(tooth.size.y, tooth.size.z) && std::max(tooth.size.y, tooth.size.z) <= 0.05f && tooth.offset.y < skull.offset.y) {
+                        const float tall = std::clamp(0.3f * tooth.size.x, 0.05f, 0.1f);
+                        for (int k = 0; k < 3; k++) {
+                            Part one = tooth;
+                            one.size = glm::vec3(0.3f * tall + 0.01f, tall, 0.3f * tall + 0.01f);
+                            one.offset.x = tooth.offset.x + (0.3f * static_cast<float>(k) - 0.15f) * tooth.size.x;
+                            one.offset.y = tooth.offset.y + 0.5f * tooth.size.y - 0.5f * tall;
+                            one.segment = 24;
+                            if (k == 0) {
+                                parts[i] = one;
+                            } else {
+                                parts.push_back(one);
+                            }
+                        }
+                    }
+                }
                 for (size_t i = 0; i < parts.size(); i++) {
                     Part& q = parts[i];
                     if (fit.role[i] != Tomulo::Gait::Head || q.segment != 0 || has(q, "eye") || has(q, "horn") || has(q, "ivory") || std::fabs(q.offset.z) < 0.01f) continue;

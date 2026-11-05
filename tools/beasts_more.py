@@ -133,7 +133,7 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
           "skunk head and plume tail + basilisk body")
     beast("antlerwyrm", "Antlerwyrm", True, 380, A, "Lowland", (1, 1), 0.6, 5.8, "Low", basic(380),
           quad(L=1.0, H=.7, W=.55, leg=1.0, legT=.14, coat=T("darkbrown"), legTex=T("tan"), head=(.5, .3, .26), neck=.2, neckUp=.15, headUp=0, snout=(.14, .2, .22, T("darkbrown")), eyes=G, hoof=T("hoof"),
-               extra=[("head", (-.1, .28, .42), (.35, .05, .4), T("cream"), True), ("body", (-.9, -.45, 0), (1.0, .35, .4), T("green"), False), ("body", (-1.7, -.8, .3), (.9, .25, .25), T("scales"), False), ("body", (-2.3, -.92, .55), (.5, .15, .15), T("green"), False)]),
+               tail=(2.6, .34, .36, T("green"), -.12), extra=[("head", (-.1, .28, .42), (.35, .05, .4), T("cream"), True)]),
           "moose front + great serpent coils behind")
     beast("gorgox", "Gorgox", True, 392, A, "Grass", (1, 1), 0.6, 5.8, "Low", basic(392),
           quad(L=1.8, H=.85, W=.75, leg=.65, legT=.18, coat=T("darkbrown"), head=(.44, .4, .38), headUp=-.15, snout=(.1, .2, .22, T("black")), eyes=G, hump=(.35, .35, .8, T("shaggy")), hoof=T("hoof"),
