@@ -302,6 +302,8 @@ namespace Tomulo {
                 };
                 glm::vec3 thinWay(0.0f);
                 thinWay[thin] = 1.0f;
+                glm::vec2 uvs[4] = {};
+                bool ownUvs = false;
                 const auto quad = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d, const glm::vec3& na, const glm::vec3& nb, const glm::vec3& nc, const glm::vec3& nd, float tint) {
                     const uint32_t first = static_cast<uint32_t>(mesh.positions.size());
                     const glm::vec3 corners[4] = {a, b, c, d}, normals[4] = {na, nb, nc, nd};
@@ -309,7 +311,7 @@ namespace Tomulo {
                         mesh.positions.push_back(corners[i]);
                         mesh.normals.push_back(normals[i]);
                         mesh.colors.push_back(glm::vec3(shade(corners[i].y) * tint));
-                        mesh.uvs.push_back(glm::vec2(corners[i][span] * sign + 0.5f, corners[i][chord] + 0.5f));
+                        mesh.uvs.push_back(ownUvs ? uvs[i] : glm::vec2(corners[i][span] * sign + 0.5f, corners[i][chord] + 0.5f));
                     }
                     const glm::vec3 faceNormal = glm::cross(b - a, c - a);
                     if (glm::dot(faceNormal, na + nb + nc + nd) >= 0.0f) {
@@ -338,7 +340,14 @@ namespace Tomulo {
                         for (const float face : {1.0f, -1.0f}) {
                             const glm::vec3 up = thinWay * face, nA = glm::normalize(up + side), nB = glm::normalize(up - side);
                             const float top = h + face * depth;
+                            // (Its texture along it: across the feather a small part of the picture, down it most of it.)
+                            uvs[0] = glm::vec2(0.5f + 0.5f * width[i], along[i]);
+                            uvs[1] = glm::vec2(0.5f + 0.5f * width[i + 1], along[i + 1]);
+                            uvs[2] = glm::vec2(0.5f - 0.5f * width[i + 1], along[i + 1]);
+                            uvs[3] = glm::vec2(0.5f - 0.5f * width[i], along[i]);
+                            ownUvs = true;
                             quad(at(a0.x, a0.y, top), at(a1.x, a1.y, top), at(b1.x, b1.y, top), at(b0.x, b0.y, top), nA, nA, nB, nB, 0.5f * (dark0 + dark1));
+                            ownUvs = false;
                         }
                     }
                 };
@@ -368,7 +377,7 @@ namespace Tomulo {
                     const float toTip = waySpan > 0.001f ? (0.5f - s) / waySpan : 10.0f, toBack = wayChord < -0.001f ? (c + 0.5f) / -wayChord : 10.0f;
                     return std::min(toTip, toBack);
                 };
-                constexpr int Flight = 11, Coverts = 7;
+                constexpr int Flight = 8, Coverts = 5;
                 for (int i = 0; i < Flight; i++) {
                     const float u = static_cast<float>(i) / static_cast<float>(Flight - 1);
                     const float s = -0.46f + (folded ? 0.52f : 0.82f) * u;
@@ -386,7 +395,7 @@ namespace Tomulo {
                         wayChord = way.y / length;
                     }
                     const float layer = 0.5f - 1.0f * u;
-                    feather(s, c, waySpan, wayChord, length, folded ? 0.2f : 0.24f, layer, 0.14f, (i % 2 == 0 ? 1.0f : 0.92f) * (1.0f - 0.18f * u), 6);
+                    feather(s, c, waySpan, wayChord, length, folded ? 0.3f : 0.32f, layer, 0.14f, (i % 2 == 0 ? 1.0f : 0.93f) * (1.0f - 0.18f * u), 6);
                 }
                 for (const float faceSide : {1.0f, -1.0f}) {
                     for (int i = 0; i < Coverts; i++) {
@@ -396,7 +405,7 @@ namespace Tomulo {
                         const float swing = glm::radians(folded ? 40.0f + 40.0f * u : 12.0f + 50.0f * u);
                         const float waySpan = std::sin(swing), wayChord = -std::cos(swing);
                         const float length = std::min(0.42f, 0.98f * toEdge(s, c, waySpan, wayChord));
-                        feather(s, c, waySpan, wayChord, length, 0.2f, faceSide * 0.85f, 0.12f, i % 2 == 0 ? 1.08f : 1.0f, 5);
+                        feather(s, c, waySpan, wayChord, length, 0.3f, faceSide * 0.85f, 0.12f, i % 2 == 0 ? 1.08f : 1.0f, 5);
                     }
                 }
             }
