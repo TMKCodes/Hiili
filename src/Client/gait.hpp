@@ -24,8 +24,8 @@ namespace Tomulo::Gait {
     // rump, tapering to the hock) and a cannon (the hock to the foot): BeastShapes::withDetails splits them.
     constexpr unsigned char HamSegment = 19, CannonSegment = 17;
     // A long tail in three to six pieces from the rump out (the looks split it: 30 on): each turns on the one before, so it hangs in
-    // a curve and whips as it sways. And a tail of hair hanging down (23).
-    constexpr unsigned char TailPiece = 30, TailHair = 23;
+    // a curve and whips as it sways. A tail of hair is one too (60 on): it leaves the top of the rump going back, and falls clear of it.
+    constexpr unsigned char TailPiece = 30, TailHair = 60;
     constexpr int MostTailPieces = 6;
     // A scorpion's tail, the same but rising from the rump and curling forward over the back (50 on), its sting hanging from the end.
     constexpr unsigned char ArchPiece = 50;
@@ -86,6 +86,7 @@ namespace Tomulo::Gait {
         // which piece a tail part goes with (-1: the tail is all one, about tailRoot).
         bool tailChain = false;
         bool tailArch = false;
+        bool tailFalls = false;
         int tailPieces = 0;
         glm::vec3 tailJoint[MostTailPieces] = {};
         float tailHang[MostTailPieces] = {};
@@ -377,11 +378,13 @@ namespace Tomulo::Gait {
             const P& p = parts[i];
             if (static_cast<int>(i) == r.torso || r.role[i] != Body || p.segment == RodSegment) continue;
             const bool arch = p.segment >= ArchPiece && p.segment < ArchPiece + MostTailPieces;
-            if (arch || (p.segment >= TailPiece && p.segment < TailPiece + MostTailPieces)) {
-                const int piece = p.segment - (arch ? ArchPiece : TailPiece);
+            const bool falls = p.segment >= TailHair && p.segment < TailHair + MostTailPieces;
+            if (arch || falls || (p.segment >= TailPiece && p.segment < TailPiece + MostTailPieces)) {
+                const int piece = p.segment - (arch ? ArchPiece : falls ? TailHair : TailPiece);
                 r.role[i] = Tail;
                 r.tailChain = true;
                 r.tailArch = r.tailArch || arch;
+                r.tailFalls = r.tailFalls || falls;
                 r.tailPieces = std::max(r.tailPieces, piece + 1);
                 // (The looks lay each 16 % over the next.)
                 r.tailJoint[piece] = glm::vec3(p.offset.x + 0.5f * p.size.x / 1.16f, p.offset.y, 0.0f);
@@ -410,6 +413,10 @@ namespace Tomulo::Gait {
             if (r.tailArch) {
                 // (Up from the rump, each piece on round, till the last comes forward over the back.)
                 for (int k = 0; k < n; k++) r.tailHang[k] = glm::radians(k == 0 ? -58.0f : -128.0f / static_cast<float>(n - 1));
+            } else if (r.tailFalls) {
+                // (Back out of the rump first, then falling away nearly straight down, clear of the hams.)
+                const float falling[MostTailPieces] = {18.0f, 34.0f, 22.0f, 8.0f, 0.0f, 0.0f};
+                for (int k = 0; k < n; k++) r.tailHang[k] = glm::radians(falling[k]);
             } else if (serpent) {
                 // (The slope that leaves the root steepest and flattens to the tip, as steep as it takes to reach the ground.)
                 float steep = glm::radians(5.0f);
@@ -441,6 +448,16 @@ namespace Tomulo::Gait {
                 }
                 share = std::max(share, 0.0f);
                 for (int k = 0; k < n; k++) r.tailHang[k] = share * shape(k);
+            }
+            // However it hangs, its first piece leaves through the back of the rump, not down through the body and out under the belly:
+            // what that would turn too far the next piece takes up.
+            if (!r.tailArch && n > 1) {
+                const float toBack = std::max(0.01f, r.tailJoint[0].x - back), toUnder = std::max(0.0f, r.tailJoint[0].y - (torso.offset.y - 0.2f * torso.size.y));
+                const float most = std::atan2(toUnder, toBack);
+                if (r.tailHang[0] > most) {
+                    r.tailHang[1] += r.tailHang[0] - most;
+                    r.tailHang[0] = most;
+                }
             }
             for (size_t i = 0; i < count; i++) {
                 if (r.role[i] != Tail) continue;

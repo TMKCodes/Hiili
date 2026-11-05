@@ -263,9 +263,7 @@ namespace Tomulo {
             {{0.00f, 0.22f, 0.00f}, {1.20f, 0.22f, 0.42f}, CrocSkin, false, 0},
             {{0.00f, 0.35f, 0.00f}, {1.00f, 0.05f, 0.20f}, CrocDark, false, 0},
             {{0.00f, 0.12f, 0.00f}, {1.10f, 0.04f, 0.38f}, CrocBelly, false, 0},
-            {{-0.85f, 0.18f, 0.00f}, {0.60f, 0.16f, 0.28f}, CrocSkin, false, 0},
-            {{-1.35f, 0.14f, 0.00f}, {0.50f, 0.10f, 0.16f}, CrocSkin, false, 0},
-            {{-1.00f, 0.27f, 0.00f}, {0.80f, 0.04f, 0.08f}, CrocDark, false, 0},
+            {{-1.20f, 0.18f, 0.00f}, {1.40f, 0.17f, 0.26f}, CrocSkin, false, 0},
             {{0.78f, 0.22f, 0.00f}, {0.36f, 0.18f, 0.32f}, CrocSkin, true, 0},
             {{1.15f, 0.18f, 0.00f}, {0.42f, 0.10f, 0.22f}, CrocSkin, true, 0},
             {{1.15f, 0.125f, 0.00f}, {0.38f, 0.02f, 0.23f}, Horn, true, 0},
@@ -675,8 +673,11 @@ namespace Tomulo {
             std::vector<char> joined(count, 0);
             joined[fit.torso] = 1;
             for (size_t i = 0; i < count; i++) {
-                // (A tail that will be a chain is rooted in the rump then; slid forward now it would stop being a tail.)
-                joined[i] = joined[i] || parts[i].saddle || (fit.role[i] == Tomulo::Gait::Tail && chainTail(parts[i], parts[fit.torso]));
+                // (A tail that meets the rump stays: shapeTail roots it there, and slid forward now it would stop being a tail, hidden in
+                // the body but for what hangs out under it.)
+                const Part& body = parts[fit.torso];
+                const bool meetsRump = parts[i].offset.x + 0.5f * parts[i].size.x > body.offset.x - 0.5f * body.size.x - 0.03f;
+                joined[i] = joined[i] || parts[i].saddle || (fit.role[i] == Tomulo::Gait::Tail && (chainTail(parts[i], body) || meetsRump));
             }
             const auto spread = [&]() {
                 for (bool grew = true; grew;) {
@@ -775,7 +776,9 @@ namespace Tomulo {
                     point = p.texture;
                 }
             }
-            if (body == nullptr || length < 0.35f) {
+            // (Only what has a sting, or a tail of chitin: a crocodile's dark scales are not a scorpion's.)
+            const bool chitin = body != nullptr && std::string(body).find("chitin") != std::string::npos;
+            if (body == nullptr || length < 0.35f || (!chitin && point == nullptr)) {
                 return;
             }
             length = std::max(length, 0.8f * torso.size.y + 0.4f);
@@ -830,7 +833,12 @@ namespace Tomulo {
             for (size_t i = 0; i < count; i++) {
                 if (fit.role[i] != Tomulo::Gait::Tail || parts[i].segment != 0) continue;
                 const Part tail = parts[i];
-                if (!split && chainTail(tail, torso)) {
+                // (The tail itself: not a thin strip along a thicker one.)
+                bool thickest = true;
+                for (size_t j = 0; j < count; j++) {
+                    if (j != i && fit.role[j] == Tomulo::Gait::Tail && parts[j].size.x >= 0.5f * tail.size.x && std::max(parts[j].size.y, parts[j].size.z) > 1.3f * std::max(tail.size.y, tail.size.z)) thickest = false;
+                }
+                if (!split && thickest && chainTail(tail, torso)) {
                     split = true;
                     const float end = tail.offset.x - 0.5f * tail.size.x;
                     const float root = std::max(tail.offset.x + 0.5f * tail.size.x, back + 0.16f * torso.size.x);
@@ -872,12 +880,33 @@ namespace Tomulo {
                 } else if (tail.size.y >= 3.0f * std::max(tail.size.x, tail.size.z) && tail.size.y >= 0.2f && tail.offset.y < torso.offset.y
                            && tail.texture != nullptr && std::string(tail.texture).find("chitin") == std::string::npos) {
                     // (Hanging down, that is: a scorpion's sting stands up.)
-                    parts[i].segment = Tomulo::Gait::TailHair;
-                    parts[i].size.x *= 1.5f;
-                    parts[i].size.z *= 1.5f;
-                    // (Falling from the top of the rump, behind it, its thin root in where the rump closes in.)
-                    parts[i].offset.x = back + 0.015f * torso.size.x - 0.2f * parts[i].size.x;
-                    parts[i].offset.y = torso.offset.y + 0.3f * torso.size.y - 0.5f * parts[i].size.y;
+                    // A chain of four from the top of the rump (Gait's falling tail), fuller in the middle if it is hair, a rope if thin.
+                    const bool hair = std::max(tail.size.x, tail.size.z) >= 0.09f;
+                    const float across = std::max(tail.size.x, tail.size.z) * (hair ? 1.5f : 1.0f);
+                    const float root = back + 0.08f * torso.size.x;
+                    const float top = torso.offset.y + 0.3f * torso.size.y;
+                    const float each = tail.size.y / 4.0f;
+                    // (What was on it, a brush, comes to its end.)
+                    for (size_t j = 0; j < count; j++) {
+                        if (j == i || fit.role[j] != Tomulo::Gait::Tail || std::fabs(parts[j].offset.x - tail.offset.x) > 0.12f) continue;
+                        Part& brush = parts[j];
+                        const float wide = std::max(brush.size.x, brush.size.z);
+                        brush.size = glm::vec3(std::max(brush.size.y, 1.7f * wide), wide, wide);
+                        brush.offset = glm::vec3(root - 4.0f * each - 0.2f * brush.size.x, top, 0.0f);
+                        brush.segment = 11;
+                    }
+                    for (int k = 0; k < 4; k++) {
+                        Part piece = tail;
+                        const float scale = hair ? (k == 0 ? 0.55f : k == 1 ? 0.95f : k == 2 ? 1.0f : 0.7f) : (k == 0 ? 1.0f : 0.9f - 0.1f * static_cast<float>(k));
+                        piece.size = glm::vec3(1.16f * each, across * scale, across * scale);
+                        piece.offset = glm::vec3(root - each * (static_cast<float>(k) + 0.5f), top, 0.0f);
+                        piece.segment = static_cast<unsigned char>(Tomulo::Gait::TailHair + k);
+                        if (k == 0) {
+                            parts[i] = piece;
+                        } else {
+                            parts.push_back(piece);
+                        }
+                    }
                 } else if (std::max({tail.size.x, tail.size.y, tail.size.z}) >= 0.14f && std::min({tail.size.x, tail.size.y, tail.size.z}) >= 0.3f * std::max({tail.size.x, tail.size.y, tail.size.z})) {
                     // (A bushy one, or a plume: soft and egg shaped, no box.)
                     parts[i].segment = 11;

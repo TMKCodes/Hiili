@@ -74,9 +74,8 @@ namespace Tomulo {
             WingOutRight,
             // A sting: a spike coming to a point at +Y.
             Sting,
-            // A piece of a long tail, narrowing from the rump (+X) out; a tail of hair, full halfway down it and thin at the root.
+            // A piece of a long tail, narrowing from the rump (+X) out.
             TailPieceShape,
-            TailHairShape,
             ShapeCount
         };
         inline const char* modelName(int shape) {
@@ -87,7 +86,7 @@ namespace Tomulo {
                                                     "beastshape:torso_heavy", "beastshape:torso_round", "beastshape:muzzle", "beastshape:ear_up",
                                                     "beastshape:ear_out", "beastshape:hoof", "beastshape:limb_ham", "beastshape:limb_cannon", "beastshape:fang",
                                                     "beastshape:wing_folded", "beastshape:wing_left", "beastshape:wing_right", "beastshape:sting",
-                                                    "beastshape:tail_piece", "beastshape:tail_hair"};
+                                                    "beastshape:tail_piece"};
             return names[std::clamp(shape, 0, ShapeCount - 1)];
         }
         // What shape a part of this size (meters), leg or not, with this texture is drawn with.
@@ -114,7 +113,7 @@ namespace Tomulo {
             if (segment == 43) return Sting;
             if (segment >= 50 && segment <= 55) return TailPieceShape;
             if (segment >= 30 && segment <= 35) return TailPieceShape;
-            if (segment == 23) return TailHairShape;
+            if (segment >= 60 && segment <= 65) return TailPieceShape;
             if (segment == 13) return EarUp;
             if (segment == 14) return EarOut;
             if (leg && texture.find("hoof") != std::string::npos && size.y < 1.5f * std::max(size.x, size.z)) return Hoof;
@@ -388,9 +387,6 @@ namespace Tomulo {
                     break;
                 case TailPieceShape:
                     loft(mesh, 0, 8, 2.0f, {{-0.5f, 0.78f, 0.78f, 0.78f}, {0.0f, 0.92f, 0.92f, 0.92f}, {0.5f, 1.0f, 1.0f, 1.0f}}, true);
-                    break;
-                case TailHairShape:
-                    loft(mesh, 1, 8, 2.0f, {{-0.5f, 0.3f, 0.3f, 0.34f}, {-0.3f, 0.8f, 0.8f, 0.82f}, {-0.05f, 1.0f, 1.0f, 1.0f}, {0.26f, 0.72f, 0.76f, 0.76f}, {0.5f, 0.42f, 0.5f, 0.5f}}, true);
                     break;
                 case WingFolded: blade(mesh, 0, -1.0f, 1, 2); break;
                 case WingOutLeft: blade(mesh, 2, 1.0f, 0, 1); break;

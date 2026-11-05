@@ -406,6 +406,29 @@ int main(int argc, char** argv) {
             std::printf("  %s: its tail starts off its body\n", nameOf(species).c_str());
             looseTails++;
         }
+        // Walking down the tail from its root, where it first leaves the body: out at the back of it, not under the belly.
+        if (rig.tailChain) {
+            std::vector<glm::mat4> bones;
+            glm::vec3 breathe;
+            float rodLength = 0.0f;
+            Gait::pose(rig, Gait::Motion(), bones, breathe, rodLength);
+            bool checked = false;
+            for (size_t i = 0; i < look.count && !checked; i++) {
+                if (rig.role[i] != Gait::Tail || rig.tailLink[i] != 0 || look.parts[i].segment == 11 || look.parts[i].size.x < 2.0f * look.parts[i].size.y) continue;
+                checked = true;
+                const glm::vec3 root = rig.tailJoint[0];
+                const float length = look.parts[i].size.x;
+                for (int step = 0; step <= 20; step++) {
+                    const glm::vec3 at = glm::vec3(bones[i] * glm::vec4(root - glm::vec3(length * static_cast<float>(step) / 20.0f, 0.0f, 0.0f), 1.0f));
+                    if (inBody(at)) continue;
+                    if (at.x > torso.offset.x - 0.36f * torso.size.x) {
+                        std::printf("  %s: its tail comes out of its body at %.2f %.2f, not at its back\n", nameOf(species).c_str(), at.x, at.y);
+                        looseTails++;
+                    }
+                    break;
+                }
+            }
+        }
         for (size_t i = 0; i < look.count; i++) {
             const Part& p = look.parts[i];
             if (!Hybrid::wing(p, torso, rig.role[i])) continue;
@@ -416,6 +439,24 @@ int main(int argc, char** argv) {
                 std::printf("  %s: a wing does not touch its body (part %zu at %.2f %.2f %.2f, size %.2f %.2f %.2f)\n", nameOf(species).c_str(), i, p.offset.x, p.offset.y, p.offset.z, p.size.x, p.size.y, p.size.z);
                 looseWings++;
                 break;
+            }
+        }
+    }
+    // Nothing the look had as a tail is left buried in the rump with its end hanging out under the belly.
+    for (int s = 0; s < total; s++) {
+        const uint8_t species = static_cast<uint8_t>(s);
+        if (!drawnHere(species)) continue;
+        const SpeciesLook& look = lookOf(species);
+        const Gait::Rig& rig = rigOf(species);
+        const Part& torso = look.parts[rig.torso];
+        for (size_t i = 0; i < look.count; i++) {
+            const Part& p = look.parts[i];
+            if (p.head || p.leg != 0 || p.saddle || static_cast<int>(i) == rig.torso || rig.role[i] != Gait::Body) continue;
+            const bool hangsOut = p.offset.y - 0.5f * p.size.y < torso.offset.y - 0.5f * torso.size.y - 0.02f;
+            const bool longThin = p.size.y >= 2.5f * std::max(p.size.x, p.size.z);
+            if (hangsOut && longThin && std::fabs(p.offset.z) < 0.01f && p.offset.x < torso.offset.x) {
+                std::printf("  %s: part %zu hangs out under its belly at %.2f %.2f (size %.2f %.2f %.2f)\n", nameOf(species).c_str(), i, p.offset.x, p.offset.y, p.size.x, p.size.y, p.size.z);
+                looseTails++;
             }
         }
     }
@@ -456,9 +497,10 @@ int main(int argc, char** argv) {
         }
         std::vector<char> joined(look.count, 0);
         joined[rig.torso] = 1;
-        // (A tail of hair falls from the rump's surface by construction: the shape, not its box, meets the body there.)
+        // (A tail meets the rump at its surface, which is out at the box's end there: not by the 70 % box the rest are held to.)
+        const Part& body = look.parts[rig.torso];
         for (size_t i = 0; i < look.count; i++) {
-            if (look.parts[i].segment == Gait::TailHair) joined[i] = 1;
+            if (rig.role[i] == Gait::Tail && high[i].x > body.offset.x - 0.5f * body.size.x - 0.03f) joined[i] = 1;
         }
         for (bool grew = true; grew;) {
             grew = false;
@@ -483,6 +525,11 @@ int main(int argc, char** argv) {
     bad += floaters;
     bad += looseTails + looseWings;
     std::printf("%d walkers with loose legs\n", loose);
+    std::printf("arched tails:");
+    for (int s = 0; s < total; s++) {
+        if (drawnHere(static_cast<uint8_t>(s)) && rigOf(static_cast<uint8_t>(s)).tailArch) std::printf(" %s,", nameOf(static_cast<uint8_t>(s)).c_str());
+    }
+    std::printf("%c", 10);
     // What it costs to draw them.
     size_t mostTriangles = 0, allTriangles = 0, kinds = 0;
     std::string heaviest;
@@ -596,7 +643,8 @@ int main(int argc, char** argv) {
             float rodLength = 0.0f;
             Gait::pose(rig, motion, bones, breathe, rodLength);
             const float distance = across * 0.62f / std::tan(glm::radians(15.0f));
-            const glm::vec3 eye = target + glm::normalize(glm::vec3(0.45f, 0.12f, 1.0f)) * distance;
+            // (HIILI_SHEET_BEHIND set: from behind and to the side, where the rump and the tail show.)
+            const glm::vec3 eye = target + glm::normalize(std::getenv("HIILI_SHEET_BEHIND") != nullptr ? glm::vec3(-1.0f, 0.1f, 0.55f) : glm::vec3(0.45f, 0.12f, 1.0f)) * distance;
             const glm::mat4 view = glm::lookAt(eye, target, glm::vec3(0.0f, 1.0f, 0.0f));
             const glm::mat4 proj = glm::perspective(glm::radians(30.0f), 1.0f, 0.05f, 400.0f);
             const int atX = page ? static_cast<int>(row) % PerRow : column, atY = page ? static_cast<int>(row) / PerRow : static_cast<int>(row);
