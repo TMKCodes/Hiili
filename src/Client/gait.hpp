@@ -527,7 +527,7 @@ namespace Tomulo::Gait {
     // How far a crocodile's jaws are open, this far along its clock (0..1).
     inline float snapAt(float time) {
         const float t = std::fmod(time, 7.0f);
-        return t < 0.6f ? std::sin(t / 0.6f * 3.14159265f) : 0.0f;
+        return t < 0.85f ? std::sin(t / 0.85f * 3.14159265f) : 0.0f;
     }
     // Where it looks, standing with its head up: a look held a few seconds this way, or straight ahead, then a quick turn to the
     // next (radians).

@@ -47,7 +47,9 @@ namespace Tomulo {
                 Tomulo::Gait::Motion motion;
                 motion.moving = std::clamp(view.speed / look.walkSpeed, 0.0f, 1.0f);
                 motion.run = view.run;
-                view.phase += dt * view.speed * 2.0f * Pi / Tomulo::Gait::stepLength(*rig, motion);
+                // (A crocodile's short legs would blur at its pace: it steps a little slower than its feet would keep still for.)
+                const float cadence = view.species == Net::Species::Crocodile ? 0.75f : 1.0f;
+                view.phase += cadence * dt * view.speed * 2.0f * Pi / Tomulo::Gait::stepLength(*rig, motion);
             } else {
                 view.phase += dt * view.speed * (2.0f * Pi / look.stepLength) * 0.5f;
             }
@@ -200,7 +202,7 @@ namespace Tomulo {
         const float lowered = (view.species == Net::Species::Cow || view.species == Net::Species::Wolf) && view.lying < 0.5f ? view.run * alive : 0.0f;
         // A crocodile does not graze: its jaws snap open now and then instead (the head tips up), wide while it charges.
         const bool croc = view.species == Net::Species::Crocodile;
-        const float snap = croc ? alive * std::max(Tomulo::Gait::snapAt(view.time), running && view.lying < 0.5f ? std::fabs(std::sin(view.time * 9.0f)) : 0.0f) : 0.0f;
+        const float snap = croc ? alive * std::max(Tomulo::Gait::snapAt(view.time), running && view.lying < 0.5f ? std::fabs(std::sin(view.time * 6.5f)) : 0.0f) : 0.0f;
         float lookYaw = 0.0f, lookPitch = 0.0f;
         Tomulo::Gait::glance(view.time, lookYaw, lookPitch);
         // A frog moves in hops: the whole body leaps with each stride.
