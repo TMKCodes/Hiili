@@ -428,6 +428,13 @@ namespace Tomulo {
             view.turnRate += (turn * std::min(1.0f, dt * 12.0f) / dt - view.turnRate) * std::min(1.0f, dt * 4.0f);
             const float spread = view.state == Net::ChickenState::Flying ? 1.0f : view.state == Net::ChickenState::Dead ? 0.45f : 0.0f;
             view.air += (spread - view.air) * std::min(1.0f, dt * 6.0f);
+            // A griffin in the wild is always on the wing, circling and diving (Flock::stepGriffin; only a tagged one comes down, and the
+            // server tells only birds as flying): its wings beat as a ridden flyer's do.
+            const bool onTheWing = view.species == Net::Species::Griffin && !view.pet && view.state != Net::ChickenState::Dead;
+            view.open += ((onTheWing ? 1.0f : 0.0f) - view.open) * std::min(1.0f, dt * 6.0f);
+            if (view.open > 0.01f) {
+                view.flapClock = std::fmod(view.flapClock + dt * 2.5f * 2.0f * Pi, 2.0f * Pi);
+            }
             // (An eagle glides unless it climbs hard, with a few slow beats now and then.)
             const float gliding = view.species == Net::Species::Eagle
                                       ? (view.climb < 0.8f && std::sin(view.time * 0.3f + static_cast<float>(entry.first % 7u)) < 0.8f ? 1.0f : 0.0f)
