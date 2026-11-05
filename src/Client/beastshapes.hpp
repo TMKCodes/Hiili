@@ -74,6 +74,11 @@ namespace Tomulo {
             WingOutRight,
             // A sting: a spike coming to a point at +Y.
             Sting,
+            // A wing of feathers, the same three ways: an arm along the leading edge, flight feathers fanned from it, overlapping, and
+            // short coverts over their roots on both faces. (Reaches a little past the thin axis's size: its layers need the room.)
+            FeatherFolded,
+            FeatherLeft,
+            FeatherRight,
             // A piece of a long tail, narrowing from the rump (+X) out.
             TailPieceShape,
             ShapeCount
@@ -86,6 +91,7 @@ namespace Tomulo {
                                                     "beastshape:torso_heavy", "beastshape:torso_round", "beastshape:muzzle", "beastshape:ear_up",
                                                     "beastshape:ear_out", "beastshape:hoof", "beastshape:limb_ham", "beastshape:limb_cannon", "beastshape:fang",
                                                     "beastshape:wing_folded", "beastshape:wing_left", "beastshape:wing_right", "beastshape:sting",
+                                                    "beastshape:feather_folded", "beastshape:feather_left", "beastshape:feather_right",
                                                     "beastshape:tail_piece"};
             return names[std::clamp(shape, 0, ShapeCount - 1)];
         }
@@ -111,6 +117,9 @@ namespace Tomulo {
             if (segment == 41) return WingOutLeft;
             if (segment == 42) return WingOutRight;
             if (segment == 43) return Sting;
+            if (segment == 44) return FeatherFolded;
+            if (segment == 45) return FeatherLeft;
+            if (segment == 46) return FeatherRight;
             if (segment >= 50 && segment <= 55) return TailPieceShape;
             if (segment >= 30 && segment <= 35) return TailPieceShape;
             if (segment >= 60 && segment <= 65) return TailPieceShape;
@@ -280,6 +289,117 @@ namespace Tomulo {
                 }
                 polygon(mesh, {point(0, true, 1.0f), point(0, false, 1.0f), point(0, false, -1.0f), point(0, true, -1.0f)});
             }
+            // A wing of feathers: span runs from the root at -0.5 * sign to the tip, chord across it with the leading edge positive,
+            // thin across the third axis. Folded, the feathers sweep back along the span; spread, they fan from straight behind the arm
+            // at the root out toward the tip.
+            inline void featherWing(Mesh& mesh, int span, float sign, int chord, int thin, bool folded) {
+                const auto at = [&](float s, float c, float h) {
+                    glm::vec3 v(0.0f);
+                    v[span] = sign * s;
+                    v[chord] = c;
+                    v[thin] = h;
+                    return v;
+                };
+                glm::vec3 thinWay(0.0f);
+                thinWay[thin] = 1.0f;
+                const auto quad = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, const glm::vec3& d, const glm::vec3& na, const glm::vec3& nb, const glm::vec3& nc, const glm::vec3& nd, float tint) {
+                    const uint32_t first = static_cast<uint32_t>(mesh.positions.size());
+                    const glm::vec3 corners[4] = {a, b, c, d}, normals[4] = {na, nb, nc, nd};
+                    for (int i = 0; i < 4; i++) {
+                        mesh.positions.push_back(corners[i]);
+                        mesh.normals.push_back(normals[i]);
+                        mesh.colors.push_back(glm::vec3(shade(corners[i].y) * tint));
+                        mesh.uvs.push_back(glm::vec2(corners[i][span] * sign + 0.5f, corners[i][chord] + 0.5f));
+                    }
+                    const glm::vec3 faceNormal = glm::cross(b - a, c - a);
+                    if (glm::dot(faceNormal, na + nb + nc + nd) >= 0.0f) {
+                        for (const uint32_t index : {first, first + 1, first + 2, first, first + 2, first + 3}) mesh.indices.push_back(index);
+                    } else {
+                        for (const uint32_t index : {first, first + 2, first + 1, first, first + 3, first + 2}) mesh.indices.push_back(index);
+                    }
+                };
+                // One feather from (s, c) along this way (a unit in span and chord), this long and wide: a rounded blade, a little curved,
+                // thick at its layer h, its tip darker.
+                const auto feather = [&](float s, float c, float waySpan, float wayChord, float length, float wide, float h, float depth, float tint, int stations) {
+                    static const float along[6] = {0.0f, 0.25f, 0.55f, 0.8f, 0.93f, 1.0f};
+                    static const float width[6] = {0.45f, 0.85f, 1.0f, 0.92f, 0.62f, 0.05f};
+                    const int from = stations == 6 ? 0 : 1;
+                    const glm::vec2 way(waySpan, wayChord), across(-wayChord, waySpan);
+                    const auto middle = [&](int i) {
+                        const float u = along[i];
+                        return glm::vec2(s, c) + way * (length * u) + across * (0.05f * length * u * u);
+                    };
+                    for (int i = from; i + 1 < 6; i++) {
+                        const glm::vec2 m0 = middle(i), m1 = middle(i + 1);
+                        const float w0 = 0.5f * wide * width[i], w1 = 0.5f * wide * width[i + 1];
+                        const float dark0 = tint * (1.0f - 0.2f * along[i]), dark1 = tint * (1.0f - 0.2f * along[i + 1]);
+                        const glm::vec2 a0 = m0 + across * w0, b0 = m0 - across * w0, a1 = m1 + across * w1, b1 = m1 - across * w1;
+                        const glm::vec3 side = at(across.x, across.y, 0.0f) * 0.3f;
+                        for (const float face : {1.0f, -1.0f}) {
+                            const glm::vec3 up = thinWay * face, nA = glm::normalize(up + side), nB = glm::normalize(up - side);
+                            const float top = h + face * depth;
+                            quad(at(a0.x, a0.y, top), at(a1.x, a1.y, top), at(b1.x, b1.y, top), at(b0.x, b0.y, top), nA, nA, nB, nB, 0.5f * (dark0 + dark1));
+                        }
+                    }
+                };
+                // The arm: a tapered bone along the leading edge, root to wrist to hand.
+                const float armTip = folded ? 0.1f : 0.5f;
+                constexpr int ArmSteps = 5;
+                const auto armPoint = [&](int i) {
+                    const float u = static_cast<float>(i) / static_cast<float>(ArmSteps);
+                    return glm::vec2(-0.5f + (armTip + 0.5f) * u, 0.46f - 0.1f * u + 0.06f * std::sin(u * 3.14159265f));
+                };
+                for (int i = 0; i < ArmSteps; i++) {
+                    const glm::vec2 a = armPoint(i), b = armPoint(i + 1);
+                    const float r0 = 0.5f * (1.0f - 0.5f * static_cast<float>(i) / ArmSteps), r1 = 0.5f * (1.0f - 0.5f * static_cast<float>(i + 1) / ArmSteps);
+                    const float thick0 = 0.11f * r0 / 0.5f, thick1 = 0.11f * r1 / 0.5f;
+                    constexpr int Sides = 6;
+                    for (int k = 0; k < Sides; k++) {
+                        const float an0 = 6.2831853f * static_cast<float>(k) / Sides, an1 = 6.2831853f * static_cast<float>(k + 1) / Sides;
+                        const auto rim = [&](const glm::vec2& m, float th, float big, float an) {
+                            return at(m.x, m.y + th * std::cos(an), big * std::sin(an));
+                        };
+                        const auto out = [&](float an) { return glm::normalize(at(0.0f, std::cos(an), std::sin(an))); };
+                        quad(rim(a, thick0, 2.0f * r0, an0), rim(b, thick1, 2.0f * r1, an0), rim(b, thick1, 2.0f * r1, an1), rim(a, thick0, 2.0f * r0, an1), out(an0), out(an0), out(an1), out(an1), 1.0f);
+                    }
+                }
+                // The flight feathers, inner ones lying over outer ones; and the coverts over their roots, on both faces.
+                const auto toEdge = [](float s, float c, float waySpan, float wayChord) {
+                    const float toTip = waySpan > 0.001f ? (0.5f - s) / waySpan : 10.0f, toBack = wayChord < -0.001f ? (c + 0.5f) / -wayChord : 10.0f;
+                    return std::min(toTip, toBack);
+                };
+                constexpr int Flight = 11, Coverts = 7;
+                for (int i = 0; i < Flight; i++) {
+                    const float u = static_cast<float>(i) / static_cast<float>(Flight - 1);
+                    const float s = -0.46f + (folded ? 0.52f : 0.82f) * u;
+                    const float c = (folded ? 0.34f : 0.4f) - 0.06f * u;
+                    // (How far round from straight back toward the tip it lies. Folded, each is aimed at its place on a teardrop: deepest
+                    // near the shoulder, the outermost running out to the point.)
+                    const float swing = glm::radians(4.0f + 66.0f * u * u);
+                    float waySpan = std::sin(swing), wayChord = -std::cos(swing);
+                    float length = 0.98f * toEdge(s, c, waySpan, wayChord);
+                    if (folded) {
+                        const glm::vec2 tip(-0.24f + 0.73f * u, -0.48f + 0.46f * u * u);
+                        const glm::vec2 way = tip - glm::vec2(s, c);
+                        length = glm::length(way);
+                        waySpan = way.x / length;
+                        wayChord = way.y / length;
+                    }
+                    const float layer = 0.5f - 1.0f * u;
+                    feather(s, c, waySpan, wayChord, length, folded ? 0.2f : 0.24f, layer, 0.14f, (i % 2 == 0 ? 1.0f : 0.92f) * (1.0f - 0.18f * u), 6);
+                }
+                for (const float faceSide : {1.0f, -1.0f}) {
+                    for (int i = 0; i < Coverts; i++) {
+                        const float u = static_cast<float>(i) / static_cast<float>(Coverts - 1);
+                        const float s = -0.48f + (folded ? 0.6f : 0.86f) * u;
+                        const float c = (folded ? 0.36f : 0.42f) - 0.06f * u;
+                        const float swing = glm::radians(folded ? 40.0f + 40.0f * u : 12.0f + 50.0f * u);
+                        const float waySpan = std::sin(swing), wayChord = -std::cos(swing);
+                        const float length = std::min(0.42f, 0.98f * toEdge(s, c, waySpan, wayChord));
+                        feather(s, c, waySpan, wayChord, length, 0.2f, faceSide * 0.85f, 0.12f, i % 2 == 0 ? 1.08f : 1.0f, 5);
+                    }
+                }
+            }
             // Rings of points around an axis (0 x, 1 y, 2 z), at these heights (-0.5 to 0.5) and radii (of 0.5), joined side
             // by side, the ends closed. Its sides look round: each corner's normal points out from the axis, not off its face.
             inline void lathe(Mesh& mesh, int axis, int sides, const std::vector<float>& at, const std::vector<float>& radius) {
@@ -391,6 +511,9 @@ namespace Tomulo {
                 case WingFolded: blade(mesh, 0, -1.0f, 1, 2); break;
                 case WingOutLeft: blade(mesh, 2, 1.0f, 0, 1); break;
                 case WingOutRight: blade(mesh, 2, -1.0f, 0, 1); break;
+                case FeatherFolded: featherWing(mesh, 0, -1.0f, 1, 2, true); break;
+                case FeatherLeft: featherWing(mesh, 2, 1.0f, 0, 1, false); break;
+                case FeatherRight: featherWing(mesh, 2, -1.0f, 0, 1, false); break;
                 case Sting: lathe(mesh, 1, 6, {-0.5f, -0.1f, 0.5f}, {0.8f, 1.0f, 0.06f}); break;
                 case Fang: lathe(mesh, 1, 5, {-0.5f, 0.1f, 0.5f}, {0.08f, 0.8f, 1.0f}); break;
                 case Hoof: lathe(mesh, 1, 8, {-0.5f, 0.4f, 0.5f}, {1.06f / 0.9238795f, 0.92f / 0.9238795f, 0.7f / 0.9238795f}); break;

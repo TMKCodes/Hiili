@@ -157,7 +157,8 @@ namespace Tomulo::Gait {
                 r.role[i] = NeckCrest;
                 continue;
             }
-            if (static_cast<int>(i) == r.torso || r.role[i] != Body || p.saddle || std::fabs(p.offset.z) > 0.01f) continue;
+            // (Shaped already, a collar or a hump, it is not a neck.)
+            if (static_cast<int>(i) == r.torso || r.role[i] != Body || p.saddle || p.segment != 0 || std::fabs(p.offset.z) > 0.01f) continue;
             const glm::vec3 low = p.offset - 0.5f * p.size, high = p.offset + 0.5f * p.size;
             const float near = 0.02f + 0.1f * s.size.x;
             const bool touchesSkull = low.x < skullHigh.x + near && high.x > skullLow.x - near && low.y < skullHigh.y + near && high.y > skullLow.y - near;

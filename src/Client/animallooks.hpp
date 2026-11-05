@@ -481,8 +481,8 @@ namespace Tomulo {
             {{0.88f, 1.02f, 0.00f}, {0.22f, 0.12f, 0.12f}, GriffinBeak, true, 0},
             {{0.80f, 1.14f, 0.08f}, {0.04f, 0.04f, 0.04f}, GriffinBeak, true, 0},
             {{0.80f, 1.14f, -0.08f}, {0.04f, 0.04f, 0.04f}, GriffinBeak, true, 0},
-            {{-0.05f, 1.10f, 0.62f}, {0.80f, 0.05f, 0.80f}, GriffinFeather, false, 0},
-            {{-0.05f, 1.10f, -0.62f}, {0.80f, 0.05f, 0.80f}, GriffinFeather, false, 0},
+            {{-0.16f, 0.90f, 0.28f}, {0.92f, 0.46f, 0.05f}, GriffinFeather, false, 0},
+            {{-0.16f, 0.90f, -0.28f}, {0.92f, 0.46f, 0.05f}, GriffinFeather, false, 0},
             {{-0.92f, 0.82f, 0.00f}, {0.76f, 0.09f, 0.09f}, GriffinFur, false, 0},
             {{-1.32f, 0.82f, 0.00f}, {0.16f, 0.14f, 0.14f}, GriffinWhite, false, 0},
             {{0.26f, 0.34f, 0.15f}, {0.10f, 0.66f, 0.10f}, GriffinBeak, false, 1},
@@ -670,7 +670,7 @@ namespace Tomulo {
                 }
                 return move;
             };
-            std::vector<char> joined(count, 0);
+            std::vector<char> joined(count, 0), wing(count, 0);
             joined[fit.torso] = 1;
             for (size_t i = 0; i < count; i++) {
                 // (A tail that meets the rump stays: shapeTail roots it there, and slid forward now it would stop being a tail, hidden in
@@ -678,6 +678,9 @@ namespace Tomulo {
                 const Part& body = parts[fit.torso];
                 const bool meetsRump = parts[i].offset.x + 0.5f * parts[i].size.x > body.offset.x - 0.5f * body.size.x - 0.03f;
                 joined[i] = joined[i] || parts[i].saddle || (fit.role[i] == Tomulo::Gait::Tail && (chainTail(parts[i], body) || meetsRump));
+                // (Wings too: seatWings seats them next, and pushed in now they would stop being wings.)
+                wing[i] = Tomulo::Hybrid::wing(parts[i], body, fit.role[i]) ? 1 : 0;
+                joined[i] = joined[i] || wing[i];
             }
             const auto spread = [&]() {
                 for (bool grew = true; grew;) {
@@ -685,7 +688,8 @@ namespace Tomulo {
                     for (size_t i = 0; i < count; i++) {
                         if (joined[i]) continue;
                         for (size_t j = 0; j < count && !joined[i]; j++) {
-                            if (joined[j] && !parts[j].saddle && glm::length(gapTo(i, j)) < 0.001f) {
+                            // (Nothing is held on by a wing, which is about to move.)
+                            if (joined[j] && !parts[j].saddle && !wing[j] && glm::length(gapTo(i, j)) < 0.001f) {
                                 joined[i] = 1;
                                 grew = true;
                             }
@@ -702,7 +706,7 @@ namespace Tomulo {
                     if (joined[i]) continue;
                     for (size_t j = 0; j < count; j++) {
                         // (Not toward a leg, unless it is one: a tail or a horn belongs on the body, not pulled aside to the nearest leg.)
-                        if (!joined[j] || parts[j].saddle || (parts[j].leg != 0 && parts[i].leg == 0)) continue;
+                        if (!joined[j] || parts[j].saddle || wing[j] || (parts[j].leg != 0 && parts[i].leg == 0)) continue;
                         const float gap = glm::length(gapTo(i, j));
                         if (gap < best) {
                             best = gap;
@@ -926,21 +930,24 @@ namespace Tomulo {
                 Part& p = parts[i];
                 if (!Tomulo::Hybrid::wing(p, torso, fit.role[i])) continue;
                 const float side = p.offset.z < 0.0f ? -1.0f : 1.0f;
+                // (Feathers, or a membrane.)
+                const bool feathers = p.texture != nullptr && std::string(p.texture).find("feather") != std::string::npos;
                 if (p.size.z <= p.size.y) {
                     // (No higher than the body's flank goes.)
-                    p.offset.y = std::min(p.offset.y, torso.offset.y + 0.3f * torso.size.y);
-                    const float x = (p.offset.x - torso.offset.x) / torso.size.x, y = (p.offset.y - torso.offset.y) / torso.size.y;
+                    p.offset.y = std::min(p.offset.y, torso.offset.y + 0.18f * torso.size.y);
+                    // (Measured over its height, down to its lower part, where the flank is wider: it must lie outside all that, or sink in.)
+                    const float x = (p.offset.x - torso.offset.x) / torso.size.x, y = (p.offset.y - 0.2f * p.size.y - torso.offset.y) / torso.size.y;
                     float flank = 0.0f, reach = 0.08f;
                     // (The mesh's points nearest the wing's middle: the nearer ones, if any are that near.)
                     for (const glm::vec3& v : mesh.positions) {
                         if (std::fabs(v.x - x) < reach && std::fabs(v.y - y) < 2.0f * reach) flank = std::max(flank, v.z);
                     }
-                    p.offset.z = side * (0.92f * flank * torso.size.z + 0.5f * p.size.z);
-                    if (blades) p.segment = 40;
+                    p.offset.z = side * (flank * torso.size.z + 0.5f * p.size.z);
+                    if (blades) p.segment = feathers ? 44 : 40;
                 } else {
                     p.offset.z = side * (0.22f * torso.size.z + 0.5f * p.size.z);
                     p.offset.y = std::min(p.offset.y, torso.offset.y + 0.36f * torso.size.y);
-                    if (blades) p.segment = side > 0.0f ? 41 : 42;
+                    if (blades) p.segment = feathers ? (side > 0.0f ? 45 : 46) : (side > 0.0f ? 41 : 42);
                 }
             }
         }
@@ -1232,6 +1239,10 @@ namespace Tomulo {
                 std::vector<Part> parts = Tomulo::Hybrid::parts(b.parts, b.count, rigOf(body), head != body ? h.parts : nullptr, h.count, donorRigOf(head),
                                                                 tail != body ? t.parts : nullptr, t.count, donorRigOf(tail), wings != body ? w.parts : nullptr, w.count,
                                                                 donorRigOf(wings));
+                // (Its wings against its own flank, not where another kind's body had them.)
+                if (wings != body) {
+                    seatWings(parts, true);
+                }
                 found = made.emplace(key, std::make_pair(std::move(parts), b)).first;
                 if (!found->second.first.empty()) {
                     found->second.second.parts = found->second.first.data();

@@ -312,6 +312,20 @@ int main(int argc, char** argv) {
             Gait::pose(rig, motion, bones, breathe, rodLength);
             hybrids++;
             const float mouth = lowestHead(look, rig, bones);
+            // (And a hybrid given wings wears them on its own body.)
+            const Part& hybridTorso = look.parts[rig.torso];
+            const BeastShapes::Mesh& hybridMesh = meshOf(BeastShapes::shapeFor(hybridTorso.size, false, hybridTorso.texture != nullptr ? hybridTorso.texture : "", hybridTorso.segment));
+            for (size_t i = 0; i < look.count; i++) {
+                const Part& w = look.parts[i];
+                if (!Hybrid::wing(w, hybridTorso, rig.role[i])) continue;
+                const float side = w.offset.z < 0.0f ? -1.0f : 1.0f;
+                const glm::vec3 edge = w.offset - glm::vec3(0.0f, 0.2f * w.size.y, side * (0.5f * w.size.z + 0.01f));
+                if (!insideMesh(hybridMesh, (edge - hybridTorso.offset) / hybridTorso.size)) {
+                    std::printf("  %s with the head of %s: a wing does not touch its body\n", nameOf(b).c_str(), nameOf(h).c_str());
+                    bad++;
+                    break;
+                }
+            }
             if (!std::isfinite(mouth) || mouth < std::min(atRest, 0.0f) - 0.06f) {
                 std::printf("  %s with the head of %s: its head goes %.3f under the ground\n", nameOf(b).c_str(), nameOf(h).c_str(), -mouth);
                 bad++;
@@ -433,8 +447,8 @@ int main(int argc, char** argv) {
             const Part& p = look.parts[i];
             if (!Hybrid::wing(p, torso, rig.role[i])) continue;
             const float side = p.offset.z < 0.0f ? -1.0f : 1.0f;
-            // (The middle of the wing's inner edge; a folded wing's inner face, a hair in from it.)
-            const glm::vec3 edge = p.offset - glm::vec3(0.0f, 0.0f, side * (0.5f * p.size.z + 0.01f));
+            // (The wing's inner edge, or a folded wing's inner face a hair in from it, low down where it lies on the flank.)
+            const glm::vec3 edge = p.offset - glm::vec3(0.0f, 0.2f * p.size.y, side * (0.5f * p.size.z + 0.01f));
             if (!inBody(edge)) {
                 std::printf("  %s: a wing does not touch its body (part %zu at %.2f %.2f %.2f, size %.2f %.2f %.2f)\n", nameOf(species).c_str(), i, p.offset.x, p.offset.y, p.offset.z, p.size.x, p.size.y, p.size.z);
                 looseWings++;
@@ -501,6 +515,8 @@ int main(int argc, char** argv) {
         const Part& body = look.parts[rig.torso];
         for (size_t i = 0; i < look.count; i++) {
             if (rig.role[i] == Gait::Tail && high[i].x > body.offset.x - 0.5f * body.size.x - 0.03f) joined[i] = 1;
+            // (A wing lies on the flank, tested on the body's own mesh above.)
+            if (Hybrid::wing(look.parts[i], body, rig.role[i])) joined[i] = 1;
         }
         for (bool grew = true; grew;) {
             grew = false;
