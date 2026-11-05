@@ -67,6 +67,13 @@ namespace Tomulo {
             LimbCannon,
             // A tooth hanging from the jaw: broad at the root, its point down.
             Fang,
+            // A wing: a blade from a broad root to a narrow rounded tip, its trailing edge scalloped. Folded against the flank (root at
+            // +X, tip at -X, leading edge up, thin across), or spread out to one side or the other (thin up and down, leading edge +X).
+            WingFolded,
+            WingOutLeft,
+            WingOutRight,
+            // A sting: a spike coming to a point at +Y.
+            Sting,
             // A piece of a long tail, narrowing from the rump (+X) out; a tail of hair, full halfway down it and thin at the root.
             TailPieceShape,
             TailHairShape,
@@ -79,6 +86,7 @@ namespace Tomulo {
                                                     "beastshape:neck_along", "beastshape:neck_up", "beastshape:torso_equine", "beastshape:torso_lean",
                                                     "beastshape:torso_heavy", "beastshape:torso_round", "beastshape:muzzle", "beastshape:ear_up",
                                                     "beastshape:ear_out", "beastshape:hoof", "beastshape:limb_ham", "beastshape:limb_cannon", "beastshape:fang",
+                                                    "beastshape:wing_folded", "beastshape:wing_left", "beastshape:wing_right", "beastshape:sting",
                                                     "beastshape:tail_piece", "beastshape:tail_hair"};
             return names[std::clamp(shape, 0, ShapeCount - 1)];
         }
@@ -100,6 +108,11 @@ namespace Tomulo {
             if (segment == 17) return LimbCannon;
             if (segment == 19) return LimbHam;
             if (segment == 24) return Fang;
+            if (segment == 40) return WingFolded;
+            if (segment == 41) return WingOutLeft;
+            if (segment == 42) return WingOutRight;
+            if (segment == 43) return Sting;
+            if (segment >= 50 && segment <= 55) return TailPieceShape;
             if (segment >= 30 && segment <= 35) return TailPieceShape;
             if (segment == 23) return TailHairShape;
             if (segment == 13) return EarUp;
@@ -112,7 +125,7 @@ namespace Tomulo {
             // (Small parts stay boxes: at their size the shape does not show, and the triangles add up.)
             // (A leg's long parts all tapered alike, so an upper and a lower part meet flush; its short ones, hooves and
             // paws, boxes.)
-            if (leg) return size.y >= 1.5f * std::max(size.x, size.z) ? Limb : Box;
+            if (leg) return size.y >= 1.5f * std::max(size.x, size.z) ? Limb : big >= 0.1f ? Rounded : Box;
             if (big < 0.12f) return Box;
             if (big >= 2.5f * middle && middle <= 0.14f) return size.x == big ? SpindleX : size.y == big ? SpindleY : SpindleZ;
             (void)small;
@@ -225,6 +238,49 @@ namespace Tomulo {
                     polygon(mesh, cap);
                 }
             }
+            // A wing's blade: along span (from the root at -0.5 * sign to the tip), across chord (the leading edge positive) and thin
+            // across the third axis: two faces and the edge between them.
+            inline void blade(Mesh& mesh, int span, float sign, int chord, int thin) {
+                constexpr int Stations = 9;
+                const auto point = [&](int station, bool front, float face) {
+                    const float s = static_cast<float>(station) / static_cast<float>(Stations - 1);
+                    // (Narrowing and rounding off to the tip; the trailing edge deepest a third of the way out, with a scallop to each feather.)
+                    const float close = std::sqrt(std::max(0.0f, 1.0f - std::pow(s, 4.0f)));
+                    const float lead = 0.5f * (1.0f - 0.3f * s * s) * close;
+                    const float trail = -0.5f * (0.45f + 0.55f * std::sin(3.14159265f * std::pow(s, 0.7f) * 0.92f + 0.12f)) * close + 0.07f * std::fabs(std::sin(s * 3.14159265f * 3.5f)) * close;
+                    glm::vec3 at(0.0f);
+                    at[span] = sign * (s - 0.5f);
+                    at[chord] = front ? lead : trail;
+                    at[thin] = 0.5f * face;
+                    return at;
+                };
+                for (int station = 0; station + 1 < Stations; station++) {
+                    for (const float face : {1.0f, -1.0f}) {
+                        const glm::vec3 a = point(station, true, face), b = point(station + 1, true, face), c = point(station + 1, false, face), d = point(station, false, face);
+                        // (Wound to face out, whichever way this station runs.)
+                        const uint32_t first = static_cast<uint32_t>(mesh.positions.size());
+                        glm::vec3 normal(0.0f);
+                        normal[thin] = face;
+                        for (const glm::vec3& v : {a, b, c, d}) {
+                            mesh.positions.push_back(v);
+                            mesh.normals.push_back(normal);
+                            mesh.colors.push_back(glm::vec3(shade(v.y)));
+                            mesh.uvs.push_back(planar(v, normal));
+                        }
+                        const glm::vec3 faceNormal = glm::cross(b - a, c - a);
+                        if (glm::dot(faceNormal, normal) >= 0.0f) {
+                            for (const uint32_t index : {first, first + 1, first + 2, first, first + 2, first + 3}) mesh.indices.push_back(index);
+                        } else {
+                            for (const uint32_t index : {first, first + 2, first + 1, first, first + 3, first + 2}) mesh.indices.push_back(index);
+                        }
+                    }
+                    // The edges, so it is closed all round.
+                    for (const bool front : {true, false}) {
+                        polygon(mesh, {point(station, front, 1.0f), point(station + 1, front, 1.0f), point(station + 1, front, -1.0f), point(station, front, -1.0f)});
+                    }
+                }
+                polygon(mesh, {point(0, true, 1.0f), point(0, false, 1.0f), point(0, false, -1.0f), point(0, true, -1.0f)});
+            }
             // Rings of points around an axis (0 x, 1 y, 2 z), at these heights (-0.5 to 0.5) and radii (of 0.5), joined side
             // by side, the ends closed. Its sides look round: each corner's normal points out from the axis, not off its face.
             inline void lathe(Mesh& mesh, int axis, int sides, const std::vector<float>& at, const std::vector<float>& radius) {
@@ -336,6 +392,10 @@ namespace Tomulo {
                 case TailHairShape:
                     loft(mesh, 1, 8, 2.0f, {{-0.5f, 0.3f, 0.3f, 0.34f}, {-0.3f, 0.8f, 0.8f, 0.82f}, {-0.05f, 1.0f, 1.0f, 1.0f}, {0.26f, 0.72f, 0.76f, 0.76f}, {0.5f, 0.42f, 0.5f, 0.5f}}, true);
                     break;
+                case WingFolded: blade(mesh, 0, -1.0f, 1, 2); break;
+                case WingOutLeft: blade(mesh, 2, 1.0f, 0, 1); break;
+                case WingOutRight: blade(mesh, 2, -1.0f, 0, 1); break;
+                case Sting: lathe(mesh, 1, 6, {-0.5f, -0.1f, 0.5f}, {0.8f, 1.0f, 0.06f}); break;
                 case Fang: lathe(mesh, 1, 5, {-0.5f, 0.1f, 0.5f}, {0.08f, 0.8f, 1.0f}); break;
                 case Hoof: lathe(mesh, 1, 8, {-0.5f, 0.4f, 0.5f}, {1.06f / 0.9238795f, 0.92f / 0.9238795f, 0.7f / 0.9238795f}); break;
                 case TorsoEquine:

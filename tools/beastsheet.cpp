@@ -6,6 +6,9 @@
 //   hiili_beastsheet OUT.png [NAME ...]     run from the build directory (textures/); names as Beasts::List or a base animal's
 //   hiili_beastsheet OUT.png --page N       every walker standing, a page of 72 of them
 //   hiili_beastsheet OUT.png --walk NAME... a step of each, in five stages
+//   hiili_beastsheet OUT.png --monsters N   the chimeras standing, larger, a page of 30 of them
+//   hiili_beastsheet OUT.png --hybrid BODY HEAD TAIL WINGS   a hybrid's head poses (- for the body's own)
+//   hiili_beastsheet OUT.png --parts NAME   every part of it, as text
 #include "Client/animallooks.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -504,14 +507,29 @@ int main(int argc, char** argv) {
     bad += loose;
     std::printf("%d problems; %d mouths stop over 0.25 m off the ground\n", bad, far);
 
+    // --parts NAME: every part of it as its look ends up, for finding out why it looks as it does.
+    if (argc > 3 && !std::strcmp(argv[2], "--parts")) {
+        for (int s = 0; s < total; s++) {
+            if (nameOf(static_cast<uint8_t>(s)) != argv[3]) continue;
+            const SpeciesLook& look = lookOf(static_cast<uint8_t>(s));
+            const Gait::Rig& rig = rigOf(static_cast<uint8_t>(s));
+            std::printf("%s: walks %d, tail chain %d (%d pieces, arch %d)\n", argv[3], rig.walks ? 1 : 0, rig.tailChain ? 1 : 0, rig.tailPieces, rig.tailArch ? 1 : 0);
+            for (size_t i = 0; i < look.count; i++) {
+                const Part& p = look.parts[i];
+                std::printf("  %2zu role %2d seg %2d at %6.2f %6.2f %6.2f size %5.2f %5.2f %5.2f %s\n", i, i < rig.role.size() ? rig.role[i] : -1, p.segment, p.offset.x, p.offset.y, p.offset.z, p.size.x, p.size.y, p.size.z, p.texture != nullptr ? p.texture : "");
+            }
+        }
+        return 0;
+    }
     std::vector<uint8_t> shown;
     // --page N: every walker standing, 72 to a page, to look over them all (their names printed, by row).
-    const bool page = argc > 3 && !std::strcmp(argv[2], "--page");
-    constexpr int PerRow = 8, PerPage = 72;
+    const bool monsters = argc > 3 && !std::strcmp(argv[2], "--monsters");
+    const bool page = (argc > 3 && !std::strcmp(argv[2], "--page")) || monsters;
+    const int PerRow = monsters ? 5 : 8, PerPage = monsters ? 30 : 72;
     if (page) {
         int at = 0;
         for (int s = 0; s < total; s++) {
-            if (!drawnHere(static_cast<uint8_t>(s))) continue;
+            if (!drawnHere(static_cast<uint8_t>(s)) || (monsters && !monsterKind(static_cast<uint8_t>(s)))) continue;
             if (at / PerPage == std::atoi(argv[3])) {
                 if (at % PerRow == 0) std::printf("\nrow %d:", at % PerPage / PerRow);
                 std::printf(" %s,", nameOf(static_cast<uint8_t>(s)).c_str());
@@ -523,7 +541,19 @@ int main(int argc, char** argv) {
     }
     // --walk NAME ...: a step of each, in five stages, in place of its head poses.
     const bool walk = argc > 2 && !std::strcmp(argv[2], "--walk");
-    for (int a = walk ? 3 : 2; a < argc && !page; a++) {
+    // --hybrid BODY HEAD TAIL WINGS: a hybrid, its head poses (- for the body's own).
+    const bool hybrid = argc > 6 && !std::strcmp(argv[2], "--hybrid");
+    uint8_t hybridHead = Breeding::NoHead, hybridTail = Breeding::NoHead, hybridWings = Breeding::NoHead;
+    if (hybrid) {
+        for (int s = 0; s < total; s++) {
+            const std::string name = nameOf(static_cast<uint8_t>(s));
+            if (name == argv[3]) shown.push_back(static_cast<uint8_t>(s));
+            if (name == argv[4]) hybridHead = static_cast<uint8_t>(s);
+            if (name == argv[5]) hybridTail = static_cast<uint8_t>(s);
+            if (name == argv[6]) hybridWings = static_cast<uint8_t>(s);
+        }
+    }
+    for (int a = walk ? 3 : 2; a < argc && !page && !hybrid; a++) {
         for (int s = 0; s < total; s++) {
             if (nameOf(static_cast<uint8_t>(s)) == argv[a] && drawnHere(static_cast<uint8_t>(s))) shown.push_back(static_cast<uint8_t>(s));
         }
@@ -532,14 +562,14 @@ int main(int argc, char** argv) {
         for (const uint8_t species : {Net::Species::Cow, Net::Species::Horse, Net::Species::Sheep, Net::Species::Pig, Net::Species::Wolf, Net::Species::Chicken}) shown.push_back(species);
     }
     constexpr int SS = 2;
-    const int Poses = page ? 1 : 5, Cell = page ? 210 : 340;
+    const int Poses = page ? 1 : 5, Cell = page && !monsters ? 210 : 340;
     const int across_ = page ? PerRow : Poses, down_ = page ? (static_cast<int>(shown.size()) + PerRow - 1) / PerRow : static_cast<int>(shown.size());
     Image image(across_ * Cell * SS, std::max(down_, 1) * Cell * SS, glm::vec3(0.55f, 0.7f, 0.85f));
     const Texture grass;
     for (size_t row = 0; row < shown.size(); row++) {
         const uint8_t species = shown[row];
-        const SpeciesLook& look = lookOf(species);
-        const Gait::Rig& rig = rigOf(species);
+        const SpeciesLook& look = hybrid ? lookFor(species, hybridHead, hybridTail, hybridWings) : lookOf(species);
+        const Gait::Rig& rig = hybrid ? rigFor(species, hybridHead, hybridTail, hybridWings) : rigOf(species);
         glm::vec3 low(1.0e9f), high(-1.0e9f);
         for (size_t i = 0; i < look.count; i++) {
             low = glm::min(low, look.parts[i].offset - 0.5f * look.parts[i].size);

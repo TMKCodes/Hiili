@@ -27,6 +27,8 @@ namespace Tomulo::Gait {
     // a curve and whips as it sways. And a tail of hair hanging down (23).
     constexpr unsigned char TailPiece = 30, TailHair = 23;
     constexpr int MostTailPieces = 6;
+    // A scorpion's tail, the same but rising from the rump and curling forward over the back (50 on), its sting hanging from the end.
+    constexpr unsigned char ArchPiece = 50;
 
     // How its head and neck turn, from the parts of its look (fitNeck). Turns are about Z, radians: up is positive.
     struct NeckRig {
@@ -83,6 +85,7 @@ namespace Tomulo::Gait {
         // A tail in pieces: how many, where each turns, how it hangs (radians, down is positive) and how it lies to the side, and
         // which piece a tail part goes with (-1: the tail is all one, about tailRoot).
         bool tailChain = false;
+        bool tailArch = false;
         int tailPieces = 0;
         glm::vec3 tailJoint[MostTailPieces] = {};
         float tailHang[MostTailPieces] = {};
@@ -160,7 +163,9 @@ namespace Tomulo::Gait {
             const bool touchesTorso = low.x < torsoHigh.x && high.x > torsoLow.x && low.y < torsoHigh.y && high.y > torsoLow.y;
             const bool outInFront = p.offset.x >= torsoHigh.x - 0.06f * torso.size.x;
             const bool upAbove = high.y - torsoHigh.y >= 0.5f * p.size.y;
-            if (!touchesSkull || !touchesTorso || p.size.x < 0.5f * p.size.z || (!outInFront && !upAbove)) continue;
+            // (Of a size to be a neck: a spine on the back that happens to reach the skull is not one.)
+            const bool bigEnough = std::max({p.size.x, p.size.y, p.size.z}) >= 0.5f * std::max({s.size.x, s.size.y, s.size.z});
+            if (!touchesSkull || !touchesTorso || !bigEnough || p.size.x < 0.5f * p.size.z || (!outInFront && !upAbove)) continue;
             r.role[i] = Neck;
             const float volume = p.size.x * p.size.y * p.size.z;
             if (volume > most) {
@@ -371,12 +376,15 @@ namespace Tomulo::Gait {
         for (size_t i = 0; i < count; i++) {
             const P& p = parts[i];
             if (static_cast<int>(i) == r.torso || r.role[i] != Body || p.segment == RodSegment) continue;
-            if (p.segment >= TailPiece && p.segment < TailPiece + MostTailPieces) {
+            const bool arch = p.segment >= ArchPiece && p.segment < ArchPiece + MostTailPieces;
+            if (arch || (p.segment >= TailPiece && p.segment < TailPiece + MostTailPieces)) {
+                const int piece = p.segment - (arch ? ArchPiece : TailPiece);
                 r.role[i] = Tail;
                 r.tailChain = true;
-                r.tailPieces = std::max(r.tailPieces, p.segment - TailPiece + 1);
+                r.tailArch = r.tailArch || arch;
+                r.tailPieces = std::max(r.tailPieces, piece + 1);
                 // (The looks lay each 16 % over the next.)
-                r.tailJoint[p.segment - TailPiece] = glm::vec3(p.offset.x + 0.5f * p.size.x / 1.16f, p.offset.y, 0.0f);
+                r.tailJoint[piece] = glm::vec3(p.offset.x + 0.5f * p.size.x / 1.16f, p.offset.y, 0.0f);
                 continue;
             }
             if (p.offset.x < torso.offset.x - 0.4f * torso.size.x && p.offset.x - 0.5f * p.size.x < back - 0.02f) {
@@ -399,7 +407,10 @@ namespace Tomulo::Gait {
             const float room = r.tailJoint[0].y - 0.04f - 0.6f * thickest;
             // A heavy one too long to hang, a serpent's, comes down steeply from the rump and lies along the ground in a lazy S.
             const bool serpent = !r.crawls && thickest >= 0.2f && each * static_cast<float>(n) > 1.4f * torso.size.x && each * static_cast<float>(n) > 1.2f * room;
-            if (serpent) {
+            if (r.tailArch) {
+                // (Up from the rump, each piece on round, till the last comes forward over the back.)
+                for (int k = 0; k < n; k++) r.tailHang[k] = glm::radians(k == 0 ? -58.0f : -128.0f / static_cast<float>(n - 1));
+            } else if (serpent) {
                 // (The slope that leaves the root steepest and flattens to the tip, as steep as it takes to reach the ground.)
                 float steep = glm::radians(5.0f);
                 for (; steep < glm::radians(80.0f); steep += glm::radians(2.5f)) {
@@ -620,7 +631,7 @@ namespace Tomulo::Gait {
             glm::mat4 on = body;
             for (int k = 0; k < r.tailPieces; k++) {
                 // (Each a little behind the last, so a wave runs down it.)
-                const float wave = sway * (0.5f + 0.75f * static_cast<float>(k) / static_cast<float>(r.tailPieces));
+                const float wave = sway * (r.tailArch ? 0.22f : 0.5f + 0.75f * static_cast<float>(k) / static_cast<float>(r.tailPieces));
                 on = on * about(r.tailJoint[k], turn(r.tailSide[k] + wave, Y) * turn(r.tailHang[k] + glm::radians(3.0f) * s2 * weight / static_cast<float>(r.tailPieces), Z));
                 tailPieces[k] = on;
             }

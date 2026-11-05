@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <string>
 #include <utility>
@@ -168,7 +169,7 @@ namespace Tomulo {
         const char* WolfEye = "textures/wolf_eye.png";
         const Part WolfParts[] = {
             {{0.00f, 0.56f, 0.00f}, {0.80f, 0.32f, 0.30f}, WolfFur, false, 0},
-            {{0.30f, 0.62f, 0.00f}, {0.24f, 0.36f, 0.32f}, WolfFur, false, 0},
+            {{0.26f, 0.58f, 0.00f}, {0.30f, 0.33f, 0.30f}, WolfFur, false, 0},
             {{0.00f, 0.41f, 0.00f}, {0.58f, 0.05f, 0.25f}, WolfPale, false, 0},
             {{-0.52f, 0.52f, 0.00f}, {0.32f, 0.10f, 0.10f}, WolfFur, false, 0},
             {{-0.70f, 0.48f, 0.00f}, {0.08f, 0.08f, 0.08f}, WolfPale, false, 0},
@@ -401,9 +402,10 @@ namespace Tomulo {
             {{0.16f, 1.52f, -0.10f}, {0.05f, 0.22f, 0.05f}, ChimeraHorn, false, 0},
             {{-0.20f, 1.12f, 0.36f}, {0.40f, 0.04f, 0.34f}, ChimeraWing, false, 0},
             {{-0.20f, 1.12f, -0.36f}, {0.40f, 0.04f, 0.34f}, ChimeraWing, false, 0},
-            {{-0.66f, 0.84f, 0.00f}, {0.36f, 0.09f, 0.09f}, ChimeraSnake, false, 0},
-            {{-0.92f, 1.02f, 0.00f}, {0.30f, 0.08f, 0.08f}, ChimeraSnake, false, 0},
-            {{-1.10f, 1.16f, 0.00f}, {0.12f, 0.10f, 0.10f}, ChimeraEye, false, 0},
+            {{-1.00f, 0.84f, 0.00f}, {1.00f, 0.10f, 0.10f}, ChimeraSnake, false, 0},
+            {{-1.54f, 0.84f, 0.00f}, {0.16f, 0.09f, 0.12f}, ChimeraSnake, false, 0},
+            {{-1.60f, 0.87f, 0.04f}, {0.03f, 0.03f, 0.03f}, ChimeraEye, false, 0},
+            {{-1.60f, 0.87f, -0.04f}, {0.03f, 0.03f, 0.03f}, ChimeraEye, false, 0},
             {{0.38f, 0.30f, 0.17f}, {0.16f, 0.60f, 0.16f}, ChimeraFur, false, 1},
             {{0.38f, 0.30f, -0.17f}, {0.16f, 0.60f, 0.16f}, ChimeraFur, false, -1},
             {{-0.38f, 0.30f, 0.17f}, {0.16f, 0.60f, 0.16f}, ChimeraFur, false, -1},
@@ -483,8 +485,8 @@ namespace Tomulo {
             {{0.80f, 1.14f, -0.08f}, {0.04f, 0.04f, 0.04f}, GriffinBeak, true, 0},
             {{-0.05f, 1.10f, 0.62f}, {0.80f, 0.05f, 0.80f}, GriffinFeather, false, 0},
             {{-0.05f, 1.10f, -0.62f}, {0.80f, 0.05f, 0.80f}, GriffinFeather, false, 0},
-            {{-0.62f, 0.82f, 0.00f}, {0.46f, 0.08f, 0.08f}, GriffinFur, false, 0},
-            {{-0.90f, 0.86f, 0.00f}, {0.16f, 0.16f, 0.16f}, GriffinWhite, false, 0},
+            {{-0.92f, 0.82f, 0.00f}, {0.76f, 0.09f, 0.09f}, GriffinFur, false, 0},
+            {{-1.32f, 0.82f, 0.00f}, {0.16f, 0.14f, 0.14f}, GriffinWhite, false, 0},
             {{0.26f, 0.34f, 0.15f}, {0.10f, 0.66f, 0.10f}, GriffinBeak, false, 1},
             {{0.26f, 0.34f, -0.15f}, {0.10f, 0.66f, 0.10f}, GriffinBeak, false, -1},
             {{-0.42f, 0.34f, 0.15f}, {0.16f, 0.66f, 0.16f}, GriffinFur, false, -1},
@@ -624,6 +626,12 @@ namespace Tomulo {
                 }
             }
             for (Part& p : parts) {
+                // (A foot that is a flat plate has some height to it.)
+                if (p.leg != 0 && !p.saddle && p.size.y < 0.3f * p.size.x) {
+                    const float low = p.offset.y - 0.5f * p.size.y;
+                    p.size.y = 0.34f * p.size.x;
+                    p.offset.y = low + 0.5f * p.size.y;
+                }
                 const float top = p.offset.y + 0.5f * p.size.y, bottom = p.offset.y - 0.5f * p.size.y;
                 if (p.leg == 0 || p.saddle || top >= hip || top < underside - 0.05f * torso.size.y || p.size.y < 1.5f * std::max(p.size.x, p.size.z)
                     || std::fabs(p.offset.x - torso.offset.x) > 0.5f * torso.size.x || std::fabs(p.offset.z) > 0.5f * torso.size.z) {
@@ -692,7 +700,8 @@ namespace Tomulo {
                 for (size_t i = 0; i < count; i++) {
                     if (joined[i]) continue;
                     for (size_t j = 0; j < count; j++) {
-                        if (!joined[j] || parts[j].saddle) continue;
+                        // (Not toward a leg, unless it is one: a tail or a horn belongs on the body, not pulled aside to the nearest leg.)
+                        if (!joined[j] || parts[j].saddle || (parts[j].leg != 0 && parts[i].leg == 0)) continue;
                         const float gap = glm::length(gapTo(i, j));
                         if (gap < best) {
                             best = gap;
@@ -722,6 +731,8 @@ namespace Tomulo {
                 glm::vec3 move = gapTo(static_cast<size_t>(nearest), static_cast<size_t>(to));
                 for (size_t i = 0; i < count; i++) {
                     if (group[i] && parts[i].leg != 0) move.y = 0.0f;
+                    // (What is on the animal's middle stays on it: it would stand lopsided.)
+                    if (group[i] && std::fabs(parts[i].offset.z) < 0.01f) move.z = 0.0f;
                 }
                 for (size_t i = 0; i < count; i++) {
                     if (group[i]) {
@@ -731,6 +742,79 @@ namespace Tomulo {
                 }
                 spread();
             }
+        }
+        // A scorpion's tail on a walker, however it was laid out in sticks: taken up and made again as one tail, six pieces from inside
+        // the rump (Gait's arch), rising and curling forward over the back, with a bulb at its end and the sting hanging from that.
+        void stingTail(std::vector<Part>& parts) {
+            const Tomulo::Gait::Rig fit = Tomulo::Gait::rig(parts.data(), parts.size());
+            if (fit.torso < 0 || !fit.walks) {
+                return;
+            }
+            const Part torso = parts[fit.torso];
+            const auto has = [](const Part& q, const char* word) { return q.texture != nullptr && std::string(q.texture).find(word) != std::string::npos; };
+            const float back = torso.offset.x - 0.5f * torso.size.x;
+            std::vector<size_t> old;
+            float length = 0.0f, thick = 0.0f, mostAlong = 0.0f;
+            const char* body = nullptr;
+            const char* point = nullptr;
+            for (size_t i = 0; i < parts.size(); i++) {
+                const Part& p = parts[i];
+                const bool behind = p.offset.x < torso.offset.x - 0.2f * torso.size.x;
+                if (p.head || p.leg != 0 || p.saddle || !behind || std::fabs(p.offset.z) > 0.01f || static_cast<int>(i) == fit.torso) continue;
+                const float along = std::max({p.size.x, p.size.y, p.size.z});
+                if (has(p, "chitin") || has(p, "tail") || has(p, "croc_dark")) {
+                    old.push_back(i);
+                    length += along;
+                    if (along > mostAlong) {
+                        mostAlong = along;
+                        body = p.texture;
+                        thick = std::max(0.08f, std::min({p.size.x, p.size.y, p.size.z}));
+                    }
+                } else if (has(p, "sting") || has(p, "boss_quill") || has(p, "beast_red")) {
+                    old.push_back(i);
+                    point = p.texture;
+                }
+            }
+            if (body == nullptr || length < 0.35f) {
+                return;
+            }
+            length = std::max(length, 0.8f * torso.size.y + 0.4f);
+            const float root = back + 0.16f * torso.size.x;
+            const float height = torso.offset.y + 0.28f * torso.size.y;
+            std::sort(old.begin(), old.end(), std::greater<size_t>());
+            Part like = parts[old.back()];
+            for (const size_t i : old) {
+                parts.erase(parts.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+            like.head = false;
+            like.leg = 0;
+            like.bare = false;
+            like.saddle = false;
+            const int pieces = Tomulo::Gait::MostTailPieces;
+            const float each = length / static_cast<float>(pieces);
+            for (int k = 0; k < pieces; k++) {
+                Part piece = like;
+                const float scale = 1.0f - 0.45f * static_cast<float>(k) / static_cast<float>(pieces - 1);
+                piece.texture = body;
+                piece.size = glm::vec3(1.16f * each, thick * scale, thick * scale);
+                piece.offset = glm::vec3(root - each * (static_cast<float>(k) + 0.5f), height, 0.0f);
+                piece.segment = static_cast<unsigned char>(Tomulo::Gait::ArchPiece + k);
+                parts.push_back(piece);
+            }
+            // (The bulb and the sting, on the last piece: as it lies curled over, its up is down.)
+            const float end = root - each * static_cast<float>(pieces);
+            Part bulb = like;
+            bulb.texture = body;
+            bulb.size = glm::vec3(1.5f * thick, 1.2f * thick, 1.2f * thick);
+            bulb.offset = glm::vec3(end - 0.2f * thick, height, 0.0f);
+            bulb.segment = 11;
+            parts.push_back(bulb);
+            Part sting = like;
+            sting.texture = point != nullptr ? point : body;
+            sting.size = glm::vec3(0.55f * thick, 2.2f * thick, 0.55f * thick);
+            sting.offset = glm::vec3(end - 0.5f * thick, height + 0.5f * sting.size.y + 0.3f * thick, 0.0f);
+            sting.segment = 43;
+            parts.push_back(sting);
         }
         // A walker's tail. A long one sticking straight out, all one part, goes in three pieces from inside the rump (Gait's chain),
         // and hangs in a curve; a long one hanging down is a tail of hair, broader, from the top of the rump.
@@ -753,6 +837,17 @@ namespace Tomulo {
                     // (Three pieces, more the longer it is for its thickness, so it bends smoothly.)
                     const int pieces = std::clamp(static_cast<int>((root - end) / (1.4f * std::max(tail.size.y, tail.size.z))), 3, Tomulo::Gait::MostTailPieces);
                     const float each = (root - end) / static_cast<float>(pieces);
+                    const bool bushy = std::max(tail.size.y, tail.size.z) >= 0.3f * torso.size.y;
+                    // (What is on its end, a tuft: no ball on a stick, but a soft end to it, a little thicker than the tail there.)
+                    const float tipThick = std::max(tail.size.y, tail.size.z) * (bushy ? 0.75f : 0.45f);
+                    for (size_t j = 0; j < count; j++) {
+                        if (j == i || fit.role[j] != Tomulo::Gait::Tail || parts[j].offset.x > end + each) continue;
+                        Part& tuft = parts[j];
+                        const float wide = std::min(std::max(tuft.size.y, tuft.size.z), 1.5f * tipThick);
+                        tuft.size = glm::vec3(std::max(1.7f * wide, tuft.size.x), wide, wide);
+                        tuft.offset.x = end - 0.32f * tuft.size.x;
+                        tuft.segment = 11;
+                    }
                     // (Its root in the rump, which closes in behind: not above or below what there is of it there.)
                     const float height = std::clamp(tail.offset.y, torso.offset.y - 0.15f * torso.size.y, torso.offset.y + 0.28f * torso.size.y);
                     // (What is on it, a tuft or rings, comes down with it.)
@@ -761,7 +856,9 @@ namespace Tomulo {
                     }
                     for (int k = 0; k < pieces; k++) {
                         Part piece = tail;
-                        const float scale = 1.0f - 0.55f * static_cast<float>(k) / static_cast<float>(pieces - 1);
+                        // (A thick one, fur, is full in the middle and narrower at both ends; a thin one tapers all the way.)
+                        const float along = static_cast<float>(k) / static_cast<float>(pieces - 1);
+                        const float scale = bushy ? (along < 0.5f ? 0.72f + 0.56f * along : 1.0f - 0.5f * (along - 0.5f)) : 1.0f - 0.55f * along;
                         piece.size = glm::vec3(1.16f * each, tail.size.y * scale, tail.size.z * scale);
                         piece.offset.x = root - each * (static_cast<float>(k) + 0.5f);
                         piece.offset.y = height;
@@ -781,12 +878,15 @@ namespace Tomulo {
                     // (Falling from the top of the rump, behind it, its thin root in where the rump closes in.)
                     parts[i].offset.x = back + 0.015f * torso.size.x - 0.2f * parts[i].size.x;
                     parts[i].offset.y = torso.offset.y + 0.3f * torso.size.y - 0.5f * parts[i].size.y;
+                } else if (std::max({tail.size.x, tail.size.y, tail.size.z}) >= 0.14f && std::min({tail.size.x, tail.size.y, tail.size.z}) >= 0.3f * std::max({tail.size.x, tail.size.y, tail.size.z})) {
+                    // (A bushy one, or a plume: soft and egg shaped, no box.)
+                    parts[i].segment = 11;
                 }
             }
         }
         // Wings on a round body (its shape marked: after shapeBody). Folded ones lie against its flank where the flank is, measured on
         // the body's own mesh at their middle; spread ones go in through its back, their inner edge well inside, not over it.
-        void seatWings(std::vector<Part>& parts) {
+        void seatWings(std::vector<Part>& parts, bool blades) {
             const Tomulo::Gait::Rig fit = Tomulo::Gait::rig(parts.data(), parts.size());
             if (fit.torso < 0) {
                 return;
@@ -807,9 +907,11 @@ namespace Tomulo {
                         if (std::fabs(v.x - x) < reach && std::fabs(v.y - y) < 2.0f * reach) flank = std::max(flank, v.z);
                     }
                     p.offset.z = side * (0.92f * flank * torso.size.z + 0.5f * p.size.z);
+                    if (blades) p.segment = 40;
                 } else {
                     p.offset.z = side * (0.22f * torso.size.z + 0.5f * p.size.z);
                     p.offset.y = std::min(p.offset.y, torso.offset.y + 0.36f * torso.size.y);
+                    if (blades) p.segment = side > 0.0f ? 41 : 42;
                 }
             }
         }
@@ -839,6 +941,34 @@ namespace Tomulo {
                     p.size.y += 0.4f * torso.size.y;
                     p.offset.y = top - 0.5f * p.size.y;
                     p.segment = 4;
+                }
+            }
+            // What the look calls head but hangs far off it, out at the sides and well below (claws on the arms), does not turn with it.
+            if (fit.neck.has) {
+                const Part& skull = parts[fit.neck.skull];
+                for (size_t i = 0; i < parts.size(); i++) {
+                    Part& p = parts[i];
+                    if (fit.role[i] == Tomulo::Gait::Head && std::fabs(p.offset.z) > 0.5f * skull.size.z + 0.1f && p.offset.y < skull.offset.y - 0.5f * skull.size.y - 0.1f) {
+                        p.head = false;
+                    }
+                }
+            }
+            // A ruff or a mane is a plate across the chest or round the head: thick and round, a collar of fur, not a disc. (Thin as a
+            // cobra's hood it stays thin, but round.)
+            for (size_t i = 0; i < parts.size(); i++) {
+                Part& p = parts[i];
+                if (p.saddle || p.leg != 0 || p.segment != 0 || std::fabs(p.offset.z) > 0.01f || p.size.x >= 0.5f * std::max(p.size.y, p.size.z) || std::max(p.size.y, p.size.z) < 0.3f) continue;
+                if (fit.role[i] == Tomulo::Gait::Head) {
+                    const bool thin = p.size.x < 0.1f;
+                    if (!thin) {
+                        p.offset.x -= 0.2f * p.size.x;
+                        p.size.x *= 1.5f;
+                    }
+                    p.segment = 11;
+                } else if (fit.role[i] == Tomulo::Gait::Body && p.offset.x > torso.offset.x + 0.25f * torso.size.x && p.size.z >= 0.6f * torso.size.z) {
+                    p.offset.x -= 0.3f * p.size.x;
+                    p.size.x *= 2.0f;
+                    p.segment = 11;
                 }
             }
             // The build of its body, from what it is and how it stands.
@@ -1003,7 +1133,8 @@ namespace Tomulo {
                 if (!Tomulo::Chickens::bird(species)) {
                     closeGaps(parts);
                 }
-                seatWings(parts);
+                seatWings(parts, !Tomulo::Chickens::bird(species));
+                stingTail(parts);
                 shapeTail(parts);
                 if (!Tomulo::Chickens::bird(species) && !Tomulo::Chickens::seaAnimal(species) && species != Net::Species::Frog) {
                     addNeckRod(parts);
