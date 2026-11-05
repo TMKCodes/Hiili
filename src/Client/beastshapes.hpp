@@ -65,6 +65,9 @@ namespace Tomulo {
             // point of the hock at its top, slim, thickening at the fetlock.
             LimbHam,
             LimbCannon,
+            // A piece of a long tail, narrowing from the rump (+X) out; a tail of hair, full halfway down it and thin at the root.
+            TailPieceShape,
+            TailHairShape,
             ShapeCount
         };
         inline const char* modelName(int shape) {
@@ -73,7 +76,8 @@ namespace Tomulo {
                                                     "beastshape:limb_upper", "beastshape:limb_lower", "beastshape:torso", "beastshape:skull",
                                                     "beastshape:neck_along", "beastshape:neck_up", "beastshape:torso_equine", "beastshape:torso_lean",
                                                     "beastshape:torso_heavy", "beastshape:torso_round", "beastshape:muzzle", "beastshape:ear_up",
-                                                    "beastshape:ear_out", "beastshape:hoof", "beastshape:limb_ham", "beastshape:limb_cannon"};
+                                                    "beastshape:ear_out", "beastshape:hoof", "beastshape:limb_ham", "beastshape:limb_cannon",
+                                                    "beastshape:tail_piece", "beastshape:tail_hair"};
             return names[std::clamp(shape, 0, ShapeCount - 1)];
         }
         // What shape a part of this size (meters), leg or not, with this texture is drawn with.
@@ -93,6 +97,8 @@ namespace Tomulo {
             if (segment == 12) return Muzzle;
             if (segment == 17) return LimbCannon;
             if (segment == 19) return LimbHam;
+            if (segment >= 20 && segment <= 22) return TailPieceShape;
+            if (segment == 23) return TailHairShape;
             if (segment == 13) return EarUp;
             if (segment == 14) return EarOut;
             if (leg && texture.find("hoof") != std::string::npos && size.y < 1.5f * std::max(size.x, size.z)) return Hoof;
@@ -320,6 +326,12 @@ namespace Tomulo {
                 // (As a shin, the point of the hock standing out behind at its top.)
                 case LimbCannon:
                     loft(mesh, 1, 10, 2.0f, {{-0.5f, 0.92f, 0.92f, 0.92f}, {-0.38f, 1.2f, 1.28f, 1.14f}, {-0.24f, 0.92f, 0.96f, 0.94f}, {0.2f, 0.96f, 1.02f, 0.96f}, {0.38f, 1.2f, 1.5f, 1.16f}, {0.5f, 1.02f, 1.12f, 1.0f}});
+                    break;
+                case TailPieceShape:
+                    loft(mesh, 0, 8, 2.0f, {{-0.5f, 0.78f, 0.78f, 0.78f}, {0.0f, 0.92f, 0.92f, 0.92f}, {0.5f, 1.0f, 1.0f, 1.0f}}, true);
+                    break;
+                case TailHairShape:
+                    loft(mesh, 1, 8, 2.0f, {{-0.5f, 0.3f, 0.3f, 0.34f}, {-0.3f, 0.8f, 0.8f, 0.82f}, {-0.05f, 1.0f, 1.0f, 1.0f}, {0.26f, 0.72f, 0.76f, 0.76f}, {0.5f, 0.42f, 0.5f, 0.5f}}, true);
                     break;
                 case Hoof: lathe(mesh, 1, 8, {-0.5f, 0.4f, 0.5f}, {1.06f / 0.9238795f, 0.92f / 0.9238795f, 0.7f / 0.9238795f}); break;
                 case TorsoEquine:

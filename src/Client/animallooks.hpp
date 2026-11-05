@@ -100,6 +100,7 @@ namespace Tomulo {
             {{-0.41f, 0.41f, 0.06f}, {0.03f, 0.06f, 0.03f}, Pink, false, 0},
             {{-0.41f, 0.41f, -0.06f}, {0.03f, 0.06f, 0.03f}, Pink, false, 0},
             {{-0.79f, 0.84f, 0.00f}, {0.05f, 0.64f, 0.05f}, Dark, false, 0},
+            {{-0.79f, 0.47f, 0.00f}, {0.11f, 0.26f, 0.11f}, Dark, false, 0},
             {{0.56f, 0.30f, 0.20f}, {0.15f, 0.60f, 0.15f}, "textures/beast_white.png", false, 1},
             {{0.56f, 0.30f, -0.20f}, {0.15f, 0.60f, 0.15f}, "textures/beast_white.png", false, -1},
             {{-0.58f, 0.30f, 0.20f}, {0.15f, 0.60f, 0.15f}, "textures/beast_white.png", false, -1},
@@ -269,10 +270,10 @@ namespace Tomulo {
             {{1.15f, 0.125f, 0.00f}, {0.38f, 0.02f, 0.23f}, Horn, true, 0},
             {{0.70f, 0.34f, 0.10f}, {0.06f, 0.06f, 0.06f}, "textures/wolf_eye.png", true, 0},
             {{0.70f, 0.34f, -0.10f}, {0.06f, 0.06f, 0.06f}, "textures/wolf_eye.png", true, 0},
-            {{0.40f, 0.12f, 0.19f}, {0.14f, 0.24f, 0.12f}, CrocSkin, false, 1},
-            {{0.40f, 0.12f, -0.19f}, {0.14f, 0.24f, 0.12f}, CrocSkin, false, -1},
-            {{-0.40f, 0.12f, 0.19f}, {0.14f, 0.24f, 0.12f}, CrocSkin, false, -1},
-            {{-0.40f, 0.12f, -0.19f}, {0.14f, 0.24f, 0.12f}, CrocSkin, false, 1}
+            {{0.40f, 0.12f, 0.15f}, {0.14f, 0.24f, 0.12f}, CrocSkin, false, 1},
+            {{0.40f, 0.12f, -0.15f}, {0.14f, 0.24f, 0.12f}, CrocSkin, false, -1},
+            {{-0.40f, 0.12f, 0.15f}, {0.14f, 0.24f, 0.12f}, CrocSkin, false, -1},
+            {{-0.40f, 0.12f, -0.15f}, {0.14f, 0.24f, 0.12f}, CrocSkin, false, 1}
         };
         // Life in deep water. Their position is the bottom of the body (Chickens::seaSpot): the surface is seaDraft over its
         // middle, so a shark's fin and a whale's back break it. Each faces +X.
@@ -625,6 +626,184 @@ namespace Tomulo {
                 p.size.y = hip - bottom;
             }
         }
+        // Whether a tail part becomes a chain (shapeTail): long and straight, round, leaving the rump along the middle. Not a sting.
+        bool chainTail(const Part& tail, const Part& torso) {
+            const float back = torso.offset.x - 0.5f * torso.size.x;
+            return tail.offset.x + 0.5f * tail.size.x > back - 0.05f * torso.size.x && std::fabs(tail.offset.z) < 0.01f && tail.size.x >= 3.0f * std::max(tail.size.y, tail.size.z)
+                   && tail.size.y >= 0.4f * tail.size.z && tail.texture != nullptr && std::string(tail.texture).find("chitin") == std::string::npos;
+        }
+        // Nothing floats: the parts are drawn round now, and what was set just off a box stands off a curve. Whatever does not reach
+        // the body by way of other parts is slid, with all that touches it, the shortest way till it does (not up or down if a leg
+        // goes with it: its feet stay on the ground).
+        void closeGaps(std::vector<Part>& parts) {
+            const Tomulo::Gait::Rig fit = Tomulo::Gait::rig(parts.data(), parts.size());
+            if (fit.torso < 0) {
+                return;
+            }
+            const size_t count = parts.size();
+            const auto gapTo = [&](size_t a, size_t b, bool hair = false) {
+                // (How far to move a to overlap b; zero along an axis where they already do. By a good part of the thinner one's
+                // size, not by a hair: the shapes are rounder than their boxes, and boxes touching at a corner leave the shapes apart.)
+                glm::vec3 move(0.0f);
+                for (int axis = 0; axis < 3; axis++) {
+                    // (The sections of a leg only meet, and are moved by nothing here.)
+                    const float deep = hair || (parts[a].leg != 0 && parts[b].leg != 0) ? 0.002f : std::min(0.3f * std::min(parts[a].size[axis], parts[b].size[axis]), 0.08f);
+                    // (The torso by what it fills: it closes in at its ends and edges, and a box's corner is empty air.)
+                    const float sizeA = parts[a].size[axis] * (static_cast<int>(a) == fit.torso ? 0.7f : 1.0f), sizeB = parts[b].size[axis] * (static_cast<int>(b) == fit.torso ? 0.7f : 1.0f);
+                    const float lowA = parts[a].offset[axis] - 0.5f * sizeA, highA = parts[a].offset[axis] + 0.5f * sizeA;
+                    const float lowB = parts[b].offset[axis] - 0.5f * sizeB, highB = parts[b].offset[axis] + 0.5f * sizeB;
+                    if (highA < lowB + deep) move[axis] = lowB + deep - highA;
+                    else if (lowA > highB - deep) move[axis] = highB - deep - lowA;
+                }
+                return move;
+            };
+            std::vector<char> joined(count, 0);
+            joined[fit.torso] = 1;
+            for (size_t i = 0; i < count; i++) {
+                // (A tail that will be a chain is rooted in the rump then; slid forward now it would stop being a tail.)
+                joined[i] = joined[i] || parts[i].saddle || (fit.role[i] == Tomulo::Gait::Tail && chainTail(parts[i], parts[fit.torso]));
+            }
+            const auto spread = [&]() {
+                for (bool grew = true; grew;) {
+                    grew = false;
+                    for (size_t i = 0; i < count; i++) {
+                        if (joined[i]) continue;
+                        for (size_t j = 0; j < count && !joined[i]; j++) {
+                            if (joined[j] && !parts[j].saddle && glm::length(gapTo(i, j)) < 0.001f) {
+                                joined[i] = 1;
+                                grew = true;
+                            }
+                        }
+                    }
+                }
+            };
+            spread();
+            while (true) {
+                // The floating part nearest to what is joined.
+                int nearest = -1, to = -1;
+                float best = 1.0e9f;
+                for (size_t i = 0; i < count; i++) {
+                    if (joined[i]) continue;
+                    for (size_t j = 0; j < count; j++) {
+                        if (!joined[j] || parts[j].saddle) continue;
+                        const float gap = glm::length(gapTo(i, j));
+                        if (gap < best) {
+                            best = gap;
+                            nearest = static_cast<int>(i);
+                            to = static_cast<int>(j);
+                        }
+                    }
+                }
+                if (nearest < 0) {
+                    return;
+                }
+                // It and what hangs on it move together.
+                std::vector<char> group(count, 0);
+                group[nearest] = 1;
+                for (bool grew = true; grew;) {
+                    grew = false;
+                    for (size_t i = 0; i < count; i++) {
+                        if (joined[i] || group[i]) continue;
+                        for (size_t j = 0; j < count && !group[i]; j++) {
+                            if (group[j] && glm::length(gapTo(i, j, true)) < 0.02f) {
+                                group[i] = 1;
+                                grew = true;
+                            }
+                        }
+                    }
+                }
+                glm::vec3 move = gapTo(static_cast<size_t>(nearest), static_cast<size_t>(to));
+                for (size_t i = 0; i < count; i++) {
+                    if (group[i] && parts[i].leg != 0) move.y = 0.0f;
+                }
+                for (size_t i = 0; i < count; i++) {
+                    if (group[i]) {
+                        parts[i].offset += move;
+                        joined[i] = 1;
+                    }
+                }
+                spread();
+            }
+        }
+        // A walker's tail. A long one sticking straight out, all one part, goes in three pieces from inside the rump (Gait's chain),
+        // and hangs in a curve; a long one hanging down is a tail of hair, broader, from the top of the rump.
+        void shapeTail(std::vector<Part>& parts) {
+            const Tomulo::Gait::Rig fit = Tomulo::Gait::rig(parts.data(), parts.size());
+            if (fit.torso < 0 || !fit.walks) {
+                return;
+            }
+            const Part torso = parts[fit.torso];
+            const float back = torso.offset.x - 0.5f * torso.size.x;
+            const size_t count = parts.size();
+            bool split = false;
+            for (size_t i = 0; i < count; i++) {
+                if (fit.role[i] != Tomulo::Gait::Tail || parts[i].segment != 0) continue;
+                const Part tail = parts[i];
+                if (!split && chainTail(tail, torso)) {
+                    split = true;
+                    const float end = tail.offset.x - 0.5f * tail.size.x;
+                    const float root = std::max(tail.offset.x + 0.5f * tail.size.x, back + 0.16f * torso.size.x);
+                    const float each = (root - end) / 3.0f;
+                    // (Its root in the rump, which closes in behind: not above or below what there is of it there.)
+                    const float height = std::clamp(tail.offset.y, torso.offset.y - 0.15f * torso.size.y, torso.offset.y + 0.28f * torso.size.y);
+                    // (What is on it, a tuft or rings, comes down with it.)
+                    for (size_t j = 0; j < count; j++) {
+                        if (j != i && fit.role[j] == Tomulo::Gait::Tail) parts[j].offset.y += height - tail.offset.y;
+                    }
+                    for (int k = 0; k < 3; k++) {
+                        Part piece = tail;
+                        const float scale = k == 0 ? 1.0f : k == 1 ? 0.84f : 0.66f;
+                        piece.size = glm::vec3(1.16f * each, tail.size.y * scale, tail.size.z * scale);
+                        piece.offset.x = root - each * (static_cast<float>(k) + 0.5f);
+                        piece.offset.y = height;
+                        piece.segment = static_cast<unsigned char>(Tomulo::Gait::TailPiece + k);
+                        if (k == 0) {
+                            parts[i] = piece;
+                        } else {
+                            parts.push_back(piece);
+                        }
+                    }
+                } else if (tail.size.y >= 3.0f * std::max(tail.size.x, tail.size.z) && tail.size.y >= 0.2f && tail.offset.y < torso.offset.y
+                           && tail.texture != nullptr && std::string(tail.texture).find("chitin") == std::string::npos) {
+                    // (Hanging down, that is: a scorpion's sting stands up.)
+                    parts[i].segment = Tomulo::Gait::TailHair;
+                    parts[i].size.x *= 1.5f;
+                    parts[i].size.z *= 1.5f;
+                    // (Falling from the top of the rump, behind it, its thin root in where the rump closes in.)
+                    parts[i].offset.x = back + 0.015f * torso.size.x - 0.2f * parts[i].size.x;
+                    parts[i].offset.y = torso.offset.y + 0.3f * torso.size.y - 0.5f * parts[i].size.y;
+                }
+            }
+        }
+        // Wings on a round body (its shape marked: after shapeBody). Folded ones lie against its flank where the flank is, measured on
+        // the body's own mesh at their middle; spread ones go in through its back, their inner edge well inside, not over it.
+        void seatWings(std::vector<Part>& parts) {
+            const Tomulo::Gait::Rig fit = Tomulo::Gait::rig(parts.data(), parts.size());
+            if (fit.torso < 0) {
+                return;
+            }
+            const Part torso = parts[fit.torso];
+            const Tomulo::BeastShapes::Mesh mesh = Tomulo::BeastShapes::build(Tomulo::BeastShapes::shapeFor(torso.size, false, torso.texture != nullptr ? torso.texture : "", torso.segment));
+            for (size_t i = 0; i < parts.size(); i++) {
+                Part& p = parts[i];
+                if (!Tomulo::Hybrid::wing(p, torso, fit.role[i])) continue;
+                const float side = p.offset.z < 0.0f ? -1.0f : 1.0f;
+                if (p.size.z <= p.size.y) {
+                    // (No higher than the body's flank goes.)
+                    p.offset.y = std::min(p.offset.y, torso.offset.y + 0.3f * torso.size.y);
+                    const float x = (p.offset.x - torso.offset.x) / torso.size.x, y = (p.offset.y - torso.offset.y) / torso.size.y;
+                    float flank = 0.0f, reach = 0.08f;
+                    // (The mesh's points nearest the wing's middle: the nearer ones, if any are that near.)
+                    for (const glm::vec3& v : mesh.positions) {
+                        if (std::fabs(v.x - x) < reach && std::fabs(v.y - y) < 2.0f * reach) flank = std::max(flank, v.z);
+                    }
+                    p.offset.z = side * (0.92f * flank * torso.size.z + 0.5f * p.size.z);
+                } else {
+                    p.offset.z = side * (0.22f * torso.size.z + 0.5f * p.size.z);
+                    p.offset.y = std::min(p.offset.y, torso.offset.y + 0.36f * torso.size.y);
+                }
+            }
+        }
         // The parts that give it its shape marked for theirs (BeastShapes::shapeFor): the torso, the skull and its own neck. What is
         // laid over the torso follows its curve: a pale belly brought in to its width there and set flush under it, and a slab or
         // a hump on the back sunk into it.
@@ -786,6 +965,12 @@ namespace Tomulo {
                     saddleUp(parts, base.count, species);
                 }
                 shapeBody(parts, species);
+                // (After the neck and the humps have their shapes: something may have been hanging on the box a neck was.)
+                if (!Tomulo::Chickens::bird(species)) {
+                    closeGaps(parts);
+                }
+                seatWings(parts);
+                shapeTail(parts);
                 if (!Tomulo::Chickens::bird(species) && !Tomulo::Chickens::seaAnimal(species) && species != Net::Species::Frog) {
                     addNeckRod(parts);
                 }

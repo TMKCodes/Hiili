@@ -4,6 +4,8 @@
 // a head comes apart or goes through the ground.
 //
 //   hiili_beastsheet OUT.png [NAME ...]     run from the build directory (textures/); names as Beasts::List or a base animal's
+//   hiili_beastsheet OUT.png --page N       every walker standing, a page of 72 of them
+//   hiili_beastsheet OUT.png --walk NAME... a step of each, in five stages
 #include "Client/animallooks.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -200,7 +202,8 @@ namespace {
         int crossings = 0;
         for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
             const glm::vec3 a = mesh.positions[mesh.indices[i]], b = mesh.positions[mesh.indices[i + 1]], c = mesh.positions[mesh.indices[i + 2]];
-            const glm::vec2 p2(point.x, point.z), a2(a.x, a.z), b2(b.x, b.z), c2(c.x, c.z);
+            // (A hair off: exactly on an edge the ray would count both faces it joins.)
+            const glm::vec2 p2(point.x + 0.00137f, point.z + 0.00071f), a2(a.x, a.z), b2(b.x, b.z), c2(c.x, c.z);
             const float area = edge(a2, b2, c2);
             if (std::fabs(area) < 1.0e-9f) continue;
             const float w0 = edge(b2, c2, p2) / area, w1 = edge(c2, a2, p2) / area, w2 = edge(a2, b2, p2) / area;
@@ -384,6 +387,99 @@ int main(int argc, char** argv) {
         }
     }
     std::printf("%d walkers with loose legs\n", loose);
+    // A tail's root and a wing's inner edge are in the body, too.
+    int looseTails = 0, looseWings = 0;
+    for (int s = 0; s < total; s++) {
+        const uint8_t species = static_cast<uint8_t>(s);
+        if (!drawnHere(species)) continue;
+        const SpeciesLook& look = lookOf(species);
+        const Gait::Rig& rig = rigOf(species);
+        const Part& torso = look.parts[rig.torso];
+        const BeastShapes::Mesh& mesh = meshOf(BeastShapes::shapeFor(torso.size, false, torso.texture != nullptr ? torso.texture : "", torso.segment));
+        const auto inBody = [&](glm::vec3 point) {
+            return insideMesh(mesh, (point - torso.offset) / torso.size);
+        };
+        if (rig.tailChain && !inBody(rig.tailJoint[0])) {
+            std::printf("  %s: its tail starts off its body\n", nameOf(species).c_str());
+            looseTails++;
+        }
+        for (size_t i = 0; i < look.count; i++) {
+            const Part& p = look.parts[i];
+            if (!Hybrid::wing(p, torso, rig.role[i])) continue;
+            const float side = p.offset.z < 0.0f ? -1.0f : 1.0f;
+            // (The middle of the wing's inner edge; a folded wing's inner face, a hair in from it.)
+            const glm::vec3 edge = p.offset - glm::vec3(0.0f, 0.0f, side * (0.5f * p.size.z + 0.01f));
+            if (!inBody(edge)) {
+                std::printf("  %s: a wing does not touch its body (part %zu at %.2f %.2f %.2f, size %.2f %.2f %.2f)\n", nameOf(species).c_str(), i, p.offset.x, p.offset.y, p.offset.z, p.size.x, p.size.y, p.size.z);
+                looseWings++;
+                break;
+            }
+        }
+    }
+    std::printf("%d loose tails, %d loose wings\n", looseTails, looseWings);
+    // Nothing floats: every part is joined, box to box, to the rest of the animal. And no tail goes under the ground.
+    int floaters = 0;
+    for (int s = 0; s < total; s++) {
+        const uint8_t species = static_cast<uint8_t>(s);
+        if (!drawnHere(species)) continue;
+        const SpeciesLook& look = lookOf(species);
+        const Gait::Rig& rig = rigOf(species);
+        std::vector<glm::mat4> bones;
+        glm::vec3 breathe;
+        float rodLength = 0.0f;
+        Gait::pose(rig, Gait::Motion(), bones, breathe, rodLength);
+        std::vector<glm::vec3> low(look.count), high(look.count);
+        float tailLowest = 1.0e9f;
+        for (size_t i = 0; i < look.count; i++) {
+            // (The torso by what it fills: a box's corner there is empty air.)
+            const glm::vec3 half = 0.5f * Gait::neckSized(rig, i, look.parts[i].size, rodLength) * (static_cast<int>(i) == rig.torso ? 0.7f : 1.0f);
+            const glm::mat4 m = bones[i] * glm::translate(glm::mat4(1.0f), look.parts[i].offset);
+            low[i] = glm::vec3(1.0e9f);
+            high[i] = glm::vec3(-1.0e9f);
+            for (const float dx : {-1.0f, 1.0f}) {
+                for (const float dy : {-1.0f, 1.0f}) {
+                    for (const float dz : {-1.0f, 1.0f}) {
+                        const glm::vec3 at = glm::vec3(m * glm::vec4(half * glm::vec3(dx, dy, dz), 1.0f));
+                        low[i] = glm::min(low[i], at);
+                        high[i] = glm::max(high[i], at);
+                    }
+                }
+            }
+            if (rig.role[i] == Gait::Tail) tailLowest = std::min(tailLowest, low[i].y);
+        }
+        if (tailLowest < -0.02f) {
+            std::printf("  %s: its tail goes %.2f under the ground\n", nameOf(species).c_str(), -tailLowest);
+            bad++;
+        }
+        std::vector<char> joined(look.count, 0);
+        joined[rig.torso] = 1;
+        // (A tail of hair falls from the rump's surface by construction: the shape, not its box, meets the body there.)
+        for (size_t i = 0; i < look.count; i++) {
+            if (look.parts[i].segment == Gait::TailHair) joined[i] = 1;
+        }
+        for (bool grew = true; grew;) {
+            grew = false;
+            for (size_t i = 0; i < look.count; i++) {
+                if (joined[i] || look.parts[i].saddle) continue;
+                for (size_t j = 0; j < look.count && !joined[i]; j++) {
+                    if (joined[j] && glm::all(glm::lessThanEqual(low[i], high[j] + glm::vec3(0.015f))) && glm::all(glm::lessThanEqual(low[j], high[i] + glm::vec3(0.015f)))) {
+                        joined[i] = 1;
+                        grew = true;
+                    }
+                }
+            }
+        }
+        for (size_t i = 0; i < look.count; i++) {
+            if (joined[i] || look.parts[i].saddle) continue;
+            const char* texture = look.parts[i].texture != nullptr ? look.parts[i].texture : "";
+            std::printf("  %s: part %zu floats (role %d at %.2f %.2f %.2f, size %.2f %.2f %.2f, %s)\n", nameOf(species).c_str(), i, rig.role[i], look.parts[i].offset.x, look.parts[i].offset.y, look.parts[i].offset.z, look.parts[i].size.x, look.parts[i].size.y, look.parts[i].size.z, texture);
+            floaters++;
+        }
+    }
+    std::printf("%d floating parts\n", floaters);
+    bad += floaters;
+    bad += looseTails + looseWings;
+    std::printf("%d walkers with loose legs\n", loose);
     // What it costs to draw them.
     size_t mostTriangles = 0, allTriangles = 0, kinds = 0;
     std::string heaviest;
@@ -409,7 +505,25 @@ int main(int argc, char** argv) {
     std::printf("%d problems; %d mouths stop over 0.25 m off the ground\n", bad, far);
 
     std::vector<uint8_t> shown;
-    for (int a = 2; a < argc; a++) {
+    // --page N: every walker standing, 72 to a page, to look over them all (their names printed, by row).
+    const bool page = argc > 3 && !std::strcmp(argv[2], "--page");
+    constexpr int PerRow = 8, PerPage = 72;
+    if (page) {
+        int at = 0;
+        for (int s = 0; s < total; s++) {
+            if (!drawnHere(static_cast<uint8_t>(s))) continue;
+            if (at / PerPage == std::atoi(argv[3])) {
+                if (at % PerRow == 0) std::printf("\nrow %d:", at % PerPage / PerRow);
+                std::printf(" %s,", nameOf(static_cast<uint8_t>(s)).c_str());
+                shown.push_back(static_cast<uint8_t>(s));
+            }
+            at++;
+        }
+        std::printf("\n");
+    }
+    // --walk NAME ...: a step of each, in five stages, in place of its head poses.
+    const bool walk = argc > 2 && !std::strcmp(argv[2], "--walk");
+    for (int a = walk ? 3 : 2; a < argc && !page; a++) {
         for (int s = 0; s < total; s++) {
             if (nameOf(static_cast<uint8_t>(s)) == argv[a] && drawnHere(static_cast<uint8_t>(s))) shown.push_back(static_cast<uint8_t>(s));
         }
@@ -417,8 +531,10 @@ int main(int argc, char** argv) {
     if (shown.empty()) {
         for (const uint8_t species : {Net::Species::Cow, Net::Species::Horse, Net::Species::Sheep, Net::Species::Pig, Net::Species::Wolf, Net::Species::Chicken}) shown.push_back(species);
     }
-    constexpr int Poses = 5, Cell = 340, SS = 2;
-    Image image(Poses * Cell * SS, static_cast<int>(shown.size()) * Cell * SS, glm::vec3(0.55f, 0.7f, 0.85f));
+    constexpr int SS = 2;
+    const int Poses = page ? 1 : 5, Cell = page ? 210 : 340;
+    const int across_ = page ? PerRow : Poses, down_ = page ? (static_cast<int>(shown.size()) + PerRow - 1) / PerRow : static_cast<int>(shown.size());
+    Image image(across_ * Cell * SS, std::max(down_, 1) * Cell * SS, glm::vec3(0.55f, 0.7f, 0.85f));
     const Texture grass;
     for (size_t row = 0; row < shown.size(); row++) {
         const uint8_t species = shown[row];
@@ -440,6 +556,11 @@ int main(int argc, char** argv) {
                 motion.lookPitch = glm::radians(6.0f);
             }
             if (column == 4) motion.lowered = 1.0f;
+            if (walk) {
+                motion = Gait::Motion();
+                motion.moving = 1.0f;
+                motion.phase = 6.2831853f * static_cast<float>(column) / static_cast<float>(Poses);
+            }
             std::vector<glm::mat4> bones;
             glm::vec3 breathe;
             float rodLength = 0.0f;
@@ -448,7 +569,8 @@ int main(int argc, char** argv) {
             const glm::vec3 eye = target + glm::normalize(glm::vec3(0.45f, 0.12f, 1.0f)) * distance;
             const glm::mat4 view = glm::lookAt(eye, target, glm::vec3(0.0f, 1.0f, 0.0f));
             const glm::mat4 proj = glm::perspective(glm::radians(30.0f), 1.0f, 0.05f, 400.0f);
-            const Camera camera{proj * view, column * Cell * SS, static_cast<int>(row) * Cell * SS, Cell * SS, Cell * SS};
+            const int atX = page ? static_cast<int>(row) % PerRow : column, atY = page ? static_cast<int>(row) / PerRow : static_cast<int>(row);
+            const Camera camera{proj * view, atX * Cell * SS, atY * Cell * SS, Cell * SS, Cell * SS};
             for (size_t i = 0; i < look.count; i++) {
                 const Part& part = look.parts[i];
                 if (part.saddle) continue;

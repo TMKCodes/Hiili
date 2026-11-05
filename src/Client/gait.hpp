@@ -23,6 +23,9 @@ namespace Tomulo::Gait {
     // A leg's parts' segments: a foreleg is a thigh and a shin (1, 2); a hind leg of four a ham (the big muscle from up inside the
     // rump, tapering to the hock) and a cannon (the hock to the foot): BeastShapes::withDetails splits them.
     constexpr unsigned char HamSegment = 19, CannonSegment = 17;
+    // A long tail in three pieces from the rump out (the looks split it: 20, 21, 22): each turns on the one before, so it hangs in a
+    // curve and whips as it sways. And a tail of hair hanging down (23).
+    constexpr unsigned char TailPiece = 20, TailHair = 23;
 
     // How its head and neck turn, from the parts of its look (fitNeck). Turns are about Z, radians: up is positive.
     struct NeckRig {
@@ -74,6 +77,12 @@ namespace Tomulo::Gait {
         // The biggest part (it breathes), where the body pitches and rolls, where the tail is fixed.
         int torso = -1;
         glm::vec3 middle{0.0f}, tailRoot{0.0f};
+        // A tail in pieces: where each piece turns, how it hangs (radians, down is positive), and which piece a tail part goes
+        // with (-1: the tail is all one, about tailRoot).
+        bool tailChain = false;
+        glm::vec3 tailJoint[3] = {glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(0.0f)};
+        float tailHang[3] = {0.0f, 0.0f, 0.0f};
+        std::vector<int> tailLink;
         // The legs' mean length; whether it has legs it walks on (sea animals and frogs have their own ways); whether it
         // crawls on short legs under a long body (it sways the more: a worm, a crocodile).
         float legHeight = 0.0f;
@@ -298,7 +307,7 @@ namespace Tomulo::Gait {
             // A hind leg with a hock: the ham leans back from the hip, the cannon straight down from the hock, the foot under the rump.
             float thighTurn = 0.0f, sunk = 0.0f;
             if (legs == 4 && r.hocks[l]) {
-                thighTurn = glm::radians(-15.0f);
+                thighTurn = glm::radians(-11.0f);
                 sunk = (top[l] - r.hock[l].y) * (1.0f - std::cos(thighTurn));
             }
             r.thighRest.push_back(thighTurn);
@@ -318,10 +327,14 @@ namespace Tomulo::Gait {
             if (p.segment != 2 && p.size.y < 0.34f * shin && p.offset.y - 0.5f * p.size.y <= bottom[l] + 0.05f * shin) {
                 r.role[i] = Foot;
                 r.ankle[l].y = std::max(r.ankle[l].y, p.offset.y + 0.5f * p.size.y);
+            } else if (r.hocks[l]) {
+                // (A hind leg has nothing else below its ham: what is low on it goes with the cannon.)
+                r.role[i] = Cannon;
             }
         }
         r.legHeight = legs > 0 ? total / static_cast<float>(legs) : 0.0f;
-        r.crawls = r.walks && r.legHeight < 0.2f * torso.size.x;
+        // (By what shows of the legs: they go on up into the body.)
+        r.crawls = r.walks && torso.offset.y - 0.5f * torso.size.y < 0.17f * torso.size.x;
         // Where in the step each leg is. Four legs: a trot walking (the diagonal pairs together), a gallop running
         // (the forelegs, then the hind legs, each pair one just after the other). Two: by turns. More: every other leg
         // along each side together, the two sides by turns (a tripod, a wave). Otherwise by its swing's sign.
@@ -351,11 +364,49 @@ namespace Tomulo::Gait {
         for (size_t i = 0; i < count; i++) {
             const P& p = parts[i];
             if (static_cast<int>(i) == r.torso || r.role[i] != Body || p.segment == RodSegment) continue;
+            if (p.segment >= TailPiece && p.segment < TailPiece + 3) {
+                r.role[i] = Tail;
+                r.tailChain = true;
+                // (The looks lay each 16 % over the next.)
+                r.tailJoint[p.segment - TailPiece] = glm::vec3(p.offset.x + 0.5f * p.size.x / 1.16f, p.offset.y, 0.0f);
+                continue;
+            }
             if (p.offset.x < torso.offset.x - 0.4f * torso.size.x && p.offset.x - 0.5f * p.size.x < back - 0.02f) {
                 r.role[i] = Tail;
             }
         }
         r.tailRoot = glm::vec3(back + 0.1f * torso.size.x, torso.offset.y, 0.0f);
+        r.tailLink.assign(count, -1);
+        if (r.tailChain) {
+            // It hangs back and down and its tip lifts; one that crawls drags it straight behind.
+            // And it stays off the ground: the less room under it, the less it hangs.
+            // (Out to the farthest thing on it, as thick as the thickest.)
+            float farthest = r.tailJoint[0].x, thickest = 0.0f;
+            for (size_t i = 0; i < count; i++) {
+                if (r.role[i] != Tail) continue;
+                farthest = std::min(farthest, parts[i].offset.x - 0.5f * parts[i].size.x);
+                thickest = std::max(thickest, parts[i].size.y);
+            }
+            const float each = (r.tailJoint[0].x - farthest) / 3.0f;
+            float share = r.crawls ? 0.0f : 1.0f;
+            for (; share > 0.05f; share -= 0.1f) {
+                const float a = share * glm::radians(36.0f), b = a + share * glm::radians(20.0f), c = b - share * glm::radians(24.0f);
+                if (r.tailJoint[0].y - each * (std::sin(a) + std::sin(b) + std::sin(c)) > 0.04f + 0.6f * thickest) break;
+            }
+            share = std::max(share, 0.0f);
+            r.tailHang[0] = share * glm::radians(36.0f);
+            r.tailHang[1] = share * glm::radians(20.0f);
+            r.tailHang[2] = share * glm::radians(-24.0f);
+            for (size_t i = 0; i < count; i++) {
+                if (r.role[i] != Tail) continue;
+                // (What is on the tail, a tuft or a ring, goes with the piece it is on.)
+                int link = 0;
+                for (int k = 1; k < 3; k++) {
+                    if (parts[i].offset.x < r.tailJoint[k].x) link = k;
+                }
+                r.tailLink[i] = link;
+            }
+        }
         fitNeck(parts, count, r);
         return r;
     }
@@ -492,18 +543,19 @@ namespace Tomulo::Gait {
                 standing = true;
             }
             const float thighRest = r.thighRest[l];
-            legBone[l] = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -r.sink[l], 0.0f)) * about(r.hip[l], turn(angle + thighRest, Z));
             const float bend = r.bends[l] ? glm::radians(40.0f + 20.0f * m.run) * lift * weight : 0.0f;
-            // (A foreleg's knee folds the foot back. A hock folds the other way: lifted, the foot comes forward under it.)
+            // (Lifted, a leg's joint leads forward and the foot trails it. A foreleg's knee folds; a ham swings forward at the hip
+            // as its cannon folds back, as the stifle hidden in the flank would have it.)
+            const float swingUp = r.hocks[l] ? 0.7f * bend : 0.0f;
+            legBone[l] = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -r.sink[l], 0.0f)) * about(r.hip[l], turn(angle + thighRest + swingUp, Z));
             lowerBone[l] = r.hocks[l] ? glm::mat4(1.0f) : about(r.knee[l], turn(-bend, Z));
-            const float hockBend = r.hocks[l] ? 1.1f * bend : 0.0f;
-            cannonBone[l] = r.hocks[l] ? about(r.hock[l], turn(-thighRest + hockBend, Z)) : glm::mat4(1.0f);
-            const float below = r.hocks[l] ? angle + hockBend : angle - bend;
+            cannonBone[l] = r.hocks[l] ? about(r.hock[l], turn(-thighRest - swingUp - 0.7f * bend, Z)) : glm::mat4(1.0f);
+            const float below = r.hocks[l] ? angle - 0.7f * bend : angle - bend;
             // (Flat on the ground while it stands; lifted, it hangs from what it is on.)
             footBone[l] = about(r.ankle[l], turn(-below * (1.0f - lift), Z));
             // (How high the foot is with the leg so turned and bent, the body not yet sunk.)
             const float thigh = r.bends[l] ? r.hip[l].y - r.knee[l].y : r.height[l];
-            raised[l] = thigh * (std::cos(thighRest) - std::cos(angle + thighRest)) + (r.height[l] - thigh) * (1.0f - std::cos(below));
+            raised[l] = thigh * (std::cos(thighRest) - std::cos(angle + thighRest + swingUp)) + (r.height[l] - thigh) * (1.0f - std::cos(below));
         }
         if (!standing) drop = 0.0f;
         // Breathing standing still; a gallop rocks the body, a walk rolls it a little; the head nods twice a step.
@@ -529,6 +581,16 @@ namespace Tomulo::Gait {
         rodLength = n.length + longer;
         const float sway = glm::radians(r.crawls ? 16.0f : 9.0f) * s * weight + glm::radians(5.0f) * std::sin(m.time * 1.3f) * m.alive * (1.0f - weight);
         const glm::mat4 tail = body * about(r.tailRoot, turn(sway, Y) * turn(glm::radians(4.0f) * s2 * weight, Z));
+        glm::mat4 tailPieces[3] = {tail, tail, tail};
+        if (r.tailChain) {
+            glm::mat4 on = body;
+            for (int k = 0; k < 3; k++) {
+                // (Each a little behind the last, so a wave runs down it.)
+                const float wave = sway * (0.5f + 0.25f * static_cast<float>(k));
+                on = on * about(r.tailJoint[k], turn(wave, Y) * turn(r.tailHang[k] + glm::radians(3.0f) * s2 * weight, Z));
+                tailPieces[k] = on;
+            }
+        }
         for (size_t i = 0; i < count; i++) {
             switch (r.role[i]) {
                 case Head: bones[i] = head; break;
@@ -548,7 +610,7 @@ namespace Tomulo::Gait {
                     bones[i] = neck * glm::translate(glm::mat4(1.0f), n.shoulder) * turn(n.slope, Z) * glm::translate(glm::mat4(1.0f), glm::vec3(0.5f * rodLength, n.crestLift, 0.0f))
                                * turn(n.crestLean, Z) * glm::translate(glm::mat4(1.0f), -n.crestOffset);
                     break;
-                case Tail: bones[i] = tail; break;
+                case Tail: bones[i] = r.tailLink[i] >= 0 ? tailPieces[r.tailLink[i]] : tail; break;
                 case Leg:
                 case LowerLeg:
                 case Cannon:

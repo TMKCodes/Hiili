@@ -52,7 +52,7 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
           "patched tan giant, towering neck, ossicones")
     beast("waterbuffalo", "water buffalo", False, 135, N, "Lowland", (3, 6), 0.6, 5.5, "Low", basic(135),
           quad(L=1.7, H=.75, W=.7, leg=.6, legT=.17, coat=T("darkgrey"), head=(.42, .36, .34), headUp=-.1, snout=(.1, .2, .22, T("black")), ears=(.06, .07, .05, T("darkgrey")), hoof=T("hoof"),
-               tail=(.1, .45, .08, T("darkgrey"), -.2), extra=[("head", (-.05, .16, .25), (.12, .08, .35), T("bark"), True), ("head", (-.2, .2, .48), (.25, .07, .08), T("bark"), True)]),
+               tail=(.1, .45, .08, T("darkgrey"), -.2), extra=[("head", (-.05, .16, .25), (.12, .08, .35), T("bark"), True), ("head", (-.2, .2, .39), (.25, .07, .08), T("bark"), True)]),
           "slate-grey ox, great swept horns")
     beast("cragmaw", "Cragmaw", True, 148, A, "Mountain", (1, 2), 0.6, 5.8, "Growl", basic(148),
           quad(L=1.0, H=.5, W=.4, leg=.48, legT=.1, coat=T("white"), head=(.4, .2, .22), headTex=T("scales"), neck=.08, neckUp=.15, snout=(.3, .1, .18, T("scales")), eyes=G, hoof=T("black"),
