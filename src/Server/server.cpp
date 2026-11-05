@@ -2592,7 +2592,7 @@ namespace {
             constexpr uint8_t Moves = Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left | Tomulo::PlayerInput::Right
                                       | Tomulo::PlayerInput::Jump | Tomulo::PlayerInput::Crouch;
             const glm::dvec3 before = object.transform.position;
-            const bool still = (input.buttons & Moves) == 0 && player.verticalSpeed == 0.0f && player.push == glm::vec3(0.0f);
+            const bool still = (input.buttons & Moves) == 0 && input.moves == 0 && player.verticalSpeed == 0.0f && player.push == glm::vec3(0.0f);
             thread_local std::vector<Tomulo::World::Body> nearAnimals;
             animalsNear(before, nearAnimals);
             const bool alone = !crowded(before, others, nearAnimals);
@@ -2661,9 +2661,10 @@ namespace {
             Tomulo::GameObject* object = &body;
             int count = player.inputQueue.size() > CatchUpThreshold ? 2 : 1;
             for (int i = 0; i < count && !player.inputQueue.empty(); i++) {
-                const Player::QueuedInput& queued = player.inputQueue.front();
+                Player::QueuedInput& queued = player.inputQueue.front();
                 const Tomulo::PlayerInput& input = queued.input;
                 const uint8_t fresh = static_cast<uint8_t>(input.buttons & ~player.lastButtons);
+                player.quickMove = 0;
                 player.yaw = input.yaw;
                 player.blocking = (input.buttons & Tomulo::PlayerInput::Block) != 0 && player.inventory.shield != 0 && player.boatWood < 0 && player.passengerOf == 0
                                   && player.seat == 0 && !player.riding;
@@ -2707,6 +2708,25 @@ namespace {
                         const float chill = player.potionOn(Herblore::Chilled) ? Sorcery::chillFactor(player.potionLevels[Herblore::Chilled]) : 1.0f;
                         Tomulo::World::setWalkBoost(chill * (player.potionOn(Herblore::SwiftnessPotion) ? Herblore::swiftFactor(player.potionLevels[Herblore::SwiftnessPotion]) : 1.0f),
                                                     player.potionOn(Herblore::LeapingPotion) ? Herblore::leapSpeedFactor(player.potionLevels[Herblore::LeapingPotion]) : 1.0f);
+                        // A roll, a leap or a slide is the client's to start, once in a while and for so long. (A little sooner than the
+                        // client lets itself: inputs do not all arrive evenly.)
+                        if (queued.input.moves == 0) {
+                            player.quickMoveSteps = 0;
+                        } else {
+                            if (player.quickMoveSteps == 0) {
+                                const double now = steadySeconds();
+                                if (now < player.quickMoveReadyAt) {
+                                    queued.input.moves = 0;
+                                } else {
+                                    player.quickMoveReadyAt = now + 0.75 * Tomulo::World::QuickMoveCooldown;
+                                }
+                            }
+                            if (queued.input.moves != 0 && ++player.quickMoveSteps > Tomulo::World::quickMoveSteps(queued.input.moves, deltaTime)) {
+                                queued.input.moves = 0;
+                            }
+                            queued.input.moveStep = static_cast<uint8_t>(std::min(player.quickMoveSteps - 1, 255));
+                            player.quickMove = queued.input.moves;
+                        }
                         stepOnFoot(player, *object, queued, others);
                         Tomulo::World::setWalkBoost(1.0f, 1.0f);
                     }
@@ -10413,6 +10433,8 @@ namespace {
         state.pushX = player.push.x;
         state.pushZ = player.push.z;
         if (player.crouched) state.flags |= Net::EntityState::Crouched;
+        if (player.quickMove == Tomulo::PlayerInput::Roll || player.quickMove == Tomulo::PlayerInput::Slide) state.flags |= Net::EntityState::Rolling;
+        if (player.quickMove == Tomulo::PlayerInput::Leap || player.quickMove == Tomulo::PlayerInput::Slide) state.flags |= Net::EntityState::Leaping;
         if (player.seatPose == Building::SeatPose::Sit) state.flags |= Net::EntityState::Seated;
         if (player.seatPose == Building::SeatPose::Lie) state.flags |= Net::EntityState::Lying;
         if (player.passengerOf != 0) {

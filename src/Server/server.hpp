@@ -492,6 +492,10 @@ namespace Tomulo {
                 bool crouched = false;
                 // The shove a hit gave (horizontal, m/s), fading (World::applyInput).
                 glm::vec3 push = glm::vec3(0.0f);
+                // A roll, a leap or a slide (PlayerInput::moves): the one this step, its inputs so far, when the next may begin.
+                uint8_t quickMove = 0;
+                int quickMoveSteps = 0;
+                double quickMoveReadyAt = 0.0;
                 // The fastest fall (m/s) since the feet left the ground, for the damage when they land.
                 float fallSpeed = 0.0f;
                 // Ground put onto the player (dirt, stone) pushes it out and hurts: set when it happens, taken by updateVitals.

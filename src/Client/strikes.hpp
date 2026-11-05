@@ -4,6 +4,7 @@
 // back and stabbed, a spear is drawn and thrust, a warhammer goes up slowly and comes crashing down. Pure glm, no scene, so
 // tools/playersheet.cpp can draw them.
 #include <algorithm>
+#include <cmath>
 #include <glm/glm.hpp>
 
 #include "Game/combat.hpp"
@@ -17,6 +18,27 @@ namespace Tomulo::Strikes {
     }
     inline Style ofSkill(int skill) {
         return skill == Tomulo::Combat::Lunge ? SkillLunge : skill == Tomulo::Combat::Whirlwind ? SkillWhirlwind : skill == Tomulo::Combat::HeavyBlow ? SkillHeavy : SkillGuard;
+    }
+
+    // An arm coming in across the body (across, degrees: how far in; below zero, out to the side) from its joints, for the right arm
+    // (the left's are these with the sign turned). The elbow stays out and the forearm brings the hand in. A turn about the way the body
+    // faces (Transform's pitch) moves in only what hangs down: a forearm held forward does not move and one held up goes out, so
+    // what is held forward turns in about the body's up. Swings as in the rig: 0 down, 90 forward.
+    constexpr float ShieldAcross = 36.0f;
+    inline float elbowSide(float across, float upperSwing) {
+        // (By the cosine: an arm held up has the same turn the other way round to keep its elbow out.)
+        return (across > 0.0f ? -0.5f : 1.0f) * across * std::cos(glm::radians(upperSwing));
+    }
+    inline float forearmSide(float across, float swing) {
+        return 1.5f * across * std::max(0.0f, std::cos(glm::radians(swing)));
+    }
+    inline float forearmTurn(float across, float swing) {
+        return 1.5f * across * std::max(0.0f, std::sin(glm::radians(swing)));
+    }
+    // A direction in the body, turned so far about its up (as Transform's yaw is).
+    inline glm::vec3 turnedAboutUp(float degrees, const glm::vec3& v) {
+        const float co = std::cos(glm::radians(degrees)), si = std::sin(glm::radians(degrees));
+        return glm::vec3(v.x * co + v.z * si, v.y, -v.x * si + v.z * co);
     }
 
     struct Pose {

@@ -2,10 +2,11 @@
 // and no game, into a PNG to look at: a software rasterizer with the game's joints (Application::updateRigs), its back face
 // culling and its atlas. Also checks the meshes: triangle counts, normals that point out, and how the parts fit.
 //
-//   hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|strikes|riding]     run from the build directory (textures/player_base.png)
+//   hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|strikes|riding|rolls|elbows]     run from the build directory (textures/player_base.png)
 #include "Renderer/primitives.hpp"
 #include "Client/ankle.hpp"
 #include "Client/strikes.hpp"
+#include "Client/tumble.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -209,6 +210,9 @@ namespace {
         int weapon = -1;
         float tool = 0.0f;
         int shield = 0;
+        // Head over heels (Client/tumble.hpp): the feet go on with the shins, and the head's nod from the body's line.
+        bool tumbling = false;
+        float head = 0.0f;
     };
     struct Figure {
         Look look;
@@ -223,8 +227,8 @@ namespace {
         const float angle = glm::radians(degrees);
         return glm::vec3(along.x, along.y * std::cos(angle) - along.z * std::sin(angle), along.y * std::sin(angle) + along.z * std::cos(angle));
     }
-    glm::mat4 partMatrix(const glm::mat4& base, const glm::vec3& pivot, float side, float swing) {
-        return glm::rotate(glm::rotate(glm::translate(base, pivot), glm::radians(side), glm::vec3(1.0f, 0.0f, 0.0f)), glm::radians(swing), glm::vec3(0.0f, 0.0f, 1.0f));
+    glm::mat4 partMatrix(const glm::mat4& base, const glm::vec3& pivot, float side, float swing, float about = 0.0f) {
+        return glm::rotate(glm::rotate(glm::rotate(glm::translate(base, pivot), glm::radians(about), glm::vec3(0.0f, 1.0f, 0.0f)), glm::radians(side), glm::vec3(1.0f, 0.0f, 0.0f)), glm::radians(swing), glm::vec3(0.0f, 0.0f, 1.0f));
     }
     void drawFigure(Image& image, const Camera& camera, const Atlas& atlas, const Figure& figure, Pose pose, glm::vec3 at, float yaw) {
         Mesh parts[9];
@@ -265,8 +269,8 @@ namespace {
         }
         const glm::vec3 hips(0.0f, 0.76f, 0.0f);
         const float cosLean = std::cos(glm::radians(pose.lean)), sinLean = std::sin(glm::radians(pose.lean));
-        const auto put = [&](int kind, int plateKind, glm::vec3 pivot, float swing, float side, const Mesh* jewel) {
-            const glm::mat4 model = partMatrix(base, pivot, side, swing);
+        const auto put = [&](int kind, int plateKind, glm::vec3 pivot, float swing, float side, const Mesh* jewel, float about = 0.0f) {
+            const glm::mat4 model = partMatrix(base, pivot, side, swing, about);
             draw(image, camera, atlas, parts[kind], model);
             draw(image, camera, atlas, plates[plateKind], model);
             if (jewel != nullptr && !jewel->vertices.empty()) {
@@ -282,24 +286,28 @@ namespace {
             glm::vec3 hand;
             float swing;
         };
-        const auto limb = [&](int upperKind, int lowerKind, int lowerPlate, glm::vec3 pivot, float swing, float bend, float length, float lowerLength, float side, float lowerSide, const Mesh* jewel) {
+        const auto limb = [&](int upperKind, int lowerKind, int lowerPlate, glm::vec3 pivot, float swing, float bend, float length, float lowerLength, float side, float lowerSide, const Mesh* jewel, float lowerAbout = 0.0f) {
             put(upperKind, upperKind, pivot, swing, side, nullptr);
             End end{pivot, swing};
             const float above = glm::radians(swing);
             const glm::vec3 joint = pivot + limbTurned(side, length * glm::vec3(std::sin(above), -std::cos(above), 0.0f));
             if (!figure.far) {
-                put(lowerKind, lowerPlate, joint, swing + bend, lowerSide, jewel);
+                put(lowerKind, lowerPlate, joint, swing + bend, lowerSide, jewel, lowerAbout);
             }
             const float below = glm::radians(swing + bend);
-            end.hand = joint + limbTurned(lowerSide, lowerLength * glm::vec3(std::sin(below), -std::cos(below), 0.0f));
+            end.hand = joint + Strikes::turnedAboutUp(lowerAbout, limbTurned(lowerSide, lowerLength * glm::vec3(std::sin(below), -std::cos(below), 0.0f)));
             end.swing = swing + bend;
             return end;
         };
-        put(0, 0, upperPivot(glm::vec3(0.0f, 1.40f, 0.0f)), pose.lean, 0.0f, nullptr);
+        put(0, 0, upperPivot(glm::vec3(0.0f, 1.40f, 0.0f)), pose.lean + pose.head, 0.0f, nullptr);
         put(1, 1, hips, pose.lean, 0.0f, &necklace);
         const float shoulder = Primitives::playerShoulder(figure.look);
-        const End left = limb(2, pose.shield == 2 ? 6 : 4, 4, upperPivot(glm::vec3(0.0f, 1.30f, -shoulder)), pose.armL + pose.lean, pose.elbowL, Primitives::UpperArmLength, Primitives::ForearmLength, -pose.acrossL, -pose.acrossL, pose.shield != 0 ? nullptr : &ring);
-        const End right = limb(2, pose.weapon >= 0 ? 6 : 4, 4, upperPivot(glm::vec3(0.0f, 1.30f, shoulder)), pose.armR + pose.lean, pose.elbowR, Primitives::UpperArmLength, Primitives::ForearmLength, pose.acrossR, pose.acrossR, nullptr);
+        const End left = limb(2, pose.shield == 2 ? 6 : 4, 4, upperPivot(glm::vec3(0.0f, 1.30f, -shoulder)), pose.armL + pose.lean, pose.elbowL, Primitives::UpperArmLength, Primitives::ForearmLength,
+                              figure.far ? -pose.acrossL : -Strikes::elbowSide(pose.acrossL, pose.armL + pose.lean), figure.far ? -pose.acrossL : Strikes::forearmSide(-pose.acrossL, pose.armL + pose.lean + pose.elbowL),
+                              pose.shield != 0 ? nullptr : &ring, figure.far ? 0.0f : Strikes::forearmTurn(-pose.acrossL, pose.armL + pose.lean + pose.elbowL));
+        const End right = limb(2, pose.weapon >= 0 ? 6 : 4, 4, upperPivot(glm::vec3(0.0f, 1.30f, shoulder)), pose.armR + pose.lean, pose.elbowR, Primitives::UpperArmLength, Primitives::ForearmLength,
+                               figure.far ? pose.acrossR : Strikes::elbowSide(pose.acrossR, pose.armR + pose.lean), figure.far ? pose.acrossR : Strikes::forearmSide(pose.acrossR, pose.armR + pose.lean + pose.elbowR),
+                               nullptr, figure.far ? 0.0f : Strikes::forearmTurn(pose.acrossR, pose.armR + pose.lean + pose.elbowR));
         // A leg, as Application::updateRigs: the thigh, the shin to the ankle and the foot turning there.
         const float lowest = std::max(reachL, reachR);
         const auto leg = [&](glm::vec3 pivot, float swing, float knee, float side, float lowerSide, float reach) {
@@ -314,7 +322,7 @@ namespace {
             const float phi = glm::radians(shin);
             const glm::vec3 ankle(-Primitives::AnkleBack, -Primitives::ShinToAnkle, 0.0f);
             const glm::vec3 at = kneeAt + limbTurned(lowerSide, glm::vec3(ankle.x * std::cos(phi) - ankle.y * std::sin(phi), ankle.x * std::sin(phi) + ankle.y * std::cos(phi), 0.0f));
-            put(8, 7, at, Ankle::pitch(swing, lowest - reach), lowerSide, nullptr);
+            put(8, 7, at, pose.tumbling ? shin : Ankle::pitch(swing, lowest - reach), lowerSide, nullptr);
         };
         leg(glm::vec3(0.0f, 0.76f, -pose.hip), pose.legL, pose.kneeL, pose.splay, -pose.splay * 0.22f, reachL);
         leg(glm::vec3(0.0f, 0.76f, pose.hip), pose.legR, pose.kneeR, -pose.splay, pose.splay * 0.22f, reachR);
@@ -470,7 +478,7 @@ namespace {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|strikes|riding]\n");
+        std::fprintf(stderr, "usage: hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|strikes|riding|rolls|elbows]\n");
         return 2;
     }
     const std::string what = argc > 2 ? argv[2] : "bodies";
@@ -649,7 +657,7 @@ int main(int argc, char** argv) {
         raised.shield = 2;
         raised.armL = 40.0f;
         raised.elbowL = 98.0f;
-        raised.acrossL = 24.0f;
+        raised.acrossL = Strikes::ShieldAcross;
         raised.lean = -8.0f;
         raised.kneeL = 18.0f;
         raised.kneeR = 26.0f;
@@ -718,6 +726,98 @@ int main(int argc, char** argv) {
                 draw(image, camera, atlas, tack, glm::mat4(1.0f));
                 drawFigure(image, camera, atlas, figure, riding, glm::vec3(0.0f, mount.saddle - 0.76f + 0.1f, 0.0f), 0.0f);
             }
+        }
+        writePng(argv[1], image, SS);
+    } else if (what == "elbows") {
+        // The arms coming in across the body, from the front and from above: the shield carried and raised, the hands on the reins, a
+        // sword's blow and the guard. An elbow stays out, the forearm brings the hand in (Strikes::elbowSide).
+        const int cell = 260 * SS;
+        const int cellHigh = static_cast<int>(cell * 1.15f);
+        const int columns = 5;
+        Pose carried;
+        carried.shield = 1;
+        carried.elbowL = 20.0f;
+        carried.armR = 16.0f;
+        carried.elbowR = 66.0f;
+        Pose raised = carried;
+        raised.shield = 2;
+        raised.armL = 40.0f;
+        raised.elbowL = 98.0f;
+        raised.acrossL = Strikes::ShieldAcross;
+        raised.lean = -8.0f;
+        Pose reins;
+        reins.armL = reins.armR = 26.0f;
+        reins.elbowL = reins.elbowR = 56.0f;
+        reins.acrossL = reins.acrossR = 12.0f;
+        const auto struck = [](Strikes::Style style, float at) {
+            const Strikes::Pose strike = Strikes::at(style, at);
+            Pose pose;
+            pose.armR = strike.arm;
+            pose.elbowR = strike.elbow;
+            pose.acrossR = strike.across;
+            pose.armL = strike.other;
+            pose.lean = strike.lean;
+            pose.weapon = 0;
+            pose.tool = strike.tool;
+            return pose;
+        };
+        const Pose poses[columns] = {carried, raised, reins, struck(Strikes::SwordSlash, 0.56f), struck(Strikes::SkillGuard, 0.5f)};
+        Image image(cell * columns, cellHigh * 2, background);
+        for (int i = 0; i < columns * 2; i++) {
+            Figure figure;
+            figure.look = makeLook(0, 2, 0, 1, 6, 3);
+            figure.armour[1] = 5;
+            const glm::vec3 eye = i < columns ? glm::vec3(4.6f, 1.3f, 0.0f) : glm::vec3(-1.3f, 5.2f, 0.0f);
+            const Camera camera = lookAt(eye, glm::vec3(0.1f, i < columns ? 0.95f : 1.0f, 0.0f), 30.0f, (i % columns) * cell, (i / columns) * cellHigh, cell, cellHigh);
+            drawFigure(image, camera, atlas, figure, poses[i % columns], glm::vec3(0.0f), 0.0f);
+        }
+        writePng(argv[1], image, SS);
+    } else if (what == "rolls") {
+        // A roll's frames in the top rows, a leap's below them and a slide's at the bottom, side on, with the ground marked: as
+        // Application::updateRigs mixes them over a body standing still.
+        const int cell = 220 * SS;
+        const int cellHigh = static_cast<int>(cell * 1.25f);
+        const int columns = 6;
+        const auto posed = [](const Tumble::Pose& t, glm::vec3& at) {
+            Pose pose;
+            pose.tumbling = true;
+            pose.settle = 0.0f;
+            pose.lean = t.turn;
+            pose.legL = glm::mix(0.0f, t.legL, t.weight) + t.turn;
+            pose.legR = glm::mix(0.0f, t.legR, t.weight) + t.turn;
+            pose.kneeL = glm::mix(4.0f, t.kneeL, t.weight);
+            pose.kneeR = glm::mix(4.0f, t.kneeR, t.weight);
+            pose.armL = glm::mix(0.0f, t.armL, t.weight);
+            pose.armR = glm::mix(0.0f, t.armR, t.weight);
+            pose.elbowL = glm::mix(8.0f, t.elbowL, t.weight);
+            pose.elbowR = glm::mix(8.0f, t.elbowR, t.weight);
+            pose.head = t.head * t.weight;
+            at = glm::vec3(t.hipsAhead * t.weight, t.hipsUp * t.weight, 0.0f);
+            return pose;
+        };
+        Image image(cell * columns, cellHigh * 4, background);
+        Figure figure;
+        figure.look = makeLook(0, 2, 0, 1, 6, 3);
+        for (int i = 0; i < columns * 4; i++) {
+            const int column = i % columns, row = i / columns;
+            const Camera camera = lookAt(glm::vec3(0.0f, 0.9f, 4.4f), glm::vec3(0.0f, 0.9f, 0.0f), 32.0f, column * cell, row * cellHigh, cell, cellHigh);
+            // The ground.
+            const glm::vec4 clip = camera.viewProj * glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+            const int groundY = camera.y + static_cast<int>((0.5f - 0.5f * clip.y / clip.w) * static_cast<float>(cellHigh));
+            for (int x = camera.x; x < camera.x + cell; x++) {
+                for (int y = groundY; y < groundY + 2 * SS && y < image.height; y++) image.colour[static_cast<size_t>(y) * image.width + x] = glm::vec3(0.15f);
+            }
+            glm::vec3 at(0.0f);
+            Tumble::Pose t;
+            if (row < 2) {
+                t = Tumble::roll(static_cast<float>(i) / static_cast<float>(columns * 2 - 1));
+            } else if (row == 3) {
+                t = Tumble::slide(static_cast<float>(column) / static_cast<float>(columns - 1));
+            } else {
+                const float age = static_cast<float>(column) * 0.11f;
+                t = Tumble::leap(column == columns - 1 ? 0.4f : std::min(1.0f, age * 11.0f), age);
+            }
+            drawFigure(image, camera, atlas, figure, posed(t, at), at, 0.0f);
         }
         writePng(argv[1], image, SS);
     } else if (what == "poses") {

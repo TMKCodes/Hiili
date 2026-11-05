@@ -446,6 +446,10 @@ namespace Tomulo {
                     }
                     entity.held = state.held;
                     it->second.crouched = (state.flags & Net::EntityState::Crouched) != 0;
+                    {
+                        const bool rolling = (state.flags & Net::EntityState::Rolling) != 0, leaping = (state.flags & Net::EntityState::Leaping) != 0;
+                        it->second.quickMove = rolling && leaping ? Tomulo::PlayerInput::Slide : rolling ? Tomulo::PlayerInput::Roll : leaping ? Tomulo::PlayerInput::Leap : 0;
+                    }
                     it->second.pose = poseOf(state.flags);
                     it->second.boat = boatOf(state);
                     it->second.passenger = (state.flags & Net::EntityState::Passenger) != 0;

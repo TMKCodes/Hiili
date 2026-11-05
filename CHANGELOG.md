@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+Network protocol 175, unchanged: old clients and servers still talk to new ones. An old client sees a roll as a player sliding along; a new client on an old server rolls and is put back.
+
+### Game
+- Roll, leap and slide. Left Alt rolls the way the movement keys say (straight ahead with none): about 4 m in under half a second, low enough to pass under a 1.5 m gap. Ctrl + Space with a movement key held is a leap: a long, low dive of about 5.5 m (with no movement key it is still a crouched jump). Ctrl in a sprint is a slide: feet first and slowing, about 4.7 m, low enough for the same 1.5 m gap, and Space in its first moment springs out of it into a leap. One of the three in about 2 seconds, not in deep water, not riding, and a press in the air waits a moment for the ground. Swiftness and a chill change them as they do walking. Both are predicted and checked by the server like walking.
+
 ## 0.44.0 (4.11.2026)
 
 Network protocol 175, unchanged: clients and servers of 0.43.0 talk to this one. Worlds saved by 0.43.0 load as they are (new item kinds are appended; wool cells are saved as `woolcells` lines).

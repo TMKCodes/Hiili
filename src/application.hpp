@@ -416,6 +416,13 @@ namespace Tomulo {
                 float lie = 0.0f;
                 // 0 on foot to 1 on horseback (World::ride): the rider sits astride high up, the legs down the flanks.
                 float ride = 0.0f;
+                // A roll, a leap or a slide: the one it is in, which it last began and how long ago, how far the body is in a leap's pose
+                // (0 to 1) and how far it turned from its yaw toward where the move takes it (degrees).
+                uint8_t quick = 0;
+                uint8_t quickKind = 0;
+                float quickAge = 10.0f;
+                float leapWeight = 0.0f;
+                float quickTurn = 0.0f;
                 // On fire (standing in lava): 1 while in it, dying down for a second after stepping out.
                 float burn = 0.0f;
                 // Pouring water from a bucket (the server's edits say so): until when, where the stream lands, how far the
@@ -440,6 +447,10 @@ namespace Tomulo {
             glm::dvec3 ownHandWorld = glm::dvec3(0.0);
             // How far our chest is turned against our hips (degrees, updateRigs), for the tool in the hand.
             float ownTwist = 0.0f;
+            // How far our body is turned head over heels (degrees, updateRigs), for the tool in the hand, and how far a roll has
+            // taken the eyes down (meters, first person).
+            float ownTumble = 0.0f;
+            float ownRollEye = 0.0f;
             bool ownHandValid = false;
             // Which way our body faces this frame (degrees around Y).
             float ownYaw = 0.0f;
@@ -1357,6 +1368,24 @@ namespace Tomulo {
             // Whether the animal the player rides flies (World::ride's flying; Chickens::mountFlies).
             bool mountFlying(Tomulo::World::Mount mount) const;
             Tomulo::PlayerInput readPlayerInput();
+            // A roll, a leap or a slide (Left Alt; Ctrl + Space with a movement key; Ctrl while sprinting) on our own feet: the move under
+            // way (PlayerInput::moves), the keys and yaw it keeps, its inputs so far, the time till the next may begin, how long a press
+            // in the air still waits for the ground and for which, whether a leap has still to take off, whether Space and Ctrl were
+            // down. quickMoveInput starts and ends it and writes it into each input.
+            struct QuickMove {
+                uint8_t kind = 0;
+                uint8_t keys = 0;
+                float yaw = 0.0f;
+                int steps = 0;
+                float cooldown = 0.0f;
+                float waiting = 0.0f;
+                uint8_t waitingKind = 0;
+                bool takeOff = false;
+                bool spaceWas = false;
+                bool crouchWas = false;
+            };
+            QuickMove quickMove;
+            void quickMoveInput(Tomulo::PlayerInput& input, float deltaTime, bool canStart);
             void updatePlayerCamera();
             // Hotbar keys: 1-9 / wheel select, R rotates; Ctrl + wheel zooms the camera.
             void handleHotbarKeys();

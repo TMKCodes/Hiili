@@ -23,6 +23,16 @@ namespace Tomulo {
         // Block (Q or the middle mouse button, with a shield on): the shield up, a slower walk and no sprint (Game/combat.hpp).
         static constexpr uint8_t Block = 1 << 7;
         uint8_t buttons = 0;
+        // A roll or a leap under way (Left Alt; a leap is Ctrl + Space with a movement key: World::RollSpeed), set on every input of it. It goes where the
+        // movement keys in this input say, and the client keeps those and the yaw as they were when it began, so what the move is
+        // travels with the inputs and needs no state of its own: predicting and replaying it are like walking. A leap takes off with
+        // the Jump button, on its first input only. A slide (Ctrl while sprinting) slows as it goes: moveStep is how many inputs of the
+        // move came before this one, which the client and the server each count (it is not sent).
+        static constexpr uint8_t Roll = 1;
+        static constexpr uint8_t Leap = 2;
+        static constexpr uint8_t Slide = 3;
+        uint8_t moves = 0;
+        uint8_t moveStep = 0;
         // Direction the player's camera looks, in degrees around world Y. Same convention as
         // Tomulo::Camera: 0 = +X, -90 = -Z. Movement is relative to it.
         float yaw = -90.0f;
@@ -47,6 +57,25 @@ namespace Tomulo {
         constexpr float SprintSpeed = 1.6f;
         // Walking with the shield up (Combat::BlockSpeed is the same).
         constexpr float BlockSpeed = 0.55f;
+        // A roll: fast along the ground for a moment in the direction of the keys, the body as low as a crouch (it fits under
+        // about 1.5 m) and no edge guard: 3.8 m. A leap: a low, long dive that way, for as long as it is in the air (about 5.5 m
+        // and 0.6 m high), the movement fixed until it lands. Multiples of the walk, like a sprint: wading, swiftness and a chill
+        // count too. Not in deep water, not riding. Once in QuickMoveCooldown: over and over it is about what a sprint is.
+        constexpr float RollSpeed = 2.1f;
+        constexpr float RollSeconds = 0.45f;
+        constexpr float LeapSpeed = 2.75f;
+        constexpr float LeapRise = 5.5f;
+        constexpr float LeapSeconds = 0.7f;
+        // A slide: out of a sprint, feet first along the ground, from a little over a sprint's speed down to less than a walk's, the
+        // body as low as a crouch and no edge guard: about 4.7 m. It shares the cooldown.
+        constexpr float SlideStart = 1.9f;
+        constexpr float SlideEnd = 0.7f;
+        constexpr float SlideSeconds = 0.9f;
+        constexpr float QuickMoveCooldown = 1.8f;
+        // How many inputs of deltaTime each a move takes at most.
+        inline int quickMoveSteps(uint8_t move, float deltaTime) {
+            return static_cast<int>(std::lround((move == PlayerInput::Leap ? LeapSeconds : move == PlayerInput::Slide ? SlideSeconds : RollSeconds) / deltaTime));
+        }
         // A round solid body standing on the ground: the feet, the radius and the height (an animal).
         struct Body {
             glm::dvec3 feet = glm::dvec3(0.0);

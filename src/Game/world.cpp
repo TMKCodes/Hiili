@@ -652,7 +652,8 @@ namespace Tomulo {
             player.rotation.y = -input.yaw;
             const bool riding = gait != nullptr;
             const float baseSpeed = riding ? gait->speed : PlayerSpeed;
-            const float jumpSpeed = riding ? gait->jump : JumpSpeed * walkJumpBoost;
+            const bool leaping = !riding && input.moves == PlayerInput::Leap;
+            const float jumpSpeed = riding ? gait->jump : (leaping ? LeapRise : JumpSpeed) * walkJumpBoost;
             glm::dvec3& position = player.position;
             glm::dvec3 start = position;
             glm::dvec3 target = start;
@@ -661,6 +662,10 @@ namespace Tomulo {
             const float waterLevel = terrain != nullptr ? terrain->waterTopAt(start.x, static_cast<float>(start.y) + 0.1f, start.z) : -1.0e9f;
             const float waterDepth = static_cast<float>(waterLevel - start.y);
             const bool swimming = !(gait != nullptr && gait->flying) && waterDepth > SwimDepth;
+            const bool sliding = !riding && !swimming && input.moves == PlayerInput::Slide;
+            const bool rolling = !riding && !swimming && input.moves == PlayerInput::Roll;
+            const float quickSpeed = rolling ? RollSpeed : leaping && !swimming ? LeapSpeed
+                                     : sliding ? SlideStart + (SlideEnd - SlideStart) * std::min(1.0f, static_cast<float>(input.moveStep) * deltaTime / SlideSeconds) : 0.0f;
             // Crouch/sprint decided after the obstacle set is built (need bodyFree). Speed filled in then.
             float speed = baseSpeed * (swimming ? 0.5f : waterDepth > 0.0f ? 0.8f : 1.0f) * (riding ? 1.0f : walkSpeedBoost);
             bool crouched = false;
@@ -671,7 +676,8 @@ namespace Tomulo {
             if (terrain == nullptr) {
                 // No terrain: still honour crouch/sprint bits for the out flag, and move freely.
                 crouched = (input.buttons & PlayerInput::Crouch) != 0;
-                if (crouched) speed *= CrouchSpeed;
+                if (quickSpeed > 0.0f) speed *= quickSpeed;
+                else if (crouched) speed *= CrouchSpeed;
                 else if ((input.buttons & PlayerInput::Block) != 0) speed *= BlockSpeed;
                 else if ((input.buttons & PlayerInput::Sprint) && (input.buttons & PlayerInput::Forward)) speed *= riding ? GallopSpeed : SprintSpeed;
                 if (glm::dot(direction, direction) >= 1e-6f) {
@@ -711,7 +717,7 @@ namespace Tomulo {
             addClutter(*terrain, start.x, start.z, 3.5f, world.boxes);
             // Crouch is stateless: key held, or the standing box does not fit (can't stand up under a low ceiling).
             // Same on client and server so prediction matches. Sprint is forward only and not while crouched or swimming.
-            const bool wantCrouch = (input.buttons & PlayerInput::Crouch) != 0;
+            const bool wantCrouch = (input.buttons & PlayerInput::Crouch) != 0 || rolling || sliding;
             // (Whether the body fits where it starts, when that was just asked with its height.)
             bool startFree = false;
             if (riding) {
@@ -724,7 +730,10 @@ namespace Tomulo {
                 crouched = !startFree;
                 bodyHeight = crouched ? CrouchHeight : PlayerHeight;
             }
-            if (crouched) {
+            if (quickSpeed > 0.0f) {
+                // (However much a potion adds, no farther in a step than the body is wide: no wall lies between.)
+                speed = std::min(speed * quickSpeed, PlayerRadius * 1.9f / deltaTime);
+            } else if (crouched) {
                 speed *= CrouchSpeed;
             } else if ((input.buttons & PlayerInput::Block) != 0) {
                 // The shield up (Game/combat.hpp's BlockSpeed: the same here so the simulation needs no combat code).
@@ -777,7 +786,7 @@ namespace Tomulo {
                     }
                     if (bodyFree(world, next, 0.0f, bodyHeight)) {
                         // Crouched edge guard (Minecraft-style): do not walk off a ledge while crouched.
-                        if (crouched && grounded &&
+                        if (crouched && !rolling && !sliding && grounded &&
                             feetFree(world, next - glm::dvec3(0.0, MaxStepDown + GroundProbe, 0.0))) {
                             continue;
                         }
@@ -849,9 +858,9 @@ namespace Tomulo {
                 || std::fabs(claimed.x) > PlayerAreaHalfSize || std::fabs(claimed.z) > PlayerAreaHalfSize) {
                 return false;
             }
-            // A jump leaves the ground (and the step then ends in the air): stepped, not claimed.
+            // A jump leaves the ground (and the step then ends in the air): stepped, not claimed. So is a roll or a leap, at its own speed.
             const bool wantCrouch = (input.buttons & PlayerInput::Crouch) != 0;
-            if ((input.buttons & PlayerInput::Jump) != 0 || (wantCrouch && !claimedCrouched)) {
+            if ((input.buttons & PlayerInput::Jump) != 0 || input.moves != 0 || (wantCrouch && !claimedCrouched)) {
                 return false;
             }
             // In water the step wades or swims, at other speeds and heights.

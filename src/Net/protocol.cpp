@@ -391,7 +391,18 @@ namespace Tomulo {
                 w.u8(message.inputs[i].buttons);
                 w.u16(packYaw(message.inputs[i].yaw));
             }
-            w.u8(static_cast<uint8_t>((message.hasClaim ? 1 : 0) | (message.hasClaim && message.claim.crouched ? 2 : 0)));
+            // (The moves go with the inputs' repeats, so a lost packet does not lose the start of a roll. Only one is under way in
+            // any four inputs: QuickMoveCooldown.)
+            uint8_t moves = 0;
+            for (size_t back = 0; back < 4 && back < count; back++) {
+                const uint8_t move = message.inputs[message.inputs.size() - 1 - back].moves;
+                if (move != 0) {
+                    // (The newest's kind: a leap can follow a slide's first steps.)
+                    const uint8_t kind = moves != 0 ? 0u : move == Tomulo::PlayerInput::Leap ? 64u : move == Tomulo::PlayerInput::Slide ? 128u : 0u;
+                    moves = static_cast<uint8_t>(moves | (4u << back) | kind);
+                }
+            }
+            w.u8(static_cast<uint8_t>((message.hasClaim ? 1 : 0) | (message.hasClaim && message.claim.crouched ? 2 : 0) | moves));
             if (message.hasClaim) {
                 w.dvec3(message.claim.position);
                 w.f32(message.claim.verticalSpeed);
@@ -461,6 +472,11 @@ namespace Tomulo {
                 message.inputs.push_back(input);
             }
             const uint8_t claim = r.u8();
+            for (size_t back = 0; back < 4 && back < message.inputs.size(); back++) {
+                if ((claim & (4u << back)) != 0) {
+                    message.inputs[message.inputs.size() - 1 - back].moves = (claim & 128u) != 0 ? Tomulo::PlayerInput::Slide : (claim & 64u) != 0 ? Tomulo::PlayerInput::Leap : Tomulo::PlayerInput::Roll;
+                }
+            }
             message.hasClaim = (claim & 1) != 0;
             message.claim = Net::MoveClaim();
             if (message.hasClaim) {

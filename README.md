@@ -150,6 +150,9 @@ Hiili is played on a server (see Multiplayer; `run-multiplayer.ps1` starts a loc
 | Space | Jump (swim up in water) |
 | Left Ctrl | Crouch (lower, slower, edge guard; fits under ~1.5 m) |
 | Shift while moving | Sprint (~1.6× forward; Shift+R/T/Y still reverse rotation) |
+| Left Alt | Roll the way you are moving (straight ahead with no key held): about 4 m, and low enough for a 1.5 m gap. Once in about 2 s |
+| Ctrl + Space while moving | Leap that way: a long low dive, about 5.5 m (with no movement key, a crouched jump) |
+| Ctrl while sprinting | Slide feet first, slowing as you go: about 4.7 m, low enough for a 1.5 m gap. Space in its first moment springs out of it into a leap |
 | Hold right mouse button | Look around |
 | Esc | Release the mouse, press again to quit |
 

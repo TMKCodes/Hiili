@@ -46,6 +46,8 @@ namespace Tomulo {
                 // (Building::SeatPose).
                 bool crouched = false;
                 uint8_t pose = 0;
+                // In a roll, a leap or a slide (PlayerInput::moves), 0 for none.
+                uint8_t quickMove = 0;
                 // The wood of the boat it rows (Net::EntityState::Boat), -1 for none, and whether it sits in someone's boat.
                 int boat = -1;
                 bool passenger = false;

@@ -214,6 +214,15 @@ else()
   target_link_libraries(hiili_fireprobe Threads::Threads)
 endif()
 
+# Move probe: bots on a real server roll and leap. See tools/moveprobe.cpp.
+add_executable(hiili_moveprobe tools/moveprobe.cpp)
+target_link_libraries(hiili_moveprobe HiiliShared)
+if(WIN32)
+  target_link_libraries(hiili_moveprobe winmm)
+else()
+  target_link_libraries(hiili_moveprobe Threads::Threads)
+endif()
+
 # Storm probe: a bot on a real server brings a storm and calls lightning. See tools/stormprobe.cpp.
 add_executable(hiili_stormprobe tools/stormprobe.cpp)
 target_link_libraries(hiili_stormprobe HiiliShared)

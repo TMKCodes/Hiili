@@ -43,7 +43,9 @@ namespace Tomulo {
     //   Despawn        server -> client  reliable    id u32
     //   Input          client -> server  unreliable  firstSequence u16 (its low bits: Net::nearestTo), count u8, count x (buttons u8,
     //                                                yaw u16, 65536 to the turn: Net::quantizedYaw), claim u8 (bit 0: the client's state
-    //                                                after the newest input follows, bit 1: crouched in it), [position vec3,
+    //                                                after the newest input follows, bit 1: crouched in it, bits 2 to 5: the newest
+    //                                                input and the three before it are a roll, a leap or a slide, PlayerInput::moves, bit 6:
+    //                                                a leap, bit 7: a slide, neither: a roll), [position vec3,
     //                                                verticalSpeed f32] (Server: claims), snapshotAck u16 (the low bits of the newest
     //                                                snapshot read whole, 0: none)
     //   Snapshot       server -> client  unreliable  base u8 (ticks back to the snapshot the entries mostly are told from, 0: none),
@@ -562,10 +564,13 @@ namespace Tomulo {
             static constexpr uint8_t Seated = 1 << 1;
             static constexpr uint8_t Lying = 1 << 2;
             // Rowing a boat (Seated too): the client draws the boat under the body and predicts with World::rowBoat. The
-            // boat's wood is boatWood (bits 4 to 6 held it when there were no more than 8 kinds of wood; they are unused).
+            // boat's wood is boatWood (bits 4 to 6 held it when there were no more than 8 kinds of wood).
             static constexpr uint8_t Boat = 1 << 3;
             // A passenger in someone's boat (Seated too; the rower's snapshot carries the boat).
             static constexpr uint8_t Passenger = 1 << 7;
+            // In a roll or a leap (PlayerInput::moves), for drawing it. Both: a slide.
+            static constexpr uint8_t Rolling = 1 << 5;
+            static constexpr uint8_t Leaping = 1 << 6;
             // (On the wire only, not a state: the extras byte follows flags. Left out when there are no extras.)
             static constexpr uint8_t WireExtras = 1 << 4;
             // Which of the fields after flags a snapshot carries (the others are 0, the scale 1): the extras byte.

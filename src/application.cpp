@@ -1,6 +1,7 @@
 #include "application.hpp"
 #include "Client/ankle.hpp"
 #include "Client/strikes.hpp"
+#include "Client/tumble.hpp"
 #include "Terrain/clutter.hpp"
 #include "Game/skillguide.hpp"
 #include "Game/storage.hpp"
@@ -1389,7 +1390,7 @@ namespace Tomulo {
         for (size_t i = 0; i < hotbar.size(); i++) {
             std::cout << (i > 0 ? ", " : "") << (i + 1) << " " << hotbar.slot(i).displayName;
         }
-        std::cout << "). Left click: place / use, right click: pick up (hand), the axe chops a wooden piece (four hits if someone else placed it), X/Delete: remove, R / T / Y (Shift: back): turn / pitch / roll 15 deg, Backspace: reset rotation. Left Ctrl: crouch, Shift while moving: sprint." << std::endl;
+        std::cout << "). Left click: place / use, right click: pick up (hand), the axe chops a wooden piece (four hits if someone else placed it), X/Delete: remove, R / T / Y (Shift: back): turn / pitch / roll 15 deg, Backspace: reset rotation. Left Ctrl: crouch, Shift while moving: sprint, Left Alt: roll the way you are moving, Ctrl + Space while moving: leap, Ctrl while sprinting: slide." << std::endl;
         std::cout << "Crafting table (E), one kind of wood: WWW planks, W/W beams, WW/WW crate, W/W/W pillar, a full grid walls, a stair of steps, W W over W W fence, WW three high a door, WWW over W W a shelf, W over WWW a stool. Oak and pine make different pieces." << std::endl;
         std::cout << "Shovel: hold left button to dig soil and clay, Pickaxe: hold left button to break rock (or anything). Bucket: hold left button on water to scoop it (an iron bucket also scoops lava), on the ground to pour what it holds. Put a stack of material on the hotbar (move it there in the inventory, I) and select it: left click (hold to keep going) puts some down, right click (or hold the right button still) dumps a pile, Z / C make the G pile smaller / larger. You carry up to "
                   << Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity) << " liters." << std::endl;
@@ -2824,6 +2825,7 @@ namespace Tomulo {
 
             // How it moves, from how far it got since the last frame.
             float vertical = 0.0f;
+            glm::vec2 quickWay(0.0f);
             if (rig.hasLast) {
                 const glm::vec3 delta(position - rig.lastPosition);
                 if (glm::length(delta) > 3.0f || posed) {
@@ -2833,6 +2835,9 @@ namespace Tomulo {
                     float horizontal = glm::length(glm::vec2(delta.x, delta.z)) / dt;
                     vertical = delta.y / dt;
                     rig.speed += (horizontal - rig.speed) * std::min(1.0f, dt * 10.0f);
+                    if (horizontal > 2.0f) {
+                        quickWay = glm::vec2(delta.x, delta.z);
+                    }
                     // Steps up and down are single jumps in height: smoothed, they read as climbing.
                     rig.climb += (vertical - rig.climb) * std::min(1.0f, dt * 6.0f);
                 }
@@ -2844,6 +2849,59 @@ namespace Tomulo {
             rig.phase += dt * rig.speed * (2.0f * pi / 2.4f);
             if (rig.phase > 2000.0f * pi) {
                 rig.phase = std::fmod(rig.phase, 2.0f * pi);
+            }
+            // A roll, a leap or a slide: head over heels, stretched out or feet first (Client/tumble.hpp), the body turned to where the move takes it.
+            {
+                uint8_t quick = 0;
+                if (own) {
+                    quick = quickMove.kind;
+                } else {
+                    auto ent = net->getEntities().find(entry.first);
+                    if (ent != net->getEntities().end()) quick = ent->second.quickMove;
+                }
+                if (quick != rig.quick) {
+                    if (quick != 0) {
+                        // (Springing out of a slide: straight into the leap's pose.)
+                        if (rig.quick == Tomulo::PlayerInput::Slide && quick == Tomulo::PlayerInput::Leap) {
+                            rig.leapWeight = 0.7f;
+                        }
+                        rig.quickKind = quick;
+                        rig.quickAge = 0.0f;
+                        rig.quickTurn = 0.0f;
+                    }
+                    rig.quick = quick;
+                }
+                rig.quickAge += dt;
+            }
+            const float rollThrough = rig.quickKind == Tomulo::PlayerInput::Roll ? rig.quickAge / Tomulo::Tumble::RollSeconds : 1.0f;
+            rig.leapWeight = rig.quick == Tomulo::PlayerInput::Leap ? std::min(1.0f, rig.leapWeight + dt * 11.0f) : std::max(0.0f, rig.leapWeight - dt * 7.0f);
+            const float slideThrough = rig.quickKind == Tomulo::PlayerInput::Slide ? rig.quickAge / Tomulo::Tumble::SlideSeconds : 1.0f;
+            const Tomulo::Tumble::Pose tumble = rollThrough < 1.0f ? Tomulo::Tumble::roll(rollThrough) : slideThrough < 1.0f ? Tomulo::Tumble::slide(slideThrough) : Tomulo::Tumble::leap(rig.leapWeight, rig.quickAge);
+            if (tumble.weight > 0.0f) {
+                if (quickWay != glm::vec2(0.0f)) {
+                    const float aim = glm::degrees(std::atan2(-quickWay.y, quickWay.x));
+                    const float away = std::fmod(aim - yaw + 1980.0f, 360.0f) - 180.0f;
+                    rig.quickTurn += (away - rig.quickTurn) * std::min(1.0f, dt * 20.0f);
+                }
+                yaw += rig.quickTurn * tumble.weight;
+            } else {
+                rig.quickTurn = 0.0f;
+            }
+            if (own) {
+                ownYaw = yaw;
+                ownTumble = tumble.turn;
+                ownRollEye = rollThrough < 1.0f ? 0.8f * std::sin(pi * rollThrough) : slideThrough < 1.0f ? 0.72f * tumble.weight : 0.0f;
+            }
+            // Two thumps on the ground, the shoulders and then the feet coming over, and a slide's one as it drops.
+            if (rig.quickKind == Tomulo::PlayerInput::Roll && !posed) {
+                for (const float at : {0.25f, 0.72f}) {
+                    if (rollThrough >= at && rollThrough - dt / Tomulo::Tumble::RollSeconds < at) {
+                        playSound(stepSound(terrain, colliders, position), position, own, 0.5f);
+                    }
+                }
+            }
+            if (rig.quickKind == Tomulo::PlayerInput::Slide && !posed && slideThrough >= 0.08f && slideThrough - dt / Tomulo::Tumble::SlideSeconds < 0.08f) {
+                playSound(stepSound(terrain, colliders, position), position, own, 0.6f);
             }
             // (On horseback the animal walks, not the rider.)
             const float walk = std::clamp(rig.speed / 3.5f, 0.0f, 1.0f) * (1.0f - riding);
@@ -2943,7 +3001,7 @@ namespace Tomulo {
             }
             // A foot lands at the front of its swing (phase Ï€/2, then 3Ï€/2), not when the legs pass
             // each other. The legs use sin(phase), so the plant is a quarter turn after a zero crossing.
-            if (!swimming && air < 0.25f && rig.speed > 0.8f && riding < 0.5f) {
+            if (!swimming && air < 0.25f && rig.speed > 0.8f && riding < 0.5f && tumble.weight <= 0.0f) {
                 const float advanced = dt * rig.speed * (2.0f * pi / 2.4f);
                 const float plant = rig.phase - pi * 0.5f;
                 if (std::floor(plant / pi) != std::floor((plant - advanced) / pi)) {
@@ -3168,8 +3226,8 @@ namespace Tomulo {
                 if ((shieldCode & Tomulo::Combat::ShieldRaised) != 0 && swimming01 < 0.5f) {
                     armL = 40.0f;
                     elbowL = 98.0f;
-                    // (In, so the shield is in front of the chest.)
-                    acrossL = 24.0f;
+                    // (The forearm in, so the shield is in front of the chest.)
+                    acrossL = Tomulo::Strikes::ShieldAcross;
                     blockLean = -8.0f * onFoot;
                     kneeL += 14.0f * onFoot;
                     kneeR += 22.0f * onFoot;
@@ -3199,6 +3257,16 @@ namespace Tomulo {
             kneeR += 84.0f * crouch * (1.0f - riding);
             elbowL += 22.0f * crouch;
             elbowR += 22.0f * crouch;
+            legL = glm::mix(legL, tumble.legL, tumble.weight);
+            legR = glm::mix(legR, tumble.legR, tumble.weight);
+            kneeL = glm::mix(kneeL, tumble.kneeL, tumble.weight);
+            kneeR = glm::mix(kneeR, tumble.kneeR, tumble.weight);
+            armL = glm::mix(armL, tumble.armL, tumble.weight);
+            armR = glm::mix(armR, tumble.armR, tumble.weight);
+            elbowL = glm::mix(elbowL, tumble.elbowL, tumble.weight);
+            elbowR = glm::mix(elbowR, tumble.elbowR, tumble.weight);
+            acrossL *= 1.0f - tumble.weight;
+            acrossR *= 1.0f - tumble.weight;
             // The upper body leans into a climb, back on the way down, and forward into a landing; it
             // breathes at rest. In the water the whole body lies almost flat, face down, and the hips ride a little higher so the
             // back is at the surface.
@@ -3207,10 +3275,11 @@ namespace Tomulo {
             float bob = glm::mix(0.0f, 0.03f * std::sin(rig.time * 2.0f), swimming01);
             // Sitting up straight, or lying on the back (the upper body tips back by a right angle around the hips).
             lean = glm::mix(glm::mix(lean, -3.0f, rig.sit), 90.0f, rig.lie);
+            lean = lean * (1.0f - tumble.weight) + tumble.turn;
             // The waist turns: the shoulders swing against the hips (the right one forward as the left foot is), by as much as the
             // stride is long, and a strike puts the chest into it (back in the wind-up, through with the blow).
             const float standing = onFoot * (1.0f - riding) * (1.0f - rig.sit);
-            const float twist = (std::clamp(0.09f * (legL - legR), -7.0f, 7.0f) * walk - 0.9f * swingLean) * standing;
+            const float twist = (std::clamp(0.09f * (legL - legR), -7.0f, 7.0f) * walk - 0.9f * swingLean) * standing * (1.0f - tumble.weight);
             if (own) {
                 ownTwist = twist;
             }
@@ -3226,6 +3295,7 @@ namespace Tomulo {
             // part of the way in a stride (running, both feet leave the ground for a moment). This is the bob of the steps too.
             lift -= (Tomulo::Primitives::ThighLength + Tomulo::Primitives::ShinLength - std::max(legReach(legL, kneeL), legReach(legR, kneeR)))
                     * glm::mix(1.0f, 0.42f, walk) * (1.0f - air) * (1.0f - riding) * (1.0f - swimming01) * (1.0f - std::max(rig.sit, rig.lie));
+            lift = glm::mix(lift, tumble.hipsUp, tumble.weight);
             const float chest = 1.0f + 0.012f * breath * idle;
             // Far off the limbs are one piece each: straight, from the joint to where the two bones would end.
             if (rig.farMesh) {
@@ -3238,6 +3308,8 @@ namespace Tomulo {
 
             const bool visible = !(own && cameraMode == CameraMode::FirstPerson);
             const glm::mat4 turn = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
+            // (What moves the whole body: the hips up or down, and in a roll ahead or back.)
+            const glm::vec3 carried = glm::vec3(turn * glm::vec4(tumble.hipsAhead * tumble.weight, 0.0f, 0.0f, 0.0f)) + glm::vec3(0.0f, lift, 0.0f);
             // Upper parts hang off the hips, which the lean turns around.
             const glm::vec3 hips(0.0f, 0.76f + bob, 0.0f);
             const float leanRadians = glm::radians(lean);
@@ -3261,7 +3333,7 @@ namespace Tomulo {
                 placedPivot[index] = pivot;
                 placedSwing[index] = swing;
                 placedSide[index] = side;
-                const glm::dvec3 world = position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
+                const glm::dvec3 world = position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 0.0f)) + carried);
                 part->transform = Tomulo::Transform(world, glm::vec3(side, yaw + (upper ? twist : 0.0f), swing), scale);
                 part->visible = visible;
                 part->snap();
@@ -3287,14 +3359,20 @@ namespace Tomulo {
                 const glm::vec3 hang = limbTurned(placedSide[parent], length * glm::vec3(std::sin(above), -std::cos(above), 0.0f));
                 const glm::vec3 pivot = placedPivot[parent] + (arm ? twisted(hang) : hang);
                 const float swing = placedSwing[parent] + bend;
-                const glm::dvec3 world = position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
+                const glm::dvec3 world = position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 0.0f)) + carried);
+                // (A near forearm brings the hand in, Strikes::elbowSide. Far off the arm is one piece, and its side is the whole arm's.)
+                float turnedIn = 0.0f;
+                if (arm && !rig.farMesh) {
+                    turnedIn = Tomulo::Strikes::forearmTurn(side, swing);
+                    side = Tomulo::Strikes::forearmSide(side, swing);
+                }
                 if (index == 6 || index == 7) {
                     const float phi = glm::radians(swing);
-                    const glm::vec3 handLocal = pivot + twisted(limbTurned(side, Tomulo::Primitives::ForearmLength * glm::vec3(std::sin(phi), -std::cos(phi), 0.0f)));
+                    const glm::vec3 handLocal = pivot + twisted(Tomulo::Strikes::turnedAboutUp(turnedIn, limbTurned(side, Tomulo::Primitives::ForearmLength * glm::vec3(std::sin(phi), -std::cos(phi), 0.0f))));
                     if (index == 6) {
                         leftForearmSwing = swing;
                     }
-                    const glm::dvec3 hand = position + glm::dvec3(glm::vec3(turn * glm::vec4(handLocal, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
+                    const glm::dvec3 hand = position + glm::dvec3(glm::vec3(turn * glm::vec4(handLocal, 0.0f)) + carried);
                     if (index == 6) {
                         leftHand = hand;
                         leftElbow = world;
@@ -3311,7 +3389,7 @@ namespace Tomulo {
                     return;
                 }
                 const bool shown = visible && !rig.farMesh;
-                part->transform = Tomulo::Transform(world, glm::vec3(side, yaw + (arm ? twist : 0.0f), swing), glm::vec3(1.0f));
+                part->transform = Tomulo::Transform(world, glm::vec3(side, yaw + (arm ? twist + turnedIn : 0.0f), swing), glm::vec3(1.0f));
                 part->visible = shown;
                 part->snap();
                 if (Tomulo::GameObject* plates = rig.armour[index]) {
@@ -3330,11 +3408,11 @@ namespace Tomulo {
             };
             const glm::vec3 one(1.0f);
             // (The head looks up from the water.)
-            place(0, glm::vec3(0.0f, 1.40f + 0.012f * breath * idle, 0.0f), 52.0f * swimming01, one, true);
+            place(0, glm::vec3(0.0f, 1.40f + 0.012f * breath * idle, 0.0f), 52.0f * swimming01 + tumble.head * tumble.weight, one, true);
             place(1, glm::vec3(0.0f, 0.76f, 0.0f), 0.0f, glm::vec3(1.0f, chest, 1.0f), true);
             const float shoulder = Tomulo::Primitives::playerShoulder(look);
-            place(2, glm::vec3(0.0f, 1.30f, -shoulder), armL, one, true, -acrossL);
-            place(3, glm::vec3(0.0f, 1.30f, shoulder), armR, one, true, acrossR);
+            place(2, glm::vec3(0.0f, 1.30f, -shoulder), armL, one, true, rig.farMesh ? -acrossL : -Tomulo::Strikes::elbowSide(acrossL, armL + lean));
+            place(3, glm::vec3(0.0f, 1.30f, shoulder), armR, one, true, rig.farMesh ? acrossR : Tomulo::Strikes::elbowSide(acrossR, armR + lean));
             // (Astride, the hips stay on the body and the thighs turn out over the seat's edge and round the animal, far enough for
             // the knees to clear its side (a thigh far forward has less of itself to turn out, so it turns the more, up to where it
             // would look broken); the shins hang from the knees, back in toward its flank.)
@@ -3342,8 +3420,8 @@ namespace Tomulo {
             const float kneeOut = Tomulo::World::mountKind(mounted).straddle + 0.23f;
             const float splay = riding * glm::degrees(std::asin(std::min(0.94f, (kneeOut - 0.165f) / (Tomulo::Primitives::ThighLength * std::max(std::cos(legForward), 0.35f)))));
             const float hip = 0.115f + 0.05f * riding;
-            place(4, glm::vec3(0.0f, 0.76f, -hip), legL + swimTilt, one, false, splay);
-            place(5, glm::vec3(0.0f, 0.76f, hip), legR + swimTilt, one, false, -splay);
+            place(4, glm::vec3(0.0f, 0.76f, -hip), legL + swimTilt + tumble.turn, one, false, splay);
+            place(5, glm::vec3(0.0f, 0.76f, hip), legR + swimTilt + tumble.turn, one, false, -splay);
             placeBelow(6, 2, Tomulo::Primitives::UpperArmLength, elbowL, -acrossL);
             placeBelow(7, 3, Tomulo::Primitives::UpperArmLength, elbowR, acrossR);
             placeBelow(8, 4, Tomulo::Primitives::ThighLength, -kneeL, -splay * 0.22f);
@@ -3360,12 +3438,12 @@ namespace Tomulo {
                     const float phi = glm::radians(shin);
                     const glm::vec3 ankle(-Tomulo::Primitives::AnkleBack, -Tomulo::Primitives::ShinToAnkle, 0.0f);
                     const glm::vec3 pivot = kneeAt + limbTurned(side, glm::vec3(ankle.x * std::cos(phi) - ankle.y * std::sin(phi), ankle.x * std::sin(phi) + ankle.y * std::cos(phi), 0.0f));
-                    const float swing = glm::mix(Tomulo::Ankle::pitch(legAngle, lowest - reach), shin, swimming01);
+                    const float swing = glm::mix(Tomulo::Ankle::pitch(legAngle, lowest - reach), shin, std::max(swimming01, tumble.weight));
                     Tomulo::GameObject* part = rig.parts[index];
                     if (part == nullptr) {
                         return;
                     }
-                    const glm::dvec3 world = position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 0.0f)) + glm::vec3(0.0f, lift, 0.0f));
+                    const glm::dvec3 world = position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 0.0f)) + carried);
                     part->transform = Tomulo::Transform(world, glm::vec3(side, yaw, swing), glm::vec3(1.0f));
                     part->visible = visible;
                     part->snap();
@@ -3410,7 +3488,7 @@ namespace Tomulo {
                         // with the forearm, but less: on a raised forearm it stays upright, not lying along it (under the yaw's
                         // quarter turn, a turn about the body's side is its pitch).
                         const glm::dvec3 forearm = glm::mix(leftElbow, leftHand, 0.5);
-                        shield->transform = Tomulo::Transform(forearm + glm::dvec3(glm::vec3(turn * glm::vec4(twisted(glm::vec3(0.0f, 0.0f, -0.075f)), 0.0f))), glm::vec3(-leftForearmSwing * 0.5f, yaw + twist + 90.0f, 0.0f), glm::vec3(1.0f));
+                        shield->transform = Tomulo::Transform(forearm + glm::dvec3(glm::vec3(turn * glm::vec4(twisted(glm::vec3(0.0f, 0.0f, -0.075f)), 0.0f))), glm::vec3(-leftForearmSwing * glm::mix(0.5f, 1.0f, tumble.weight), yaw + twist + 90.0f, 0.0f), glm::vec3(1.0f));
                     }
                     shield->snap();
                     shield->visible = true;
@@ -3475,6 +3553,7 @@ namespace Tomulo {
                     if (bucket) {
                         angle = glm::mix(angle, 70.0f, rig.pourTip);
                     }
+                    angle += tumble.turn;
                     const float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : bow ? 2.0f : shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
                     const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : chisel ? 0.08f : rod ? -0.07f : bow || staff ? 0.0f : kind == Tomulo::Items::Kind::Sword ? Tomulo::Strikes::weaponGrip(weaponType) : -0.12f, 0.0f);
                     const glm::mat4 toolTurn = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
@@ -3543,6 +3622,7 @@ namespace Tomulo {
         }
         demoTime += deltaTime;
         Tomulo::PlayerInput input = readPlayerInput();
+        quickMoveInput(input, deltaTime, net->ownPose() == 0 && net->ownBoat() < 0 && Tomulo::World::mountOf(net->ownMount()) == Tomulo::World::Mount::None);
         // (Predicted with the yaw the server is sent.)
         input.yaw = Net::quantizedYaw(input.yaw);
         // Sent once predicted: on foot, with where the prediction had us (the server takes that if it checks out).
@@ -3583,7 +3663,8 @@ namespace Tomulo {
             walked = true;
         }
         endConfirmedTerrain();
-        if (walked) {
+        // (A roll or a leap is not for the server to take on trust: World::plausibleStep.)
+        if (walked && input.moves == 0) {
             Net::MoveClaim claim;
             claim.position = predicted.position;
             claim.verticalSpeed = predictedVerticalSpeed;
@@ -3713,6 +3794,69 @@ void Application::reconcile() {
         }
     }
 
+    void Application::quickMoveInput(Tomulo::PlayerInput& input, float deltaTime, bool canStart) {
+        using Tomulo::PlayerInput;
+        constexpr uint8_t Keys = PlayerInput::Forward | PlayerInput::Back | PlayerInput::Left | PlayerInput::Right;
+        // A leap is over when it lands, and either when its time is up.
+        QuickMove& move = quickMove;
+        if (move.kind != 0 && (!canStart || move.steps >= Tomulo::World::quickMoveSteps(move.kind, deltaTime)
+                               || (move.kind == PlayerInput::Leap && move.steps >= 2 && predictedVerticalSpeed <= 0.0f
+                                   && Tomulo::World::onGround(terrain, &Tomulo::World::collidersFor(*scene, true), predicted.position)))) {
+            move.kind = 0;
+        }
+        move.cooldown = std::max(0.0f, move.cooldown - deltaTime);
+        move.waiting = std::max(0.0f, move.waiting - deltaTime);
+        const bool typing = chatOpen || menuOpen || noticeTyping || config.demoInput || autoRaid.stage != AutoRaid::Stage::Off;
+        const bool altPressed = cameraController->keyPressed(GLFW_KEY_LEFT_ALT);
+        // Space with Ctrl held and a way to go springs out of the crouch. (With no movement key it is the crouched jump it always was.)
+        const bool space = (input.buttons & PlayerInput::Jump) != 0;
+        const bool spacePressed = space && !move.spaceWas;
+        const bool crouch = (input.buttons & PlayerInput::Crouch) != 0;
+        const bool leapPressed = spacePressed && crouch && (input.buttons & Keys) != 0;
+        // Ctrl going down in a sprint drops into a slide.
+        const bool slidePressed = crouch && !move.crouchWas && (input.buttons & PlayerInput::Sprint) != 0 && (input.buttons & PlayerInput::Forward) != 0;
+        move.spaceWas = space;
+        move.crouchWas = crouch;
+        if ((altPressed || leapPressed || slidePressed) && !typing && canStart) {
+            // (Pressed in the air or a moment too soon, it waits a moment for the ground and the cooldown.)
+            move.waiting = 0.2f;
+            move.waitingKind = leapPressed ? PlayerInput::Leap : slidePressed ? PlayerInput::Slide : PlayerInput::Roll;
+        }
+        if (move.kind == 0 && move.waiting > 0.0f && move.cooldown <= 0.0f && canStart && predictedVerticalSpeed == 0.0f
+            && terrain.waterTopAt(predicted.position.x, static_cast<float>(predicted.position.y) + 0.1f, predicted.position.z) - predicted.position.y <= Tomulo::World::SwimDepth
+            && Tomulo::World::onGround(terrain, &Tomulo::World::collidersFor(*scene, true), predicted.position)) {
+            move.kind = move.waitingKind;
+            move.takeOff = move.kind == PlayerInput::Leap;
+            move.keys = input.buttons & Keys;
+            // No key says which way: straight ahead.
+            if (move.keys == 0) {
+                move.keys = PlayerInput::Forward;
+            }
+            move.yaw = input.yaw;
+            move.steps = 0;
+            move.waiting = 0.0f;
+            move.cooldown = Tomulo::World::QuickMoveCooldown;
+        } else if (move.kind == PlayerInput::Slide && spacePressed && move.steps * deltaTime <= 0.2f) {
+            // Ctrl just before Space in a sprint (the slide has only begun), or Space to spring out of it: a leap. (Its steps go on from
+            // the slide's, as the server counts them.)
+            move.kind = PlayerInput::Leap;
+            move.takeOff = true;
+            move.waiting = 0.0f;
+        }
+        if (move.kind != 0) {
+            input.buttons = move.keys;
+            // (A leap takes off on its first input, and only then: landing it does not spring up again.)
+            if (move.takeOff) {
+                input.buttons |= PlayerInput::Jump;
+                move.takeOff = false;
+            }
+            input.moveStep = static_cast<uint8_t>(std::min(move.steps, 255));
+            move.steps++;
+            input.yaw = move.yaw;
+            input.moves = move.kind;
+        }
+    }
+
     Tomulo::PlayerInput Application::readPlayerInput() {
         Tomulo::PlayerInput input;
         shieldUp = false;
@@ -3767,7 +3911,9 @@ void Application::reconcile() {
                 camera->setPosition(position + glm::dvec3(glm::vec3(0.0f, Tomulo::Building::HipHeight + 0.17f, 0.0f) - ahead * 0.78f));
                 return;
             }
-            const float eye = riding ? Tomulo::World::rideEyeHeight(Tomulo::World::mountOf(net->ownMount())) : predictedCrouched ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight;
+            const float eye = riding ? Tomulo::World::rideEyeHeight(Tomulo::World::mountOf(net->ownMount()))
+                              : ownRollEye > 0.0f ? Tomulo::World::PlayerEyeHeight - ownRollEye
+                              : predictedCrouched && quickMove.kind != Tomulo::PlayerInput::Roll && quickMove.kind != Tomulo::PlayerInput::Slide ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight;
             camera->setPosition(position + glm::dvec3(0.0, eye, 0.0));
             return;
         }
@@ -14545,6 +14691,7 @@ void Application::reconcile() {
                 Net::meleeOf(heldWeapon(), type, metal);
                 grip.y = Tomulo::Strikes::weaponGrip(type);
             }
+            angle += ownTumble;
             float yaw = ownYaw + ownTwist;
             glm::mat4 body = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
             glm::mat4 tool = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
