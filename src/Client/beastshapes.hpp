@@ -39,18 +39,63 @@ namespace Tomulo {
             // from the knee to the foot, its top tucked up inside the thigh so the knee shows no gap as it bends.
             LimbUpper,
             LimbLower,
+            // A body: deep in the chest, slimmer at the flank, round in the haunch, its ends closed in, smooth to look at. Its
+            // length along X, its head end at +X.
+            Torso,
+            // A skull: broad behind, narrowing to the front (X), blunt there, so the eyes and snout set on it still sit on it.
+            Skull,
+            // A neck, thick at the shoulder and thinner at the head: laid along X (the rod the looks add) or standing up along Y
+            // (a neck of the look's own).
+            NeckAlong,
+            NeckUp,
+            // Other builds of body: a horse's (a croup behind, a dip in the back, withers before it, the belly tucked up toward the
+            // rear), a hunter's (a deep chest, the waist drawn up), a heavy one's (a full barrel) and a round one's (an egg: a
+            // bird, a sheep, a rabbit).
+            TorsoEquine,
+            TorsoLean,
+            TorsoHeavy,
+            TorsoRound,
+            // A muzzle, closing in to a soft nose (along X); an ear, a leaf coming to a point (along Y or Z); a hoof, wider at the
+            // ground; a paw, a soft lump.
+            Muzzle,
+            EarUp,
+            EarOut,
+            Hoof,
+            // A hind leg: the ham, broad up inside the rump, fuller in front at the stifle, tapering to the hock; the cannon, the
+            // point of the hock at its top, slim, thickening at the fetlock.
+            LimbHam,
+            LimbCannon,
             ShapeCount
         };
         inline const char* modelName(int shape) {
             static const char* names[ShapeCount] = {"beastshape:box", "beastshape:rounded", "beastshape:limb", "beastshape:spindle_x", "beastshape:spindle_y",
                                                     "beastshape:spindle_z", "beastshape:eye",
-                                                    "beastshape:limb_upper", "beastshape:limb_lower"};
+                                                    "beastshape:limb_upper", "beastshape:limb_lower", "beastshape:torso", "beastshape:skull",
+                                                    "beastshape:neck_along", "beastshape:neck_up", "beastshape:torso_equine", "beastshape:torso_lean",
+                                                    "beastshape:torso_heavy", "beastshape:torso_round", "beastshape:muzzle", "beastshape:ear_up",
+                                                    "beastshape:ear_out", "beastshape:hoof", "beastshape:limb_ham", "beastshape:limb_cannon"};
             return names[std::clamp(shape, 0, ShapeCount - 1)];
         }
         // What shape a part of this size (meters), leg or not, with this texture is drawn with.
         inline int shapeFor(const glm::vec3& size, bool leg, const std::string& texture, int segment = 0) {
             if (segment == 1) return LimbUpper;
             if (segment == 2) return LimbLower;
+            // (The neck rod, Gait::RodSegment; and what animallooks.hpp's shapeBody marks.)
+            if (segment == 3) return NeckAlong;
+            if (segment == 4) return Torso;
+            if (segment == 5) return Skull;
+            if (segment == 6) return NeckUp;
+            if (segment == 7 || segment == 16) return Rounded;
+            if (segment == 8) return TorsoEquine;
+            if (segment == 9) return TorsoLean;
+            if (segment == 10) return TorsoHeavy;
+            if (segment == 11) return TorsoRound;
+            if (segment == 12) return Muzzle;
+            if (segment == 17) return LimbCannon;
+            if (segment == 19) return LimbHam;
+            if (segment == 13) return EarUp;
+            if (segment == 14) return EarOut;
+            if (leg && texture.find("hoof") != std::string::npos && size.y < 1.5f * std::max(size.x, size.z)) return Hoof;
             if (texture.find("_eye") != std::string::npos || texture.find("eye.png") != std::string::npos) return Eye;
             const float big = std::max({size.x, size.y, size.z});
             const float small = std::min({size.x, size.y, size.z});
@@ -62,7 +107,7 @@ namespace Tomulo {
             if (big < 0.12f) return Box;
             if (big >= 2.5f * middle && middle <= 0.14f) return size.x == big ? SpindleX : size.y == big ? SpindleY : SpindleZ;
             (void)small;
-            return big >= 0.25f ? Rounded : Box;
+            return big >= 0.14f ? Rounded : Box;
         }
 
         namespace Detail {
@@ -100,8 +145,79 @@ namespace Tomulo {
                     mesh.indices.push_back(first + i + 1);
                 }
             }
+            // A ring of a loft: where along the axis (-0.5 to 0.5), and how far of 0.5 it reaches up, down and to the sides.
+            struct Ring {
+                float at, up, down, wide;
+            };
+            // A smooth body round an axis (0 x: up is y; 1 y: up is x; 2 z: up is y, wide is x), its rings of a squared-off ellipse (the higher the power
+            // the more square), its ends closed. The texture wraps once along it and from the underside up each flank, the two
+            // flanks alike, as a box's sides have it.
+            inline void loft(Mesh& mesh, int axis, int sides, float power, std::vector<Ring> rings, bool domed = false) {
+                if (domed) {
+                    // (Each end closes in, so it shows no flat disc.)
+                    const auto closing = [](Ring end) {
+                        end.up *= 0.45f;
+                        end.down *= 0.45f;
+                        end.wide *= 0.45f;
+                        return end;
+                    };
+                    const Ring first = closing(rings.front()), last = closing(rings.back());
+                    rings.front().at += 0.035f;
+                    rings.back().at -= 0.035f;
+                    rings.insert(rings.begin(), first);
+                    rings.push_back(last);
+                }
+                const size_t rows = rings.size(), columns = static_cast<size_t>(sides);
+                const auto place = [&](size_t row, size_t column) {
+                    const float angle = 6.2831853f * static_cast<float>(column % columns) / static_cast<float>(columns);
+                    const float co = std::cos(angle), si = std::sin(angle);
+                    const float wide = (co < 0.0f ? -1.0f : 1.0f) * std::pow(std::fabs(co), 2.0f / power);
+                    const float up = (si < 0.0f ? -1.0f : 1.0f) * std::pow(std::fabs(si), 2.0f / power);
+                    const Ring& r = rings[row];
+                    const float high = 0.5f * up * (up > 0.0f ? r.up : r.down), side = 0.5f * wide * r.wide;
+                    return axis == 0 ? glm::vec3(r.at, high, side) : axis == 1 ? glm::vec3(high, r.at, side) : glm::vec3(side, high, r.at);
+                };
+                const uint32_t first = static_cast<uint32_t>(mesh.positions.size());
+                for (size_t row = 0; row < rows; row++) {
+                    for (size_t column = 0; column <= columns; column++) {
+                        const glm::vec3 p = place(row, column);
+                        const glm::vec3 along = place(std::min(row + 1, rows - 1), column) - place(row > 0 ? row - 1 : 0, column);
+                        const glm::vec3 round = place(row, column + 1) - place(row, column + columns - 1);
+                        glm::vec3 normal = glm::cross(along, round);
+                        if (glm::length(normal) < 1e-9f) normal = p;
+                        normal = glm::normalize(normal);
+                        glm::vec3 middle(0.0f);
+                        middle[axis] = rings[row].at;
+                        if (glm::dot(normal, p - middle) < 0.0f) normal = -normal;
+                        mesh.positions.push_back(p);
+                        mesh.normals.push_back(normal);
+                        const float c = shade(p.y);
+                        mesh.colors.push_back(glm::vec3(c));
+                        const float angle = 6.2831853f * static_cast<float>(column) / static_cast<float>(columns);
+                        mesh.uvs.push_back(glm::vec2(rings[row].at + 0.5f, 0.5f + 0.5f * std::sin(angle)));
+                    }
+                }
+                const uint32_t stride = static_cast<uint32_t>(columns) + 1;
+                for (uint32_t row = 0; row + 1 < rows; row++) {
+                    for (uint32_t column = 0; column < columns; column++) {
+                        const uint32_t a = first + row * stride + column, b = a + 1, c = a + stride, d = c + 1;
+                        // (Counter clockwise from outside, as polygon has them.)
+                        const glm::vec3 faceNormal = glm::cross(mesh.positions[b] - mesh.positions[a], mesh.positions[c] - mesh.positions[a]);
+                        if (glm::dot(faceNormal, mesh.normals[a]) > 0.0f) {
+                            for (uint32_t index : {a, b, d, a, d, c}) mesh.indices.push_back(index);
+                        } else {
+                            for (uint32_t index : {a, d, b, a, c, d}) mesh.indices.push_back(index);
+                        }
+                    }
+                }
+                for (size_t row : {static_cast<size_t>(0), rows - 1}) {
+                    std::vector<glm::vec3> cap;
+                    for (size_t column = 0; column < columns; column++) cap.push_back(place(row, column));
+                    polygon(mesh, cap);
+                }
+            }
             // Rings of points around an axis (0 x, 1 y, 2 z), at these heights (-0.5 to 0.5) and radii (of 0.5), joined side
-            // by side, the ends closed.
+            // by side, the ends closed. Its sides look round: each corner's normal points out from the axis, not off its face.
             inline void lathe(Mesh& mesh, int axis, int sides, const std::vector<float>& at, const std::vector<float>& radius) {
                 auto point = [&](size_t ring, int side) {
                     const float angle = 6.2831853f * (static_cast<float>(side) + 0.5f) / static_cast<float>(sides);
@@ -110,7 +226,13 @@ namespace Tomulo {
                 };
                 for (size_t ring = 0; ring + 1 < at.size(); ring++) {
                     for (int side = 0; side < sides; side++) {
+                        const size_t from = mesh.positions.size();
                         polygon(mesh, {point(ring, side), point(ring, (side + 1) % sides), point(ring + 1, (side + 1) % sides), point(ring + 1, side)});
+                        for (size_t i = from; i < mesh.positions.size(); i++) {
+                            glm::vec3 out = mesh.positions[i];
+                            out[axis] = 0.0f;
+                            if (glm::length(out) > 1e-6f) mesh.normals[i] = glm::normalize(glm::normalize(out) + 0.35f * mesh.normals[i]);
+                        }
                     }
                 }
                 for (size_t ring : {static_cast<size_t>(0), at.size() - 1}) {
@@ -127,7 +249,7 @@ namespace Tomulo {
             switch (shape) {
                 case Rounded: {
                     // The six faces shrunk by the bevel, a strip along each of the twelve edges, a triangle at each corner.
-                    const float b = 0.16f, h = 0.5f, in = h - b;
+                    const float b = 0.2f, h = 0.5f, in = h - b;
                     auto at = [&](int axis, glm::vec3 s) {
                         glm::vec3 p = s * in;
                         p[axis] = s[axis] * h;
@@ -169,15 +291,76 @@ namespace Tomulo {
                             }
                         }
                     }
+                    // (Looks round: the faces' normals lean out from the middle, so the bevels do not show as hard edges.)
+                    for (size_t i = 0; i < mesh.normals.size(); i++) {
+                        mesh.normals[i] = glm::normalize(0.45f * mesh.normals[i] + glm::normalize(mesh.positions[i]));
+                    }
                     break;
                 }
-                // (Eight sides, flat to flat never narrower than the box it replaces (0.5 / cos 22.5 degrees the corner radius):
-                // 95 % at the foot, 106 % at the top.)
-                case Limb: lathe(mesh, 1, 8, {-0.5f, 0.5f}, {0.95f / 0.9238795f, 1.06f / 0.9238795f}); break;
-                // (The two halves of a leg meet flush at 100.5 %; the shin's top, above the knee (the top 12 % of it), narrows
-                // to 86 % inside the thigh.)
-                case LimbUpper: lathe(mesh, 1, 8, {-0.5f, 0.5f}, {1.005f / 0.9238795f, 1.06f / 0.9238795f}); break;
-                case LimbLower: lathe(mesh, 1, 8, {-0.5f, 0.38f, 0.5f}, {0.95f / 0.9238795f, 1.005f / 0.9238795f, 0.86f / 0.9238795f}); break;
+                // (Muscle at the top, where it goes into the body, narrowing down it. Radii of a box's half width; the corner radius
+                // is that over cos 22.5 degrees.)
+                case Limb:
+                    loft(mesh, 1, 10, 2.0f, {{-0.5f, 0.92f, 0.92f, 0.92f}, {-0.1f, 1.08f, 1.08f, 1.02f}, {0.5f, 1.7f, 1.8f, 1.2f}});
+                    break;
+                // (The thigh swells toward the hip; the two halves of a leg meet flush at the knee, 100 %. The shin narrows a little
+                // below the knee over a fetlock, and its top, above the knee (the top 12 % of it), to 84 % inside the thigh.)
+                // (Up is forward. The upper leg fills its part at the top, up inside the body, fuller behind, and tapers to the knee.)
+                case LimbUpper:
+                    loft(mesh, 1, 12, 2.1f, {{-0.5f, 0.46f, 0.5f, 0.72f}, {-0.3f, 0.52f, 0.6f, 0.78f}, {-0.08f, 0.76f, 0.88f, 0.92f}, {0.12f, 0.94f, 1.0f, 1.0f}, {0.5f, 1.0f, 1.0f, 1.0f}}, true);
+                    break;
+                // (The shin is a slim part, narrower than the leg (withDetails): a knobbly knee at the top, the cannon bone, a fetlock
+                // over the foot. Its top, above the knee (the top 12 % of it), closes in inside the upper leg.)
+                case LimbLower:
+                    loft(mesh, 1, 10, 2.0f, {{-0.5f, 0.92f, 0.92f, 0.92f}, {-0.38f, 1.2f, 1.26f, 1.14f}, {-0.24f, 0.92f, 0.96f, 0.94f}, {0.22f, 0.96f, 1.0f, 0.96f}, {0.38f, 1.34f, 1.3f, 1.22f}, {0.5f, 1.08f, 1.08f, 1.04f}});
+                    break;
+                // (Fills its part fore and aft at the top: the part is that wide. Up is forward.)
+                case LimbHam:
+                    loft(mesh, 1, 12, 2.1f, {{-0.5f, 0.26f, 0.28f, 0.6f}, {-0.3f, 0.34f, 0.34f, 0.7f}, {-0.1f, 0.58f, 0.5f, 0.86f}, {0.06f, 0.84f, 0.72f, 0.96f}, {0.26f, 1.0f, 0.92f, 1.0f}, {0.5f, 1.0f, 0.94f, 1.0f}}, true);
+                    break;
+                // (As a shin, the point of the hock standing out behind at its top.)
+                case LimbCannon:
+                    loft(mesh, 1, 10, 2.0f, {{-0.5f, 0.92f, 0.92f, 0.92f}, {-0.38f, 1.2f, 1.28f, 1.14f}, {-0.24f, 0.92f, 0.96f, 0.94f}, {0.2f, 0.96f, 1.02f, 0.96f}, {0.38f, 1.2f, 1.5f, 1.16f}, {0.5f, 1.02f, 1.12f, 1.0f}});
+                    break;
+                case Hoof: lathe(mesh, 1, 8, {-0.5f, 0.4f, 0.5f}, {1.06f / 0.9238795f, 0.92f / 0.9238795f, 0.7f / 0.9238795f}); break;
+                case TorsoEquine:
+                    loft(mesh, 0, 14, 2.4f, {{-0.5f, 0.55f, 0.5f, 0.55f}, {-0.44f, 0.84f, 0.72f, 0.82f}, {-0.3f, 1.0f, 0.84f, 0.96f}, {-0.08f, 0.94f, 0.92f, 0.94f}, {0.18f, 0.97f, 1.0f, 0.98f},
+                                             {0.36f, 1.0f, 0.95f, 0.9f}, {0.46f, 0.86f, 0.8f, 0.72f}, {0.5f, 0.6f, 0.56f, 0.52f}}, true);
+                    break;
+                case TorsoLean:
+                    loft(mesh, 0, 14, 2.3f, {{-0.5f, 0.55f, 0.45f, 0.5f}, {-0.42f, 0.82f, 0.62f, 0.78f}, {-0.25f, 0.94f, 0.64f, 0.84f}, {0.0f, 0.96f, 0.74f, 0.84f}, {0.22f, 1.0f, 0.98f, 0.98f},
+                                             {0.38f, 0.96f, 1.0f, 0.92f}, {0.47f, 0.82f, 0.84f, 0.74f}, {0.5f, 0.6f, 0.6f, 0.52f}}, true);
+                    break;
+                case TorsoHeavy:
+                    loft(mesh, 0, 14, 2.5f, {{-0.5f, 0.6f, 0.55f, 0.58f}, {-0.44f, 0.86f, 0.82f, 0.84f}, {-0.28f, 1.0f, 0.96f, 0.98f}, {-0.02f, 1.0f, 1.0f, 1.0f}, {0.24f, 1.0f, 0.96f, 1.0f},
+                                             {0.4f, 0.94f, 0.86f, 0.9f}, {0.5f, 0.64f, 0.58f, 0.6f}}, true);
+                    break;
+                case TorsoRound:
+                    loft(mesh, 0, 14, 2.2f, {{-0.5f, 0.4f, 0.4f, 0.4f}, {-0.4f, 0.76f, 0.74f, 0.74f}, {-0.2f, 0.96f, 0.94f, 0.96f}, {0.08f, 1.0f, 1.0f, 1.0f}, {0.3f, 0.92f, 0.92f, 0.92f},
+                                             {0.44f, 0.68f, 0.68f, 0.68f}, {0.5f, 0.4f, 0.4f, 0.4f}}, true);
+                    break;
+                case Muzzle:
+                    loft(mesh, 0, 10, 2.3f, {{-0.5f, 0.92f, 0.9f, 0.92f}, {-0.1f, 0.96f, 1.0f, 1.0f}, {0.3f, 0.9f, 0.96f, 0.94f}, {0.46f, 0.72f, 0.82f, 0.78f}, {0.5f, 0.46f, 0.56f, 0.54f}}, true);
+                    break;
+                case EarUp:
+                    loft(mesh, 1, 6, 2.0f, {{-0.5f, 0.55f, 0.55f, 0.6f}, {-0.15f, 1.0f, 1.0f, 1.0f}, {0.25f, 0.8f, 0.8f, 0.82f}, {0.5f, 0.08f, 0.08f, 0.08f}});
+                    break;
+                case EarOut:
+                    loft(mesh, 2, 6, 2.0f, {{-0.5f, 0.08f, 0.08f, 0.08f}, {-0.25f, 0.8f, 0.8f, 0.82f}, {0.15f, 1.0f, 1.0f, 1.0f}, {0.5f, 0.55f, 0.55f, 0.6f}});
+                    break;
+                case Torso:
+                    loft(mesh, 0, 14, 2.5f, {{-0.5f, 0.6f, 0.56f, 0.56f}, {-0.45f, 0.82f, 0.76f, 0.8f}, {-0.3f, 0.97f, 0.88f, 0.97f}, {-0.05f, 1.0f, 0.9f, 0.94f},
+                                             {0.22f, 1.0f, 1.0f, 1.0f}, {0.4f, 0.92f, 0.94f, 0.88f}, {0.5f, 0.62f, 0.64f, 0.58f}}, true);
+                    break;
+                case Skull:
+                    loft(mesh, 0, 10, 2.4f, {{-0.5f, 0.6f, 0.6f, 0.6f}, {-0.36f, 0.92f, 0.9f, 0.92f}, {-0.08f, 1.0f, 1.0f, 1.0f}, {0.24f, 0.94f, 0.94f, 0.92f}, {0.42f, 0.86f, 0.86f, 0.82f}, {0.5f, 0.74f, 0.74f, 0.74f}});
+                    break;
+                case NeckAlong:
+                    // (Deep where it leaves the shoulder, narrowing to the throat.)
+                    loft(mesh, 0, 10, 2.2f, {{-0.5f, 1.0f, 1.0f, 1.0f}, {-0.2f, 0.98f, 0.96f, 0.94f}, {0.2f, 0.74f, 0.72f, 0.8f}, {0.5f, 0.58f, 0.56f, 0.7f}});
+                    break;
+                case NeckUp:
+                    loft(mesh, 1, 10, 2.2f, {{-0.5f, 1.0f, 1.0f, 1.0f}, {-0.2f, 0.98f, 0.96f, 0.96f}, {0.2f, 0.82f, 0.8f, 0.86f}, {0.5f, 0.72f, 0.7f, 0.76f}});
+                    break;
                 case SpindleX: lathe(mesh, 0, 5, {-0.5f, -0.1f, 0.5f}, {0.6f, 1.0f, 0.3f}); break;
                 case SpindleY: lathe(mesh, 1, 5, {-0.5f, -0.1f, 0.5f}, {0.6f, 1.0f, 0.3f}); break;
                 case SpindleZ: lathe(mesh, 2, 5, {-0.5f, -0.1f, 0.5f}, {0.6f, 1.0f, 0.3f}); break;
@@ -217,11 +400,11 @@ namespace Tomulo {
         }
 
         // The details added to an animal's own parts (appended after them, so the rig's parts keep their places): a foot on
-        // every leg reaching the ground (a dark hoof, or from level 40 two claws; none where it has hooves of its own), fangs under the snout (a
-        // level 40 or higher), a ridge of three spines along the back (level 120 or higher), a curved tip on each horn or antler and
+        // every leg reaching the ground (a dark hoof, or on one that hunts two claws; none where it has hooves of its own), fangs under
+        // the snout (one that hunts), a ridge of three spines along the back (a monster only), a curved tip on each horn or antler and
         // a tuft at the end of a long tail. P is ChickenView's Part (offset, size, texture, head, leg).
         template <class P>
-        std::vector<P> withDetails(const P* parts, size_t count, int level) {
+        std::vector<P> withDetails(const P* parts, size_t count, bool hunts, bool monster) {
             std::vector<P> all(parts, parts + count);
             if (count == 0) return all;
             auto has = [](const P& part, const char* word) { return part.texture != nullptr && std::string(part.texture).find(word) != std::string::npos; };
@@ -229,7 +412,7 @@ namespace Tomulo {
             size_t body = 0;
             float bodyVolume = -1.0f;
             for (size_t i = 0; i < count; i++) {
-                hoofed = hoofed || has(parts[i], "hoof");
+                hoofed = hoofed || (!parts[i].saddle && has(parts[i], "hoof"));
                 const float volume = parts[i].size.x * parts[i].size.y * parts[i].size.z;
                 if (!parts[i].head && parts[i].leg == 0 && volume > bodyVolume) {
                     bodyVolume = volume;
@@ -246,6 +429,14 @@ namespace Tomulo {
                 all.push_back(made);
             };
             const char* bone = "textures/beast_ivory.png";
+            // How much of a leg's width its lower part has: long legs slim, a heavy one's stout. Of what shows under the body.
+            const bool pillars = torso.size.x > 2.0f && torso.size.y > 0.9f;
+            const auto slimOf = [&](const P& leg) {
+                // (The heaviest stand on pillars, all one part.)
+                if (pillars) return 0.94f;
+                const float below = std::min(leg.offset.y + 0.5f * leg.size.y, torso.offset.y - 0.5f * torso.size.y) - (leg.offset.y - 0.5f * leg.size.y);
+                return std::clamp(0.6f + 0.1f * (4.2f - below / std::max({leg.size.x, leg.size.z, 0.01f})), 0.6f, 0.8f);
+            };
             for (size_t i = 0; i < count; i++) {
                 const P& leg = parts[i];
                 if (leg.leg == 0 || leg.size.y <= 0.12f || has(leg, "hoof") || hoofed) continue;
@@ -259,13 +450,16 @@ namespace Tomulo {
                                     && foot.size.y < 0.3f * leg.size.y && foot.offset.y - 0.5f * foot.size.y <= leg.offset.y - 0.5f * leg.size.y + 0.02f);
                 }
                 if (shod) continue;
-                // The foot, flush with the leg's tapered end and the same swing: a beast's (level 40 or higher) two
-                // claws in front, a grazer's dark hoof.
-                const float footWidthX = leg.size.x * 0.96f, footWidthZ = leg.size.z * 0.96f;
-                if (level >= 40) {
+                // The foot, round the leg's slim end and the same swing: a hunter's two claws in front, a grazer's dark hoof.
+                const float footScale = std::min(0.96f, 1.25f * slimOf(leg));
+                const float footWidthX = leg.size.x * footScale, footWidthZ = leg.size.z * footScale;
+                if (hunts) {
+                    const float tall = std::min(0.16f * leg.size.y, 0.9f * leg.size.x);
+                    part(leg, leg.offset + glm::vec3(0.08f * leg.size.x, -0.5f * leg.size.y + 0.5f * tall, 0.0f), glm::vec3(leg.size.x * 1.25f * footScale, tall, leg.size.z * 1.2f * footScale), nullptr);
+                    all.back().segment = 16;
                     const glm::vec3 claw(0.3f * leg.size.x + 0.01f, 0.2f * leg.size.x + 0.005f, 0.2f * leg.size.z + 0.004f);
                     for (float side : {-1.0f, 1.0f}) {
-                        part(leg, leg.offset + glm::vec3(0.5f * footWidthX + 0.3f * claw.x, -0.5f * leg.size.y + 0.5f * claw.y, side * 0.22f * footWidthZ), claw, bone);
+                        part(leg, leg.offset + glm::vec3(0.62f * leg.size.x, -0.5f * leg.size.y + 0.5f * claw.y, side * 0.26f * footWidthZ), claw, bone);
                     }
                 } else {
                     const float tall = std::min(0.1f * leg.size.y, 0.06f);
@@ -273,7 +467,7 @@ namespace Tomulo {
                          "textures/beast_hoof.png");
                 }
             }
-            if (level >= 40) {
+            if (hunts) {
                 // The snout: the head part reaching farthest forward (not an eye, not a sliver).
                 int snout = -1;
                 float front = -1e9f;
@@ -293,7 +487,7 @@ namespace Tomulo {
                     }
                 }
             }
-            if (level >= 120) {
+            if (monster) {
                 const float width = std::min(torso.size.z, torso.size.y);
                 const glm::vec3 spine(0.1f * width + 0.01f, 0.2f * width + 0.02f, 0.06f * width + 0.01f);
                 for (int i = 0; i < 3; i++) {
@@ -317,10 +511,15 @@ namespace Tomulo {
             }
             // A long leg standing on the ground, all one part, in two: a thigh and a shin that bends at the knee as it walks
             // (gait.hpp). The knee a little under halfway up; the shin's top tucked up inside the thigh.
+            int longLegs = 0;
+            for (size_t i = 0; i < count; i++) {
+                const P& leg = parts[i];
+                longLegs += leg.leg != 0 && !leg.saddle && leg.offset.y - 0.5f * leg.size.y <= 0.05f && leg.size.y >= 0.3f && shapeFor(leg.size, true, "") == Limb ? 1 : 0;
+            }
             for (size_t i = 0; i < count; i++) {
                 const P leg = all[i];
                 const float bottom = leg.offset.y - 0.5f * leg.size.y, length = leg.size.y;
-                if (leg.leg == 0 || leg.saddle || bottom > 0.05f || length < 0.3f || shapeFor(leg.size, true, "") != Limb) continue;
+                if (pillars || leg.leg == 0 || leg.saddle || bottom > 0.05f || length < 0.3f || shapeFor(leg.size, true, "") != Limb) continue;
                 bool alone = true;
                 for (size_t j = 0; j < count; j++) {
                     const P& other = parts[j];
@@ -328,14 +527,37 @@ namespace Tomulo {
                                       || other.offset.y < leg.offset.y);
                 }
                 if (!alone) continue;
-                const float knee = bottom + 0.48f * length;
+                // (Of what shows under the body: the leg itself goes on up into it.)
+                const float shows = std::min(bottom + length, torso.offset.y - 0.5f * torso.size.y) - bottom;
+                const float slim = slimOf(leg);
+                // A hind leg of four (a slim one: a hippo's stands straight) is a ham and a cannon, the hock a little under halfway up
+                // what shows; the ham broad fore and aft where it goes into the rump, as far as its length and the body's depth allow.
+                if (!pillars && longLegs == 4 && leg.offset.x < torso.offset.x - 0.1f * torso.size.x && shows >= 2.6f * std::max(leg.size.x, leg.size.z)) {
+                    const float top = bottom + length, hock = bottom + 0.44f * shows;
+                    all[i].offset.y = 0.5f * (hock + top);
+                    all[i].size.y = top - hock;
+                    all[i].size.x = std::max(1.2f * leg.size.x, std::min({leg.size.x / 0.32f, 0.8f * torso.size.y, 0.8f * (top - hock)}));
+                    all[i].size.z = 1.3f * leg.size.z;
+                    all[i].segment = 19;
+                    P cannon = leg;
+                    const float cannonTall = (hock - bottom) / 0.88f;
+                    cannon.offset.y = bottom + 0.5f * cannonTall;
+                    cannon.size = glm::vec3(leg.size.x * slim, cannonTall, leg.size.z * slim);
+                    cannon.segment = 17;
+                    all.push_back(cannon);
+                    continue;
+                }
+                const float knee = bottom + 0.48f * shows;
                 const float shin = (knee - bottom) / 0.88f;
                 all[i].offset.y = 0.5f * (knee + bottom + length);
                 all[i].size.y = bottom + length - knee;
+                // (Wide fore and aft where it goes into the body, as far as its length allows.)
+                all[i].size.x = std::max(leg.size.x, std::min(1.75f * leg.size.x, 0.7f * all[i].size.y));
+                all[i].size.z = 1.08f * leg.size.z;
                 all[i].segment = 1;
                 P lower = leg;
                 lower.offset.y = bottom + 0.5f * shin;
-                lower.size.y = shin;
+                lower.size = glm::vec3(leg.size.x * slim, shin, leg.size.z * slim);
                 lower.segment = 2;
                 all.push_back(lower);
             }

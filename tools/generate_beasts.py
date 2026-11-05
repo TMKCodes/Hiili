@@ -478,13 +478,13 @@ def write(root, n):
         for off, size, tex, head, leg in parts:
             lines.append('            {{%s, %s, %s}, {%s, %s, %s}, "%s", %s, %d},' % (f(off[0]), f(off[1]), f(off[2]), f(size[0]), f(size[1]), f(size[2]), tex, "true" if head else "false", leg))
         partsOut.append("        // The %s: %s.\n        const Part BeastParts_%s[] = {\n%s\n        };\n" % (b["name"], b["about"], b["key"], "\n".join(lines)))
-        looks.append("            {BeastParts_%s, sizeof(BeastParts_%s) / sizeof(BeastParts_%s[0]), %s, %s, %s, %s, %s, %s, %s, %s, %s}," % (
-            b["key"], b["key"], b["key"], f(look["pivot"]), f(look["half"]), f(look["peckDrop"]), f(look["peckForward"]), f(look["swing"]), f(look["step"]), f(b["walk"] * 0.6), f(look["aimHeight"]), f(look["aimRadius"])))
+        looks.append("            {BeastParts_%s, sizeof(BeastParts_%s) / sizeof(BeastParts_%s[0]), %s, %s, %s, %s, %s, %s, %s}," % (
+            b["key"], b["key"], b["key"], f(look["pivot"]), f(look["half"]), f(look["swing"]), f(look["step"]), f(b["walk"] * 0.6), f(look["aimHeight"]), f(look["aimRadius"])))
     open(root + "/src/Game/beasts.hpp", "w", newline="\n").write(HEADER + "".join(rows) + FOOTER)
-    inl = ("// The beasts' looks (Game/beasts.hpp), included by chickenview.cpp inside its unnamed namespace: the boxes of each standing\n"
+    inl = ("// The beasts' looks (Game/beasts.hpp), included by animallooks.hpp inside its unnamed namespace: the boxes of each standing\n"
            "// facing +X (as the other animals' Parts), and its SpeciesLook, in the order of Beasts::List. (The last, empty one ends the list.)\n"
            + "".join(partsOut) + "        const SpeciesLook BeastLooks[] = {\n" + "".join(l + "\n" for l in looks)
-           + "            {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.0f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}\n        };\n"
+           + "            {nullptr, 0, 0.5f, 0.2f, 0.0f, 0.5f, 0.5f, 0.5f, 0.5f}\n        };\n"
            + "        static_assert(sizeof(BeastLooks) / sizeof(BeastLooks[0]) == static_cast<size_t>(Tomulo::Beasts::Count) + 1, \"a look for every beast\");\n")
     open(root + "/src/Client/beastlooks.inl", "w", newline="\n").write(inl)
 

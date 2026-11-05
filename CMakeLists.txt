@@ -382,6 +382,14 @@ if (HIILI_BUILD_CLIENT)
     ${VULKAN_SDK_PATH}/Include)
   target_link_libraries(hiili_playersheet HiiliShared)
 
+  # Draws the animals' head poses to a PNG with no window, and checks their necks. See tools/beastsheet.cpp.
+  add_executable(hiili_beastsheet tools/beastsheet.cpp)
+  target_include_directories(hiili_beastsheet PRIVATE
+    ${PROJECT_SOURCE_DIR}/src/Client
+    ${PROJECT_SOURCE_DIR}/external
+    ${GLM_PATH})
+  target_link_libraries(hiili_beastsheet HiiliShared)
+
   ############## Build SHADERS #######################
 
   # Find all vertex and fragment sources within shaders directory

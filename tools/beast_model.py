@@ -77,6 +77,5 @@ def quad(L, H, W, leg, legT, coat, legTex=None, belly=None, head=(0.3, 0.28, 0.2
     length = L + neck + hx + (snout[0] if snout else 0)
     radius = round(max(W / 2 + 0.05, min(length / 2, L / 2 + 0.25)), 2)
     height = round(top + 0.05, 2)
-    look = dict(pivot=round(bodyY, 3), half=round(W / 2, 3), peckDrop=round(min(0.5, leg * 0.6 + neckUp * 0.4), 3), peckForward=round(0.05 + hx * 0.25, 3),
-                swing=round(max(0.04, leg * 0.35), 3), step=round(max(0.2, leg * 1.4), 3), walk=0.5, aimHeight=round(bodyY + 0.05, 3), aimRadius=round(min(1.8, max(0.25, L * 0.55 + 0.05)), 3))
+    look = dict(pivot=round(bodyY, 3), half=round(W / 2, 3), swing=round(max(0.04, leg * 0.35), 3), step=round(max(0.2, leg * 1.4), 3), walk=0.5, aimHeight=round(bodyY + 0.05, 3), aimRadius=round(min(1.8, max(0.25, L * 0.55 + 0.05)), 3))
     return m.parts, look, radius, height

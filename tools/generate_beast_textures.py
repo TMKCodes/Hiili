@@ -3,6 +3,7 @@
 textures/beast_*.png   32x32 flat, mottled, spotted or striped coats in the blocky style of the other animals.
 Pure Python, no dependencies. Run: python3 tools/generate_beast_textures.py
 """
+import math
 import os
 import random
 
@@ -60,7 +61,8 @@ def striped(color, dark, seed, period, width):
         row = []
         for x in range(SIZE):
             k = 0.92 + 0.08 * rng.random()
-            wobble = 2 if (y // 4) % 2 else 0
+            # (A stripe wanders from side to side down the coat, and meets itself top to bottom and across.)
+            wobble = round(1.6 * math.sin(2.0 * math.pi * 2.0 * y / SIZE))
             c = dark if (x + wobble) % period < width else color
             row.append(tuple(clamp(v * k) for v in c))
         px.append(row)
@@ -102,7 +104,7 @@ TEXTURES = {
     "frost": lambda: mottled((214, 228, 238), (160, 190, 214), 32, 5, 0.6),
     "ember": lambda: mottled((60, 24, 20), (210, 90, 30), 33, 5, 0.66),
     "moss": lambda: mottled((70, 96, 50), (44, 62, 34), 34, 5, 0.55),
-    "zebra": lambda: striped((236, 235, 230), (30, 28, 28), 35, 7, 2),
+    "zebra": lambda: striped((236, 235, 230), (30, 28, 28), 35, 8, 3),
     "giraffe": lambda: spotted((226, 196, 136), (138, 78, 38), 36, 6, 3.0),
     "snowleo": lambda: spotted((206, 206, 200), (70, 70, 72), 37, 8, 2.0, ring=True),
 }

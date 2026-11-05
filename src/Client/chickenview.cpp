@@ -1,6 +1,5 @@
 #include "chickenview.hpp"
-#include "gait.hpp"
-#include "hybrid.hpp"
+#include "animallooks.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,663 +9,6 @@
 
 namespace Tomulo {
     namespace {
-        // The parts of an animal that stands facing +X: where the middle of each is (x forward, y up, z to the side), its size,
-        // and the texture.
-        struct Part {
-            glm::vec3 offset;
-            glm::vec3 size;
-            const char* texture;
-            // Moves with the head when it pecks or grazes.
-            bool head;
-            // A leg: it swings with this sign (0 for the rest).
-            int leg;
-            // Part of the saddle: shown only on a ridden horse.
-            bool saddle = false;
-            // A leg's thigh (1) or shin (2), split by BeastShapes::withDetails to bend at the knee (0 the rest).
-            unsigned char segment = 0;
-            // Hidden while it is saddled: a detail that would stick up through the seat (saddleUp).
-            bool bare = false;
-        };
-        struct SpeciesLook {
-            const Part* parts;
-            size_t count;
-            // Height of the middle of the body, and half its width: the pivot and the height when it lies on its side.
-            float pivot;
-            float half;
-            // How far the head goes down and forward when it pecks, how far legs swing, the length of a step (m), and the speed
-            // that counts as walking.
-            float peckDrop;
-            float peckForward;
-            float swing;
-            float stepLength;
-            float walkSpeed;
-            // Where a strike or a ray finds it: the height of the middle and the radius.
-            float aimHeight;
-            float aimRadius;
-        };
-        const char* Feather = "textures/chicken_feather.png";
-        const char* Comb = "textures/chicken_comb.png";
-        const char* Beak = "textures/chicken_beak.png";
-        const char* Eye = "textures/chicken_eye.png";
-        const Part ChickenParts[] = {
-            {{0.00f, 0.31f, 0.00f}, {0.40f, 0.27f, 0.27f}, Feather, false, 0},
-            {{-0.24f, 0.40f, 0.00f}, {0.10f, 0.22f, 0.12f}, Feather, false, 0},
-            {{-0.20f, 0.33f, 0.00f}, {0.12f, 0.12f, 0.20f}, Feather, false, 0},
-            {{0.20f, 0.52f, 0.00f}, {0.13f, 0.17f, 0.12f}, Feather, true, 0},
-            {{0.30f, 0.50f, 0.00f}, {0.08f, 0.05f, 0.06f}, Beak, true, 0},
-            {{0.20f, 0.63f, 0.00f}, {0.09f, 0.06f, 0.035f}, Comb, true, 0},
-            {{0.26f, 0.55f, 0.062f}, {0.03f, 0.03f, 0.02f}, Eye, true, 0},
-            {{0.26f, 0.55f, -0.062f}, {0.03f, 0.03f, 0.02f}, Eye, true, 0},
-            {{0.00f, 0.09f, 0.065f}, {0.035f, 0.18f, 0.035f}, Beak, false, 1},
-            {{0.00f, 0.09f, -0.065f}, {0.035f, 0.18f, 0.035f}, Beak, false, -1},
-            // Its wings, folded against its sides (a hybrid may have them: Hybrid::wing).
-            {{-0.03f, 0.34f, 0.14f}, {0.26f, 0.15f, 0.03f}, Feather, false, 0},
-            {{-0.03f, 0.34f, -0.14f}, {0.26f, 0.15f, 0.03f}, Feather, false, 0}
-        };
-        const char* Hide = "textures/cow_hide.png";
-        const char* Dark = "textures/cow_dark.png";
-        const char* Pink = "textures/cow_pink.png";
-        const char* Horn = "textures/cow_horn.png";
-        const Part CowParts[] = {
-            {{0.00f, 0.95f, 0.00f}, {1.30f, 0.70f, 0.65f}, Hide, false, 0},
-            {{0.30f, 0.54f, 0.00f}, {0.22f, 0.14f, 0.22f}, Pink, false, 0},
-            {{0.82f, 1.12f, 0.00f}, {0.40f, 0.38f, 0.34f}, Hide, true, 0},
-            {{1.04f, 1.04f, 0.00f}, {0.13f, 0.20f, 0.28f}, Pink, true, 0},
-            {{0.78f, 1.38f, 0.15f}, {0.06f, 0.15f, 0.06f}, Horn, true, 0},
-            {{0.78f, 1.38f, -0.15f}, {0.06f, 0.15f, 0.06f}, Horn, true, 0},
-            {{0.74f, 1.26f, 0.24f}, {0.10f, 0.05f, 0.14f}, Dark, true, 0},
-            {{0.74f, 1.26f, -0.24f}, {0.10f, 0.05f, 0.14f}, Dark, true, 0},
-            {{0.99f, 1.20f, 0.15f}, {0.03f, 0.05f, 0.04f}, Eye, true, 0},
-            {{0.99f, 1.20f, -0.15f}, {0.03f, 0.05f, 0.04f}, Eye, true, 0},
-            {{-0.68f, 0.82f, 0.00f}, {0.06f, 0.55f, 0.06f}, Dark, false, 0},
-            {{0.45f, 0.30f, 0.20f}, {0.17f, 0.60f, 0.17f}, Dark, false, 1},
-            {{0.45f, 0.30f, -0.20f}, {0.17f, 0.60f, 0.17f}, Dark, false, -1},
-            {{-0.45f, 0.30f, 0.20f}, {0.17f, 0.60f, 0.17f}, Dark, false, -1},
-            {{-0.45f, 0.30f, -0.20f}, {0.17f, 0.60f, 0.17f}, Dark, false, 1},
-            // The saddle of a ridden cow.
-            {{0.00f, 1.325f, 0.00f}, {0.50f, 0.06f, 0.42f}, "textures/horse_saddle.png", false, 0, true},
-            {{-0.20f, 1.38f, 0.00f}, {0.08f, 0.10f, 0.38f}, "textures/horse_saddle.png", false, 0, true},
-            {{0.00f, 0.95f, 0.335f}, {0.10f, 0.72f, 0.02f}, "textures/horse_saddle.png", false, 0, true},
-            {{0.00f, 0.95f, -0.335f}, {0.10f, 0.72f, 0.02f}, "textures/horse_saddle.png", false, 0, true},
-            {{0.02f, 0.96f, 0.39f}, {0.10f, 0.03f, 0.10f}, "textures/horse_hoof.png", false, 0, true},
-            {{0.02f, 0.96f, -0.39f}, {0.10f, 0.03f, 0.10f}, "textures/horse_hoof.png", false, 0, true}
-        };
-        // A mallard floating with its waterline at the position: when it stands still it dabbles (head under).
-        const char* DuckBody = "textures/duck_body.png";
-        const char* DuckHead = "textures/duck_head.png";
-        const char* DuckWing = "textures/duck_wing.png";
-        const Part DuckParts[] = {
-            {{0.00f, 0.06f, 0.00f}, {0.34f, 0.14f, 0.20f}, DuckBody, false, 0},
-            {{-0.19f, 0.10f, 0.00f}, {0.08f, 0.06f, 0.10f}, DuckBody, false, 0},
-            {{-0.02f, 0.10f, 0.09f}, {0.22f, 0.07f, 0.03f}, DuckWing, false, 0},
-            {{-0.02f, 0.10f, -0.09f}, {0.22f, 0.07f, 0.03f}, DuckWing, false, 0},
-            {{0.12f, 0.16f, 0.00f}, {0.06f, 0.03f, 0.07f}, Feather, false, 0},
-            {{0.15f, 0.22f, 0.00f}, {0.10f, 0.10f, 0.09f}, DuckHead, true, 0},
-            {{0.23f, 0.20f, 0.00f}, {0.07f, 0.025f, 0.05f}, Beak, true, 0},
-            {{0.19f, 0.235f, 0.047f}, {0.02f, 0.02f, 0.01f}, Eye, true, 0},
-            {{0.19f, 0.235f, -0.047f}, {0.02f, 0.02f, 0.01f}, Eye, true, 0}
-        };
-        // A frog sitting, its feet at the position: it moves in hops.
-        const char* FrogSkin = "textures/frog_skin.png";
-        const char* FrogBelly = "textures/frog_belly.png";
-        const Part FrogParts[] = {
-            {{0.00f, 0.05f, 0.00f}, {0.12f, 0.06f, 0.10f}, FrogSkin, false, 0},
-            {{0.00f, 0.03f, 0.00f}, {0.11f, 0.03f, 0.09f}, FrogBelly, false, 0},
-            {{0.07f, 0.07f, 0.00f}, {0.06f, 0.045f, 0.085f}, FrogSkin, true, 0},
-            {{0.08f, 0.10f, 0.03f}, {0.025f, 0.025f, 0.025f}, Eye, true, 0},
-            {{0.08f, 0.10f, -0.03f}, {0.025f, 0.025f, 0.025f}, Eye, true, 0},
-            {{-0.04f, 0.02f, 0.065f}, {0.08f, 0.03f, 0.035f}, FrogSkin, false, 1},
-            {{-0.04f, 0.02f, -0.065f}, {0.08f, 0.03f, 0.035f}, FrogSkin, false, -1},
-            {{0.05f, 0.015f, 0.045f}, {0.02f, 0.03f, 0.02f}, FrogSkin, false, -1},
-            {{0.05f, 0.015f, -0.045f}, {0.02f, 0.03f, 0.02f}, FrogSkin, false, 1}
-        };
-        // A sheep: a fleece on thin legs, a bare face. One in sixteen is black (Chickens::blackSheep).
-        const char* Wool = "textures/sheep_wool.png";
-        const char* WoolBlack = "textures/sheep_wool_black.png";
-        const char* SheepFace = "textures/sheep_face.png";
-        const Part SheepParts[] = {
-            {{0.00f, 0.62f, 0.00f}, {0.85f, 0.50f, 0.56f}, Wool, false, 0},
-            {{-0.04f, 0.90f, 0.00f}, {0.62f, 0.10f, 0.44f}, Wool, false, 0},
-            {{-0.46f, 0.70f, 0.00f}, {0.10f, 0.16f, 0.12f}, Wool, false, 0},
-            {{0.50f, 0.82f, 0.00f}, {0.24f, 0.26f, 0.22f}, SheepFace, true, 0},
-            {{0.47f, 0.97f, 0.00f}, {0.20f, 0.08f, 0.22f}, Wool, true, 0},
-            {{0.45f, 0.88f, 0.16f}, {0.07f, 0.04f, 0.13f}, SheepFace, true, 0},
-            {{0.45f, 0.88f, -0.16f}, {0.07f, 0.04f, 0.13f}, SheepFace, true, 0},
-            {{0.62f, 0.87f, 0.075f}, {0.02f, 0.03f, 0.03f}, Eye, true, 0},
-            {{0.62f, 0.87f, -0.075f}, {0.02f, 0.03f, 0.03f}, Eye, true, 0},
-            {{0.625f, 0.75f, 0.00f}, {0.02f, 0.05f, 0.09f}, Dark, true, 0},
-            {{0.28f, 0.20f, 0.15f}, {0.11f, 0.40f, 0.11f}, SheepFace, false, 1},
-            {{0.28f, 0.20f, -0.15f}, {0.11f, 0.40f, 0.11f}, SheepFace, false, -1},
-            {{-0.28f, 0.20f, 0.15f}, {0.11f, 0.40f, 0.11f}, SheepFace, false, -1},
-            {{-0.28f, 0.20f, -0.15f}, {0.11f, 0.40f, 0.11f}, SheepFace, false, 1}
-        };
-        // A grey wolf: pale belly and muzzle, yellow eyes, ears up and a bushy tail.
-        const char* WolfFur = "textures/wolf_fur.png";
-        const char* WolfPale = "textures/wolf_pale.png";
-        const char* WolfEye = "textures/wolf_eye.png";
-        const Part WolfParts[] = {
-            {{0.00f, 0.56f, 0.00f}, {0.80f, 0.32f, 0.30f}, WolfFur, false, 0},
-            {{0.30f, 0.62f, 0.00f}, {0.24f, 0.36f, 0.32f}, WolfFur, false, 0},
-            {{0.00f, 0.41f, 0.00f}, {0.58f, 0.05f, 0.25f}, WolfPale, false, 0},
-            {{-0.52f, 0.52f, 0.00f}, {0.32f, 0.10f, 0.10f}, WolfFur, false, 0},
-            {{-0.70f, 0.48f, 0.00f}, {0.08f, 0.08f, 0.08f}, WolfPale, false, 0},
-            {{0.52f, 0.72f, 0.00f}, {0.24f, 0.22f, 0.22f}, WolfFur, true, 0},
-            {{0.69f, 0.67f, 0.00f}, {0.14f, 0.10f, 0.12f}, WolfPale, true, 0},
-            {{0.765f, 0.70f, 0.00f}, {0.03f, 0.04f, 0.05f}, Eye, true, 0},
-            {{0.48f, 0.87f, 0.07f}, {0.06f, 0.10f, 0.05f}, WolfFur, true, 0},
-            {{0.48f, 0.87f, -0.07f}, {0.06f, 0.10f, 0.05f}, WolfFur, true, 0},
-            {{0.645f, 0.76f, 0.07f}, {0.02f, 0.025f, 0.03f}, WolfEye, true, 0},
-            {{0.645f, 0.76f, -0.07f}, {0.02f, 0.025f, 0.03f}, WolfEye, true, 0},
-            {{0.27f, 0.20f, 0.10f}, {0.08f, 0.40f, 0.08f}, WolfFur, false, 1},
-            {{0.27f, 0.20f, -0.10f}, {0.08f, 0.40f, 0.08f}, WolfFur, false, -1},
-            {{-0.27f, 0.20f, 0.10f}, {0.08f, 0.40f, 0.08f}, WolfFur, false, -1},
-            {{-0.27f, 0.20f, -0.10f}, {0.08f, 0.40f, 0.08f}, WolfFur, false, 1}
-        };
-        // A horse: the coat (and the mane with it) by Chickens::coatOf; a saddle when it is ridden. The unicorn is a white
-        // horse with a pale rainbow mane and a golden horn.
-        const char* HorseCoat = "textures/horse_coat_0.png";
-        const char* HorseMane = "textures/horse_mane_0.png";
-        const char* Hoof = "textures/horse_hoof.png";
-        // (A seat no wider than the rider's hips, on any back: the thighs go out over its edge, Application::updateRigs.)
-        const char* Saddle = "textures/horse_saddle.png";
-        const char* UnicornCoat = "textures/unicorn_coat.png";
-        const char* UnicornMane = "textures/unicorn_mane.png";
-        const char* UnicornHorn = "textures/unicorn_horn.png";
-#define TOMULO_HORSE_PARTS(COAT, MANE) \
-            {{0.00f, 1.15f, 0.00f}, {1.45f, 0.55f, 0.55f}, COAT, false, 0}, \
-            {{0.66f, 1.45f, 0.00f}, {0.30f, 0.56f, 0.30f}, COAT, true, 0}, \
-            {{0.60f, 1.62f, 0.00f}, {0.32f, 0.48f, 0.08f}, MANE, true, 0}, \
-            {{0.95f, 1.64f, 0.00f}, {0.44f, 0.22f, 0.24f}, COAT, true, 0}, \
-            {{1.14f, 1.59f, 0.00f}, {0.10f, 0.18f, 0.21f}, Dark, true, 0}, \
-            {{0.84f, 1.77f, 0.00f}, {0.09f, 0.06f, 0.10f}, MANE, true, 0}, \
-            {{0.80f, 1.80f, 0.075f}, {0.05f, 0.11f, 0.04f}, COAT, true, 0}, \
-            {{0.80f, 1.80f, -0.075f}, {0.05f, 0.11f, 0.04f}, COAT, true, 0}, \
-            {{1.00f, 1.69f, 0.125f}, {0.04f, 0.04f, 0.02f}, Eye, true, 0}, \
-            {{1.00f, 1.69f, -0.125f}, {0.04f, 0.04f, 0.02f}, Eye, true, 0}, \
-            {{-0.78f, 1.08f, 0.00f}, {0.11f, 0.62f, 0.13f}, MANE, false, 0}, \
-            {{0.50f, 0.46f, 0.17f}, {0.14f, 0.90f, 0.14f}, COAT, false, 1}, \
-            {{0.50f, 0.46f, -0.17f}, {0.14f, 0.90f, 0.14f}, COAT, false, -1}, \
-            {{-0.50f, 0.46f, 0.17f}, {0.14f, 0.90f, 0.14f}, COAT, false, -1}, \
-            {{-0.50f, 0.46f, -0.17f}, {0.14f, 0.90f, 0.14f}, COAT, false, 1}, \
-            {{0.50f, 0.06f, 0.17f}, {0.16f, 0.12f, 0.16f}, Hoof, false, 1}, \
-            {{0.50f, 0.06f, -0.17f}, {0.16f, 0.12f, 0.16f}, Hoof, false, -1}, \
-            {{-0.50f, 0.06f, 0.17f}, {0.16f, 0.12f, 0.16f}, Hoof, false, -1}, \
-            {{-0.50f, 0.06f, -0.17f}, {0.16f, 0.12f, 0.16f}, Hoof, false, 1}, \
-            {{0.00f, 1.445f, 0.00f}, {0.50f, 0.07f, 0.42f}, Saddle, false, 0, true}, \
-            {{-0.20f, 1.50f, 0.00f}, {0.08f, 0.10f, 0.38f}, Saddle, false, 0, true}, \
-            {{0.00f, 1.15f, 0.29f}, {0.10f, 0.56f, 0.02f}, Saddle, false, 0, true}, \
-            {{0.00f, 1.15f, -0.29f}, {0.10f, 0.56f, 0.02f}, Saddle, false, 0, true}, \
-            {{0.02f, 0.98f, 0.34f}, {0.10f, 0.03f, 0.10f}, Hoof, false, 0, true}, \
-            {{0.02f, 0.98f, -0.34f}, {0.10f, 0.03f, 0.10f}, Hoof, false, 0, true}
-        const Part HorseParts[] = {
-            TOMULO_HORSE_PARTS(HorseCoat, HorseMane)
-        };
-        const Part UnicornParts[] = {
-            TOMULO_HORSE_PARTS(UnicornCoat, UnicornMane),
-            {{1.02f, 1.87f, 0.00f}, {0.06f, 0.20f, 0.06f}, UnicornHorn, true, 0},
-            {{1.04f, 2.01f, 0.00f}, {0.03f, 0.10f, 0.03f}, UnicornHorn, true, 0}
-        };
-#undef TOMULO_HORSE_PARTS
-        // A pink pig with a curly tail and floppy ears; a saddle when it is ridden.
-        const char* PigSkin = "textures/pig_skin.png";
-        const char* PigSnout = "textures/pig_snout.png";
-        const Part PigParts[] = {
-            {{0.00f, 0.50f, 0.00f}, {0.90f, 0.50f, 0.52f}, PigSkin, false, 0},
-            {{0.52f, 0.56f, 0.00f}, {0.28f, 0.32f, 0.34f}, PigSkin, true, 0},
-            {{0.69f, 0.52f, 0.00f}, {0.07f, 0.14f, 0.18f}, PigSnout, true, 0},
-            {{0.725f, 0.53f, 0.04f}, {0.01f, 0.04f, 0.03f}, Dark, true, 0},
-            {{0.725f, 0.53f, -0.04f}, {0.01f, 0.04f, 0.03f}, Dark, true, 0},
-            {{0.54f, 0.74f, 0.12f}, {0.12f, 0.05f, 0.10f}, PigSnout, true, 0},
-            {{0.54f, 0.74f, -0.12f}, {0.12f, 0.05f, 0.10f}, PigSnout, true, 0},
-            {{0.665f, 0.62f, 0.10f}, {0.02f, 0.03f, 0.03f}, Eye, true, 0},
-            {{0.665f, 0.62f, -0.10f}, {0.02f, 0.03f, 0.03f}, Eye, true, 0},
-            {{-0.47f, 0.62f, 0.00f}, {0.05f, 0.06f, 0.05f}, PigSnout, false, 0},
-            {{-0.50f, 0.67f, 0.00f}, {0.04f, 0.05f, 0.04f}, PigSnout, false, 0},
-            {{0.28f, 0.13f, 0.15f}, {0.12f, 0.26f, 0.12f}, PigSkin, false, 1},
-            {{0.28f, 0.13f, -0.15f}, {0.12f, 0.26f, 0.12f}, PigSkin, false, -1},
-            {{-0.28f, 0.13f, 0.15f}, {0.12f, 0.26f, 0.12f}, PigSkin, false, -1},
-            {{-0.28f, 0.13f, -0.15f}, {0.12f, 0.26f, 0.12f}, PigSkin, false, 1},
-            {{0.00f, 0.775f, 0.00f}, {0.42f, 0.05f, 0.42f}, Saddle, false, 0, true},
-            {{-0.16f, 0.82f, 0.00f}, {0.07f, 0.08f, 0.36f}, Saddle, false, 0, true},
-            {{0.00f, 0.50f, 0.27f}, {0.09f, 0.50f, 0.02f}, Saddle, false, 0, true},
-            {{0.00f, 0.50f, -0.27f}, {0.09f, 0.50f, 0.02f}, Saddle, false, 0, true}
-        };
-        // A crocodile: low and long, a scaly back with a ridge, a long snout full of teeth and a heavy tail. Its feet are at
-        // the position; swimming, its back is at the water's surface.
-        const char* CrocSkin = "textures/croc_skin.png";
-        const char* CrocDark = "textures/croc_dark.png";
-        const char* CrocBelly = "textures/croc_belly.png";
-        const Part CrocodileParts[] = {
-            {{0.00f, 0.22f, 0.00f}, {1.20f, 0.22f, 0.42f}, CrocSkin, false, 0},
-            {{0.00f, 0.35f, 0.00f}, {1.00f, 0.05f, 0.20f}, CrocDark, false, 0},
-            {{0.00f, 0.12f, 0.00f}, {1.10f, 0.04f, 0.38f}, CrocBelly, false, 0},
-            {{-0.85f, 0.18f, 0.00f}, {0.60f, 0.16f, 0.28f}, CrocSkin, false, 0},
-            {{-1.35f, 0.14f, 0.00f}, {0.50f, 0.10f, 0.16f}, CrocSkin, false, 0},
-            {{-1.00f, 0.27f, 0.00f}, {0.80f, 0.04f, 0.08f}, CrocDark, false, 0},
-            {{0.78f, 0.22f, 0.00f}, {0.36f, 0.18f, 0.32f}, CrocSkin, true, 0},
-            {{1.15f, 0.18f, 0.00f}, {0.42f, 0.10f, 0.22f}, CrocSkin, true, 0},
-            {{1.15f, 0.125f, 0.00f}, {0.38f, 0.02f, 0.23f}, Horn, true, 0},
-            {{0.70f, 0.34f, 0.10f}, {0.06f, 0.06f, 0.06f}, "textures/wolf_eye.png", true, 0},
-            {{0.70f, 0.34f, -0.10f}, {0.06f, 0.06f, 0.06f}, "textures/wolf_eye.png", true, 0},
-            {{0.40f, 0.08f, 0.27f}, {0.14f, 0.16f, 0.12f}, CrocSkin, false, 1},
-            {{0.40f, 0.08f, -0.27f}, {0.14f, 0.16f, 0.12f}, CrocSkin, false, -1},
-            {{-0.40f, 0.08f, 0.27f}, {0.14f, 0.16f, 0.12f}, CrocSkin, false, -1},
-            {{-0.40f, 0.08f, -0.27f}, {0.14f, 0.16f, 0.12f}, CrocSkin, false, 1}
-        };
-        // Life in deep water. Their position is the bottom of the body (Chickens::seaSpot): the surface is seaDraft over its
-        // middle, so a shark's fin and a whale's back break it. Each faces +X.
-        const char* DolphinSkin = "textures/dolphin_skin.png";
-        const char* DolphinBelly = "textures/dolphin_belly.png";
-        const Part DolphinParts[] = {
-            {{0.00f, 0.25f, 0.00f}, {1.30f, 0.42f, 0.42f}, DolphinSkin, false, 0},
-            {{0.00f, 0.08f, 0.00f}, {1.10f, 0.08f, 0.36f}, DolphinBelly, false, 0},
-            {{0.80f, 0.27f, 0.00f}, {0.35f, 0.34f, 0.34f}, DolphinSkin, false, 0},
-            {{1.08f, 0.21f, 0.00f}, {0.25f, 0.10f, 0.14f}, DolphinBelly, false, 0},
-            {{-0.05f, 0.55f, 0.00f}, {0.22f, 0.22f, 0.05f}, DolphinSkin, false, 0},
-            {{0.35f, 0.10f, 0.25f}, {0.20f, 0.04f, 0.18f}, DolphinSkin, false, 0},
-            {{0.35f, 0.10f, -0.25f}, {0.20f, 0.04f, 0.18f}, DolphinSkin, false, 0},
-            {{-0.85f, 0.28f, 0.00f}, {0.45f, 0.22f, 0.20f}, DolphinSkin, false, 0},
-            {{-1.15f, 0.30f, 0.00f}, {0.14f, 0.04f, 0.55f}, DolphinSkin, false, 1},
-            {{0.88f, 0.32f, 0.17f}, {0.04f, 0.04f, 0.02f}, Eye, false, 0},
-            {{0.88f, 0.32f, -0.17f}, {0.04f, 0.04f, 0.02f}, Eye, false, 0}
-        };
-        const char* SharkSkin = "textures/shark_skin.png";
-        const char* SharkBelly = "textures/shark_belly.png";
-        const Part SharkParts[] = {
-            {{0.00f, 0.30f, 0.00f}, {1.60f, 0.50f, 0.50f}, SharkSkin, false, 0},
-            {{0.00f, 0.08f, 0.00f}, {1.40f, 0.08f, 0.42f}, SharkBelly, false, 0},
-            {{1.00f, 0.30f, 0.00f}, {0.50f, 0.40f, 0.42f}, SharkSkin, false, 0},
-            {{1.32f, 0.32f, 0.00f}, {0.20f, 0.26f, 0.30f}, SharkSkin, false, 0},
-            {{1.12f, 0.14f, 0.00f}, {0.30f, 0.04f, 0.30f}, Horn, false, 0},
-            {{0.05f, 0.75f, 0.00f}, {0.30f, 0.42f, 0.06f}, SharkSkin, false, 0},
-            {{0.45f, 0.12f, 0.40f}, {0.30f, 0.04f, 0.35f}, SharkSkin, false, 0},
-            {{0.45f, 0.12f, -0.40f}, {0.30f, 0.04f, 0.35f}, SharkSkin, false, 0},
-            {{-1.05f, 0.33f, 0.00f}, {0.55f, 0.26f, 0.22f}, SharkSkin, false, 0},
-            {{-1.38f, 0.55f, 0.00f}, {0.14f, 0.50f, 0.05f}, SharkSkin, false, 1},
-            {{-1.34f, 0.15f, 0.00f}, {0.12f, 0.28f, 0.05f}, SharkSkin, false, 1},
-            {{1.12f, 0.40f, 0.21f}, {0.04f, 0.04f, 0.02f}, Eye, false, 0},
-            {{1.12f, 0.40f, -0.21f}, {0.04f, 0.04f, 0.02f}, Eye, false, 0}
-        };
-        const char* WhaleSkin = "textures/whale_skin.png";
-        const char* WhaleBelly = "textures/whale_belly.png";
-        const Part WhaleParts[] = {
-            {{0.00f, 0.80f, 0.00f}, {4.00f, 1.50f, 1.60f}, WhaleSkin, false, 0},
-            {{0.20f, 0.12f, 0.00f}, {3.40f, 0.16f, 1.40f}, WhaleBelly, false, 0},
-            {{2.40f, 0.85f, 0.00f}, {1.00f, 1.30f, 1.40f}, WhaleSkin, false, 0},
-            {{2.50f, 0.25f, 0.00f}, {1.00f, 0.20f, 1.20f}, WhaleBelly, false, 0},
-            {{-2.60f, 0.90f, 0.00f}, {1.40f, 0.80f, 0.80f}, WhaleSkin, false, 0},
-            {{-3.50f, 0.95f, 0.00f}, {0.50f, 0.12f, 2.20f}, WhaleSkin, false, 1},
-            {{1.20f, 0.30f, 0.95f}, {0.80f, 0.10f, 0.60f}, WhaleSkin, false, 0},
-            {{1.20f, 0.30f, -0.95f}, {0.80f, 0.10f, 0.60f}, WhaleSkin, false, 0},
-            {{1.60f, 1.56f, 0.00f}, {0.12f, 0.04f, 0.12f}, Dark, false, 0},
-            {{2.60f, 0.80f, 0.71f}, {0.08f, 0.08f, 0.03f}, Eye, false, 0},
-            {{2.60f, 0.80f, -0.71f}, {0.08f, 0.08f, 0.03f}, Eye, false, 0},
-            {{-1.60f, 1.58f, 0.00f}, {0.50f, 0.18f, 0.12f}, WhaleSkin, false, 0}
-        };
-        // An octopus on the bottom: a round mantle over eight arms spread on the ground (they ripple as it crawls).
-        const char* OctopusSkin = "textures/octopus_skin.png";
-        const Part OctopusParts[] = {
-            {{0.00f, 0.45f, 0.00f}, {0.45f, 0.50f, 0.45f}, OctopusSkin, true, 0},
-            {{0.20f, 0.35f, 0.13f}, {0.06f, 0.08f, 0.06f}, Eye, true, 0},
-            {{0.20f, 0.35f, -0.13f}, {0.06f, 0.08f, 0.06f}, Eye, true, 0},
-            {{0.00f, 0.15f, 0.00f}, {0.36f, 0.12f, 0.36f}, OctopusSkin, false, 0},
-            {{0.42f, 0.06f, 0.00f}, {0.50f, 0.08f, 0.10f}, OctopusSkin, false, 1},
-            {{-0.42f, 0.06f, 0.00f}, {0.50f, 0.08f, 0.10f}, OctopusSkin, false, -1},
-            {{0.00f, 0.06f, 0.42f}, {0.10f, 0.08f, 0.50f}, OctopusSkin, false, -1},
-            {{0.00f, 0.06f, -0.42f}, {0.10f, 0.08f, 0.50f}, OctopusSkin, false, 1},
-            {{0.28f, 0.05f, 0.28f}, {0.24f, 0.07f, 0.24f}, OctopusSkin, false, 1},
-            {{-0.28f, 0.05f, 0.28f}, {0.24f, 0.07f, 0.24f}, OctopusSkin, false, -1},
-            {{0.28f, 0.05f, -0.28f}, {0.24f, 0.07f, 0.24f}, OctopusSkin, false, -1},
-            {{-0.28f, 0.05f, -0.28f}, {0.24f, 0.07f, 0.24f}, OctopusSkin, false, 1},
-            {{0.70f, 0.10f, 0.00f}, {0.08f, 0.10f, 0.08f}, OctopusSkin, false, 1},
-            {{-0.70f, 0.10f, 0.00f}, {0.08f, 0.10f, 0.08f}, OctopusSkin, false, -1}
-        };
-        // The birds. Their feet are at the position, on the ground or in the air (placeBird: there the wings spread from
-        // the shoulders and beat). The parts are in the order placeBird takes them: body, tail, head, beak, eyes, the
-        // wings and their tips (left, right), legs. A crow: glossy black, a stout dark beak.
-        const char* CrowFeather = "textures/crow_feather.png";
-        const char* CrowBeak = "textures/crow_beak.png";
-        const Part CrowParts[] = {
-            {{0.00f, 0.17f, 0.00f}, {0.30f, 0.14f, 0.14f}, CrowFeather, false, 0},
-            {{-0.21f, 0.18f, 0.00f}, {0.16f, 0.03f, 0.10f}, CrowFeather, false, 0},
-            {{0.17f, 0.25f, 0.00f}, {0.11f, 0.10f, 0.09f}, CrowFeather, true, 0},
-            {{0.25f, 0.24f, 0.00f}, {0.08f, 0.035f, 0.035f}, CrowBeak, true, 0},
-            {{0.20f, 0.27f, -0.046f}, {0.02f, 0.02f, 0.01f}, Eye, true, 0},
-            {{0.20f, 0.27f, 0.046f}, {0.02f, 0.02f, 0.01f}, Eye, true, 0},
-            {{-0.02f, 0.19f, -0.075f}, {0.24f, 0.09f, 0.02f}, CrowFeather, false, 0},
-            {{-0.02f, 0.19f, 0.075f}, {0.24f, 0.09f, 0.02f}, CrowFeather, false, 0},
-            {{-0.16f, 0.19f, -0.072f}, {0.10f, 0.06f, 0.015f}, CrowFeather, false, 0},
-            {{-0.16f, 0.19f, 0.072f}, {0.10f, 0.06f, 0.015f}, CrowFeather, false, 0},
-            {{0.00f, 0.05f, -0.035f}, {0.025f, 0.10f, 0.025f}, CrowBeak, false, 1},
-            {{0.00f, 0.05f, 0.035f}, {0.025f, 0.10f, 0.025f}, CrowBeak, false, -1}
-        };
-        // An eagle: a crow 2.2 times the size, dark brown with a white head and tail, a hooked yellow beak, yellow feet and
-        // amber eyes.
-        const char* EagleFeather = "textures/eagle_feather.png";
-        const char* EagleWhite = "textures/eagle_white.png";
-        const char* EagleBeak = "textures/eagle_beak.png";
-        const Part EagleParts[] = {
-            {{0.00f, 0.374f, 0.00f}, {0.66f, 0.31f, 0.31f}, EagleFeather, false, 0},
-            {{-0.46f, 0.396f, 0.00f}, {0.35f, 0.066f, 0.22f}, EagleWhite, false, 0},
-            {{0.374f, 0.55f, 0.00f}, {0.24f, 0.22f, 0.20f}, EagleWhite, true, 0},
-            {{0.54f, 0.52f, 0.00f}, {0.16f, 0.09f, 0.08f}, EagleBeak, true, 0},
-            {{0.44f, 0.594f, -0.101f}, {0.044f, 0.044f, 0.022f}, "textures/wolf_eye.png", true, 0},
-            {{0.44f, 0.594f, 0.101f}, {0.044f, 0.044f, 0.022f}, "textures/wolf_eye.png", true, 0},
-            {{-0.044f, 0.418f, -0.165f}, {0.53f, 0.20f, 0.044f}, EagleFeather, false, 0},
-            {{-0.044f, 0.418f, 0.165f}, {0.53f, 0.20f, 0.044f}, EagleFeather, false, 0},
-            {{-0.35f, 0.418f, -0.158f}, {0.22f, 0.13f, 0.033f}, EagleFeather, false, 0},
-            {{-0.35f, 0.418f, 0.158f}, {0.22f, 0.13f, 0.033f}, EagleFeather, false, 0},
-            {{0.00f, 0.11f, -0.077f}, {0.055f, 0.22f, 0.055f}, EagleBeak, false, 1},
-            {{0.00f, 0.11f, 0.077f}, {0.055f, 0.22f, 0.055f}, EagleBeak, false, -1}
-        };
-        // A chimera: a lion's body and mane, a goat's head with horns up on its back, a snake for a tail and a pair of small wings.
-        const char* ChimeraFur = "textures/horse_coat_2.png";
-        const char* ChimeraMane = "textures/boss_mane.png";
-        const char* ChimeraHorn = "textures/cow_horn.png";
-        const char* ChimeraEye = "textures/boss_eye.png";
-        const char* ChimeraSnake = "textures/frog_skin.png";
-        const char* ChimeraWing = "textures/boss_wing.png";
-        const Part ChimeraParts[] = {
-            {{0.00f, 0.80f, 0.00f}, {1.10f, 0.50f, 0.46f}, ChimeraFur, false, 0},
-            {{0.40f, 0.86f, 0.00f}, {0.40f, 0.62f, 0.54f}, ChimeraMane, false, 0},
-            {{0.72f, 0.92f, 0.00f}, {0.34f, 0.32f, 0.32f}, ChimeraFur, true, 0},
-            {{0.92f, 0.86f, 0.00f}, {0.16f, 0.14f, 0.18f}, ChimeraFur, true, 0},
-            {{0.88f, 0.98f, 0.09f}, {0.04f, 0.04f, 0.05f}, ChimeraEye, true, 0},
-            {{0.88f, 0.98f, -0.09f}, {0.04f, 0.04f, 0.05f}, ChimeraEye, true, 0},
-            {{0.10f, 1.22f, 0.00f}, {0.26f, 0.30f, 0.22f}, ChimeraHorn, false, 0},
-            {{0.20f, 1.38f, 0.00f}, {0.20f, 0.18f, 0.18f}, ChimeraHorn, false, 0},
-            {{0.16f, 1.52f, 0.10f}, {0.05f, 0.22f, 0.05f}, ChimeraHorn, false, 0},
-            {{0.16f, 1.52f, -0.10f}, {0.05f, 0.22f, 0.05f}, ChimeraHorn, false, 0},
-            {{-0.20f, 1.12f, 0.36f}, {0.40f, 0.04f, 0.34f}, ChimeraWing, false, 0},
-            {{-0.20f, 1.12f, -0.36f}, {0.40f, 0.04f, 0.34f}, ChimeraWing, false, 0},
-            {{-0.66f, 0.84f, 0.00f}, {0.36f, 0.09f, 0.09f}, ChimeraSnake, false, 0},
-            {{-0.92f, 1.02f, 0.00f}, {0.30f, 0.08f, 0.08f}, ChimeraSnake, false, 0},
-            {{-1.10f, 1.16f, 0.00f}, {0.12f, 0.10f, 0.10f}, ChimeraEye, false, 0},
-            {{0.38f, 0.30f, 0.17f}, {0.16f, 0.60f, 0.16f}, ChimeraFur, false, 1},
-            {{0.38f, 0.30f, -0.17f}, {0.16f, 0.60f, 0.16f}, ChimeraFur, false, -1},
-            {{-0.38f, 0.30f, 0.17f}, {0.16f, 0.60f, 0.16f}, ChimeraFur, false, -1},
-            {{-0.38f, 0.30f, -0.17f}, {0.16f, 0.60f, 0.16f}, ChimeraFur, false, 1}
-        };
-        // A manticore: a bull's dark red body, a bearded face, bat wings and a scorpion's tail with a sting.
-        const char* ManticoreHide = "textures/cow_dark.png";
-        const char* ManticoreFace = "textures/cow_pink.png";
-        const char* ManticoreBeard = "textures/boss_mane.png";
-        const char* ManticoreWing = "textures/boss_wing.png";
-        const char* ManticoreTail = "textures/croc_dark.png";
-        const char* ManticoreSting = "textures/boss_quill.png";
-        const char* ManticoreEye = "textures/boss_eye.png";
-        const Part ManticoreParts[] = {
-            {{0.00f, 0.86f, 0.00f}, {1.20f, 0.56f, 0.52f}, ManticoreHide, false, 0},
-            {{0.62f, 1.02f, 0.00f}, {0.40f, 0.44f, 0.38f}, ManticoreFace, true, 0},
-            {{0.64f, 0.80f, 0.00f}, {0.30f, 0.20f, 0.30f}, ManticoreBeard, true, 0},
-            {{0.83f, 1.06f, 0.09f}, {0.04f, 0.04f, 0.05f}, ManticoreEye, true, 0},
-            {{0.83f, 1.06f, -0.09f}, {0.04f, 0.04f, 0.05f}, ManticoreEye, true, 0},
-            {{0.62f, 1.28f, 0.14f}, {0.06f, 0.20f, 0.06f}, ManticoreSting, true, 0},
-            {{0.62f, 1.28f, -0.14f}, {0.06f, 0.20f, 0.06f}, ManticoreSting, true, 0},
-            {{-0.10f, 1.34f, 0.44f}, {0.50f, 0.04f, 0.46f}, ManticoreWing, false, 0},
-            {{-0.10f, 1.34f, -0.44f}, {0.50f, 0.04f, 0.46f}, ManticoreWing, false, 0},
-            {{-0.70f, 1.00f, 0.00f}, {0.34f, 0.12f, 0.12f}, ManticoreTail, false, 0},
-            {{-0.94f, 1.24f, 0.00f}, {0.12f, 0.34f, 0.12f}, ManticoreTail, false, 0},
-            {{-0.90f, 1.50f, 0.00f}, {0.30f, 0.12f, 0.12f}, ManticoreTail, false, 0},
-            {{-0.72f, 1.54f, 0.00f}, {0.10f, 0.20f, 0.08f}, ManticoreSting, false, 0},
-            {{0.40f, 0.32f, 0.19f}, {0.18f, 0.64f, 0.18f}, ManticoreHide, false, 1},
-            {{0.40f, 0.32f, -0.19f}, {0.18f, 0.64f, 0.18f}, ManticoreHide, false, -1},
-            {{-0.40f, 0.32f, 0.19f}, {0.18f, 0.64f, 0.18f}, ManticoreHide, false, -1},
-            {{-0.40f, 0.32f, -0.19f}, {0.18f, 0.64f, 0.18f}, ManticoreHide, false, 1}
-        };
-        // Scylla: a long dark green sea body with three dogs' heads on necks at the front, tentacles round them and a finned tail.
-        // (A sea animal's parts stand on the bottom of its body in the water: the back breaks the surface.)
-        const char* ScyllaSkin = "textures/croc_skin.png";
-        const char* ScyllaBelly = "textures/croc_belly.png";
-        const char* ScyllaTentacle = "textures/boss_tentacle.png";
-        const char* ScyllaEye = "textures/boss_eye.png";
-        const char* ScyllaFin = "textures/boss_scales.png";
-        const Part ScyllaParts[] = {
-            {{0.00f, 0.30f, 0.00f}, {1.50f, 0.56f, 0.60f}, ScyllaSkin, false, 0},
-            {{0.00f, 0.06f, 0.00f}, {1.30f, 0.08f, 0.46f}, ScyllaBelly, false, 0},
-            {{0.85f, 0.46f, 0.00f}, {0.30f, 0.24f, 0.24f}, ScyllaSkin, true, 0},
-            {{1.18f, 0.66f, 0.00f}, {0.44f, 0.24f, 0.26f}, ScyllaSkin, true, 0},
-            {{1.44f, 0.68f, 0.00f}, {0.22f, 0.14f, 0.16f}, ScyllaBelly, true, 0},
-            {{0.85f, 0.52f, 0.30f}, {0.30f, 0.20f, 0.20f}, ScyllaSkin, true, 0},
-            {{1.12f, 0.66f, 0.40f}, {0.38f, 0.22f, 0.24f}, ScyllaSkin, true, 0},
-            {{1.36f, 0.68f, 0.40f}, {0.20f, 0.12f, 0.14f}, ScyllaBelly, true, 0},
-            {{0.85f, 0.52f, -0.30f}, {0.30f, 0.20f, 0.20f}, ScyllaSkin, true, 0},
-            {{1.12f, 0.66f, -0.40f}, {0.38f, 0.22f, 0.24f}, ScyllaSkin, true, 0},
-            {{1.36f, 0.68f, -0.40f}, {0.20f, 0.12f, 0.14f}, ScyllaBelly, true, 0},
-            {{1.50f, 0.74f, 0.07f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
-            {{1.50f, 0.74f, -0.07f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
-            {{1.42f, 0.74f, 0.47f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
-            {{1.42f, 0.74f, 0.33f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
-            {{1.42f, 0.74f, -0.47f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
-            {{1.42f, 0.74f, -0.33f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
-            {{0.30f, 0.76f, 0.00f}, {0.40f, 0.34f, 0.05f}, ScyllaFin, false, 0},
-            {{0.50f, 0.12f, 0.50f}, {0.50f, 0.07f, 0.12f}, ScyllaTentacle, false, 1},
-            {{0.50f, 0.12f, -0.50f}, {0.50f, 0.07f, 0.12f}, ScyllaTentacle, false, -1},
-            {{0.10f, 0.12f, 0.55f}, {0.50f, 0.07f, 0.12f}, ScyllaTentacle, false, -1},
-            {{0.10f, 0.12f, -0.55f}, {0.50f, 0.07f, 0.12f}, ScyllaTentacle, false, 1},
-            {{-1.10f, 0.32f, 0.00f}, {0.70f, 0.30f, 0.26f}, ScyllaSkin, false, 0},
-            {{-1.55f, 0.50f, 0.00f}, {0.16f, 0.56f, 0.05f}, ScyllaFin, false, 1}
-        };
-        // A griffin: an eagle's head, wings and forelegs on a lion's body.
-        const char* GriffinFur = "textures/horse_coat_1.png";
-        const char* GriffinFeather = "textures/eagle_feather.png";
-        const char* GriffinWhite = "textures/eagle_white.png";
-        const char* GriffinBeak = "textures/eagle_beak.png";
-        const Part GriffinParts[] = {
-            {{-0.10f, 0.80f, 0.00f}, {1.00f, 0.48f, 0.44f}, GriffinFur, false, 0},
-            {{0.42f, 0.88f, 0.00f}, {0.36f, 0.56f, 0.46f}, GriffinFeather, false, 0},
-            {{0.66f, 1.06f, 0.00f}, {0.30f, 0.30f, 0.28f}, GriffinWhite, true, 0},
-            {{0.88f, 1.02f, 0.00f}, {0.22f, 0.12f, 0.12f}, GriffinBeak, true, 0},
-            {{0.80f, 1.14f, 0.08f}, {0.04f, 0.04f, 0.04f}, GriffinBeak, true, 0},
-            {{0.80f, 1.14f, -0.08f}, {0.04f, 0.04f, 0.04f}, GriffinBeak, true, 0},
-            {{-0.05f, 1.10f, 0.62f}, {0.80f, 0.05f, 0.80f}, GriffinFeather, false, 0},
-            {{-0.05f, 1.10f, -0.62f}, {0.80f, 0.05f, 0.80f}, GriffinFeather, false, 0},
-            {{-0.62f, 0.82f, 0.00f}, {0.46f, 0.08f, 0.08f}, GriffinFur, false, 0},
-            {{-0.90f, 0.86f, 0.00f}, {0.16f, 0.16f, 0.16f}, GriffinWhite, false, 0},
-            {{0.40f, 0.34f, 0.15f}, {0.10f, 0.66f, 0.10f}, GriffinBeak, false, 1},
-            {{0.40f, 0.34f, -0.15f}, {0.10f, 0.66f, 0.10f}, GriffinBeak, false, -1},
-            {{-0.42f, 0.34f, 0.15f}, {0.16f, 0.66f, 0.16f}, GriffinFur, false, -1},
-            {{-0.42f, 0.34f, -0.15f}, {0.16f, 0.66f, 0.16f}, GriffinFur, false, 1}
-        };
-        const SpeciesLook Looks[] = {
-            {ChickenParts, sizeof(ChickenParts) / sizeof(ChickenParts[0]), 0.30f, 0.14f, 0.20f, 0.07f, 0.07f, 0.28f, 0.6f, 0.3f, 0.4f},
-            {CowParts, sizeof(CowParts) / sizeof(CowParts[0]), 0.95f, 0.33f, 0.45f, 0.12f, 0.20f, 0.8f, 0.5f, 0.95f, 0.85f},
-            {DuckParts, sizeof(DuckParts) / sizeof(DuckParts[0]), 0.08f, 0.10f, 0.16f, 0.06f, 0.0f, 0.3f, 0.3f, 0.12f, 0.3f},
-            {FrogParts, sizeof(FrogParts) / sizeof(FrogParts[0]), 0.05f, 0.05f, 0.01f, 0.0f, 0.06f, 0.4f, 0.5f, 0.06f, 0.22f},
-            // The boss has parts of its own (bossview.cpp); this is its stride and where it is struck.
-            {nullptr, 0, 1.4f, 0.65f, 0.0f, 0.0f, 0.0f, 1.8f, 2.0f, 1.5f, 1.5f},
-            {SheepParts, sizeof(SheepParts) / sizeof(SheepParts[0]), 0.62f, 0.28f, 0.28f, 0.08f, 0.16f, 0.6f, 0.4f, 0.65f, 0.55f},
-            {WolfParts, sizeof(WolfParts) / sizeof(WolfParts[0]), 0.56f, 0.16f, 0.22f, 0.06f, 0.22f, 0.9f, 0.6f, 0.55f, 0.5f},
-            {HorseParts, sizeof(HorseParts) / sizeof(HorseParts[0]), 1.15f, 0.28f, 0.62f, 0.22f, 0.30f, 1.5f, 0.6f, 1.2f, 0.9f},
-            {UnicornParts, sizeof(UnicornParts) / sizeof(UnicornParts[0]), 1.15f, 0.28f, 0.62f, 0.22f, 0.30f, 1.5f, 0.6f, 1.25f, 0.95f},
-            {PigParts, sizeof(PigParts) / sizeof(PigParts[0]), 0.50f, 0.26f, 0.16f, 0.05f, 0.12f, 0.5f, 0.4f, 0.5f, 0.5f},
-            {CrocodileParts, sizeof(CrocodileParts) / sizeof(CrocodileParts[0]), 0.22f, 0.21f, 0.02f, 0.0f, 0.15f, 0.5f, 0.3f, 0.25f, 0.65f},
-            {DolphinParts, sizeof(DolphinParts) / sizeof(DolphinParts[0]), 0.25f, 0.21f, 0.0f, 0.0f, 0.12f, 1.5f, 1.0f, 0.25f, 0.55f},
-            {SharkParts, sizeof(SharkParts) / sizeof(SharkParts[0]), 0.30f, 0.25f, 0.0f, 0.0f, 0.15f, 1.5f, 1.0f, 0.3f, 0.65f},
-            {WhaleParts, sizeof(WhaleParts) / sizeof(WhaleParts[0]), 0.80f, 0.80f, 0.0f, 0.0f, 0.4f, 3.0f, 0.8f, 0.8f, 1.6f},
-            {OctopusParts, sizeof(OctopusParts) / sizeof(OctopusParts[0]), 0.30f, 0.25f, 0.0f, 0.0f, 0.12f, 0.4f, 0.15f, 0.4f, 0.55f},
-            {CrowParts, sizeof(CrowParts) / sizeof(CrowParts[0]), 0.17f, 0.07f, 0.08f, 0.05f, 0.05f, 0.25f, 0.3f, 0.18f, 0.25f},
-            {EagleParts, sizeof(EagleParts) / sizeof(EagleParts[0]), 0.374f, 0.155f, 0.12f, 0.08f, 0.1f, 0.45f, 0.3f, 0.4f, 0.45f},
-            {ChimeraParts, sizeof(ChimeraParts) / sizeof(ChimeraParts[0]), 0.80f, 0.23f, 0.30f, 0.10f, 0.30f, 1.2f, 0.6f, 0.9f, 0.7f},
-            {ManticoreParts, sizeof(ManticoreParts) / sizeof(ManticoreParts[0]), 0.86f, 0.26f, 0.30f, 0.10f, 0.32f, 1.2f, 0.6f, 1.0f, 0.75f},
-            {ScyllaParts, sizeof(ScyllaParts) / sizeof(ScyllaParts[0]), 0.30f, 0.30f, 0.0f, 0.0f, 0.15f, 1.5f, 1.0f, 0.4f, 0.8f},
-            {GriffinParts, sizeof(GriffinParts) / sizeof(GriffinParts[0]), 0.80f, 0.22f, 0.30f, 0.10f, 0.30f, 1.2f, 0.6f, 0.9f, 0.8f}
-        };
-        // The beasts' parts and looks (BeastLooks, by species from Beasts::FirstSpecies).
-#include "beastlooks.inl"
-        // The people are drawn as the players are (the application: ChickenView::people); this is their stride and where they
-        // are struck.
-        const SpeciesLook PersonLook = {nullptr, 0, 0.9f, 0.25f, 0.0f, 0.0f, 0.0f, 0.8f, 1.1f, 1.0f, 0.45f};
-        const SpeciesLook& baseLookOf(uint8_t species) {
-            if (Tomulo::Npc::person(species)) {
-                return PersonLook;
-            }
-            if (species >= Tomulo::Beasts::FirstSpecies && species < Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count) {
-                return BeastLooks[species - Tomulo::Beasts::FirstSpecies];
-            }
-            return Looks[species < Tomulo::Beasts::FirstSpecies ? species : 0];
-        }
-        // A saddle for a mount whose look has none of its own (own: its look's parts, before the details): a horse's,
-        // fitted to its back. The seat at World::saddleHeight over the middle of its body (on a camel's hump), a cantle
-        // behind, the girth down both flanks to the belly and, unless the rider's legs go out in front, stirrups under
-        // the feet. And the details (BeastShapes::withDetails' spines) that would stick up through the seat come off
-        // while it is on.
-        void saddleUp(std::vector<Part>& parts, size_t own, uint8_t species) {
-            const Tomulo::World::MountKind& kind = Tomulo::World::mountKind(Tomulo::Chickens::mountKind(species));
-            const float seat = kind.saddle;
-            for (size_t i = own; i < parts.size(); i++) {
-                Part& p = parts[i];
-                if (!p.head && p.leg == 0 && std::fabs(p.offset.x) < 0.3f + 0.5f * p.size.x && p.offset.y + 0.5f * p.size.y > seat - 0.1f) {
-                    p.bare = true;
-                }
-            }
-            if (std::any_of(parts.begin(), parts.begin() + own, [](const Part& p) { return p.saddle; })) {
-                return;
-            }
-            // The body: the biggest part that is not the head or a leg (as Gait's torso).
-            size_t body = 0;
-            float biggest = -1.0f;
-            for (size_t i = 0; i < own; i++) {
-                const float volume = parts[i].size.x * parts[i].size.y * parts[i].size.z;
-                if (!parts[i].head && parts[i].leg == 0 && volume > biggest) {
-                    biggest = volume;
-                    body = i;
-                }
-            }
-            const float half = 0.5f * parts[body].size.z;
-            const float belly = parts[body].offset.y - 0.5f * parts[body].size.y + 0.04f;
-            parts.push_back({{0.0f, seat - 0.005f, 0.0f}, {0.5f, 0.07f, std::min(0.42f, 2.0f * half + 0.05f)}, Saddle, false, 0, true});
-            parts.push_back({{-0.2f, seat + 0.05f, 0.0f}, {0.08f, 0.1f, std::min(0.38f, 2.0f * half)}, Saddle, false, 0, true});
-            for (const float side : {1.0f, -1.0f}) {
-                parts.push_back({{0.0f, 0.5f * (seat + belly), side * (half + 0.015f)}, {0.1f, seat - belly, 0.02f}, Saddle, false, 0, true});
-                if (kind.astride <= 45.0f) {
-                    parts.push_back({{0.02f, seat - 0.465f, side * std::max(kind.straddle + 0.13f, half + 0.05f)}, {0.1f, 0.03f, 0.1f}, Hoof, false, 0, true});
-                }
-            }
-        }
-        // Its look with the details added (BeastShapes::withDetails: feet, fangs, spines, horn tips, tail tufts) and,
-        // on a mount, its saddle (saddleUp), made once a species. Birds (placed part by part) and the boss
-        // (bossview.cpp) keep their own.
-        const SpeciesLook& lookOf(uint8_t species) {
-            const SpeciesLook& base = baseLookOf(species);
-            if (base.parts == nullptr || Tomulo::Chickens::bird(species)) return base;
-            static std::map<uint8_t, std::pair<std::vector<Part>, SpeciesLook>> detailed;
-            auto found = detailed.find(species);
-            if (found == detailed.end()) {
-                std::vector<Part> parts = Tomulo::BeastShapes::withDetails(base.parts, base.count, Net::combatLevel(species));
-                if (Tomulo::Chickens::rideable(species)) {
-                    saddleUp(parts, base.count, species);
-                }
-                found = detailed.emplace(species, std::make_pair(std::move(parts), base)).first;
-                found->second.second.parts = found->second.first.data();
-                found->second.second.count = found->second.first.size();
-            }
-            return found->second.second;
-        }
-        // How it walks (Gait: which parts are legs, where they turn), worked out once a species from its look.
-        const Tomulo::Gait::Rig& rigOf(uint8_t species) {
-            static std::map<uint8_t, Tomulo::Gait::Rig> rigs;
-            auto found = rigs.find(species);
-            if (found == rigs.end()) {
-                const SpeciesLook& look = lookOf(species);
-                Tomulo::Gait::Rig rig;
-                if (look.parts != nullptr && !Tomulo::Chickens::bird(species) && !Tomulo::Chickens::seaAnimal(species) && species != Net::Species::Frog) {
-                    rig = Tomulo::Gait::rig(look.parts, look.count);
-                }
-                found = rigs.emplace(species, std::move(rig)).first;
-            }
-            return found->second;
-        }
-        // The rig a kind gives its head, tail or wings to a hybrid by: its own, or for a bird (placed part by part, with no rig of
-        // its own) one worked out from its parts, for the grafting only.
-        const Tomulo::Gait::Rig& donorRigOf(uint8_t species) {
-            if (!Tomulo::Chickens::bird(species)) {
-                return rigOf(species);
-            }
-            static std::map<uint8_t, Tomulo::Gait::Rig> rigs;
-            auto found = rigs.find(species);
-            if (found == rigs.end()) {
-                const SpeciesLook& look = lookOf(species);
-                found = rigs.emplace(species, look.parts != nullptr ? Tomulo::Gait::rig(look.parts, look.count) : Tomulo::Gait::Rig()).first;
-            }
-            return found->second;
-        }
-        // Which of a look's parts are wings (Hybrid::wing), by its rig: the ones that beat when the animal flies. Made once a look.
-        const std::vector<char>& wingParts(const SpeciesLook& look, const Tomulo::Gait::Rig& rig) {
-            static std::map<const Part*, std::vector<char>> made;
-            auto found = made.find(look.parts);
-            if (found == made.end()) {
-                std::vector<char> flags(look.count, 0);
-                if (rig.torso >= 0 && rig.role.size() >= look.count) {
-                    for (size_t i = 0; i < look.count; i++) {
-                        flags[i] = Tomulo::Hybrid::wing(look.parts[i], look.parts[rig.torso], rig.role[i]) ? 1 : 0;
-                    }
-                }
-                found = made.emplace(look.parts, std::move(flags)).first;
-            }
-            return found->second;
-        }
-        // A hybrid's look (Game/breeding.hpp, hybrid.hpp): its body kind's parts with its head kind's head, its tail kind's
-        // tail and its wings kind's wings (the kinds, not NoHead). Made once a make-up.
-        const SpeciesLook& hybridLookOf(uint8_t body, uint8_t head, uint8_t tail, uint8_t wings) {
-            static std::map<uint32_t, std::pair<std::vector<Part>, SpeciesLook>> made;
-            const uint32_t key = (static_cast<uint32_t>(body) << 24) | (static_cast<uint32_t>(head) << 16) | (static_cast<uint32_t>(tail) << 8) | wings;
-            auto found = made.find(key);
-            if (found == made.end()) {
-                const SpeciesLook& b = lookOf(body);
-                const SpeciesLook& h = lookOf(head);
-                const SpeciesLook& t = lookOf(tail);
-                const SpeciesLook& w = lookOf(wings);
-                std::vector<Part> parts = Tomulo::Hybrid::parts(b.parts, b.count, rigOf(body), head != body ? h.parts : nullptr, h.count, donorRigOf(head),
-                                                                tail != body ? t.parts : nullptr, t.count, donorRigOf(tail), wings != body ? w.parts : nullptr, w.count,
-                                                                donorRigOf(wings));
-                found = made.emplace(key, std::make_pair(std::move(parts), b)).first;
-                if (!found->second.first.empty()) {
-                    found->second.second.parts = found->second.first.data();
-                    found->second.second.count = found->second.first.size();
-                }
-            }
-            return found->second.second;
-        }
-        // An animal's look and rig: its kind's, or a hybrid's (head, tail and wings as Breeding::Tag has them: NoHead for its
-        // own, the head's, its own).
-        const SpeciesLook& lookFor(uint8_t species, uint8_t head, uint8_t tail, uint8_t wings) {
-            const uint8_t headIs = Tomulo::Breeding::headKind(species, head), tailIs = Tomulo::Breeding::tailKind(species, head, tail);
-            const uint8_t wingsIs = Tomulo::Breeding::wingsKind(species, wings);
-            return headIs == species && tailIs == species && wingsIs == species ? lookOf(species) : hybridLookOf(species, headIs, tailIs, wingsIs);
-        }
-        const Tomulo::Gait::Rig& rigFor(uint8_t species, uint8_t head, uint8_t tail, uint8_t wings) {
-            const uint8_t headIs = Tomulo::Breeding::headKind(species, head), tailIs = Tomulo::Breeding::tailKind(species, head, tail);
-            const uint8_t wingsIs = Tomulo::Breeding::wingsKind(species, wings);
-            if (headIs == species && tailIs == species && wingsIs == species) {
-                return rigOf(species);
-            }
-            static std::map<uint32_t, Tomulo::Gait::Rig> rigs;
-            const uint32_t key = (static_cast<uint32_t>(species) << 24) | (static_cast<uint32_t>(headIs) << 16) | (static_cast<uint32_t>(tailIs) << 8) | wingsIs;
-            auto found = rigs.find(key);
-            if (found == rigs.end()) {
-                const SpeciesLook& look = hybridLookOf(species, headIs, tailIs, wingsIs);
-                Tomulo::Gait::Rig rig;
-                if (look.parts != nullptr && !Tomulo::Chickens::bird(species) && !Tomulo::Chickens::seaAnimal(species) && species != Net::Species::Frog) {
-                    rig = Tomulo::Gait::rig(look.parts, look.count);
-                }
-                found = rigs.emplace(key, std::move(rig)).first;
-            }
-            return found->second;
-        }
-        // The picture of a part of this animal: its own coat, a black fleece.
-        std::string partTexture(const Part& part, int coat, bool black) {
-            if (part.texture == HorseCoat) {
-                return "textures/horse_coat_" + std::to_string(coat) + ".png";
-            }
-            if (part.texture == HorseMane) {
-                return "textures/horse_mane_" + std::to_string(coat) + ".png";
-            }
-            if (part.texture == Wool && black) {
-                return WoolBlack;
-            }
-            return part.texture;
-        }
         // How much farther than a player's reach the middle of a big animal may be when a blow lands on its side.
         float bulkOf(uint8_t species) {
             switch (species) {
@@ -778,8 +120,7 @@ namespace Tomulo {
         const float air = view.air;
         const float ground = 1.0f - air;
         const float moving = std::clamp(view.speed / look.walkSpeed, 0.0f, 1.0f) * alive * ground;
-        const float peckCycle = std::fmod(view.time * 0.6f, 1.0f);
-        const float peck = (1.0f - moving) * alive * ground * (peckCycle < 0.25f ? std::sin(peckCycle / 0.25f * Pi) : 0.0f);
+        const float peck = (1.0f - moving) * alive * ground * Tomulo::Gait::dip(Tomulo::Gait::Peck, view.time);
         const float hop = moving * 0.05f * k * std::fabs(std::sin(view.phase));
         const float beat = std::sin(view.time * 2.0f * Pi * beatsPerSecond);
         const float beatAmplitude = 42.0f * (1.0f - 0.85f * view.glide) * alive;
@@ -791,7 +132,9 @@ namespace Tomulo {
         const glm::vec3 middle(0.0f, look.pivot, 0.0f);
         const glm::mat4 lie = shift(glm::vec3(0.0f, (look.half - look.pivot) * view.lying, 0.0f)) * about(middle, rotX(90.0f * view.lying));
         // (Around the bird: its place in the world is added to each part's, in double.)
-        const glm::mat4 body = shift(glm::vec3(0.0f, hop, 0.0f)) * rotY(view.yaw) * lie * about(middle, rotZ(pitch) * rotX(bank));
+        const glm::mat4 standing = shift(glm::vec3(0.0f, hop, 0.0f)) * rotY(view.yaw) * lie * about(middle, rotZ(pitch) * rotX(bank));
+        // (Pecking it tips forward over its legs, and the head goes on down from the neck.)
+        const glm::mat4 body = standing * about(middle, rotZ(-24.0f * peck));
         size_t index = 0;
         auto put = [&](const glm::mat4& frame, const glm::vec3& offset, const glm::vec3& size) {
             Tomulo::GameObject* object = index < view.parts.size() ? scene->findById(view.parts[index]) : nullptr;
@@ -809,9 +152,14 @@ namespace Tomulo {
         const Part* parts = look.parts;
         put(body, parts[0].offset, parts[0].size);
         put(body, parts[1].offset, mix(parts[1].size, glm::vec3(0.15f, 0.02f, 0.17f) * k));
-        const glm::vec3 nod(look.peckForward * peck, -look.peckDrop * peck, 0.0f);
+        // Its head turns at the back of the skull: down to peck, and from side to side while it stands with it up.
+        float lookYaw = 0.0f, lookPitch = 0.0f;
+        Tomulo::Gait::glance(view.time, lookYaw, lookPitch);
+        const float looking = (1.0f - moving) * alive * ground * (1.0f - peck);
+        const glm::vec3 neck(parts[2].offset.x - 0.5f * parts[2].size.x, parts[2].offset.y - 0.3f * parts[2].size.y, 0.0f);
+        const glm::mat4 head = body * about(neck, rotY(glm::degrees(lookYaw) * looking) * rotZ(-62.0f * peck + glm::degrees(lookPitch) * looking));
         for (size_t i = 2; i <= 5; i++) {
-            put(body, parts[i].offset + nod, parts[i].size);
+            put(head, parts[i].offset, parts[i].size);
         }
         for (int side = 0; side < 2; side++) {
             // Left (-z) and right (+z): the same turn raises the one and lowers the other.
@@ -831,7 +179,7 @@ namespace Tomulo {
             Tomulo::Gait::step(view.phase / (2.0f * Pi) + (leg.leg > 0 ? 0.0f : 0.5f), 0.55f, swing, lift);
             const glm::vec3 hip = leg.offset + glm::vec3(0.0f, 0.5f * leg.size.y, 0.0f);
             const glm::mat4 stepping = about(hip, rotZ(28.0f * moving * swing)) * shift(glm::vec3(0.0f, 0.15f * leg.size.y * lift * moving, 0.0f));
-            put(body * stepping, mix(leg.offset, glm::vec3(-0.08f * k, 0.12f * k, leg.offset.z)), mix(leg.size, glm::vec3(0.025f, 0.05f, 0.025f) * k));
+            put(standing * stepping, mix(leg.offset, glm::vec3(-0.08f * k, 0.12f * k, leg.offset.z)), mix(leg.size, glm::vec3(0.025f, 0.05f, 0.025f) * k));
         }
     }
 
@@ -844,16 +192,17 @@ namespace Tomulo {
         const float yawRadians = glm::radians(view.yaw);
         const float c = std::cos(yawRadians), s = std::sin(yawRadians);
         const bool running = view.state == Net::ChickenState::Running;
-        // Standing still it pecks or grazes now and then; walking it bobs its head and swings its legs.
+        // Standing still it grazes, sniffs or pecks and looks about; walking it nods in step and swings its legs.
         // (A dead one lies still: no pecking, no stride.)
         const float alive = 1.0f - std::clamp(view.lying * 2.0f, 0.0f, 1.0f);
         const float moving = std::clamp(view.speed / look.walkSpeed, 0.0f, 1.0f) * alive;
-        const float peckCycle = std::fmod(view.time * 0.45f, 1.0f);
-        const float peck = (1.0f - moving) * alive * (peckCycle < 0.3f ? std::sin(peckCycle / 0.3f * Pi) : 0.0f);
         // A charging cow (and a wolf) keeps its head low.
-        const float lowered = (view.species == Net::Species::Cow || view.species == Net::Species::Wolf) && running && view.lying < 0.5f ? 1.0f : 0.0f;
+        const float lowered = (view.species == Net::Species::Cow || view.species == Net::Species::Wolf) && view.lying < 0.5f ? view.run * alive : 0.0f;
         // A crocodile does not graze: its jaws snap open now and then instead (the head tips up), wide while it charges.
         const bool croc = view.species == Net::Species::Crocodile;
+        const float snap = croc ? alive * std::max(Tomulo::Gait::snapAt(view.time), running && view.lying < 0.5f ? std::fabs(std::sin(view.time * 9.0f)) : 0.0f) : 0.0f;
+        float lookYaw = 0.0f, lookPitch = 0.0f;
+        Tomulo::Gait::glance(view.time, lookYaw, lookPitch);
         // A frog moves in hops: the whole body leaps with each stride.
         const float bob = view.species == Net::Species::Frog ? moving * 0.08f * std::fabs(std::sin(view.phase)) : moving * 0.02f * std::sin(view.phase * 2.0f);
         const bool frog = view.species == Net::Species::Frog;
@@ -864,7 +213,8 @@ namespace Tomulo {
         const Tomulo::Gait::Rig& rig = rigFor(view.species, view.head, view.tail, view.wings);
         if (rig.walks) {
             // A walker (gait.hpp): its legs swing about the hips and bend at the knees, trotting or galloping, its body
-            // rides on them, nods and sways, and standing it breathes; grazing, pecking and a charge's low head as before.
+            // rides on them and sways, and standing it breathes. Its head turns on its neck (Gait::pose). One with a saddle on
+            // does not put its head down, and looks about less.
             // Lying on its side: a turn of 90 degrees about the way it faces.
             Tomulo::Gait::Motion motion;
             motion.phase = view.phase;
@@ -872,8 +222,17 @@ namespace Tomulo {
             motion.run = view.run;
             motion.time = view.time;
             motion.alive = alive;
+            const float still = (1.0f - moving) * alive;
+            const float down = view.saddled ? 0.0f : still * Tomulo::Gait::dip(rig.idle, view.time);
+            motion.graze = down;
+            motion.lowered = lowered;
+            motion.snap = glm::radians(30.0f) * snap;
+            const float looking = still * (1.0f - std::min(1.0f, 1.6f * down)) * (view.saddled ? 0.4f : 1.0f);
+            motion.lookYaw = lookYaw * looking;
+            motion.lookPitch = lookPitch * looking;
             glm::vec3 breathe;
-            Tomulo::Gait::pose(rig, motion, view.bones, breathe);
+            float rodLength = 0.0f;
+            Tomulo::Gait::pose(rig, motion, view.bones, breathe, rodLength);
             const glm::vec3 middle(0.0f, look.pivot, 0.0f);
             const glm::mat4 world = rotY(view.yaw) * shift(glm::vec3(0.0f, (look.half - look.pivot) * view.lying, 0.0f)) * about(middle, rotX(-90.0f * view.lying));
             static const std::vector<char> noWings;
@@ -884,14 +243,7 @@ namespace Tomulo {
                     continue;
                 }
                 const Part& part = look.parts[i];
-                glm::vec3 offset = part.offset;
-                if (part.head) {
-                    offset.x += look.peckForward * std::max(peck, lowered * 0.6f);
-                    offset.y -= look.peckDrop * std::max(peck, lowered * 0.6f);
-                    if (croc) {
-                        offset.y += 0.08f * std::max(peck, running && view.lying < 0.5f ? std::fabs(std::sin(view.time * 9.0f)) : 0.0f);
-                    }
-                }
+                const glm::vec3 offset = part.offset;
                 // Flying, the wings spread (folded ones swing out from their top edge, spread ones from their root) and beat.
                 glm::mat4 beat(1.0f);
                 if (view.open > 0.01f && i < wings.size() && wings[i]) {
@@ -904,7 +256,7 @@ namespace Tomulo {
                     }
                 }
                 const glm::mat4 m = world * view.bones[i] * beat * shift(offset);
-                const glm::vec3 size = static_cast<int>(i) == rig.torso ? part.size * breathe : part.size;
+                const glm::vec3 size = static_cast<int>(i) == rig.torso ? part.size * breathe : Tomulo::Gait::neckSized(rig, i, part.size, rodLength);
                 // (A young one is the same, smaller.)
                 object->transform = Tomulo::Transform(view.position + glm::dvec3(glm::vec3(m[3]) * view.size), eulerYXZ(glm::mat3(m)), size * view.size);
                 object->previous = object->transform;
@@ -913,6 +265,17 @@ namespace Tomulo {
             return;
         }
         const float stride = std::sin(view.phase);
+        // No walker (a frog, a duck, a snake, a worm): its head turns at the neck all the same, as far as it is told here. A
+        // duck dabbles: it tips right over, tail up, its head under. Sea animals only sway theirs forward as they swim.
+        const bool duck = view.species == Net::Species::Duck;
+        const bool sea = Tomulo::Chickens::seaAnimal(view.species);
+        const float still = (1.0f - moving) * alive;
+        const float down = still * Tomulo::Gait::dip(frog ? Tomulo::Gait::Sniff : Tomulo::Gait::Graze, view.time);
+        const glm::vec3 joint = frog ? glm::vec3(0.05f, 0.06f, 0.0f) : duck ? glm::vec3(0.12f, 0.17f, 0.0f) : rig.neck.poll;
+        const bool turnsHead = frog || duck || (!sea && rig.neck.has);
+        const float headPitch = turnsHead ? (frog ? 22.0f * down : duck ? -35.0f * down : std::max(-25.0f, glm::degrees(rig.neck.headTurn + rig.neck.neckTurn)) * down) + glm::degrees(lookPitch) * still * (1.0f - down) : 0.0f;
+        const float headYaw = turnsHead ? glm::degrees(lookYaw) * still * (1.0f - down) + 6.0f * moving * std::sin(view.phase * 2.0f) : 0.0f;
+        const glm::mat4 tip = duck ? about(glm::vec3(0.0f, 0.03f, 0.0f), rotZ(-55.0f * down)) : glm::mat4(1.0f);
         for (size_t i = 0; i < look.count && i < view.parts.size(); i++) {
             Tomulo::GameObject* object = scene->findById(view.parts[i]);
             if (object == nullptr) {
@@ -921,11 +284,14 @@ namespace Tomulo {
             const Part& part = look.parts[i];
             glm::vec3 offset = part.offset;
             glm::vec3 size = part.size;
+            const glm::mat4 turned = part.head ? tip * about(joint, rotY(headYaw) * rotZ(headPitch)) : tip;
+            const bool isTurned = duck ? down > 0.0f || (part.head && (headYaw != 0.0f || headPitch != 0.0f)) : part.head && (headYaw != 0.0f || headPitch != 0.0f);
+            if (isTurned) {
+                offset = glm::vec3(turned * glm::vec4(offset, 1.0f));
+            }
             if (part.head) {
-                offset.x += look.peckForward * std::max(peck, lowered * 0.6f) + 0.03f * moving * std::sin(view.phase * 2.0f);
-                offset.y -= look.peckDrop * std::max(peck, lowered * 0.6f);
-                if (croc) {
-                    offset.y += 0.08f * std::max(peck, running && view.lying < 0.5f ? std::fabs(std::sin(view.time * 9.0f)) : 0.0f);
+                if (sea) {
+                    offset.x += 0.03f * moving * std::sin(view.phase * 2.0f);
                 }
             } else if (part.leg != 0) {
                 offset.x += look.swing * 0.25f * moving * static_cast<float>(part.leg) * stride;
@@ -943,7 +309,8 @@ namespace Tomulo {
             size = glm::mix(size, lyingSize, view.lying);
             // Turned by the yaw (forward (1, 0, 0) becomes (cos, 0, -sin)).
             const glm::vec3 world(offset.x * c + offset.z * s, offset.y, -offset.x * s + offset.z * c);
-            object->transform = Tomulo::Transform(view.position + glm::dvec3(world * view.size), glm::vec3(0.0f, view.yaw, 0.0f), size * view.size);
+            const glm::vec3 angles = isTurned ? eulerYXZ(glm::mat3(rotY(view.yaw) * turned)) : glm::vec3(0.0f, view.yaw, 0.0f);
+            object->transform = Tomulo::Transform(view.position + glm::dvec3(world * view.size), angles, size * view.size);
             object->previous = object->transform;
             object->visible = part.saddle ? view.saddled : !(part.bare && view.saddled);
         }
