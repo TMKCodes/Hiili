@@ -557,6 +557,8 @@ namespace Tomulo {
         world.markFirstSteps(player.name);
         if (Quests::experienced(player.experience) || player.quests.size() >= Quests::MaxTaken) {
             std::cout << "[server] " << player.name << " has levels already: no first steps" << std::endl;
+            // (Nor the hints of the night, the hunters, water and lava; the parcels' one still comes.)
+            passHints(player);
             return;
         }
         Quests::Quest quest = Quests::firstStep(Quests::StepChop);

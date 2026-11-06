@@ -280,6 +280,16 @@ else()
   target_link_libraries(hiili_firststepsprobe Threads::Threads)
 endif()
 
+# Hints probe: new accounts meet another player outside the parcels, deep water, lava and the night, log in again, and step
+# off a parcel; each one-time hint must come once. See tools/hintsprobe.cpp.
+add_executable(hiili_hintsprobe tools/hintsprobe.cpp)
+target_link_libraries(hiili_hintsprobe HiiliShared)
+if(WIN32)
+  target_link_libraries(hiili_hintsprobe winmm)
+else()
+  target_link_libraries(hiili_hintsprobe Threads::Threads)
+endif()
+
 add_executable(hiili_dyeprobe tools/dyeprobe.cpp)
 target_link_libraries(hiili_dyeprobe HiiliShared)
 if (WIN32)

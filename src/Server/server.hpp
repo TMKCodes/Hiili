@@ -670,6 +670,14 @@ namespace Tomulo {
                 // The quests taken (Game/quests.hpp; saved as the world's quest log) and the one tracked (0: none).
                 std::vector<Tomulo::Quests::Quest> quests;
                 uint32_t trackedQuest = 0;
+                // The one-time hints shown to the account (Server/serverhints.cpp: bit i, Hints::Hint i; the world keeps
+                // them), when the last one came (steady seconds), and whether the player stood on a parcel at the last look.
+                uint32_t hints = 0;
+                double hintAt = 0.0;
+                bool hintOnParcel = false;
+                // Deep water and lava (near, or under the feet) met since the last updateHints (noteHintProbe).
+                bool hintDeep = false;
+                bool hintLava = false;
                 // Steady clock seconds Sailing xp was last granted (it comes once a second while actually rowing).
                 double lastSailXp = -1.0e9;
                 // Riding a horse or a unicorn (Server::mountAnimal): the animal, taken out of the flock while it carries the
@@ -700,6 +708,10 @@ namespace Tomulo {
                 bool feetWet = false;
                 bool lava = false;
                 bool fire = false;
+                // The water's surface over the feet (-1e9: dry), and lava within a few meters (looked for once a second, only
+                // for a player that has not had the lava hint: lavaNearFeet).
+                float waterTop = -1.0e9f;
+                bool lavaNear = false;
             };
             VitalsProbe probeVitals(const Player& player, const Tomulo::GameObject& object) const;
             void updateVitals(Player& player, Tomulo::GameObject& object, float deltaTime, const VitalsProbe& probe);
@@ -1098,6 +1110,29 @@ namespace Tomulo {
             bool firstStepDoneAlready(const Player& player, int step) const;
             // The step in the chat: what it is and how it is done (at a login, and when it comes).
             void tellFirstStep(const Player& player, const Tomulo::Quests::Quest& quest);
+            // ---- The one-time hints (Server/serverhints.cpp): said once to an account when it first meets the night, an
+            // animal that hunts it, deep water, lava, and the end of a parcel's safety (leaving one, or another player near
+            // outside the parcels). ----
+            // Once a second: the players that have hints left to see.
+            void updateHints();
+            // What the vitals' look round a player (on the movers' threads) found for the hints: deep water, lava near or under
+            // the feet. Kept on the player until updateHints.
+            void noteHintProbe(Player& player, const Tomulo::GameObject& body, const VitalsProbe& probe);
+            // Whether the vitals' look should look for lava round this player this tick (once a second, spread over the
+            // ticks, and only while the lava hint is to come), and the look itself (a few columns round the feet).
+            bool wantsLavaLook(const Player& player) const;
+            bool lavaNearFeet(const glm::dvec3& feet) const;
+            // The hint, as a "Hint" chat line (the client shows its first sentence over the hotbar too), kept on the account.
+            void giveHint(Player& player, int hint, const std::string& text);
+            // At the first login of an account that has levels already (one from before the hints): all but the parcel's
+            // hint count as seen.
+            void passHints(Player& player);
+            // (updateHints' lists, kept from one look to the next: the players with hints left and their bodies, the player ids
+            // the hunting animals are after with the animals' species, the players outside the parcels.)
+            std::vector<std::pair<Player*, Tomulo::GameObject*>> hintsWaiting;
+            std::vector<std::pair<uint32_t, uint8_t>> huntedBy;
+            // (By cell of 64 m: cell -> ids and places.)
+            std::unordered_map<int64_t, std::vector<std::pair<uint32_t, glm::dvec2>>> hintOthers;
             // What a trader knows of its square: worked out from the seed once, kept.
             const std::vector<Tomulo::Quests::Sight>& traderSights(int cellX, int cellZ);
             // A new quest from that trader for that player (avoid: a kind not to give again now, Kind::Count for none). False

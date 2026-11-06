@@ -468,6 +468,10 @@ namespace Tomulo {
                 // account with levels already), so a later join does not give them again. Saved as "firststeps <player name>".
                 bool hasFirstSteps(const std::string& name) const;
                 void markFirstSteps(const std::string& name);
+                // The one-time hints a player has been shown (Server/serverhints.cpp: bit i, Hints::Hint i), saved as "hints <bits>
+                // <player name>". None for a player not seen before.
+                uint32_t getHints(const std::string& name) const;
+                void markHints(const std::string& name, uint32_t bits);
                 bool isDirty() const;
                 void clearDirty();
 
@@ -626,6 +630,8 @@ namespace Tomulo {
                 std::map<std::string, std::string> questLogs;
                 // Who has been given the first steps. See hasFirstSteps.
                 std::set<std::string> firstStepped;
+                // The hints shown, by player name. See getHints.
+                std::map<std::string, uint32_t> hintsShown;
                 std::map<uint64_t, int64_t> herbPicked;
                 std::map<uint64_t, Tomulo::Farming::Seed> farmSeedMap;
                 std::map<uint64_t, Tomulo::Farming::Grown> farmGrownMap;

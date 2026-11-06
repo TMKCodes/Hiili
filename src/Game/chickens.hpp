@@ -1019,9 +1019,11 @@ namespace Tomulo {
                 uint64_t lightRevision = ~0ull;
                 // Whether a point is within the reach of a placed light.
                 bool inLight(const glm::dvec3& at) const;
+            public:
                 // An animal that goes for players unprovoked (a wolf, a crocodile, the monsters of the dark and the water):
-                // it does not come into the world in the light.
+                // it does not come into the world in the light. (The server's first-hunter hint: Server/serverhints.cpp.)
                 static bool hunter(uint8_t species);
+            private:
                 // A griffin flies: it circles high, dives on a player or a small animal near it, strikes and climbs away.
                 void stepGriffin(Chicken& chicken, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams);
                 // Whether a predator goes after this animal.

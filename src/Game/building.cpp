@@ -1447,6 +1447,21 @@ namespace Tomulo {
                 touchPlayer(name);
             }
         }
+        uint32_t PlacedObjects::getHints(const std::string& name) const {
+            const auto found = hintsShown.find(name);
+            return found != hintsShown.end() ? found->second : 0;
+        }
+        void PlacedObjects::markHints(const std::string& name, uint32_t bits) {
+            if (name.empty() || bits == 0) {
+                return;
+            }
+            uint32_t& shown = hintsShown[name];
+            if ((shown | bits) != shown) {
+                shown |= bits;
+                dirty = true;
+                touchPlayer(name);
+            }
+        }
         void PlacedObjects::setQuests(const std::string& name, uint32_t bits) {
             const auto found = quests.find(name);
             const uint32_t old = found != quests.end() ? found->second : 0;
@@ -2593,6 +2608,23 @@ namespace Tomulo {
                     return;
                 }
                 firstStepped.insert(name);
+            } else if (keyword == "hints") {
+                // hints <bits> <player name>: the one-time hints shown (getHints). A world from before has none.
+                uint32_t bits = 0;
+                in >> bits;
+                std::string name;
+                std::getline(in, name);
+                size_t start = name.find_first_not_of(" \t");
+                name = start == std::string::npos ? std::string() : name.substr(start);
+                if (in.fail() || name.empty()) {
+                    if (reading.warnings != nullptr) {
+                        reading.warnings->push_back("line " + std::to_string(reading.lineNumber) + " skipped: bad hints line");
+                    }
+                    return;
+                }
+                if (bits != 0) {
+                    hintsShown[name] = bits;
+                }
             } else if (reading.warnings != nullptr) {
                 reading.warnings->push_back("line " + std::to_string(reading.lineNumber) + " skipped: unknown keyword " + keyword);
             }
@@ -2691,6 +2723,7 @@ namespace Tomulo {
             table("quests", [&] { copy.quests = quests; });
             table("questLogs", [&] { copy.questLogs = questLogs; });
             table("firstStepped", [&] { copy.firstStepped = firstStepped; });
+            table("hintsShown", [&] { copy.hintsShown = hintsShown; });
             table("herbPicked", [&] { copy.herbPicked = herbPicked; });
             table("farmSeedMap", [&] { copy.farmSeedMap = farmSeedMap; });
             table("farmGrownMap", [&] { copy.farmGrownMap = farmGrownMap; });
@@ -2847,6 +2880,11 @@ namespace Tomulo {
                 }
                 for (const std::string& name : firstStepped) {
                     file << "firststeps " << name << "\n";
+                }
+                for (const auto& entry : hintsShown) {
+                    if (entry.second != 0) {
+                        file << "hints " << entry.second << " " << entry.first << "\n";
+                    }
                 }
                 for (const auto& entry : herbPicked) {
                     file << "herb-picked " << static_cast<int32_t>(static_cast<uint32_t>(entry.first >> 32)) << " "
@@ -3179,6 +3217,9 @@ namespace Tomulo {
             if (firstStepped.count(name) != 0) {
                 out << "firststeps " << name << "\n";
             }
+            if (auto shown = hintsShown.find(name); shown != hintsShown.end() && shown->second != 0) {
+                out << "hints " << shown->second << " " << name << "\n";
+            }
             return out.str();
         }
         PlacedObjects::RecordChange PlacedObjects::applyObjectRecord(Tomulo::Scene& scene, uint64_t uid, const std::string& text) {
@@ -3267,6 +3308,7 @@ namespace Tomulo {
             quests.erase(name);
             questLogs.erase(name);
             firstStepped.erase(name);
+            hintsShown.erase(name);
             Reading reading;
             reading.record = true;
             std::istringstream lines(text);

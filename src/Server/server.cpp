@@ -2175,6 +2175,9 @@ namespace {
         player.experience = bot ? Skills::Experience() : world.getExperience(name);
         if (!bot) {
             Quests::decode(world.getQuestLog(name), player.quests, player.trackedQuest);
+            // The one-time hints (serverhints.cpp): none in the first seconds, while the first steps are said.
+            player.hints = world.getHints(name);
+            player.hintAt = steadySeconds() - 15.0 + 8.0;
         }
         player.health = player.maxHealth();
         if (auto hurt = leftHealth.find(name); !bot && hurt != leftHealth.end()) {
@@ -2858,6 +2861,7 @@ namespace {
                 probes[i] = probeVitals(player, *object);
             }
             updateVitals(player, *object, deltaTime, probes[i]);
+            noteHintProbe(player, *object, probes[i]);
             updateCooking(player, *object);
             // Refill build and dig tokens.
             player.buildTokens = std::min(BuildBurst, player.buildTokens + BuildRate * deltaTime);
@@ -2867,6 +2871,10 @@ namespace {
         carryPassengers();
         stepArrows(deltaTime);
         stepBurns();
+        // The one-time hints, once a second.
+        if (simulation.getTick() % 20 == 3) {
+            updateHints();
+        }
         playersTimer.reset();
         // Loose soil and clay settle and slide down slopes steeper than their angle of repose (in a cluster, on its first
         // server: it sends the others what slid).
@@ -3479,9 +3487,12 @@ namespace {
         const glm::dvec3 head = object.transform.position + glm::dvec3(0.0f, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : Tomulo::World::PlayerEyeHeight, 0.0f);
         probe.headUnder = terrain.waterTopAt(head.x, head.y, head.z) > -1.0e8f;
         const glm::dvec3& feet = object.transform.position;
-        probe.feetWet = terrain.waterTopAt(feet.x, feet.y + 0.4f, feet.z) > -1.0e8f;
+        probe.waterTop = terrain.waterTopAt(feet.x, feet.y + 0.4f, feet.z);
+        probe.feetWet = probe.waterTop > -1.0e8f;
         probe.lava = !player.riding && player.seat == 0 && terrain.lavaAt(feet);
         probe.fire = !player.riding && player.seat == 0 && flames.burningAt(feet);
+        // (For the lava hint, serverhints.cpp.)
+        probe.lavaNear = !probe.lava && wantsLavaLook(player) && lavaNearFeet(feet);
         return probe;
     }
     void Server::updateVitals(Player& player, Tomulo::GameObject& object, float deltaTime, const VitalsProbe& probe) {

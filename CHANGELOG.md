@@ -20,6 +20,17 @@ Network protocol 176: old clients cannot connect to a new server, nor new client
 - The planter box is now made W W / W W / WWW. It had the crafting table's shape, so six wood of one kind made a planter box: a new player with one kind of wood could not make their first table.
 - `hiili_firststepsprobe` plays the whole chain on a real server as a new account, checks every reward, and checks skipping; `--levelled` checks an old account with levels is given none.
 
+### Hints
+- One-time hints, each said once to an account, when the player first meets what it is about:
+  - the first night: wolves are out, nothing that hunts comes up in the light of a torch or a fire, and no animal goes for you on a land parcel
+  - the first animal that hunts you (a wolf at night, a jackal, a crocodile, ...; not a cow you struck): how to strike back and raise the shield, and that it gives up when you get far enough away
+  - the first deep water: the jump key swims up, and the breath bar
+  - the first lava a few meters away (looked for once a second in a few spots up to 5 m round the feet), or underfoot: it burns you to death in seconds
+  - "Outside land parcels other players can attack you": the first time you step off a parcel, or, for a player who has never stood on one (most new players, who start anywhere in the world), the first time another player comes within 40 m with both of you outside the parcels
+- A hint is a chat line from Hint, and its first sentence shows over the hotbar too. Keys are named as you bound them. None come in the first 8 seconds after a login, and at most one every 15 seconds, except lava and a hunting animal, which come at once.
+- Saved as `hints <bits> <name>` in the world file, and they go with the player across a cluster. An account that has levels already at its first login since the first steps came gets only the parcel hint.
+- `hiili_hintsprobe` meets each of them on a real server as new accounts, logs in again, steps off a parcel, and steps into lava.
+
 ### Controls
 - Key rebinding: CONTROLS in the menu (Esc) lists every action (moving, the camera, the hands, building, the chisel, fighting, the windows, boards and stalls, the hotbar) with two keys each. Click a key and press the new one, a key or a mouse button; Esc leaves it as it was, a right click empties it, RESET TO DEFAULTS puts every key back. A key two actions share turns red and the page says which (the defaults share only where they are used apart, as T pitches a piece and pins a note at a board).
 - Saved at once to `hiili-keys.txt` (one line per action: `interact E -`), read when the game starts.

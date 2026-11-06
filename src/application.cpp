@@ -1817,6 +1817,14 @@ namespace Tomulo {
                     }
                     // A spell refused by the server (Map teleport: too far, water, ...) is said where it is seen, the map too.
                     if (event.chat.name == "Sorcery") showMessage(event.chat.text, 3.0);
+                    // A one-time hint (Server/serverhints.cpp): its first sentence over the hotbar too, the rest is in the chat.
+                    if (event.chat.name == "Hint" && event.chat.id == 0) {
+                        const std::string hint = Keys::fillDefaults(event.chat.text);
+                        size_t end = std::string::npos;
+                        for (const char* stop : {". ", "! ", "; "}) end = std::min(end, hint.find(stop));
+                        showMessage(end == std::string::npos ? hint : hint.substr(0, end + (hint[end] == '!' ? 1 : 0)), 8.0);
+                        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.35f);
+                    }
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Whisper:
                     // A private message (/msg, /r), in its own colour; from anywhere in the world.
