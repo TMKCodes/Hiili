@@ -11,7 +11,7 @@
 // Several servers playing one world together (a cluster). Each keeps the whole world and runs the players connected to
 // it; they tell each other, over ENet connections between them, where their players are and what changed:
 //
-//   - Players. Each server sends the others its players (Join, Leave, Look, Kills) and, with every snapshot, where they
+//   - Players. Each server sends the others its players (Join, Leave, Look, Kills, CombatLevel) and, with every snapshot, where they
 //     are and how they stand (States). A server shows the players of the others as players of its own (proxies: a body
 //     in its scene, a name, a look), so its clients see everyone near them whatever server they are on, and the protocol
 //     between client and server stays as it is.
@@ -58,6 +58,8 @@ namespace Tomulo {
             States = 212,
             Look = 213,
             Kills = 214,
+            // (Skipped by a server from before it: its players' names show no level there.)
+            CombatLevel = 215,
             Near = 220,
             // Something for one player of the receiver's (TellMessage): a private message, or that someone made them a friend.
             Tell = 221,
@@ -139,6 +141,11 @@ namespace Tomulo {
             uint16_t kills = 0;
             uint8_t victimNode = 0;
             uint32_t victim = 0;
+        };
+        // A player's combat level (Skills::combatLevel): after its Join, and whenever it changes.
+        struct CombatLevelMessage {
+            uint32_t id = 0;
+            uint8_t level = 0;
         };
         // A message for the clients within range of a point (chat, a swing, a sword skill, an arrow): the players' ids in it
         // are the sender's.
@@ -231,6 +238,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const StatesMessage& message);
         std::vector<uint8_t> encode(const LookMessage& message);
         std::vector<uint8_t> encode(const KillsMessage& message);
+        std::vector<uint8_t> encode(const CombatLevelMessage& message);
         std::vector<uint8_t> encode(const NearMessage& message);
         std::vector<uint8_t> encode(const TellMessage& message);
         std::vector<uint8_t> encode(const HitMessage& message);
@@ -256,6 +264,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, StatesMessage& message);
         bool decode(const uint8_t* data, size_t size, LookMessage& message);
         bool decode(const uint8_t* data, size_t size, KillsMessage& message);
+        bool decode(const uint8_t* data, size_t size, CombatLevelMessage& message);
         bool decode(const uint8_t* data, size_t size, NearMessage& message);
         bool decode(const uint8_t* data, size_t size, TellMessage& message);
         bool decode(const uint8_t* data, size_t size, HitMessage& message);

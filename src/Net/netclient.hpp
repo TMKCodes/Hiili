@@ -73,7 +73,7 @@ namespace Tomulo {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
                                   ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
                                   Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect, Quests, QuestOffer, Sign, Fire, Storm, Lightning, Market, MarketSold,
-                                  Whisper, Friends };
+                                  Whisper, Friends, CombatLevel };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -86,6 +86,8 @@ namespace Tomulo {
                 Net::LightningMessage lightning;
                 Net::TradeStateMessage trade;
                 Net::KillsMessage kills;
+                // Another player's combat level, for its name.
+                Net::CombatLevelMessage combatLevel;
                 Net::HeldMessage held;
                 Net::SwingMessage swing;
                 Net::ChatMessage chat;

@@ -32,12 +32,14 @@ Network protocol 176: old clients cannot connect to a new server, nor new client
 - `hiili_hintsprobe` meets each of them on a real server as new accounts, logs in again, steps off a parcel, and steps into lava.
 
 ### New-player protection
-- No other player can hurt a player below combat level 10. Melee, arrows, spells and their burning all count. The striker is told "<name> is new here" (at most every 10 seconds) and the blow does nothing. Combat level is worked out the OSRS way without Prayer, so a new player is 3. It shows in the skills panel's title (K).
+- No other player can hurt a player below combat level 10. Melee, arrows, spells and their burning all count. The striker is told "<name> is new here" (at most every 10 seconds) and the blow does nothing. Combat level is worked out the OSRS way without Prayer, so a new player is 3. It shows in the skills panel (K), in its title and as a row of its own over the combat skills.
 - The protection also ends at total level 200, so a player who only gathers and never fights is not kept safe forever.
 - Striking a player who is not protected, outside the parcels, ends your own protection for good, and you are told so. Striking another protected player does not. Saved on the account (a bit of its `hints` line), so it lasts through relogs and goes across a cluster.
 - Reaching combat level 10 or total level 200 is told as a hint. A protected player's parcel hint says when other players can start to attack them.
 - The protected player's own server decides it. A blow from another server of the cluster at a protected player does nothing, but the striker is not told why, and a protected striker gives up its protection even then.
-- `hiili_protectprobe` has new accounts strike each other and an admin on a real server, gives one up by attacking, logs it in again, and raises two past the levels.
+- Every other player's combat level shows by their name, as an animal's does: "Ann  Lv 12". The server sends it when the player comes into view and whenever it changes, and the servers of a cluster pass it to each other. A client from before skips it and shows the name alone; a server from before sends none, so the name shows alone. No protocol bump.
+- `hiili_protectprobe` has new accounts strike each other and an admin on a real server, gives one up by attacking, logs it in again, and raises two past the levels. It also checks the combat levels the others are told.
+- `hiili_clustertest` checks that bob is told alice's combat level from the other server. A cross-server punch at a new bob does nothing now, so on new worlds bob punches alice instead, who gave up her protection striking him.
 
 ### Controls
 - Key rebinding: CONTROLS in the menu (Esc) lists every action (moving, the camera, the hands, building, the chisel, fighting, the windows, boards and stalls, the hotbar) with two keys each. Click a key and press the new one, a key or a mouse button; Esc leaves it as it was, a right click empties it, RESET TO DEFAULTS puts every key back. A key two actions share turns red and the page says which (the defaults share only where they are used apart, as T pitches a piece and pins a note at a board).

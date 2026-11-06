@@ -2173,6 +2173,7 @@ namespace {
         player.bot = bot;
         player.inventory = bot ? Terrain::Inventory() : world.getInventory(name);
         player.experience = bot ? Skills::Experience() : world.getExperience(name);
+        player.combatLevel = static_cast<uint8_t>(Skills::combatLevel(player.experience));
         if (!bot) {
             Quests::decode(world.getQuestLog(name), player.quests, player.trackedQuest);
             // The one-time hints (serverhints.cpp): none in the first seconds, while the first steps are said.
@@ -2202,6 +2203,10 @@ namespace {
             join.look = player.look;
             join.kills = player.kills;
             clusterBroadcast(Cluster::encode(join));
+            Cluster::CombatLevelMessage level;
+            level.id = player.id;
+            level.level = player.combatLevel;
+            clusterBroadcast(Cluster::encode(level));
         }
         return player;
     }
@@ -2272,6 +2277,12 @@ namespace {
         }
         if (other.cookFire != 0) {
             messages.push_back(Net::encode(cookMessage(other, Net::CookMessage::Cooking)));
+        }
+        if (other.combatLevel != 0) {
+            Net::CombatLevelMessage level;
+            level.id = other.id;
+            level.level = other.combatLevel;
+            messages.push_back(Net::encode(level));
         }
         sendBatch(viewer.peer, messages, Net::ReliableChannel, true);
     }
@@ -3659,6 +3670,29 @@ namespace {
         }
     }
 
+    void Server::refreshCombatLevel(Player& player) {
+        const uint8_t level = static_cast<uint8_t>(Skills::combatLevel(player.experience));
+        if (player.remote() || level == player.combatLevel) {
+            return;
+        }
+        player.combatLevel = level;
+        Net::CombatLevelMessage message;
+        message.id = player.id;
+        message.level = level;
+        const std::vector<uint8_t> encoded = Net::encode(message);
+        for (auto& entry : players) {
+            if (entry.second.peer != nullptr && entry.second.knownPlayers.count(player.id) != 0) {
+                send(entry.second.peer, encoded, Net::ReliableChannel, true);
+            }
+        }
+        if (clustered()) {
+            Cluster::CombatLevelMessage told;
+            told.id = player.id;
+            told.level = level;
+            clusterBroadcast(Cluster::encode(told));
+        }
+    }
+
     void Server::sendKills(const Player& player, uint32_t victim) {
         Net::KillsMessage message;
         message.id = player.id;
@@ -4973,6 +5007,7 @@ namespace {
         world.setExperience(player.name, player.experience);
         if (leveled) {
             noteProtectionLevels(player, was);
+            refreshCombatLevel(player);
         }
         if (leveled && skill == Skills::Hitpoints && player.health > 0.0f) {
             // A Hitpoints level is a hit point more at once (as in OSRS), on top of the whole that grew with it.
@@ -11500,6 +11535,7 @@ namespace {
             }
             world.setExperience(target->name, target->experience);
             noteProtectionLevels(*target, was);
+            refreshCombatLevel(*target);
             const std::string what = chosen.size() > 1 ? std::string("every skill") : std::string(Skills::name(chosen[0]));
             std::cout << "[server] admin " << player.name << " set " << target->name << "'s " << what << " to level " << level << std::endl;
             tellPlayer(player, (target == &player ? std::string("Your ") : target->name + "'s ") + what + " is level " + std::to_string(level) + " now"

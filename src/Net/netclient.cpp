@@ -632,6 +632,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::CombatLevel: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.combatLevel)) {
+                    event.type = WorldEvent::Type::CombatLevel;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::StatueInfo: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.statueInfo)) {

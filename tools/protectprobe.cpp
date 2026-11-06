@@ -6,7 +6,8 @@
 //  - a new player near others outside the parcels: the parcel hint as it is told to a protected player;
 //  - a new player striking the admin: the blow lands and its protection is over (it is told), so the admin's blows land on it,
 //    also after it logs in again;
-//  - a new player raised past combat level 10 (/level attack 40: 16), or to total level 200 with no combat levels: told, and hit.
+//  - a new player raised past combat level 10 (/level attack 40: 16), or to total level 200 with no combat levels: told, and hit;
+//  - the combat levels the others are told for the names: 3 for a new player, the new one when it changes.
 //
 //   hiili_protectprobe HOST PORT ADMIN PASSWORD
 //
@@ -22,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <map>
 #include <random>
 #include <string>
 #include <thread>
@@ -42,10 +44,13 @@ namespace {
         std::vector<std::string> heard;
         // The ids hit splats were seen on.
         std::vector<uint32_t> splats;
+        // The other players' combat levels, as told for their names.
+        std::map<uint32_t, int> levels;
         void apply(const NetClient::WorldEvent& event) {
             switch (event.type) {
                 case NetClient::WorldEvent::Type::Chat: heard.push_back(event.chat.name + ": " + event.chat.text); break;
                 case NetClient::WorldEvent::Type::HitSplat: splats.push_back(event.splat.target); break;
+                case NetClient::WorldEvent::Type::CombatLevel: levels[event.combatLevel.id] = event.combatLevel.level; break;
                 default: break;
             }
         }
@@ -54,6 +59,10 @@ namespace {
                 if (line.find(part) != std::string::npos) return true;
             }
             return false;
+        }
+        int levelOf(uint32_t id) const {
+            auto found = levels.find(id);
+            return found != levels.end() ? found->second : 0;
         }
         int splatsOn(uint32_t id) const {
             return static_cast<int>(std::count(splats.begin(), splats.end(), id));
@@ -200,6 +209,9 @@ int main(int argc, char** argv) {
     check("all three there, a meter or two apart",
           go(admin, spot.x, spot.y) && go(first, spot.x + 1.2, spot.y) && go(second, spot.x + 1.2, spot.y + 1.2));
 
+    // 0. The combat levels by the names.
+    check("each sees the other new one's combat level, 3", until(3.0, [&] { return first.levelOf(second.id()) == 3 && second.levelOf(first.id()) == 3; }));
+    check("and the admin's, 25", until(3.0, [&] { return first.levelOf(admin.id()) == 25; }));
     // 1. A new player at a new player.
     check("a new player strikes a new one: no blow lands", !strikes(first, second, admin));
     check("the striker is told the other is new", first.heardWith("Hint: " + second.name + " is new here: no player can hurt them before combat level 10"));
@@ -235,6 +247,7 @@ int main(int argc, char** argv) {
     say(admin, "/level attack 40 " + first.name);
     check("a new player raised to combat level 16: told", until(2.0, [&] { return first.heardWith("Hint: You have reached combat level 16: your new-player protection is over"); }));
     check("the admin's blows land on it", strikes(admin, first, admin));
+    check("the admin sees its combat level by its name go to 16", until(2.0, [&] { return admin.levelOf(first.id()) == 16; }));
     // 7. Total level 200 with no combat levels.
     {
         Seen third;

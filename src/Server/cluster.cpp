@@ -209,6 +209,19 @@ namespace Tomulo {
             message.victim = r.var();
             return finish(r);
         }
+        std::vector<uint8_t> encode(const CombatLevelMessage& message) {
+            Writer w = begin(Type::CombatLevel);
+            w.var(message.id);
+            w.u8(message.level);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, CombatLevelMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, Type::CombatLevel)) return false;
+            message.id = r.var();
+            message.level = r.u8();
+            return finish(r);
+        }
         std::vector<uint8_t> encode(const NearMessage& message) {
             Writer w = begin(Type::Near);
             w.dvec3(message.at);

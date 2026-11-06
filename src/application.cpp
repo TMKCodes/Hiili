@@ -1928,6 +1928,9 @@ namespace Tomulo {
                         Tomulo::Audio::playUi(Tomulo::Sfx::Chime, 0.6f, 0.84f);
                     }
                     break;
+                case Tomulo::NetClient::WorldEvent::Type::CombatLevel:
+                    combatLevels[event.combatLevel.id] = event.combatLevel.level;
+                    break;
                 case Tomulo::NetClient::WorldEvent::Type::Trade:
                     applyTradeState(event.trade);
                     break;
@@ -2726,10 +2729,20 @@ namespace Tomulo {
                 }
             }
             const bool own = entry.first == ownId;
-            if (!own && rig.nameGlyphs.empty()) {
-                // The name (the object is called "player:" + name), in the HUD font (capitals, digits and a few
-                // marks; other characters stay blank).
+            const auto told = combatLevels.find(entry.first);
+            const int combatLevel = told != combatLevels.end() ? told->second : 0;
+            if (!own && (rig.nameGlyphs.empty() || rig.nameLevel != combatLevel)) {
+                // The name (the object is called "player:" + name) and the combat level, as an animal's ("Ann  Lv 12"), in the
+                // HUD font (capitals, digits and a few marks; other characters stay blank). Made again when the level changes.
+                for (Tomulo::GameObject* glyph : rig.nameGlyphs) {
+                    scene->removeObject(glyph->id);
+                }
+                rig.nameGlyphs.clear();
+                rig.nameLevel = combatLevel;
                 std::string name = root->name.size() > 7 ? root->name.substr(7) : std::string();
+                if (combatLevel > 0) {
+                    name += "  Lv " + std::to_string(combatLevel);
+                }
                 for (char c : name) {
                     size_t cell = HudFontChars.find(c);
                     Tomulo::GameObject& glyph = scene->addObject("nameplate", nullptr, nullptr);
@@ -13374,7 +13387,7 @@ void Application::reconcile() {
 
     void Application::updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth, float halfHeight) {
         constexpr size_t Columns = 56;
-        constexpr size_t Rows = 27;
+        constexpr size_t Rows = 28;
         // The guide's entry rows: under its title, level and note rows and a gap; the help row is the last.
         constexpr size_t GuideFirst = 4;
         constexpr size_t GuideRows = Rows - GuideFirst - 1;
@@ -13414,7 +13427,8 @@ void Application::reconcile() {
         static const Tomulo::Skills::Skill order[] = {Tomulo::Skills::Attack, Tomulo::Skills::Strength, Tomulo::Skills::Defence, Tomulo::Skills::Hitpoints, Tomulo::Skills::Ranged, Tomulo::Skills::Magic, Tomulo::Skills::Mining, Tomulo::Skills::Smithing,
                                                        Tomulo::Skills::Woodcutting, Tomulo::Skills::Fletching, Tomulo::Skills::Fishing, Tomulo::Skills::Cooking, Tomulo::Skills::Herblore, Tomulo::Skills::Farming, Tomulo::Skills::Breeding,
                                                        Tomulo::Skills::Crafting, Tomulo::Skills::Construction, Tomulo::Skills::Sculpting, Tomulo::Skills::Sailing};
-        constexpr size_t SkillFirst = 2;
+        // (Under the title and a gap: the combat level, then the skills.)
+        constexpr size_t SkillFirst = 3;
         constexpr size_t SkillCount = sizeof(order) / sizeof(order[0]);
         auto upper = [](std::string text) {
             std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
@@ -13468,6 +13482,12 @@ void Application::reconcile() {
                 title.resize(std::max(title.size() + 1, Columns - close.size()), ' ');
                 lines.push_back(title + close);
                 lines.push_back("");
+                {
+                    // Of the six under it (Skills::combatLevel); no player can hurt one below ProtectedBelowCombat unless it attacks.
+                    std::ostringstream line;
+                    line << std::left << std::setw(13) << "COMBAT" << " LEVEL " << Tomulo::Skills::combatLevel(skills);
+                    lines.push_back(line.str());
+                }
                 for (Tomulo::Skills::Skill skill : order) {
                     const size_t index = static_cast<size_t>(skill);
                     const uint64_t xp = skills.xp[index];

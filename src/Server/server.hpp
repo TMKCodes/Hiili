@@ -528,6 +528,9 @@ namespace Tomulo {
                 bool hitByAnimal = false;
                 // Players this one has killed since it last died: the name turns red.
                 uint16_t kills = 0;
+                // Its combat level (Skills::combatLevel), shown by its name: worked out from the experience for one of this
+                // server's, told by its own server for another's (0: not told, by a server from before it).
+                uint8_t combatLevel = 0;
                 // What the player holds (Net::HeldMessage's kind), shown to the others.
                 uint16_t held = 0;
                 // steady clock seconds of the last swing that was passed on.
@@ -972,6 +975,8 @@ namespace Tomulo {
             std::vector<Trade> trades;
             Trade* findTrade(uint32_t playerId);
             void sendKills(const Player& player, uint32_t victim = 0);
+            // After the experience changed: a new combat level is sent to the players who know this one, and to the cluster.
+            void refreshCombatLevel(Player& player);
             // Tells the players within Net::ChatRange of the speaker (the speaker too) what it says.
             void handleChat(Player& player, const std::string& text);
             void handleAttack(Player& player, const Net::AttackRequestMessage& request);

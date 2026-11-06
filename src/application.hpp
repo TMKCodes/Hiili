@@ -428,6 +428,8 @@ namespace Tomulo {
                 bool farMesh = false;
                 // The name above the head of other players, one quad per character.
                 std::vector<Tomulo::GameObject*> nameGlyphs;
+                // The combat level the name was made with (-1: none yet; 0: not told), to make it again when it changes.
+                int nameLevel = -1;
                 glm::dvec3 lastPosition = glm::dvec3(0.0);
                 bool hasLast = false;
                 // The tool in the hand of another player.
@@ -978,6 +980,8 @@ namespace Tomulo {
             double attackReadyTime = 0.0;
             // Kills of every player (the server's word): the more, the redder the name above the head.
             std::map<uint32_t, uint16_t> killCounts;
+            // Every other player's combat level (the server's word; none from a server before it), shown by the name.
+            std::map<uint32_t, uint8_t> combatLevels;
             // What every other player holds (Items::Kind), and what we last told the server we hold.
             std::map<uint32_t, uint16_t> heldKinds;
             int sentHeldKind = -1;

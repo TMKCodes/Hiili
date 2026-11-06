@@ -440,6 +440,10 @@ namespace Tomulo {
             join.look = entry.second.look;
             join.kills = entry.second.kills;
             clusterSend(link.node, Cluster::encode(join));
+            Cluster::CombatLevelMessage level;
+            level.id = entry.first;
+            level.level = entry.second.combatLevel;
+            clusterSend(link.node, Cluster::encode(level));
         }
         if (config.clusterNode == 0) {
             sendWorld(link);
@@ -921,6 +925,25 @@ namespace Tomulo {
                     message.kills = kills.kills;
                     message.victim = localPlayer(kills.victimNode, kills.victim);
                     broadcast(Net::encode(message), Net::ReliableChannel, true);
+                }
+                break;
+            }
+            case Cluster::Type::CombatLevel: {
+                Cluster::CombatLevelMessage level;
+                const uint32_t id = Cluster::decode(data, size, level) ? localPlayer(link.node, level.id) : 0;
+                auto it = players.find(id);
+                if (it != players.end() && it->second.remote() && it->second.combatLevel != level.level) {
+                    it->second.combatLevel = level.level;
+                    // (To this server's players who know the proxy; the others get it with it: introduce.)
+                    Net::CombatLevelMessage message;
+                    message.id = id;
+                    message.level = level.level;
+                    const std::vector<uint8_t> encoded = Net::encode(message);
+                    for (auto& entry : players) {
+                        if (entry.second.peer != nullptr && entry.second.knownPlayers.count(id) != 0) {
+                            send(entry.second.peer, encoded, Net::ReliableChannel, true);
+                        }
+                    }
                 }
                 break;
             }

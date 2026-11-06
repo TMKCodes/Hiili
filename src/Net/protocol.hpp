@@ -124,6 +124,8 @@ namespace Tomulo {
     //                                                you confirmed u8, partner confirmed u8, your offer and the partner's: count u8, count x (kind u8, items u32)
     //   AttackRequest  client -> server  reliable    target u32 (a player's id, or an animal's: ChickenIdBase and up), weapon u8 (Net::Weapon)
     //   Kills          server -> client  reliable    id u32, kills u16, victim u32 (the player just killed, 0 if none; players a player has killed since it last died; names turn red)
+    //   CombatLevel    server -> client  reliable    id u32, level u8: a player's combat level (Skills::combatLevel), shown by its name; when it
+    //                                                comes into view and whenever it changes (an older client skips it, and shows the name alone)
     //   Held           client -> server  reliable    id u32 (ignored), kind var (Items::Kind of the selected item in the low four bits, what
     //                                                it is in the bits above: what the hand shows to others, in their snapshots)
     //   Swing          both ways         reliable    id u32 (ignored from a client): the player swings its tool (shown by the players near it)
@@ -465,7 +467,8 @@ namespace Tomulo {
             ResetResult = 103,
             // Private messages and the friends list (Server/serverfriends.cpp).
             Whisper = 104,
-            Friends = 105
+            Friends = 105,
+            CombatLevel = 106
         };
 
         // Sent as ENet disconnect data.
@@ -1702,6 +1705,10 @@ namespace Tomulo {
             // The player this one just killed (0: the count only changed, e.g. it died).
             uint32_t victim = 0;
         };
+        struct CombatLevelMessage {
+            uint32_t id = 0;
+            uint8_t level = 0;
+        };
         struct VitalsMessage {
             uint8_t breath = 255;
             uint8_t health = 255;
@@ -1808,6 +1815,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const TradeStateMessage& message);
         std::vector<uint8_t> encode(const AttackRequestMessage& message);
         std::vector<uint8_t> encode(const KillsMessage& message);
+        std::vector<uint8_t> encode(const CombatLevelMessage& message);
         std::vector<uint8_t> encode(const HeldMessage& message);
         std::vector<uint8_t> encode(const SwingMessage& message);
         std::vector<uint8_t> encode(const LootRequestMessage& message);
@@ -1901,6 +1909,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, TradeStateMessage& message);
         bool decode(const uint8_t* data, size_t size, AttackRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, KillsMessage& message);
+        bool decode(const uint8_t* data, size_t size, CombatLevelMessage& message);
         bool decode(const uint8_t* data, size_t size, HeldMessage& message);
         bool decode(const uint8_t* data, size_t size, SwingMessage& message);
         bool decode(const uint8_t* data, size_t size, LootRequestMessage& message);

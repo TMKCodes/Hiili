@@ -214,12 +214,27 @@ int main(int argc, char* argv[]) {
         check(aliceSees && aliceSaw.terrain.playerId == bobAsAliceSees, "dug by bob, as alice knows him");
 
         std::cout << "fighting:" << std::endl;
+        // (Her combat level, from her server, for her name.)
+        check(waitFor(both, bob, 3.0, [&](const NetClient::WorldEvent& event) {
+            return event.type == NetClient::WorldEvent::Type::CombatLevel && event.combatLevel.id == aliceAsBobSees && event.combatLevel.level >= 3;
+        }), "bob is told alice's combat level");
         alice.net.sendAttack(bobAsAliceSees, 0, 0);
         NetClient::WorldEvent vitals;
+        const size_t aliceSeen = alice.events.size();
         const bool hurt = waitFor(both, bob, 3.0, [](const NetClient::WorldEvent& event) {
             return event.type == NetClient::WorldEvent::Type::Vitals && event.vitals.health < 255;
         }, &vitals);
-        check(hurt, "alice's punch hurts bob (his server takes the blow)");
+        if (hurt) {
+            check(true, "alice's punch hurts bob (his server takes the blow)");
+        } else {
+            // New worlds: bob is a new player, whom nobody can hurt (his server turns the blow away), and alice gave up her own
+            // protection striking him; his punch hurts her (Server::strikePlayer).
+            std::cout << "        (bob is a new player: alice's punch does nothing)" << std::endl;
+            bob.net.sendAttack(aliceAsBobSees, 0, 0);
+            check(waitFor(both, alice, 3.0, [](const NetClient::WorldEvent& event) {
+                return event.type == NetClient::WorldEvent::Type::Vitals && event.vitals.health < 255;
+            }, nullptr, aliceSeen), "bob's punch hurts alice, who struck a player (her server takes the blow)");
+        }
 
         std::cout << "looks:" << std::endl;
         Appearance::Look look;
