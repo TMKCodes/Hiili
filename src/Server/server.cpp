@@ -3886,6 +3886,13 @@ namespace {
         if (parcelMap.safe(from.x, from.z) || parcelMap.safe(body.transform.position.x, body.transform.position.z)) {
             return false;
         }
+        // Nor at a new player (serverhints.cpp), decided where the account is: another server's turns the blow away there.
+        if (!victim.remote() && newPlayerProtected(victim)) {
+            tellProtected(striker, victim);
+            return false;
+        }
+        // A blow at a player ends one's own protection (even at another server's protected player: this one cannot know).
+        giveUpProtection(striker);
         if (victim.remote()) {
             // (Its Defence and armour are for that server to count.)
             sendHit(victim, &striker, striker.name, from, damage, throwSpeed, 0.0f, arrow ? Cluster::HitMessage::Arrow : 0, attack);
@@ -4961,8 +4968,12 @@ namespace {
             return;
         }
         int newLevel = 0;
+        const Skills::Experience was = player.experience;
         const bool leveled = Skills::add(player.experience, skill, whole, newLevel);
         world.setExperience(player.name, player.experience);
+        if (leveled) {
+            noteProtectionLevels(player, was);
+        }
         if (leveled && skill == Skills::Hitpoints && player.health > 0.0f) {
             // A Hitpoints level is a hit point more at once (as in OSRS), on top of the whole that grew with it.
             player.health = std::min(player.maxHealth(), player.health + static_cast<float>(newLevel - before) / Skills::HealthUnit);
@@ -11469,6 +11480,7 @@ namespace {
                 tellPlayer(player, "No skill called " + args[0] + ". The skills: " + names + " (or all)");
                 return;
             }
+            const Skills::Experience was = target->experience;
             for (Skills::Skill skill : chosen) {
                 const int set = skill == Skills::Hitpoints ? std::max(static_cast<int>(level), Skills::StartingHitpoints) : static_cast<int>(level);
                 target->experience.xp[static_cast<size_t>(skill)] = Skills::xpForLevel(set);
@@ -11487,6 +11499,7 @@ namespace {
                 }
             }
             world.setExperience(target->name, target->experience);
+            noteProtectionLevels(*target, was);
             const std::string what = chosen.size() > 1 ? std::string("every skill") : std::string(Skills::name(chosen[0]));
             std::cout << "[server] admin " << player.name << " set " << target->name << "'s " << what << " to level " << level << std::endl;
             tellPlayer(player, (target == &player ? std::string("Your ") : target->name + "'s ") + what + " is level " + std::to_string(level) + " now"

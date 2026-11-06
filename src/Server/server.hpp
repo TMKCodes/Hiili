@@ -675,6 +675,8 @@ namespace Tomulo {
                 uint32_t hints = 0;
                 double hintAt = 0.0;
                 bool hintOnParcel = false;
+                // Steady seconds the player was last told a blow at a protected new player came to nothing (tellProtected).
+                double protectedToldAt = -1.0e9;
                 // Deep water and lava (near, or under the feet) met since the last updateHints (noteHintProbe).
                 bool hintDeep = false;
                 bool hintLava = false;
@@ -1127,6 +1129,16 @@ namespace Tomulo {
             // At the first login of an account that has levels already (one from before the hints): all but the parcel's
             // hint count as seen.
             void passHints(Player& player);
+            // ---- New-player protection (Server/serverhints.cpp): no other player can hurt an account below combat level 10 and
+            // total level 200 (Skills::ProtectedBelowCombat, ProtectedBelowTotal) until it attacks a player itself; kept on the
+            // account as a bit of its hints (Hints::ProtectionGivenUp). Decided by the victim's own server (strikePlayer). ----
+            bool newPlayerProtected(const Player& player) const;
+            // The player attacked another outside the parcels: the protection is over for good, and the player is told.
+            void giveUpProtection(Player& player);
+            // A blow at a protected player came to nothing: the striker is told why (no more often than every 10 s).
+            void tellProtected(Player& striker, const Player& victim);
+            // After a level up (experience as it was before): the protection's end at the levels is told.
+            void noteProtectionLevels(Player& player, const Tomulo::Skills::Experience& before);
             // (updateHints' lists, kept from one look to the next: the players with hints left and their bodies, the player ids
             // the hunting animals are after with the animals' species, the players outside the parcels.)
             std::vector<std::pair<Player*, Tomulo::GameObject*>> hintsWaiting;

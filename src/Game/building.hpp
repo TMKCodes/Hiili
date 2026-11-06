@@ -469,7 +469,8 @@ namespace Tomulo {
                 bool hasFirstSteps(const std::string& name) const;
                 void markFirstSteps(const std::string& name);
                 // The one-time hints a player has been shown (Server/serverhints.cpp: bit i, Hints::Hint i), saved as "hints <bits>
-                // <player name>". None for a player not seen before.
+                // <player name>". None for a player not seen before. Bit 31 is not a hint: the account gave up its new-player
+                // protection by attacking a player (Hints::ProtectionGivenUp).
                 uint32_t getHints(const std::string& name) const;
                 void markHints(const std::string& name, uint32_t bits);
                 bool isDirty() const;

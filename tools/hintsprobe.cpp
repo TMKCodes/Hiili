@@ -235,7 +235,7 @@ int main(int argc, char** argv) {
         wait(5.0);
         check("no hint in the first seconds after the login", newbie.hintsHeard() == 0);
         if (toAdmin < 40.0) {
-            check("another player near: the parcel hint", hintWith(newbie, "Outside land parcels other players can attack you.", 10.0));
+            check("another player near: the parcel hint", hintWith(newbie, "Outside land parcels other players can attack you", 10.0));
         } else {
             std::printf("    (started too far from the admin to check the parcel hint here: run the server with --fixed-spawn)\n");
         }
@@ -368,7 +368,7 @@ int main(int argc, char** argv) {
             wait(3.0);
             check("on the parcel: no parcel hint", !owner.heardWith("Hint: Outside land parcels"));
             go(owner, owner.at().x + 30.0, owner.at().z);
-            check("stepped off it: the parcel hint", hintWith(owner, "Outside land parcels other players can attack you. On a parcel nobody can fight.", 20.0));
+            check("stepped off it: the parcel hint", hintWith(owner, "Outside land parcels other players can attack you", 20.0));
             go(owner, owner.at().x - 30.0, owner.at().z);
             go(owner, owner.at().x + 30.0, owner.at().z);
             wait(17.0);

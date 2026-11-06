@@ -34,6 +34,8 @@ namespace Tomulo {
                 return 1u << hint;
             }
             constexpr uint32_t All = (1u << Count) - 1;
+            // Not a hint: the account attacked a player and so gave up its new-player protection (newPlayerProtected).
+            constexpr uint32_t ProtectionGivenUp = 1u << 31;
         }
         // Steady seconds between two hints (lava near and an animal after the player come at once all the same), and before the
         // first after a login (the first steps' lines come then).
@@ -65,6 +67,12 @@ namespace Tomulo {
         const char* WaterHint = "Deep water: hold [Space] to swim up. With your head under water the breath bar runs down, and when it is empty you drown.";
         const char* LavaHint = "Lava: it burns you to death in seconds. Keep out of it, or get out at once; a fire resistance potion keeps it off.";
         const char* ParcelHint = "Outside land parcels other players can attack you. On a parcel nobody can fight.";
+        // (The same for one still under the new-player protection.)
+        const char* ProtectedParcelHint = "Outside land parcels other players can attack you once you reach combat level 10 or total level 200, or as soon as you "
+                                          "attack one of them. Until then no player can hurt you, and on a parcel nobody can fight.";
+        // A blow at a protected player in a few words, and the protection's end.
+        constexpr double ProtectedTellGap = 10.0;
+        const char* ProtectionOverAttack = "You attacked a player: your new-player protection is over. Outside land parcels other players can attack you now.";
 
         std::string hunterHint(uint8_t species) {
             const std::string name = Chickens::speciesName(species);
@@ -114,6 +122,49 @@ namespace Tomulo {
         const uint32_t passed = Hints::All & ~Hints::bit(Hints::Parcel);
         player.hints |= passed;
         world.markHints(player.name, passed);
+    }
+
+    bool Server::newPlayerProtected(const Player& player) const {
+        return (player.hints & Hints::ProtectionGivenUp) == 0 && Skills::combatLevel(player.experience) < Skills::ProtectedBelowCombat
+               && player.experience.totalLevel() < Skills::ProtectedBelowTotal;
+    }
+
+    void Server::giveUpProtection(Player& player) {
+        if (player.remote() || player.bot || !newPlayerProtected(player)) return;
+        player.hints |= Hints::ProtectionGivenUp;
+        world.markHints(player.name, Hints::ProtectionGivenUp);
+        if (player.peer != nullptr) {
+            Net::ChatMessage chat;
+            chat.name = "Hint";
+            chat.text = ProtectionOverAttack;
+            send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+        }
+        std::cout << "[server] " << player.name << " gave up the new-player protection" << std::endl;
+    }
+
+    void Server::tellProtected(Player& striker, const Player& victim) {
+        const double now = steadySeconds();
+        if (striker.remote() || striker.peer == nullptr || now - striker.protectedToldAt < ProtectedTellGap) return;
+        striker.protectedToldAt = now;
+        Net::ChatMessage chat;
+        chat.name = "Hint";
+        chat.text = victim.name + " is new here: no player can hurt them before combat level " + std::to_string(Skills::ProtectedBelowCombat)
+                    + ", unless they attack one first.";
+        send(striker.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+    }
+
+    void Server::noteProtectionLevels(Player& player, const Skills::Experience& before) {
+        if ((player.hints & Hints::ProtectionGivenUp) != 0 || player.bot || player.peer == nullptr) return;
+        const int combat = Skills::combatLevel(player.experience), total = player.experience.totalLevel();
+        const bool wasSafe = Skills::combatLevel(before) < Skills::ProtectedBelowCombat && before.totalLevel() < Skills::ProtectedBelowTotal;
+        if (!wasSafe || (combat < Skills::ProtectedBelowCombat && total < Skills::ProtectedBelowTotal)) return;
+        Net::ChatMessage chat;
+        chat.name = "Hint";
+        chat.text = (combat >= Skills::ProtectedBelowCombat ? "You have reached combat level " + std::to_string(combat)
+                                                            : "You have reached total level " + std::to_string(total))
+                    + ": your new-player protection is over. Outside land parcels other players can attack you now.";
+        send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
+        std::cout << "[server] " << player.name << "'s new-player protection ended at combat " << combat << ", total " << total << std::endl;
     }
 
     void Server::updateHints() {
@@ -206,7 +257,7 @@ namespace Tomulo {
             if (waiting) continue;
             if (lacks(Hints::Parcel) && !safe && (leftParcel || otherNear(player.id, feet))) {
                 player.hintOnParcel = false;
-                giveHint(player, Hints::Parcel, ParcelHint);
+                giveHint(player, Hints::Parcel, newPlayerProtected(player) ? ProtectedParcelHint : ParcelHint);
                 continue;
             }
             if (lacks(Hints::Water) && deep) {

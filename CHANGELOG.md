@@ -31,6 +31,14 @@ Network protocol 176: old clients cannot connect to a new server, nor new client
 - Saved as `hints <bits> <name>` in the world file, and they go with the player across a cluster. An account that has levels already at its first login since the first steps came gets only the parcel hint.
 - `hiili_hintsprobe` meets each of them on a real server as new accounts, logs in again, steps off a parcel, and steps into lava.
 
+### New-player protection
+- No other player can hurt a player below combat level 10. Melee, arrows, spells and their burning all count. The striker is told "<name> is new here" (at most every 10 seconds) and the blow does nothing. Combat level is worked out the OSRS way without Prayer, so a new player is 3. It shows in the skills panel's title (K).
+- The protection also ends at total level 200, so a player who only gathers and never fights is not kept safe forever.
+- Striking a player who is not protected, outside the parcels, ends your own protection for good, and you are told so. Striking another protected player does not. Saved on the account (a bit of its `hints` line), so it lasts through relogs and goes across a cluster.
+- Reaching combat level 10 or total level 200 is told as a hint. A protected player's parcel hint says when other players can start to attack them.
+- The protected player's own server decides it. A blow from another server of the cluster at a protected player does nothing, but the striker is not told why, and a protected striker gives up its protection even then.
+- `hiili_protectprobe` has new accounts strike each other and an admin on a real server, gives one up by attacking, logs it in again, and raises two past the levels.
+
 ### Controls
 - Key rebinding: CONTROLS in the menu (Esc) lists every action (moving, the camera, the hands, building, the chisel, fighting, the windows, boards and stalls, the hotbar) with two keys each. Click a key and press the new one, a key or a mouse button; Esc leaves it as it was, a right click empties it, RESET TO DEFAULTS puts every key back. A key two actions share turns red and the page says which (the defaults share only where they are used apart, as T pitches a piece and pins a note at a board).
 - Saved at once to `hiili-keys.txt` (one line per action: `interact E -`), read when the game starts.

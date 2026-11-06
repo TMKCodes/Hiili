@@ -290,6 +290,16 @@ else()
   target_link_libraries(hiili_hintsprobe Threads::Threads)
 endif()
 
+# New-player protection probe: new accounts strike each other and an admin, one gives the protection up, two reach the levels
+# that end it; whose blows land must follow. See tools/protectprobe.cpp.
+add_executable(hiili_protectprobe tools/protectprobe.cpp)
+target_link_libraries(hiili_protectprobe HiiliShared)
+if(WIN32)
+  target_link_libraries(hiili_protectprobe winmm)
+else()
+  target_link_libraries(hiili_protectprobe Threads::Threads)
+endif()
+
 add_executable(hiili_dyeprobe tools/dyeprobe.cpp)
 target_link_libraries(hiili_dyeprobe HiiliShared)
 if (WIN32)

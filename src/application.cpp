@@ -13463,7 +13463,7 @@ void Application::reconcile() {
             }
             if (skillGuide < 0) {
                 // How to close it at the right end of the title row (the rows below are all taken).
-                std::string title = "SKILLS   TOTAL LEVEL " + std::to_string(skills.totalLevel());
+                std::string title = "SKILLS  TOTAL " + std::to_string(skills.totalLevel()) + "  COMBAT " + std::to_string(Tomulo::Skills::combatLevel(skills));
                 const std::string close = "CLICK: GUIDE  " + keyUp(Keys::SkillsPanel) + ": CLOSE";
                 title.resize(std::max(title.size() + 1, Columns - close.size()), ' ');
                 lines.push_back(title + close);

@@ -219,5 +219,19 @@ namespace Tomulo {
         // for a hit is priced in the health as it was (xp a point of damage over this), so an hour of fighting gives what it
         // was tuned to, the bigger hits notwithstanding.
         inline float combatScale(int effectiveLevel) { return damageFactor(effectiveLevel) / legacyDamageFactor(effectiveLevel); }
+
+        // A player's combat level, OSRS's formula without Prayer: a quarter of Defence and Hitpoints, and 0.325 of the best of
+        // Attack and Strength together, 1.5 Ranged or 1.5 Sorcery. A new player is 3, one with every combat skill at 99 is 123.
+        inline int combatLevel(const Experience& experience) {
+            const double base = 0.25 * (experience.level(Defence) + experience.level(Hitpoints));
+            const double melee = 0.325 * (experience.level(Attack) + experience.level(Strength));
+            const double ranged = 0.325 * std::floor(1.5 * experience.level(Ranged));
+            const double magic = 0.325 * std::floor(1.5 * experience.level(Magic));
+            return static_cast<int>(std::floor(base + std::max({melee, ranged, magic})));
+        }
+        // New-player protection (Server::newPlayerProtected): no other player can hurt an account below this combat level,
+        // nor one below this total level (a gatherer who never fights is not kept safe for good), until it attacks a player.
+        constexpr int ProtectedBelowCombat = 10;
+        constexpr int ProtectedBelowTotal = 200;
     }
 }
