@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include "Game/chickens.hpp"
+#include "Game/crafting.hpp"
 #include "Terrain/terrain.hpp"
 
 namespace Tomulo {
@@ -34,6 +35,19 @@ namespace Tomulo {
                 case Kind::Sculpt: return "Make " + count + " chisel strokes at a sculpting table by the wanderer's camp";
                 case Kind::Herb: return "Pick " + count + " wild herbs in the meadow";
                 case Kind::Fish: return "Catch " + count + " fish at the lake";
+                case Kind::FirstSteps: {
+                    static const char* const steps[FirstStepCount] = {"Fell a tree",
+                                                                      "Make a crafting table and put it down",
+                                                                      "Make a stone pickaxe at your crafting table",
+                                                                      "Dig down and mine 3 copper or tin ore",
+                                                                      "Smelt an ingot or a bar at your crafting table",
+                                                                      "Cook food on a campfire",
+                                                                      "Put down a bed and lie in it: your respawn point",
+                                                                      "Take a quest from the wanderer at the waypoint",
+                                                                      "Find a village"};
+                    const std::string what = quest.target < FirstStepCount ? steps[quest.target] : "A step";
+                    return "First steps " + std::to_string(quest.target + 1) + "/" + std::to_string(static_cast<int>(FirstStepCount)) + ": " + what;
+                }
                 default: return "A quest";
             }
         }
@@ -43,7 +57,7 @@ namespace Tomulo {
         }
 
         std::string progressText(const Quest& quest) {
-            if (!counted(quest.kind)) {
+            if (!counted(quest.kind) || (quest.kind == Kind::FirstSteps && quest.count <= 1)) {
                 return "";
             }
             return std::to_string(std::min(quest.progress, quest.count)) + "/" + std::to_string(quest.count);
@@ -65,6 +79,91 @@ namespace Tomulo {
                 default: factor = 0.25 * count; break;
             }
             return static_cast<uint32_t>(std::lround(base * factor));
+        }
+
+        Tomulo::Skills::Skill firstStepSkill(int step) {
+            namespace S = Tomulo::Skills;
+            static const S::Skill skills[FirstStepCount] = {S::Woodcutting, S::Crafting, S::Crafting, S::Mining, S::Smithing, S::Cooking, S::Construction, S::Attack, S::Construction};
+            return step >= 0 && step < FirstStepCount ? skills[step] : S::Woodcutting;
+        }
+
+        uint32_t firstStepXp(int step) {
+            // About a level each at the start (level 2 is 83 xp), on top of what the deed itself gives.
+            static const uint32_t xp[FirstStepCount] = {80, 100, 100, 150, 150, 120, 150, 150, 200};
+            return step >= 0 && step < FirstStepCount ? xp[step] : 0;
+        }
+
+        const std::vector<Reward>& firstStepRewards(int step) {
+            using namespace Tomulo::Terrain;
+            const ItemKind oak = woodItem(0);
+            // What the next step is made of: the table (six wood), the stone pickaxe (three stone over two wood), torches for
+            // under the ground, an ingot (with the ore mined: three copper, or copper and tin, and coal), something to cook and
+            // a fire to cook it on, and a bed (a feather and two leather over three wood of one kind). Loot kinds: 0 raw chicken,
+            // 1 feather, 3 leather, 9 torch (Terrain::lootName).
+            static const std::vector<Reward> rewards[FirstStepCount] = {
+                {{oak, 6}},
+                {{materialItem(Rock), 3}, {oak, 2}},
+                {{lootItem(9), 4}},
+                {{materialItem(Coal), 2}, {materialItem(CopperOre), 1}},
+                {{lootItem(CampfireLoot), 1}, {lootItem(0), 3}},
+                {{lootItem(1), 1}, {lootItem(3), 2}, {oak, 3}},
+                {},
+                {},
+                {}};
+            static const std::vector<Reward> none;
+            return step >= 0 && step < FirstStepCount ? rewards[step] : none;
+        }
+
+        std::string firstStepRewardText(int step) {
+            const std::vector<Reward>& rewards = firstStepRewards(step);
+            std::string text;
+            for (size_t i = 0; i < rewards.size(); i++) {
+                if (i > 0) text += i + 1 == rewards.size() ? " and " : ", ";
+                text += std::to_string(rewards[i].count) + " " + Tomulo::Crafting::kindName(rewards[i].kind);
+            }
+            return text;
+        }
+
+        std::string firstStepHint(int step) {
+            switch (step) {
+                case StepChop: return "Take the axe in hand ([1] to [9]: the hotbar) and [left click] a pine or birch trunk until it falls.";
+                case StepTable: return "[E] with no table near opens the crafting grid: two rows of three wood make a table. Take it in hand and [left click] the ground.";
+                case StepPickaxe: return "[E] at your table: three stone across the top, wood under the middle one twice.";
+                case StepOre: return "Dig down with the shovel and break the rock with the stone pickaxe: copper (green) and tin (grey) lie a few meters down.";
+                case StepIngot: return "At your table: three copper ore in a row and coal under the middle one, or copper and tin side by side and coal under the tin.";
+                case StepCook: return "Put the campfire down, take the raw chicken in hand and [left click] the fire. Stay by it until it is done.";
+                case StepBed: return "At your table: a feather and two leather over three wood of one kind make a bed. Put it down and [E] at it to lie down.";
+                case StepWanderer: return "The waypoint ([M]: the map) walks with the nearest wanderer. [E] next to them shows their goods and a quest: take it.";
+                case StepVillage: return "The waypoint is on the nearest village. Walk in among its houses.";
+                default: return "";
+            }
+        }
+
+        Quest firstStep(int step) {
+            Quest quest;
+            quest.kind = Kind::FirstSteps;
+            quest.target = static_cast<uint16_t>(step);
+            quest.skill = static_cast<uint8_t>(firstStepSkill(step));
+            quest.xp = firstStepXp(step);
+            quest.count = step == StepOre ? FirstStepOres : 1;
+            return quest;
+        }
+
+        bool isFirstStep(const Quest& quest) {
+            return quest.kind == Kind::FirstSteps;
+        }
+
+        bool firstStepOre(uint8_t material) {
+            using namespace Tomulo::Terrain;
+            return material == CopperOre || material == TinOre || material == IronOre || material == SilverOre || material == GoldOre || material == MithrilOre
+                   || material == TungsteniteOre || material == AstraliteOre;
+        }
+
+        bool experienced(const Tomulo::Skills::Experience& experience) {
+            for (size_t s = 0; s < Tomulo::Skills::Count; s++) {
+                if (s != Tomulo::Skills::Hitpoints && experience.level(static_cast<Tomulo::Skills::Skill>(s)) > 1) return true;
+            }
+            return false;
         }
 
         std::string encode(const std::vector<Quest>& quests, uint32_t tracked) {

@@ -219,8 +219,9 @@ namespace Tomulo {
                 // Furniture and fittings. Some take more than wood (what animals drop, glass, iron), still of one wood.
                 {"table", "Table", {"WWW", "W W", "W W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceTable},
                 {"bench", "Bench", {"WWW", " W "}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBench},
-                // A planter box: a shallow open box for soil, and a tall bookshelf.
-                {"planter_box", "Planter box", {"WWW", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PiecePlanterBox},
+                // A planter box: an open box for soil (sides on a bottom: two rows of three were the crafting table's, and six
+                // wood of one kind made a planter box instead of a new player's first table), and a tall bookshelf.
+                {"planter_box", "Planter box", {"W W", "W W", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PiecePlanterBox},
                 {"bookshelf", "Bookshelf", {"WWW", " W ", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBookshelf},
                 // A sign: a board on a post. E writes on it (Building::isSign); the text is painted on the board for
                 // anyone near to read.

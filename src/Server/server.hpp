@@ -1083,6 +1083,21 @@ namespace Tomulo {
             void questCleared(Player& player, uint64_t key);
             // The quests that are going somewhere (Visit, Dungeon), looked at once a second.
             void updateQuests(float deltaTime);
+            // ---- The first steps (Game/quests.hpp: Quests::FirstStep): given at a first login to an account with no levels
+            // (startFirstSteps), a step at a time in the quest log. ----
+            void startFirstSteps(Player& player);
+            // The player did a step's deed (amount of it: units of ore for StepOre, target its material): if that is the step
+            // the player is on, it counts, and a done step pays and gives way to the next (advanceFirstSteps).
+            void firstStepDeed(Player& player, Tomulo::Quests::FirstStep step, uint16_t target = 0, uint32_t amount = 1);
+            // The step at index is done: its xp and what the next step needs, then the next step under the same id (a step done
+            // already, as a bed lain in before, passes at once), or the end of the chain. Saves and sends the log.
+            void advanceFirstSteps(Player& player, size_t index);
+            // Puts the wanderer's and the village's steps where they are from the player (false: none near enough).
+            bool placeFirstStep(Player& player, Tomulo::Quests::Quest& quest);
+            // A step that the player has done already: a table of one's own standing, a stone pickaxe in the bag, a bed lain in.
+            bool firstStepDoneAlready(const Player& player, int step) const;
+            // The step in the chat: what it is and how it is done (at a login, and when it comes).
+            void tellFirstStep(const Player& player, const Tomulo::Quests::Quest& quest);
             // What a trader knows of its square: worked out from the seed once, kept.
             const std::vector<Tomulo::Quests::Sight>& traderSights(int cellX, int cellZ);
             // A new quest from that trader for that player (avoid: a kind not to give again now, Kind::Count for none). False

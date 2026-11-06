@@ -270,6 +270,16 @@ else()
   target_link_libraries(hiili_modprobe Threads::Threads)
 endif()
 
+# First steps probe: a new account plays the whole first steps chain on a real server, and another skips it. See
+# tools/firststepsprobe.cpp.
+add_executable(hiili_firststepsprobe tools/firststepsprobe.cpp)
+target_link_libraries(hiili_firststepsprobe HiiliShared)
+if(WIN32)
+  target_link_libraries(hiili_firststepsprobe winmm)
+else()
+  target_link_libraries(hiili_firststepsprobe Threads::Threads)
+endif()
+
 add_executable(hiili_dyeprobe tools/dyeprobe.cpp)
 target_link_libraries(hiili_dyeprobe HiiliShared)
 if (WIN32)

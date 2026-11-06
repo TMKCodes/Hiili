@@ -1070,6 +1070,9 @@ namespace {
         sendInventory(player);
         sendExperience(player);
         sendQuests(player);
+        for (const Quests::Quest& quest : player.quests) {
+            if (Quests::isFirstStep(quest)) tellFirstStep(player, quest);
+        }
         if (player.health < player.maxHealth()) {
             sendVitals(player, 0);
             player.sentHealth = player.healthByte();
@@ -2183,6 +2186,10 @@ namespace {
             world.setInventory(name, player.inventory);
             world.markGear(name);
         }
+        // The first steps (Game/quests.hpp), the first time, for an account with no levels yet.
+        if (!bot) {
+            startFirstSteps(player);
+        }
         std::cout << "[server] " << name << " joined as player " << player.id << " (color " << color << ")" << std::endl;
         // (The others learn of the new player when it comes into their snapshots: introduce.)
         if (clustered()) {
@@ -3228,6 +3235,9 @@ namespace {
             if (request.action == Net::TerrainRequestMessage::Dig && tool == Terrain::Tool::Pickaxe && edit.units[m] > 0) {
                 miningXp += static_cast<double>(edit.units[m]) * Skills::miningXpPerUnit(static_cast<Terrain::Material>(m));
                 questDeed(player, Quests::Kind::Mine, edit.center, static_cast<uint16_t>(m), static_cast<uint32_t>(edit.units[m]));
+                if (Quests::firstStepOre(static_cast<uint8_t>(m))) {
+                    firstStepDeed(player, Quests::StepOre, static_cast<uint16_t>(m), static_cast<uint32_t>(edit.units[m]));
+                }
             }
         }
         // Gems turn up uncut in the rock and ore a pickaxe breaks (the chisel cuts them: handleCutGem).
@@ -5428,6 +5438,9 @@ namespace {
         std::cout << "[server] " << player.name << " placed " << placed.asset << " (object " << placed.id << ") at ("
                   << placed.position.x << ", " << placed.position.y << ", " << placed.position.z << "), rotation (" << placed.rotation.x << ", " << placed.rotation.y << ", " << placed.rotation.z << ")" << std::endl;
         sendAt(placed.position, Net::encode(objectAddMessage(placed)));
+        if (table) {
+            firstStepDeed(player, Quests::StepTable);
+        }
         if (statue) {
             // The sculpture leaves the bag and stands on the new base, with its name and behaviours.
             Sculpt::Carried carried;
@@ -5527,6 +5540,16 @@ namespace {
         }
         grantXp(player, training.skill, training.xp);
         std::cout << "[server] " << player.name << " crafted " << output.items << " " << Crafting::kindName(output.kind) << std::endl;
+        if (Terrain::pickaxeTier(output.kind) >= Terrain::TierStone) {
+            firstStepDeed(player, Quests::StepPickaxe);
+        }
+        const auto endsWith = [&](const char* tail) {
+            const size_t n = std::char_traits<char>::length(tail);
+            return recipe.id.size() >= n && recipe.id.compare(recipe.id.size() - n, n, tail) == 0;
+        };
+        if (endsWith("_ingot") || endsWith("_bar")) {
+            firstStepDeed(player, Quests::StepIngot);
+        }
     }
     void Server::sendNotices(uint32_t boardId) {
         const Building::PlacedObject* board = world.find(boardId);
@@ -6630,6 +6653,7 @@ namespace {
         grantXp(player, Skills::Cooking, Cooking::cookXp(Terrain::lootOf(player.cookKind)));
         std::cout << "[server] " << player.name << " cooked " << Crafting::kindName(player.cookKind) << std::endl;
         endCooking(player, Net::CookMessage::Done);
+        firstStepDeed(player, Quests::StepCook);
     }
     void Server::handleEat(Player& player, const Net::EatMessage& request) {
         if (Herblore::drinkable(request.kind)) {
@@ -7632,6 +7656,7 @@ namespace {
                 std::cout << "[server] " << player.name << " set the spawn point to bed " << piece->uid << std::endl;
             }
             tellPlayer(player, "Spawn point set to your bed");
+            firstStepDeed(player, Quests::StepBed);
         }
     }
     bool Server::bedSpawn(Player& player, glm::dvec3& feet) {
@@ -8091,6 +8116,7 @@ namespace {
         grantXp(player, Skills::Woodcutting, static_cast<double>(gained) * Terrain::Trees::xpPerPiece(tree.kind));
         if (last) {
             questDeed(player, Quests::Kind::Chop, trunk, 0, 1);
+            firstStepDeed(player, Quests::StepChop);
             chopHits.erase(key);
             terrain.fellTree(key);
             terrainDirty = true;

@@ -1181,6 +1181,9 @@ namespace Tomulo {
             int questOfferSkips = 0;
             bool questsOpen = false;
             int questSelected = 0;
+            // X on a step of the first steps skips the whole chain: it is pressed twice, the second time before this
+            // (glfwGetTime).
+            double skipFirstStepsUntil = 0.0;
             uint32_t questPanelId = 0;
             std::vector<uint32_t> questGlyphIds;
             void handleQuestKeys();

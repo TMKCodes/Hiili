@@ -449,6 +449,8 @@ void Application::updateWorldMap() {
             // Our quests (Game/quests.hpp): a yellow square at each one's place, and round the tracked one the ring of where
             // its deeds count (or where it must be come to).
             for (const Tomulo::Quests::Quest& quest : quests) {
+                // (A first step done anywhere has no place.)
+                if (!Tomulo::Quests::placed(quest)) continue;
                 const bool tracked = quest.id == trackedQuest;
                 if (tracked) {
                     const float inner = static_cast<float>(quest.radius / mapHalf);

@@ -2,24 +2,39 @@
 
 ## Unreleased
 
-Network protocol 175, unchanged: old clients and servers still talk to new ones. An old client sees a roll as a player sliding along; a new client on an old server rolls and is put back.
+Network protocol 176: old clients cannot connect to a new server, nor new clients to an old one. The first steps are a new kind of quest, and an old client throws away the whole quest list when it meets a kind it does not know. Worlds saved before load as they are.
+
+### First steps
+- A new player's first login puts First steps in the quest list (O), tracked: nine steps, one at a time. Each pays xp and puts in the bag what the next one needs:
+  1. Fell a tree (6 oak wood)
+  2. Make a crafting table and put it down (3 stone and 2 oak wood)
+  3. Make a stone pickaxe at the table (4 torches)
+  4. Dig down and mine 3 copper or tin ore (2 coal and a copper ore: with what was mined, a copper ingot or a bronze bar)
+  5. Smelt an ingot or a bar (a campfire and 3 raw chicken)
+  6. Cook food on the campfire (a feather, 2 leather and 3 oak wood)
+  7. Put down a bed and lie in it: your respawn point
+  8. Follow the waypoint to the nearest wanderer and take a quest (the waypoint walks with them; the spawn's own wanderer counts)
+  9. Find a village (the waypoint is on the nearest one)
+- Each step is said in the chat when it comes and at every login, with how it is done in your own keys; the quest list shows its reward and the how under it. The first seven steps have no place, so no waypoint and no mark on the map. A step done already (a crafting table of your own, a stone pickaxe, a bed lain in) passes at once.
+- X twice on it in the quest list skips the whole chain for good. An account that already has levels (any skill but Hitpoints above 1) is never given it. Saved as `firststeps <name>` in the world file, and it goes with the player across a cluster.
+- The planter box is now made W W / W W / WWW. It had the crafting table's shape, so six wood of one kind made a planter box: a new player with one kind of wood could not make their first table.
+- `hiili_firststepsprobe` plays the whole chain on a real server as a new account, checks every reward, and checks skipping; `--levelled` checks an old account with levels is given none.
 
 ### Controls
 - Key rebinding: CONTROLS in the menu (Esc) lists every action (moving, the camera, the hands, building, the chisel, fighting, the windows, boards and stalls, the hotbar) with two keys each. Click a key and press the new one, a key or a mouse button; Esc leaves it as it was, a right click empties it, RESET TO DEFAULTS puts every key back. A key two actions share turns red and the page says which (the defaults share only where they are used apart, as T pitches a piece and pins a note at a board).
 - Saved at once to `hiili-keys.txt` (one line per action: `interact E -`), read when the game starts.
-- Every hint names the key as it is bound: the HUD's hint line (chisel, staff, bow, sword skills, piles), tooltips, the inventory, chest, trade, board, stall, quest, skills and spell book panels, the map, the messages, the skill guide, and the server's own lines (they name the default in brackets, `[F]`, and the client puts the player's key there; an old client shows `[F]`). Keys are named as on the keyboard's layout.
+- Every hint names the key as it is bound: the HUD's hint line (chisel, staff, bow, sword skills, piles), tooltips, the inventory, chest, trade, board, stall, quest, skills and spell book panels, the map, the messages, the skill guide, and the server's own lines (they name the default in brackets, `[F]`, and the client puts the player's key there). Keys are named as on the keyboard's layout.
 
 ### Moderation
 - `/mute <player> [minutes] [reason]` for admins (no minutes: until `/unmute`), `/unmute` and `/mutes`. The mute is saved on the account like a ban, so it lasts through relogs and restarts; the muted player is told for how long and why, and again when they try to chat.
 - Report a player: with the chat line open, click a player or a line they said, choose REPORT and a reason (chat, griefing, cheating, name, other). The server writes it to `reports.txt` with the reported player's last lines and where they were, and tells the admins online; `/reports` reads them in the game. A player can report once a minute, 6 times an hour, and the same player once in 10 minutes.
 - Chat filter on the server: an editable word list (`chatfilter.txt`, read again when saved, `/filter` in the game) that sees through capitals, stand-ins for letters (4, @, 1, !, $ ...), repeated letters and spacing. Masking with *** or blocking the line is a setting in the file. New account names get the same check. Server options `--chat-filter PATH` and `--reports PATH`.
-- An old client refused for a filtered name says "unknown reason" (the reason is new; the protocol is unchanged).
 
 ### Friends and private messages
 - A friends list: FRIENDS in the menu (Esc) lists your friends, online ones first and in violet, with a field to add one by name. A friend needs no accepting (they are told who added them). Click a friend for SEND MESSAGE (the chat line opens with `/msg name `), REMOVE FRIEND and BLOCK. `/friend add|remove <player>` and `/friends` in the chat do the same.
 - Private messages: `/msg <player> <text>` (also `/w`, `/tell`) reaches the player anywhere in the world, on any server of a cluster; `/r <text>` answers the last one who messaged you. They are violet in the chat, and go through the mute and the chat filter like any line.
 - Blocking: `/block <player>`, `/unblock`, `/blocked`, or BLOCK in the menu (the BLOCKED page lists and unblocks them). A blocked player's private messages, chat and friend requests do not reach you, and you are offline to them.
-- The lists are kept on the account (`friend=` and `blocked=` in `accounts.txt`, up to 200 each), so they last and work on every server of a cluster. The servers of a cluster must be updated together (cluster version 7). Old clients still connect; they do not see private messages or the list.
+- The lists are kept on the account (`friend=` and `blocked=` in `accounts.txt`, up to 200 each), so they last and work on every server of a cluster. The servers of a cluster must be updated together (cluster version 7).
 
 ### Game
 - Roll, leap and slide. Left Alt rolls the way the movement keys say (straight ahead with none): about 4 m in under half a second, low enough to pass under a 1.5 m gap. Ctrl + Space with a movement key held is a leap: a long, low dive of about 5.5 m (with no movement key it is still a crouched jump). Ctrl in a sprint is a slide: feet first and slowing, about 4.7 m, low enough for the same 1.5 m gap, and Space in its first moment springs out of it into a leap. One of the three in about 2 seconds, not in deep water, not riding, and a press in the air waits a moment for the ground. Swiftness and a chill change them as they do walking. Both are predicted and checked by the server like walking.

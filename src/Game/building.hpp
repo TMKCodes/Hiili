@@ -464,6 +464,10 @@ namespace Tomulo {
                 // for a player not seen before (or with no quests taken and none tracked).
                 std::string getQuestLog(const std::string& name) const;
                 void setQuestLog(const std::string& name, const std::string& log);
+                // True once a player has been given the first steps (Game/quests.hpp: Quests::FirstStep), or passed them by (an
+                // account with levels already), so a later join does not give them again. Saved as "firststeps <player name>".
+                bool hasFirstSteps(const std::string& name) const;
+                void markFirstSteps(const std::string& name);
                 bool isDirty() const;
                 void clearDirty();
 
@@ -620,6 +624,8 @@ namespace Tomulo {
                 std::map<std::string, uint32_t> quests;
                 // The quest logs, by player name. See getQuestLog.
                 std::map<std::string, std::string> questLogs;
+                // Who has been given the first steps. See hasFirstSteps.
+                std::set<std::string> firstStepped;
                 std::map<uint64_t, int64_t> herbPicked;
                 std::map<uint64_t, Tomulo::Farming::Seed> farmSeedMap;
                 std::map<uint64_t, Tomulo::Farming::Grown> farmGrownMap;

@@ -1438,6 +1438,15 @@ namespace Tomulo {
             dirty = true;
             touchPlayer(name);
         }
+        bool PlacedObjects::hasFirstSteps(const std::string& name) const {
+            return firstStepped.count(name) != 0;
+        }
+        void PlacedObjects::markFirstSteps(const std::string& name) {
+            if (!name.empty() && firstStepped.insert(name).second) {
+                dirty = true;
+                touchPlayer(name);
+            }
+        }
         void PlacedObjects::setQuests(const std::string& name, uint32_t bits) {
             const auto found = quests.find(name);
             const uint32_t old = found != quests.end() ? found->second : 0;
@@ -2571,6 +2580,19 @@ namespace Tomulo {
                     return;
                 }
                 questLogs[name] = log;
+            } else if (keyword == "firststeps") {
+                // firststeps <player name>: given the first steps already (hasFirstSteps). A world from before has none.
+                std::string name;
+                std::getline(in, name);
+                size_t start = name.find_first_not_of(" \t");
+                name = start == std::string::npos ? std::string() : name.substr(start);
+                if (name.empty()) {
+                    if (reading.warnings != nullptr) {
+                        reading.warnings->push_back("line " + std::to_string(reading.lineNumber) + " skipped: bad firststeps line");
+                    }
+                    return;
+                }
+                firstStepped.insert(name);
             } else if (reading.warnings != nullptr) {
                 reading.warnings->push_back("line " + std::to_string(reading.lineNumber) + " skipped: unknown keyword " + keyword);
             }
@@ -2668,6 +2690,7 @@ namespace Tomulo {
             table("experience", [&] { copy.experience = experience; });
             table("quests", [&] { copy.quests = quests; });
             table("questLogs", [&] { copy.questLogs = questLogs; });
+            table("firstStepped", [&] { copy.firstStepped = firstStepped; });
             table("herbPicked", [&] { copy.herbPicked = herbPicked; });
             table("farmSeedMap", [&] { copy.farmSeedMap = farmSeedMap; });
             table("farmGrownMap", [&] { copy.farmGrownMap = farmGrownMap; });
@@ -2821,6 +2844,9 @@ namespace Tomulo {
                 }
                 for (const auto& entry : questLogs) {
                     file << "questlog " << entry.second << " " << entry.first << "\n";
+                }
+                for (const std::string& name : firstStepped) {
+                    file << "firststeps " << name << "\n";
                 }
                 for (const auto& entry : herbPicked) {
                     file << "herb-picked " << static_cast<int32_t>(static_cast<uint32_t>(entry.first >> 32)) << " "
@@ -3150,6 +3176,9 @@ namespace Tomulo {
             if (auto log = questLogs.find(name); log != questLogs.end()) {
                 out << "questlog " << log->second << " " << name << "\n";
             }
+            if (firstStepped.count(name) != 0) {
+                out << "firststeps " << name << "\n";
+            }
             return out.str();
         }
         PlacedObjects::RecordChange PlacedObjects::applyObjectRecord(Tomulo::Scene& scene, uint64_t uid, const std::string& text) {
@@ -3237,6 +3266,7 @@ namespace Tomulo {
             experience.erase(name);
             quests.erase(name);
             questLogs.erase(name);
+            firstStepped.erase(name);
             Reading reading;
             reading.record = true;
             std::istringstream lines(text);

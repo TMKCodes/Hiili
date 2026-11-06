@@ -7,6 +7,7 @@
 
 #include "Game/npc.hpp"
 #include "Game/skills.hpp"
+#include "Terrain/terrain.hpp"
 
 namespace Tomulo {
     // Quests (the server rolls them, Server/serverquests.cpp): a wandering trader (Game/npc.hpp) knows the sights of its
@@ -35,6 +36,8 @@ namespace Tomulo {
             Sculpt,
             Herb,
             Fish,
+            // A step of the first steps (target: a FirstStep). See firstStep below.
+            FirstSteps,
             Count
         };
         // What a Visit goes to (target).
@@ -72,6 +75,58 @@ namespace Tomulo {
         bool counted(Kind kind);
         // The xp a quest of a kind pays for a player of that level in its skill (and its count, the more the more).
         uint32_t xpFor(Kind kind, int level, int count);
+
+        // ---- The first steps: a chain every new player is given at the first login, a step at a time in the quest log (one
+        // Kind::FirstSteps quest whose target is the step, kept under the same id from step to step). Each step done pays its
+        // xp and puts in the bag what the next one needs, then the next one takes its place. Dropping it skips the whole chain;
+        // an account that has levels already never gets it (Server/serverquests.cpp). ----
+        enum FirstStep : uint16_t {
+            // Fell a tree (the starting axe).
+            StepChop = 0,
+            // Make a crafting table (the one recipe made with no table near) and put it down.
+            StepTable,
+            // Make a stone pickaxe (or better) at the table: the wooden one does not break ore.
+            StepPickaxe,
+            // Mine FirstStepOres items of ore (copper, tin, or any metal's: not coal).
+            StepOre,
+            // Smelt an ingot or a bar at a table.
+            StepIngot,
+            // Cook a piece of food on a campfire or a stove.
+            StepCook,
+            // Lie down in a bed of one's own: the respawn point.
+            StepBed,
+            // Take a quest from a wanderer (the waypoint is on the nearest one, and walks with them).
+            StepWanderer,
+            // Come into the nearest village (the waypoint is on it).
+            StepVillage,
+            FirstStepCount
+        };
+        constexpr uint16_t FirstStepOres = 3;
+        // How near the middle of the village counts as in it (meters), and how near the wanderer the waypoint's ring is drawn.
+        constexpr float FirstStepVillageRadius = 35.0f;
+        constexpr float FirstStepWandererRadius = 8.0f;
+        struct Reward {
+            Tomulo::Terrain::ItemKind kind = 0;
+            uint32_t count = 0;
+        };
+        // The skill a step pays its xp in, the xp, and what it puts in the bag for the next step (none for the last ones).
+        Tomulo::Skills::Skill firstStepSkill(int step);
+        uint32_t firstStepXp(int step);
+        const std::vector<Reward>& firstStepRewards(int step);
+        // "6 oak wood", "3 stone and 2 oak wood"; "" for none.
+        std::string firstStepRewardText(int step);
+        // How it is done, naming keys by their default in brackets ("[E]", "[left click]": Keys::fillDefaults puts the
+        // player's own there).
+        std::string firstStepHint(int step);
+        // The quest of a step, with no place (the server puts one on the wanderer's and the village's).
+        Quest firstStep(int step);
+        bool isFirstStep(const Quest& quest);
+        // Whether a material mined counts for StepOre.
+        bool firstStepOre(uint8_t material);
+        // An account with levels already (any skill but Hitpoints over 1): it is not given the first steps.
+        bool experienced(const Tomulo::Skills::Experience& experience);
+        // Whether a quest is somewhere: a waypoint and a mark on the map. A first step with nothing to go to is not.
+        inline bool placed(const Quest& quest) { return quest.radius > 0.0f; }
 
         // A quest log as one word for the world file: the tracked id, then each quest (fields by ',', quests by ';'). And
         // back (false on a bad one: what was read is kept).

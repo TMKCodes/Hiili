@@ -13246,6 +13246,10 @@ void Application::reconcile() {
         for (const Tomulo::Quests::Quest& quest : quests) {
             if (quest.id == trackedQuest) tracked = &quest;
         }
+        if (tracked != nullptr && !Tomulo::Quests::placed(*tracked)) {
+            // A first step done anywhere: no waypoint (one the player put down stays).
+            tracked = nullptr;
+        }
         if (tracked != nullptr) {
             // On the quest's place (the map shows it too), unless it is there already.
             if (waypointQuest != tracked->id || !waypointOn || waypointX != tracked->x || waypointZ != tracked->z) {
@@ -13289,6 +13293,14 @@ void Application::reconcile() {
             net->sendQuest(request);
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         } else if (cameraController->pressed(Keys::Remove)) {
+            // (The first steps go all at once and for good: asked twice.)
+            if (Tomulo::Quests::isFirstStep(chosen) && glfwGetTime() > skipFirstStepsUntil) {
+                skipFirstStepsUntil = glfwGetTime() + 4.0;
+                showMessage(keyOf(Keys::Remove) + " again skips the first steps, all of them", 4.0);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+                return;
+            }
+            skipFirstStepsUntil = 0.0;
             Net::QuestRequestMessage request;
             request.action = Net::QuestRequestMessage::Abandon;
             request.quest = chosen.id;
@@ -13311,21 +13323,45 @@ void Application::reconcile() {
             if (quests.empty()) {
                 lines.push_back("NONE TAKEN. THE WANDERERS GIVE QUESTS: " + keyUp(Keys::Interact) + " NEXT TO ONE.");
             }
+            bool firstChosen = false;
             for (size_t i = 0; i < quests.size(); i++) {
                 const Tomulo::Quests::Quest& quest = quests[i];
                 const bool chosen = static_cast<int>(i) == questSelected;
+                const bool first = Tomulo::Quests::isFirstStep(quest);
+                firstChosen = firstChosen || (chosen && first);
                 const std::string progress = Tomulo::Quests::progressText(quest);
                 lines.push_back(std::string(chosen ? "> " : "  ") + (quest.id == trackedQuest ? "* " : "  ") + shout(Tomulo::Quests::describe(quest, seed))
                                 + (progress.empty() ? "" : "  " + progress));
-                lines.push_back("      +" + std::to_string(quest.xp) + " " + shout(Tomulo::Skills::name(static_cast<Tomulo::Skills::Skill>(quest.skill))) + " XP, "
-                                + directionTo(quest.x, quest.z));
+                std::string paid = "      +" + std::to_string(quest.xp) + " " + shout(Tomulo::Skills::name(static_cast<Tomulo::Skills::Skill>(quest.skill))) + " XP";
+                if (first) {
+                    const std::string reward = Tomulo::Quests::firstStepRewardText(quest.target);
+                    paid += reward.empty() ? "" : ", " + shout(reward);
+                }
+                lines.push_back(paid + (Tomulo::Quests::placed(quest) ? ", " + directionTo(quest.x, quest.z) : ""));
+                if (first) {
+                    // How it is done, in the player's keys, over as many lines as it takes.
+                    constexpr size_t Width = 64;
+                    const std::string hint = shout(Keys::fillDefaults(Tomulo::Quests::firstStepHint(quest.target)));
+                    size_t at = 0;
+                    while (at < hint.size()) {
+                        size_t end = std::min(hint.size(), at + Width);
+                        if (end < hint.size()) {
+                            const size_t space = hint.rfind(' ', end);
+                            if (space != std::string::npos && space > at) end = space;
+                        }
+                        lines.push_back("      " + hint.substr(at, end - at));
+                        at = end;
+                        while (at < hint.size() && hint[at] == ' ') at++;
+                    }
+                }
             }
             lines.push_back("");
             lines.push_back("* TRACKED (THE MAP'S WAYPOINT)   UP DOWN: CHOOSE   ENTER: TRACK");
-            lines.push_back(keyUp(Keys::Remove) + ": DROP THE QUEST   " + keyUp(Keys::Quests) + " OR ESC: CLOSE");
+            lines.push_back(keyUp(Keys::Remove) + (firstChosen ? " TWICE: SKIP THE FIRST STEPS   " : ": DROP THE QUEST   ") + keyUp(Keys::Quests) + " OR ESC: CLOSE");
         }
         // (Smaller than the rest of the HUD's text, as the skills panel's: ten quests of two lines fit.)
-        layoutTextPanel(questPanelId, questGlyphIds, "quest", lines, 72, 26, center, right, up, front, glyphWidth * 0.8f);
+        // (A first step's hint takes up to three more: 28 rows hold it with nine quests of two lines.)
+        layoutTextPanel(questPanelId, questGlyphIds, "quest", lines, 72, 28, center, right, up, front, glyphWidth * 0.8f);
     }
 
     void Application::updateSkillsPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth, float halfHeight) {

@@ -13,6 +13,8 @@
 #include <enet/enet.h>
 
 #include "server.hpp"
+#include "Game/crafting.hpp"
+#include "Game/notices.hpp"
 #include "Game/town.hpp"
 #include "Terrain/trees.hpp"
 
@@ -389,7 +391,13 @@ namespace Tomulo {
             if (it == player.quests.end()) {
                 return;
             }
-            tellPlayer(player, "Quest dropped: " + Quests::describe(*it, terrain.getSeed()));
+            if (Quests::isFirstStep(*it)) {
+                // Dropping a step skips the whole chain (it is not given again: hasFirstSteps).
+                tellPlayer(player, "First steps skipped. The wanderers give quests: [E] next to one.");
+                std::cout << "[server] " << player.name << " skipped the first steps at step " << it->target + 1 << std::endl;
+            } else {
+                tellPlayer(player, "Quest dropped: " + Quests::describe(*it, terrain.getSeed()));
+            }
             player.quests.erase(it);
             if (player.trackedQuest == request.quest) {
                 player.trackedQuest = 0;
@@ -441,10 +449,11 @@ namespace Tomulo {
                 saveQuests(player);
                 sendQuests(player);
                 tellPlayer(player, "Quest taken: " + Quests::describe(taken, terrain.getSeed()) + " (+" + std::to_string(taken.xp) + " " + Skills::name(static_cast<Skills::Skill>(taken.skill))
-                                       + " xp). O shows your quests.");
+                                       + " xp). [O] shows your quests.");
                 std::cout << "[server] " << player.name << " takes a quest from the wanderer of square " << trader.cellX << ", " << trader.cellZ << ": "
                           << Quests::describe(taken, terrain.getSeed()) << std::endl;
                 offer.has = false;
+                firstStepDeed(player, Quests::StepWanderer);
             }
         }
         bool roll = !offer.has;
@@ -541,6 +550,193 @@ namespace Tomulo {
         }
     }
 
+    void Server::startFirstSteps(Player& player) {
+        if (player.bot || player.remote() || world.hasFirstSteps(player.name)) {
+            return;
+        }
+        world.markFirstSteps(player.name);
+        if (Quests::experienced(player.experience) || player.quests.size() >= Quests::MaxTaken) {
+            std::cout << "[server] " << player.name << " has levels already: no first steps" << std::endl;
+            return;
+        }
+        Quests::Quest quest = Quests::firstStep(Quests::StepChop);
+        uint32_t next = 1;
+        for (const Quests::Quest& q : player.quests) next = std::max(next, q.id + 1);
+        quest.id = next;
+        player.quests.push_back(quest);
+        // (Tracked: it is what a new player does first.)
+        player.trackedQuest = quest.id;
+        saveQuests(player);
+        std::cout << "[server] " << player.name << " is given the first steps" << std::endl;
+    }
+
+    void Server::tellFirstStep(const Player& player, const Quests::Quest& quest) {
+        const std::string progress = Quests::progressText(quest);
+        tellPlayer(player, Quests::describe(quest, terrain.getSeed()) + (progress.empty() ? "" : " (" + progress + ")") + ". " + Quests::firstStepHint(quest.target)
+                               + " ([O]: your quests, [X] there skips the first steps)");
+    }
+
+    bool Server::firstStepDoneAlready(const Player& player, int step) const {
+        switch (step) {
+            case Quests::StepTable:
+                for (const auto& entry : world.getObjects()) {
+                    if (entry.second.asset == Crafting::TableAsset && entry.second.owner == player.name) return true;
+                }
+                return false;
+            case Quests::StepPickaxe: return Terrain::bestPickaxeTier(player.inventory) >= Terrain::TierStone;
+            case Quests::StepBed: return world.getSpawnBed(player.name) != 0;
+            default: return false;
+        }
+    }
+
+    bool Server::placeFirstStep(Player& player, Quests::Quest& quest) {
+        if (quest.target != Quests::StepWanderer && quest.target != Quests::StepVillage) {
+            return true;
+        }
+        const GameObject* body = scene.findById(player.id);
+        if (body == nullptr) {
+            return false;
+        }
+        const glm::dvec3 at = body->transform.position;
+        const auto started = std::chrono::steady_clock::now();
+        bool found = false;
+        if (quest.target == Quests::StepWanderer) {
+            // The squares round the player first (their walks are worked out already, for the people near the players), then
+            // further.
+            Npc::Person person;
+            glm::dvec3 spot;
+            found = flock.nearestTrader(at, 4500.0f, person, spot) || flock.nearestTrader(at, 9000.0f, person, spot);
+            // And the spawn's own wanderer (who gives its square's quests too), for one who starts by the spawn.
+            glm::dvec2 spawnSpot;
+            float yaw = 0.0f;
+            bool walking = false;
+            Npc::traderAt(Npc::spawnRoute(), std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count(), spawnSpot, yaw, walking);
+            const double toSpawn = glm::distance(glm::dvec2(at.x, at.z), spawnSpot);
+            if (toSpawn < 9000.0 && (!found || toSpawn < glm::distance(glm::dvec2(at.x, at.z), glm::dvec2(spot.x, spot.z)))) {
+                person = Npc::Person{0, 0, Npc::SpawnWho};
+                spot = glm::dvec3(spawnSpot.x, 0.0, spawnSpot.y);
+                found = true;
+            }
+            if (found) {
+                quest.giver = person;
+                quest.x = spot.x;
+                quest.z = spot.z;
+                quest.radius = Quests::FirstStepWandererRadius;
+            }
+        } else {
+            // The nearest village plot: ring by ring of town cells out from the player's, until the next ring is further than
+            // the best one found (or about 14 km).
+            const uint32_t seed = terrain.getSeed();
+            const int cx = static_cast<int>(std::floor(at.x / Terrain::TownCellSize)), cz = static_cast<int>(std::floor(at.z / Terrain::TownCellSize));
+            constexpr int Rings = 20;
+            double best = 1.0e18;
+            for (int ring = 0; ring <= Rings; ring++) {
+                if (found && (ring - 1) * static_cast<double>(Terrain::TownCellSize) > best) break;
+                for (int dz = -ring; dz <= ring; dz++) {
+                    for (int dx = -ring; dx <= ring; dx++) {
+                        if (std::max(std::abs(dx), std::abs(dz)) != ring) continue;
+                        Terrain::TownSite site;
+                        if (!Terrain::townSite(cx + dx, cz + dz, seed, site)) continue;
+                        const double distance = glm::distance(glm::dvec2(at.x, at.z), glm::dvec2(site.x, site.z));
+                        if (distance < best) {
+                            best = distance;
+                            quest.x = site.x;
+                            quest.z = site.z;
+                            found = true;
+                        }
+                    }
+                }
+            }
+            quest.radius = Quests::FirstStepVillageRadius;
+        }
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+        std::cout << "[server] first steps: " << (quest.target == Quests::StepWanderer ? "the nearest wanderer" : "the nearest village") << " for " << player.name
+                  << (found ? " at (" + std::to_string(static_cast<long long>(quest.x)) + ", " + std::to_string(static_cast<long long>(quest.z)) + ")" : std::string(" not found"))
+                  << " (" << static_cast<int>(ms) << " ms)" << std::endl;
+        return found;
+    }
+
+    void Server::advanceFirstSteps(Player& player, size_t index) {
+        const uint32_t id = player.quests[index].id;
+        int step = player.quests[index].target;
+        bool pay = true;
+        bool bagChanged = false;
+        while (true) {
+            if (pay) {
+                const Skills::Skill skill = Quests::firstStepSkill(step);
+                const uint32_t xp = Quests::firstStepXp(step);
+                grantXp(player, skill, static_cast<double>(xp));
+                std::string given, lost;
+                for (const Quests::Reward& reward : Quests::firstStepRewards(step)) {
+                    const std::string what = std::to_string(reward.count) + " " + Crafting::kindName(reward.kind);
+                    std::string& list = Notices::give(player.inventory, reward.kind, reward.count) ? given : lost;
+                    list += (list.empty() ? "" : ", ") + what;
+                    bagChanged = bagChanged || &list == &given;
+                }
+                tellPlayer(player, "First steps " + std::to_string(step + 1) + "/" + std::to_string(static_cast<int>(Quests::FirstStepCount)) + " done: +" + std::to_string(xp) + " "
+                                       + Skills::name(skill) + " xp" + (given.empty() ? "" : ", and " + given + " in your bag")
+                                       + (lost.empty() ? "" : ". No room in your bag for " + lost));
+                std::cout << "[server] " << player.name << " did first step " << step + 1 << " (+" << xp << " " << Skills::name(skill) << " xp" << (given.empty() ? "" : ", " + given)
+                          << (lost.empty() ? "" : ", no room for " + lost) << ")" << std::endl;
+            }
+            step++;
+            if (step >= Quests::FirstStepCount) {
+                player.quests.erase(player.quests.begin() + static_cast<std::ptrdiff_t>(index));
+                if (player.trackedQuest == id) {
+                    player.trackedQuest = player.quests.empty() ? 0 : player.quests.front().id;
+                }
+                tellPlayer(player, "The first steps are done. Every wanderer has quests about the land round them, and there is much more to find: good luck!");
+                break;
+            }
+            Quests::Quest next = Quests::firstStep(step);
+            next.id = id;
+            if (!placeFirstStep(player, next)) {
+                // Nothing to go to near enough (a sea, a wilderness): that step is passed, unpaid.
+                tellPlayer(player, step == Quests::StepWanderer ? "First steps: no wanderer near enough to find, so that step is passed"
+                                                                : "First steps: no village near enough to find, so that step is passed");
+                pay = false;
+                continue;
+            }
+            player.quests[index] = next;
+            if (firstStepDoneAlready(player, step)) {
+                pay = true;
+                continue;
+            }
+            tellFirstStep(player, next);
+            break;
+        }
+        if (bagChanged) {
+            world.setInventory(player.name, player.inventory);
+            sendInventory(player);
+        }
+        saveQuests(player);
+        sendQuests(player);
+    }
+
+    void Server::firstStepDeed(Player& player, Quests::FirstStep step, uint16_t target, uint32_t amount) {
+        for (size_t i = 0; i < player.quests.size(); i++) {
+            Quests::Quest& q = player.quests[i];
+            if (q.kind != Quests::Kind::FirstSteps || q.target != step) {
+                continue;
+            }
+            if (step == Quests::StepOre) {
+                // Ore comes in units: thousandths of items in key, whole items the progress (of any ore, mixed).
+                q.key += static_cast<uint64_t>(amount) * 1000u / std::max<uint32_t>(1, Terrain::itemUnits(static_cast<uint8_t>(target)));
+                const uint16_t progress = static_cast<uint16_t>(std::min<uint64_t>(q.key / 1000u, q.count));
+                const bool counted = progress != q.progress;
+                q.progress = progress;
+                if (!q.done()) {
+                    saveQuests(player);
+                    if (counted) sendQuests(player);
+                    return;
+                }
+            }
+            q.progress = q.count;
+            advanceFirstSteps(player, i);
+            return;
+        }
+    }
+
     void Server::updateQuests(float deltaTime) {
         questClock += deltaTime;
         if (questClock < 1.0f) {
@@ -548,14 +744,41 @@ namespace Tomulo {
         }
         questClock = 0.0f;
         std::vector<Terrain::DungeonRoom> rooms;
+        const double wallSeconds = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
         for (auto& entry : players) {
             Player& player = entry.second;
             if (player.quests.empty()) continue;
             const GameObject* body = scene.findById(entry.first);
             if (body == nullptr) continue;
             const glm::dvec3 at = body->transform.position;
+            bool moved = false;
             for (size_t i = 0; i < player.quests.size();) {
-                const Quests::Quest& q = player.quests[i];
+                Quests::Quest& step = player.quests[i];
+                if (step.kind == Quests::Kind::FirstSteps) {
+                    if (step.target == Quests::StepVillage && glm::distance(glm::dvec2(at.x, at.z), glm::dvec2(step.x, step.z)) <= step.radius) {
+                        advanceFirstSteps(player, i);
+                        moved = false;
+                        break;
+                    }
+                    if (step.target == Quests::StepWanderer) {
+                        // The waypoint walks with the wanderer (where the wall clock has it, as everyone sees it).
+                        const Npc::Route& route = step.giver.who == Npc::SpawnWho ? Npc::spawnRoute() : flock.traderRoute(step.giver.cellX, step.giver.cellZ);
+                        glm::dvec2 spot;
+                        float yaw = 0.0f;
+                        bool walking = false;
+                        if (route.found) {
+                            Npc::traderAt(route, wallSeconds, spot, yaw, walking);
+                            if (glm::distance(spot, glm::dvec2(step.x, step.z)) > 10.0) {
+                                step.x = spot.x;
+                                step.z = spot.y;
+                                moved = true;
+                            }
+                        }
+                    }
+                    i++;
+                    continue;
+                }
+                const Quests::Quest& q = step;
                 bool reached = false;
                 if (q.kind == Quests::Kind::Visit) {
                     reached = glm::distance(glm::dvec2(at.x, at.z), glm::dvec2(q.x, q.z)) <= q.radius;
@@ -572,6 +795,10 @@ namespace Tomulo {
                     continue;
                 }
                 i++;
+            }
+            if (moved) {
+                // (Not saved for it: the next second puts it right after a login.)
+                sendQuests(player);
             }
         }
     }
