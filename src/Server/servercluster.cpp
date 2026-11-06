@@ -641,6 +641,8 @@ namespace Tomulo {
         proxy.originId = join.id;
         proxy.remoteState.transform = object.transform;
         link.proxies[join.id] = object.id;
+        // Its friends here see it online (serverfriends.cpp).
+        friendJoined(proxy);
         // (This server's players are told of it when it comes into their snapshots: introduce.)
         if (proxy.kills > 0) {
             Net::KillsMessage kills;
@@ -665,6 +667,7 @@ namespace Tomulo {
             }
         }
         endTrade(id, Net::TradeStateMessage::EventPartnerCancelled, Net::TradeStateMessage::EventNone);
+        friendLeft(it->second);
         players.erase(it);
         scene.removeObject(id);
         Net::DespawnMessage despawn;
@@ -924,7 +927,19 @@ namespace Tomulo {
             case Cluster::Type::Near: {
                 Cluster::NearMessage around;
                 if (Cluster::decode(data, size, around) && std::isfinite(around.range) && remapPlayerIds(link.node, around.message)) {
-                    sendWithin(around.at, std::min(around.range, 1000.0f), around.message);
+                    // (Chat is not heard by those who blocked the speaker.)
+                    if (Net::peekType(around.message.data(), around.message.size()) == static_cast<uint8_t>(Net::MessageType::Chat)) {
+                        sendChatWithin(around.at, std::min(around.range, 1000.0f), around.message);
+                    } else {
+                        sendWithin(around.at, std::min(around.range, 1000.0f), around.message);
+                    }
+                }
+                break;
+            }
+            case Cluster::Type::Tell: {
+                Cluster::TellMessage tell;
+                if (Cluster::decode(data, size, tell)) {
+                    handleTell(tell);
                 }
                 break;
             }
@@ -1030,6 +1045,8 @@ namespace Tomulo {
                 if (!accounts.applyLine(record.text, error) && !error.empty()) {
                     std::cout << "[cluster] account " << record.name << " from server " << link.node << ": " << error << std::endl;
                 }
+                // Who they blocked may have changed: their friends here see them online or not (serverfriends.cpp).
+                refreshFriendsOf(record.name);
                 relay(std::vector<uint8_t>(data, data + size));
                 break;
             }

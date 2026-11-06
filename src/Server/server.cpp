@@ -1095,6 +1095,8 @@ namespace {
             deliverCoins(player);
         }
         deliverMail(player);
+        // Its friends and blocks, and its friends here are told it came (serverfriends.cpp).
+        friendJoined(player);
         if (config.requireAccounts && mailer.enabled() && accounts.email(playerName).empty()) {
             tellPlayer(player, "Add an e-mail address with /email <address> so you can reset your password if you lose it");
         }
@@ -2224,6 +2226,7 @@ namespace {
         if (maps) {
             maps->forget(id);
         }
+        friendLeft(it->second);
         players.erase(it);
         // The last player out is written at once (the server may be closed right after); with others still on, the next
         // save takes it (every SaveIntervalSeconds), so a crowd leaving does not write the world once each.
@@ -3680,9 +3683,12 @@ namespace {
         message.name = player.name;
         const std::vector<uint8_t> bytes = Net::encode(message, Net::MessageType::Chat);
         int heard = 0;
+        // (Not to those who blocked the speaker: serverfriends.cpp.)
+        std::string speakerKey = player.name;
+        std::transform(speakerKey.begin(), speakerKey.end(), speakerKey.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
         for (const auto& entry : players) {
             const Tomulo::GameObject* listener = scene.findById(entry.first);
-            if (entry.second.peer == nullptr || listener == nullptr) {
+            if (entry.second.peer == nullptr || listener == nullptr || entry.second.blocked.has(speakerKey)) {
                 continue;
             }
             if (glm::distance(speaker->transform.position, listener->transform.position) <= Net::ChatRange) {
@@ -10842,8 +10848,12 @@ namespace {
         if (handleModerationCommand(player, command, args)) {
             return;
         }
+        // Everyone's /friend, /block, /msg and /r (serverfriends.cpp).
+        if (handleFriendCommand(player, command, args)) {
+            return;
+        }
         if (!player.admin) {
-            tellPlayer(player, "Unknown command /" + command + " (commands are for admins; /email <address> keeps your address for a lost password, /follow [name] and /stay lead your tagged animals, /release <name> lets one go, /report <player> <reason> tells the admins)");
+            tellPlayer(player, "Unknown command /" + command + " (commands are for admins; /msg <player> <message> and /r <message> message anyone, /friend add|remove <player>, /block <player>, /email <address> keeps your address for a lost password, /follow [name] and /stay lead your tagged animals, /release <name> lets one go, /report <player> <reason> tells the admins)");
             return;
         }
         if (command == "help") {

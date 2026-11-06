@@ -322,6 +322,13 @@ namespace Tomulo {
                 const char* how = "";
             };
             static constexpr size_t RecentChatLines = 10;
+            // Player names as registered, in the order given, and the same in lower case, sorted, to look one up (has).
+            struct NameList {
+                std::vector<std::string> names;
+                std::vector<std::string> keys;
+                void assign(std::vector<std::string> list);
+                bool has(const std::string& key) const { return std::binary_search(keys.begin(), keys.end(), key); }
+            };
             struct Player {
                 uint32_t id = 0;
                 std::string name;
@@ -529,6 +536,11 @@ namespace Tomulo {
                 double lastChat = 0.0;
                 // The player's last RecentChatLines chat lines, oldest first (for reports).
                 std::deque<SaidLine> recentChat;
+                // Friends and blocked players (Server/serverfriends.cpp): the account's lists, read when the player joins (only
+                // the player changes them, and only on the server it plays on), and whom /r answers.
+                NameList friends;
+                NameList blocked;
+                std::string replyTo;
                 // steady clock seconds of the last strike this player made.
                 double lastStrike = 0.0;
                 // Steady clock seconds of the last arrow shot.
@@ -1620,6 +1632,35 @@ namespace Tomulo {
             // A name for a new account that the filter allows (logged if not).
             bool nameAllowed(const std::string& name);
 
+            // Friends, blocks and private messages (Server/serverfriends.cpp). The lists are kept on the account (so they go to
+            // the other servers of a cluster with its line); a private message goes to the player wherever in the world, on
+            // whichever server, and through the chat filter first. A blocked player's private messages, chat, and making one a
+            // friend do not reach the one who blocked them, and to them that one is not online.
+            // Every player of the world on this server and those of the others (not bots), by lower-case name: their id here.
+            std::unordered_map<std::string, uint32_t> onlineByName;
+            // Who was told who made them a friend lately (lower-case "from to"), the steady clock seconds then: told again
+            // only after FriendNoticeSeconds, so adding and removing someone over and over does not spam them.
+            static constexpr double FriendNoticeSeconds = 600.0;
+            std::unordered_map<std::string, double> friendNotices;
+            // /friend, /friends, /block, /unblock, /blocked, /msg (/w, /tell) and /r: true if the command was one of them.
+            bool handleFriendCommand(Player& player, const std::string& command, const std::vector<std::string>& args);
+            // A player came to this server, or one of another server's is shown here (proxy); one left. Their friends here are
+            // told (their lists show who is online), and one of this server's gets its lists.
+            void friendJoined(Player& player);
+            void friendLeft(const Player& player);
+            // Sends the player its friends (who of them is online) and the players it blocked.
+            void sendFriends(const Player& player);
+            // Sends the lists again to this server's players that have name as a friend (it came, went, or blocked someone).
+            void refreshFriendsOf(const std::string& name);
+            // A player of the world by name (any capitals; here or on another server), or null.
+            const Player* worldPlayer(const std::string& name) const;
+            // Has name blocked other? From the player's own lists if it plays here, else from the account.
+            bool hasBlocked(const std::string& name, const std::string& other) const;
+            void sendWhisper(Player& from, const std::string& to, std::string text);
+            // A Tell from another server for a player of this one's.
+            void handleTell(const Cluster::TellMessage& tell);
+            // A chat line said near a point on another server (a Near): to the players near it here who have not blocked the speaker.
+            void sendChatWithin(const glm::dvec3& at, float range, const std::vector<uint8_t>& bytes);
             // Moves a player there at once (off any seat or boat); the client jumps there with the next snapshot.
             void teleport(Player& player, Tomulo::GameObject& body, const glm::dvec3& to);
             // Tells the player why and disconnects it.

@@ -296,6 +296,50 @@ namespace Tomulo {
             message.status = r.u8();
             return finish(r);
         }
+        std::vector<uint8_t> encode(const WhisperMessage& message) {
+            Writer w = begin(MessageType::Whisper);
+            w.str(message.name);
+            w.u8(message.outgoing ? 1 : 0);
+            w.str(message.text);
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, WhisperMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Whisper)) return false;
+            message.name = r.str();
+            message.outgoing = r.u8() != 0;
+            message.text = r.str();
+            return finish(r) && !message.name.empty();
+        }
+        std::vector<uint8_t> encode(const FriendsMessage& message) {
+            Writer w = begin(MessageType::Friends);
+            const size_t friends = std::min<size_t>(message.friends.size(), 255);
+            w.u8(static_cast<uint8_t>(friends));
+            for (size_t i = 0; i < friends; i++) {
+                w.str(message.friends[i].name);
+                w.u8(message.friends[i].online ? 1 : 0);
+            }
+            const size_t blocked = std::min<size_t>(message.blocked.size(), 255);
+            w.u8(static_cast<uint8_t>(blocked));
+            for (size_t i = 0; i < blocked; i++) {
+                w.str(message.blocked[i]);
+            }
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, FriendsMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Friends)) return false;
+            message.friends.resize(r.u8());
+            for (FriendsMessage::Friend& entry : message.friends) {
+                entry.name = r.str();
+                entry.online = r.u8() != 0;
+            }
+            message.blocked.resize(r.u8());
+            for (std::string& name : message.blocked) {
+                name = r.str();
+            }
+            return finish(r);
+        }
         std::vector<uint8_t> encode(const ServerKeyMessage& message) {
             Writer w = begin(MessageType::ServerKey);
             w.str(message.publicKey);

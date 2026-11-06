@@ -500,6 +500,8 @@ def main():
     # Names of players who kill others get redder: five steps (the first is the plain one).
     for level, colour in enumerate([(244, 150, 130, 255), (240, 96, 80, 255), (228, 50, 44, 255), (200, 16, 20, 255)], start=1):
         write_png_rgba(os.path.join(out, "hud_font_name_r%d.png" % level), name_font_strip(colour))
+    # Private messages in the chat (/msg, /r): their own colour, a light violet.
+    write_png_rgba(os.path.join(out, "hud_font_name_w.png"), name_font_strip((228, 156, 250, 255)))
 
     print("Wrote terrain.png, mat_soil.png, mat_clay.png, mat_rock.png, hud_digits.png, hud_font.png, hud_font_name.png to", out)
 

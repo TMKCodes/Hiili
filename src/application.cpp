@@ -663,6 +663,8 @@ namespace Tomulo {
     static const char* FontMaterial = "textures/hud_font_name.png";
     // The same font with a transparent background and an outline, for names above players.
     static const char* NameFontMaterial = "textures/hud_font_name.png";
+    // The same in light violet, for private messages in the chat (/msg, /r).
+    static const char* WhisperFontMaterial = "textures/hud_font_name_w.png";
     static const std::string HudFontChars = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:()!-'/?*_>abcdefghijklmnopqrstuvwxyz;\"#$%&+<=@[\\]^`{|}~" "\xC5\xC4\xD6\xE5\xE4\xF6";
     static const size_t HudMessageGlyphs = 64;
     // The hint line under the messages is cut into rows of up to HudBagRowGlyphs characters (at the gaps between hints), as
@@ -1810,6 +1812,15 @@ namespace Tomulo {
                     }
                     // A spell refused by the server (Map teleport: too far, water, ...) is said where it is seen, the map too.
                     if (event.chat.name == "Sorcery") showMessage(event.chat.text, 3.0);
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Whisper:
+                    // A private message (/msg, /r), in its own colour; from anywhere in the world.
+                    addChatLine((event.whisper.outgoing ? "To " : "From ") + event.whisper.name + ": " + event.whisper.text, event.whisper.name, WhisperFontMaterial);
+                    if (!event.whisper.outgoing) Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.35f);
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Friends:
+                    friendsList = event.friends;
+                    friendsKnown = true;
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Held:
                     heldKinds[event.held.id] = event.held.kind;
@@ -3977,13 +3988,13 @@ void Application::reconcile() {
         camera->setPosition(eye);
     }
 
-    void Application::addChatLine(const std::string& text, const std::string& speaker) {
+    void Application::addChatLine(const std::string& text, const std::string& speaker, const char* font) {
         std::cout << "Chat: " << text << std::endl;
         // Long messages wrap onto more lines.
         const std::string& upper = text;
         const double until = glfwGetTime() + ChatLineSeconds;
         for (size_t at = 0; at < upper.size(); at += ChatLineGlyphs) {
-            chatLines.push_back({upper.substr(at, ChatLineGlyphs), until, speaker});
+            chatLines.push_back({upper.substr(at, ChatLineGlyphs), until, speaker, font});
         }
         while (chatLines.size() > ChatLineCount) {
             chatLines.pop_front();
@@ -9963,6 +9974,10 @@ void Application::reconcile() {
                 menuPage = 9;
             } else if (menuPage == 11 || menuPage == 13) {
                 menuPage = 0;
+            } else if (menuPage == 14) {
+                menuPage = 0;
+            } else if (menuPage == 15 || menuPage == 16) {
+                menuPage = 14;
             } else if (menuPage == 6 || menuPage == 1 || menuPage == 2) {
                 if (menuPage == 2) wipeWalletEntry();
                 menuPage = menuPage == 1 || menuPage == 2 ? 0 : 2;
@@ -10004,6 +10019,22 @@ void Application::reconcile() {
                 for (uint32_t id : menuGlyphIds) show(id, false);
             }
             return;
+        }
+        if (menuPage >= 14 && menuPage <= 16) {
+            updateFriendsMenu();
+            return;
+        }
+        // The friends pages colour some letters (online friends): the other pages draw in the plain font.
+        if (menuGlyphsTinted) {
+            for (uint32_t id : menuGlyphIds) {
+                if (Tomulo::GameObject* glyph = scene->findById(id)) {
+                    if (glyph->materialName != NameFontMaterial) {
+                        glyph->materialName = NameFontMaterial;
+                        glyph->material = renderer->getAssets()->loadMaterial(NameFontMaterial);
+                    }
+                }
+            }
+            menuGlyphsTinted = false;
         }
         if (menuPage == 9 || menuPage == 10 || menuPage == 11) {
             updateOptionsMenu();
@@ -10114,7 +10145,13 @@ void Application::reconcile() {
                 menuRow = 0;
                 opened = true;
             }
-            if (button(0.0f, 0.18f, 0.8f, 0.11f, "WALLET", 0.055f)) {
+            if (button(0.0f, 0.18f, 0.8f, 0.11f, "FRIENDS", 0.055f)) {
+                menuPage = 14;
+                friendTyped.clear();
+                friendScroll = 0;
+                opened = true;
+            }
+            if (button(0.0f, 0.03f, 0.8f, 0.11f, "WALLET", 0.055f)) {
                 menuPage = 2;
                 walletField = 0;
                 opened = true;
@@ -10123,11 +10160,12 @@ void Application::reconcile() {
                     walletNextRefresh = glfwGetTime() + 15.0;
                 }
             }
-            if (button(0.0f, 0.03f, 0.8f, 0.11f, "OPTIONS", 0.055f)) {
+            // (Side by side, to make room for FRIENDS.)
+            if (button(-0.205f, -0.12f, 0.39f, 0.11f, "OPTIONS", 0.05f)) {
                 menuPage = 9;
                 opened = true;
             }
-            if (button(0.0f, -0.12f, 0.8f, 0.11f, "SOUND", 0.055f)) {
+            if (button(0.205f, -0.12f, 0.39f, 0.11f, "SOUND", 0.05f)) {
                 menuPage = 11;
                 opened = true;
             }
@@ -11168,7 +11206,7 @@ void Application::reconcile() {
             const float margin = 2.0f * halfHeight * 0.025f;
             const glm::vec3 topLeft = glm::vec3(0.0f) + front * distance + up * (halfHeight - margin - glyphHeight * 0.5f) + right * (-halfWidth + margin);
             const double now = glfwGetTime();
-            auto layout = [&](const std::vector<uint32_t>& ids, const std::string& line, int row) {
+            auto layout = [&](const std::vector<uint32_t>& ids, const std::string& line, int row, const char* font) {
                 const size_t length = std::min(line.size(), ids.size());
                 for (size_t g = 0; g < ids.size(); g++) {
                     Tomulo::GameObject* glyph = scene->findById(ids[g]);
@@ -11178,6 +11216,11 @@ void Application::reconcile() {
                     glyph->visible = g < length;
                     if (g >= length) {
                         continue;
+                    }
+                    // (A row shows whichever line is there now: its colour too.)
+                    if (glyph->materialName != font) {
+                        glyph->materialName = font;
+                        glyph->material = renderer->getAssets()->loadMaterial(font);
                     }
                     const size_t cell = HudFontChars.find(line[g]);
                     const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
@@ -11199,7 +11242,8 @@ void Application::reconcile() {
             }
             chatRowAreas.clear();
             for (size_t i = 0; i < chatLineGlyphIds.size(); i++) {
-                layout(chatLineGlyphIds[i], i < shown.size() ? shown[i]->text : std::string(), static_cast<int>(i));
+                layout(chatLineGlyphIds[i], i < shown.size() ? shown[i]->text : std::string(), static_cast<int>(i),
+                       i < shown.size() && shown[i]->font != nullptr ? shown[i]->font : FontMaterial);
                 if (i < shown.size()) {
                     // Where it is on the screen, for a click on it (clickToReport).
                     ChatRowArea area;
@@ -11226,7 +11270,9 @@ void Application::reconcile() {
                     typing = typing.substr(typing.size() - ChatLineGlyphs);
                 }
             }
-            layout(chatInputGlyphIds, typing, static_cast<int>(shown.size()));
+            // (A private message being typed shows in its colour.)
+            const bool whispering = chatInput.rfind("/msg ", 0) == 0 || chatInput.rfind("/r ", 0) == 0 || chatInput.rfind("/w ", 0) == 0 || chatInput.rfind("/tell ", 0) == 0;
+            layout(chatInputGlyphIds, typing, static_cast<int>(shown.size()), whispering ? WhisperFontMaterial : FontMaterial);
         }
         for (size_t i = 0; i < hudSlots.size(); i++) {
             bool selected = i == hotbar.getSelectedIndex();

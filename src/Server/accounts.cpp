@@ -348,6 +348,49 @@ namespace Tomulo {
         }
         return names;
     }
+    std::vector<std::string> Accounts::listed(const std::string& name, List list) const {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = accounts.find(key(name));
+        if (found == accounts.end()) {
+            return {};
+        }
+        return list == List::Friends ? found->second.friends : found->second.blocked;
+    }
+    bool Accounts::isListed(const std::string& name, List list, const std::string& other) const {
+        const std::string wanted = key(other);
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = accounts.find(key(name));
+        if (found == accounts.end()) {
+            return false;
+        }
+        const std::vector<std::string>& names = list == List::Friends ? found->second.friends : found->second.blocked;
+        return std::any_of(names.begin(), names.end(), [&](const std::string& entry) { return key(entry) == wanted; });
+    }
+    Accounts::ListChange Accounts::setListed(const std::string& name, List list, const std::string& other, bool on, std::string& error) {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = accounts.find(key(name));
+        auto them = accounts.find(key(other));
+        if (found == accounts.end() || them == accounts.end()) {
+            return ListChange::NoAccount;
+        }
+        std::vector<std::string>& names = list == List::Friends ? found->second.friends : found->second.blocked;
+        const std::string wanted = them->first;
+        auto at = std::find_if(names.begin(), names.end(), [&](const std::string& entry) { return key(entry) == wanted; });
+        if ((at != names.end()) == on) {
+            return ListChange::Already;
+        }
+        if (on && names.size() >= MaxListed) {
+            return ListChange::Full;
+        }
+        if (on) {
+            // (As the other account is registered.)
+            names.push_back(them->second.name);
+        } else {
+            names.erase(at);
+        }
+        save(error);
+        return ListChange::Changed;
+    }
 
     namespace {
         // Today's date (UTC) as YYYYMMDD.
@@ -490,8 +533,12 @@ namespace Tomulo {
                 const size_t colon = flag.find(':');
                 account.terms = static_cast<uint16_t>(std::stoul(flag.substr(6, colon - 6)));
                 account.termsAt = static_cast<int64_t>(std::stoll(flag.substr(colon + 1)));
+            } else if (flag.compare(0, 7, "friend=") == 0 && validName(flag.substr(7))) {
+                if (account.friends.size() < MaxListed) account.friends.push_back(flag.substr(7));
+            } else if (flag.compare(0, 8, "blocked=") == 0 && validName(flag.substr(8))) {
+                if (account.blocked.size() < MaxListed) account.blocked.push_back(flag.substr(8));
             } else {
-                error = ": unknown flag " + flag + " (admin, banned, born=YYYYMMDD, email=ADDRESS, terms=VERSION:SECONDS, muted=SECONDS|forever or mutewhy=TEXT)";
+                error = ": unknown flag " + flag + " (admin, banned, born=YYYYMMDD, email=ADDRESS, terms=VERSION:SECONDS, muted=SECONDS|forever, mutewhy=TEXT, friend=NAME or blocked=NAME)";
                 return false;
             }
         }
@@ -510,12 +557,19 @@ namespace Tomulo {
     std::string Accounts::format(const Account& account, int64_t now) {
         // (A mute that is over is left out.)
         const bool muted = account.mutedUntil > now;
+        std::string lists;
+        for (const std::string& other : account.friends) {
+            lists += " friend=" + other;
+        }
+        for (const std::string& other : account.blocked) {
+            lists += " blocked=" + other;
+        }
         return "account " + account.name + " " + account.salt + " " + account.hash + " " + std::to_string(account.created)
                + (account.admin ? " admin" : "") + (account.banned ? " banned" : "") + (account.birth != 0 ? " born=" + std::to_string(account.birth) : "")
                + (account.email.empty() ? "" : " email=" + account.email)
                + (account.terms != 0 ? " terms=" + std::to_string(account.terms) + ":" + std::to_string(account.termsAt) : "")
                + (!muted ? "" : account.mutedUntil == MuteForever ? " muted=forever" : " muted=" + std::to_string(account.mutedUntil))
-               + (muted && !account.muteWhy.empty() ? " mutewhy=" + escapeWhy(account.muteWhy) : "");
+               + (muted && !account.muteWhy.empty() ? " mutewhy=" + escapeWhy(account.muteWhy) : "") + lists;
     }
     bool Accounts::applyLine(const std::string& text, std::string& error) {
         std::lock_guard<std::mutex> lock(mutex);
@@ -556,7 +610,8 @@ namespace Tomulo {
             file << "# Hiili accounts. One per line: account <name> <salt> <password hash> <created> [admin] [banned] [born=YYYYMMDD]\n"
                  << "# Passwords are not stored. Delete a line to let that name be registered again.\n"
                  << "# admin: runs the server (/help in the game's chat). banned: cannot log in. muted=SECONDS (or forever): cannot chat until then,\n"
-                 << "# mutewhy=TEXT says why (%20 for a space). Edit only while the server is stopped.\n";
+                 << "# mutewhy=TEXT says why (%20 for a space). Edit only while the server is stopped.\n"
+                 << "# friend=NAME and blocked=NAME (one flag for each name): the player's friends and the players they blocked.\n";
             const int64_t now = static_cast<int64_t>(std::time(nullptr));
             for (const auto& entry : accounts) {
                 file << format(entry.second, now) << "\n";

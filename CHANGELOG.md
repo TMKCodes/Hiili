@@ -10,6 +10,12 @@ Network protocol 175, unchanged: old clients and servers still talk to new ones.
 - Chat filter on the server: an editable word list (`chatfilter.txt`, read again when saved, `/filter` in the game) that sees through capitals, stand-ins for letters (4, @, 1, !, $ ...), repeated letters and spacing. Masking with *** or blocking the line is a setting in the file. New account names get the same check. Server options `--chat-filter PATH` and `--reports PATH`.
 - An old client refused for a filtered name says "unknown reason" (the reason is new; the protocol is unchanged).
 
+### Friends and private messages
+- A friends list: FRIENDS in the menu (Esc) lists your friends, online ones first and in violet, with a field to add one by name. A friend needs no accepting (they are told who added them). Click a friend for SEND MESSAGE (the chat line opens with `/msg name `), REMOVE FRIEND and BLOCK. `/friend add|remove <player>` and `/friends` in the chat do the same.
+- Private messages: `/msg <player> <text>` (also `/w`, `/tell`) reaches the player anywhere in the world, on any server of a cluster; `/r <text>` answers the last one who messaged you. They are violet in the chat, and go through the mute and the chat filter like any line.
+- Blocking: `/block <player>`, `/unblock`, `/blocked`, or BLOCK in the menu (the BLOCKED page lists and unblocks them). A blocked player's private messages, chat and friend requests do not reach you, and you are offline to them.
+- The lists are kept on the account (`friend=` and `blocked=` in `accounts.txt`, up to 200 each), so they last and work on every server of a cluster. The servers of a cluster must be updated together (cluster version 7). Old clients still connect; they do not see private messages or the list.
+
 ### Game
 - Roll, leap and slide. Left Alt rolls the way the movement keys say (straight ahead with none): about 4 m in under half a second, low enough to pass under a 1.5 m gap. Ctrl + Space with a movement key held is a leap: a long, low dive of about 5.5 m (with no movement key it is still a crouched jump). Ctrl in a sprint is a slide: feet first and slowing, about 4.7 m, low enough for the same 1.5 m gap, and Space in its first moment springs out of it into a leap. One of the three in about 2 seconds, not in deep water, not riding, and a press in the air waits a moment for the ground. Swiftness and a chill change them as they do walking. Both are predicted and checked by the server like walking.
 

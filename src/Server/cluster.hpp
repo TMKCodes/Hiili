@@ -36,7 +36,8 @@
 namespace Tomulo {
     namespace Cluster {
         // Bumped when these messages change (Net::ProtocolVersion must match too).
-        constexpr uint32_t Version = 6;
+        // (7: Tell, and an account's line may have friend= and blocked=, which an older server cannot read.)
+        constexpr uint32_t Version = 7;
         constexpr int MaxNodes = 64;
         // The objects each server makes: uids in its own range (Building::PlacedObjects::setUidRange).
         constexpr uint64_t UidBits = 40;
@@ -58,6 +59,8 @@ namespace Tomulo {
             Look = 213,
             Kills = 214,
             Near = 220,
+            // Something for one player of the receiver's (TellMessage): a private message, or that someone made them a friend.
+            Tell = 221,
             Hit = 230,
             Shove = 231,
             KillCredit = 232,
@@ -144,6 +147,15 @@ namespace Tomulo {
             float range = 0.0f;
             std::vector<uint8_t> message;
         };
+        // From a player of the sender's (from) to one of the receiver's (to), by name (Server/serverfriends.cpp): a private
+        // message (Whisper; text: what was said, already through the sender's chat filter), or from made to a friend (Friended).
+        struct TellMessage {
+            enum : uint8_t { Whisper = 1, Friended = 2 };
+            uint8_t kind = Whisper;
+            std::string from;
+            std::string to;
+            std::string text;
+        };
         // A blow at a player of the receiver's: from a player of the sender's (striker, its name in by), or from one of the
         // sender's animals (Animal set, by: what it was).
         struct HitMessage {
@@ -220,6 +232,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const LookMessage& message);
         std::vector<uint8_t> encode(const KillsMessage& message);
         std::vector<uint8_t> encode(const NearMessage& message);
+        std::vector<uint8_t> encode(const TellMessage& message);
         std::vector<uint8_t> encode(const HitMessage& message);
         std::vector<uint8_t> encode(const ShoveMessage& message);
         std::vector<uint8_t> encode(const KillCreditMessage& message);
@@ -244,6 +257,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, LookMessage& message);
         bool decode(const uint8_t* data, size_t size, KillsMessage& message);
         bool decode(const uint8_t* data, size_t size, NearMessage& message);
+        bool decode(const uint8_t* data, size_t size, TellMessage& message);
         bool decode(const uint8_t* data, size_t size, HitMessage& message);
         bool decode(const uint8_t* data, size_t size, ShoveMessage& message);
         bool decode(const uint8_t* data, size_t size, KillCreditMessage& message);

@@ -32,6 +32,11 @@ namespace Tomulo {
     //   ServerKey      server -> client  reliable    publicKey str, challenge str: the answer, and what a Hello waits for
     //   ResetPassword  client -> server  reliable    name str, sealed str (empty: e-mail me a code; else the new password and the code)
     //   ResetResult    server -> client  reliable    status u8 (Net::ResetStatus)
+    //   Whisper        server -> client  reliable    name str, outgoing u8, text str: a private message (/msg, /r) from that player to
+    //                                                us (outgoing 0), or ours to them (1), from anywhere in the world
+    //   Friends        server -> client  reliable    count u8, count x (name str, online u8); blocked count u8, count x name str: our
+    //                                                friends and the players we blocked, after Welcome and whenever it changes (sent
+    //                                                to us; /friend, /block and the FRIENDS menu change them with chat commands)
     //   Hello          client -> server  reliable    version u16, name str, sealed str (password and date of birth, Net/sealed.hpp),
     //                                                register u8, terms u16
     //   Welcome        server -> client  reliable    playerId u32, tickRate f32, snapshotInterval u8, terrainSeed u32,
@@ -457,7 +462,10 @@ namespace Tomulo {
             KeyRequest = 101,
             // A lost password (before any login): the client asks for a code to be e-mailed, then sends the code with a new password.
             ResetPassword = 102,
-            ResetResult = 103
+            ResetResult = 103,
+            // Private messages and the friends list (Server/serverfriends.cpp).
+            Whisper = 104,
+            Friends = 105
         };
 
         // Sent as ENet disconnect data.
@@ -524,6 +532,20 @@ namespace Tomulo {
         };
         struct ResetResultMessage {
             uint8_t status = 0;
+        };
+        struct WhisperMessage {
+            // The other player.
+            std::string name;
+            bool outgoing = false;
+            std::string text;
+        };
+        struct FriendsMessage {
+            struct Friend {
+                std::string name;
+                bool online = false;
+            };
+            std::vector<Friend> friends;
+            std::vector<std::string> blocked;
         };
         struct WelcomeMessage {
             uint32_t playerId = 0;
@@ -1943,6 +1965,10 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, ResetPasswordMessage& message);
         std::vector<uint8_t> encode(const ResetResultMessage& message);
         bool decode(const uint8_t* data, size_t size, ResetResultMessage& message);
+        std::vector<uint8_t> encode(const WhisperMessage& message);
+        bool decode(const uint8_t* data, size_t size, WhisperMessage& message);
+        std::vector<uint8_t> encode(const FriendsMessage& message);
+        bool decode(const uint8_t* data, size_t size, FriendsMessage& message);
         std::vector<uint8_t> encode(const ServerKeyMessage& message);
         bool decode(const uint8_t* data, size_t size, ServerKeyMessage& message);
         uint8_t peekType(const uint8_t* data, size_t size);

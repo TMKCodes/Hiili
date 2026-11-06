@@ -99,6 +99,17 @@ namespace Tomulo {
             // The accounts with the flag, as registered.
             std::vector<std::string> admins() const;
             std::vector<std::string> banned() const;
+            // A player's friends and the players they blocked (Server/serverfriends.cpp), as the other accounts are registered,
+            // in the order they were put on. Saved as friend=NAME and blocked=NAME, a flag for each, so they go to the other
+            // servers of a cluster with the account's line. A list holds at most MaxListed names.
+            enum class List { Friends, Blocked };
+            enum class ListChange { Changed, NoAccount, Already, Full };
+            static constexpr size_t MaxListed = 200;
+            std::vector<std::string> listed(const std::string& name, List list) const;
+            bool isListed(const std::string& name, List list, const std::string& other) const;
+            // Puts other on name's list (on) or takes it off, and saves. NoAccount: either of the two has none; Already: it was so;
+            // Full: MaxListed already. error is set if saving failed (the change holds for this run).
+            ListChange setListed(const std::string& name, List list, const std::string& other, bool on, std::string& error);
             // The servers of a cluster share the accounts (Server/servercluster.cpp): one account's line of the file (empty if
             // there is none), a line from another server put in (replacing the account of that name) and saved, and every
             // account's name.
@@ -131,6 +142,9 @@ namespace Tomulo {
                 // Wrong passwords in a row, and when the next try is allowed (seconds, steady clock).
                 int failures = 0;
                 double lockedUntil = 0.0;
+                // Friends and blocked players, as registered (listed).
+                std::vector<std::string> friends;
+                std::vector<std::string> blocked;
             };
             std::string path;
             std::map<std::string, Account> accounts;

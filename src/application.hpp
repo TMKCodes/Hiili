@@ -334,6 +334,8 @@ namespace Tomulo {
                 double until = 0.0;
                 // The player who said it (empty: the server, a skill, the boss).
                 std::string speaker;
+                // The font it is drawn in (its colour): null for the plain one; a private message's (/msg) is its own.
+                const char* font = nullptr;
             };
             // Where each chat line was drawn last frame (in normalized device coordinates, y up) and who said it, for a click on it.
             struct ChatRowArea {
@@ -674,6 +676,20 @@ namespace Tomulo {
             bool menuOpen = false;
             int menuPage = 0;
             int menuRow = 0;
+            // The FRIENDS page of the menu (applicationfriends.cpp): page 14 the friends list with a field to add one by name,
+            // 15 a friend chosen from it (SEND MESSAGE puts "/msg name " on the chat line), 16 the players we blocked. The lists
+            // are the server's (Net::FriendsMessage); the buttons send /friend, /block and /unblock.
+            Net::FriendsMessage friendsList;
+            bool friendsKnown = false;
+            // The name typed on page 14 (to add) or 16 (to block), the friend chosen (page 15), the first row shown, and whether
+            // menu letters were coloured (online friends): put back to the plain font when another page shows.
+            std::string friendTyped;
+            std::string friendChosen;
+            int friendScroll = 0;
+            bool menuGlyphsTinted = false;
+            void updateFriendsMenu();
+            // Opens the chat line with this already typed.
+            void openChatWith(const std::string& text);
             Tomulo::Appearance::Look menuLook;
             uint32_t menuPanelId = 0;
             std::vector<uint32_t> menuQuadIds;
@@ -1412,7 +1428,7 @@ namespace Tomulo {
             // Hotbar keys: 1-9 / wheel select, R rotates; Ctrl + wheel zooms the camera.
             void handleHotbarKeys();
             void handleChatKeys();
-            void addChatLine(const std::string& text, const std::string& speaker = std::string());
+            void addChatLine(const std::string& text, const std::string& speaker = std::string(), const char* font = nullptr);
             // Preview, place and remove with the selected item, every frame alongside everything else.
             void updateInteraction();
             // Uses the selected item on what the ray hits (left = primary, right = secondary use).

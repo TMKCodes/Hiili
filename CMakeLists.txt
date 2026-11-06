@@ -252,6 +252,15 @@ else()
   target_link_libraries(hiili_marketprobe Threads::Threads)
 endif()
 
+# Friends probe: /friend, /block, /msg and /r on a real cluster of two servers. See tools/friendprobe.cpp.
+add_executable(hiili_friendprobe tools/friendprobe.cpp)
+target_link_libraries(hiili_friendprobe HiiliShared)
+if(WIN32)
+  target_link_libraries(hiili_friendprobe winmm)
+else()
+  target_link_libraries(hiili_friendprobe Threads::Threads)
+endif()
+
 # Moderation probe: the chat filter, /mute, /report and /reports on a real server. See tools/modprobe.cpp.
 add_executable(hiili_modprobe tools/modprobe.cpp)
 target_link_libraries(hiili_modprobe HiiliShared)

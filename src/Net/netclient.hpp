@@ -72,7 +72,8 @@ namespace Tomulo {
             struct WorldEvent {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
                                   ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
-                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect, Quests, QuestOffer, Sign, Fire, Storm, Lightning, Market, MarketSold };
+                                  Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect, Quests, QuestOffer, Sign, Fire, Storm, Lightning, Market, MarketSold,
+                                  Whisper, Friends };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -88,6 +89,9 @@ namespace Tomulo {
                 Net::HeldMessage held;
                 Net::SwingMessage swing;
                 Net::ChatMessage chat;
+                // A private message to us or from us (/msg, /r), and our friends and the players we blocked.
+                Net::WhisperMessage whisper;
+                Net::FriendsMessage friends;
                 // What the chest we have open holds (chest 0: it closed).
                 Net::StorageMessage storage;
                 Net::DoorMessage door;

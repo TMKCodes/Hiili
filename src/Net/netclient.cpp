@@ -760,6 +760,22 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Whisper: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.whisper)) {
+                    event.type = WorldEvent::Type::Whisper;
+                    worldEvents.push_back(std::move(event));
+                }
+                break;
+            }
+            case Net::MessageType::Friends: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.friends)) {
+                    event.type = WorldEvent::Type::Friends;
+                    worldEvents.push_back(std::move(event));
+                }
+                break;
+            }
             case Net::MessageType::Notices: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.notices)) {

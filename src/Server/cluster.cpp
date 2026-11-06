@@ -224,6 +224,23 @@ namespace Tomulo {
             message.message = readBytes(r);
             return finish(r) && !message.message.empty();
         }
+        std::vector<uint8_t> encode(const TellMessage& message) {
+            Writer w = begin(Type::Tell);
+            w.u8(message.kind);
+            w.str(message.from);
+            w.str(message.to);
+            w.str(message.text);
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, TellMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, Type::Tell)) return false;
+            message.kind = r.u8();
+            message.from = r.str();
+            message.to = r.str();
+            message.text = r.str();
+            return finish(r) && !message.from.empty() && !message.to.empty();
+        }
         std::vector<uint8_t> encode(const HitMessage& message) {
             Writer w = begin(Type::Hit);
             w.var(message.victim);
