@@ -108,7 +108,7 @@ void Application::createWorldMap() {
 }
 
 void Application::handleMapKeys() {
-    if (cameraController->keyPressed(GLFW_KEY_M)) {
+    if (cameraController->pressed(Keys::Map)) {
         const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
         if (shift) {
             Tomulo::Audio::setMuted(!Tomulo::Audio::muted());
@@ -572,9 +572,9 @@ void Application::updateWorldMap() {
     }
     // What was last said (a cast refused, the server's answer): the HUD's line is under the map.
     if (now < hudMessageUntil && !hudMessage.empty()) label(0.0f, 0.78f, 0.028f, hudMessage);
-    if (mapTeleportMode) label(0.0f, -0.93f, 0.026f, "TELEPORT MODE   CLICK: TELEPORT (UP TO 5 KM)   WHEEL: ZOOM   DRAG: MOVE   M/ESC: CANCEL");
-    else label(0.0f, -0.93f, 0.026f, canMapTeleport() ? "WHEEL: ZOOM  DRAG: MOVE  CLICK: WAYPOINT  RIGHT CLICK: CLEAR  SHIFT+CLICK: TELEPORT  M/ESC: CLOSE"
-                                                : "WHEEL: ZOOM   DRAG: MOVE   CLICK: WAYPOINT   RIGHT CLICK: CLEAR IT   M OR ESC: CLOSE");
+    if (mapTeleportMode) label(0.0f, -0.93f, 0.026f, "TELEPORT MODE   CLICK: TELEPORT (UP TO 5 KM)   WHEEL: ZOOM   DRAG: MOVE   " + keyUp(Keys::Map) + "/ESC: CANCEL");
+    else label(0.0f, -0.93f, 0.026f, canMapTeleport() ? "WHEEL: ZOOM  DRAG: MOVE  CLICK: WAYPOINT  RIGHT CLICK: CLEAR  SHIFT+CLICK: TELEPORT  " + keyUp(Keys::Map) + "/ESC: CLOSE"
+                                                : "WHEEL: ZOOM   DRAG: MOVE   CLICK: WAYPOINT   RIGHT CLICK: CLEAR IT   " + keyUp(Keys::Map) + " OR ESC: CLOSE");
     for (size_t i = glyphs; i < mapGlyphIds.size(); i++) show(mapGlyphIds[i], false);
 }
 

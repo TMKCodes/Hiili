@@ -427,7 +427,7 @@ namespace Tomulo {
         }
         if (request.action == Request::Accept && offer.has) {
             if (player.quests.size() >= Quests::MaxTaken) {
-                tellPlayer(player, "You have " + std::to_string(Quests::MaxTaken) + " quests already: finish or drop one first (O: your quests)");
+                tellPlayer(player, "You have " + std::to_string(Quests::MaxTaken) + " quests already: finish or drop one first ([O]: your quests)");
             } else {
                 Quests::Quest taken = offer.quest;
                 uint32_t next = 1;

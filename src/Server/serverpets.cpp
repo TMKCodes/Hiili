@@ -264,7 +264,7 @@ namespace Tomulo {
             return;
         }
         if (player.riding || player.boatWood >= 0 || player.passengerOf != 0 || player.seat != 0) {
-            tellPlayer(player, "Get off first (E)");
+            tellPlayer(player, "Get off first ([E])");
             return;
         }
         auto squash = [](const std::string& text) {

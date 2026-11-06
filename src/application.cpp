@@ -796,6 +796,9 @@ namespace Tomulo {
             camera = new Tomulo::Camera(glm::dvec3(4.0, 2.5, 6.0));
             camera->lookAt(glm::dvec3(0.0));
             cameraController = new Tomulo::CameraController(renderer->getWindow());
+            // The keys as the player bound them (Esc, CONTROLS), named as on their keyboard's layout.
+            Keys::setLayoutNamer([](int key) { return glfwGetKeyName(key, 0); });
+            Keys::load(KeysFile);
             scene = new Tomulo::Scene();
             // Who plays: given on the command line (--connect with a password, or for tests), else the login screen
             // asks. The game is always played on a server.
@@ -1386,7 +1389,7 @@ namespace Tomulo {
         uint64_t statsTick = simulation->getTick();
         uint64_t statsDropped = simulation->getDroppedSteps();
         std::cout << "Materials at startup: " << renderer->getAssets()->materialCount() << " of " << Tomulo::MAX_MATERIALS << std::endl;
-        std::cout << "Third person camera. WASD: move, hold right mouse button: look around, Ctrl + wheel: zoom, V: first/third person, M: world map (Shift+click on it: Map teleport, Sorcery 52), Shift+M: mute." << std::endl;
+        std::cout << "Keys: " << KeysFile << " (in the game: Esc, CONTROLS). As they come: third person camera. WASD: move, hold right mouse button: look around, Ctrl + wheel: zoom, V: first/third person, M: world map (Shift+click on it: Map teleport, Sorcery 52), Shift+M: mute." << std::endl;
         buildSoundsAt = glfwGetTime() + 1.0;
         std::cout << "Hotbar: 1-" << hotbar.size() << " or wheel select, I: inventory (";
         for (size_t i = 0; i < hotbar.size(); i++) {
@@ -1434,7 +1437,7 @@ namespace Tomulo {
             }
             handleChatKeys();
             // V: first/third person.
-            if (cameraController->keyPressed(GLFW_KEY_V)) {
+            if (cameraController->pressed(Keys::CameraMode)) {
                 cameraMode = cameraMode == CameraMode::ThirdPerson ? CameraMode::FirstPerson : CameraMode::ThirdPerson;
                 std::cout << (cameraMode == CameraMode::FirstPerson ? "Camera: first person" : "Camera: third person") << std::endl;
             }
@@ -1459,7 +1462,7 @@ namespace Tomulo {
             // Drawing a bow the mouse turns the view (aimed with the crosshair in the middle) without the right button.
             updateAutoRaid(frameSeconds);
             cameraController->setLookForced(bowDrawStart >= 0.0 && heldItem().kind == Tomulo::Items::Kind::Bow);
-            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, (inventoryOpen || tradeOpen || menuOpen || craftOpen || spellbookOpen || skillsOpen || mapOpen) ? GLFW_MOUSE_BUTTON_8 : GLFW_MOUSE_BUTTON_RIGHT);
+            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, !(inventoryOpen || tradeOpen || menuOpen || craftOpen || spellbookOpen || skillsOpen || mapOpen));
 
             // The world advances in fixed steps (our player's prediction included), then is drawn
             // interpolated between the last two.
@@ -1806,7 +1809,9 @@ namespace Tomulo {
                 }
                 case Tomulo::NetClient::WorldEvent::Type::Chat:
                     // (A player's line has their id; the server's, a skill's or the boss's none.)
-                    addChatLine(event.chat.name + ": " + event.chat.text, event.chat.id != 0 ? event.chat.name : std::string());
+                    // (The server's own lines name keys by their defaults, "[F]": the player's keys go in their place.)
+                    addChatLine(event.chat.name + ": " + (event.chat.id != 0 ? event.chat.text : Keys::fillDefaults(event.chat.text)),
+                                event.chat.id != 0 ? event.chat.name : std::string());
                     if (autoRaid.stage == AutoRaid::Stage::Asking && event.chat.name == "Server" && event.chat.text == "Autoraid: granted") {
                         autoRaidGranted();
                     }
@@ -2039,7 +2044,7 @@ namespace Tomulo {
                 case Tomulo::NetClient::WorldEvent::Type::Statues:
                     if (event.statues.count > carriedStatues) {
                         showMessage("You carry " + std::to_string(event.statues.count) + (event.statues.count == 1 ? " sculpture" : " sculptures")
-                                    + ": with the chisel, L puts it down where you aim");
+                                    + ": with the chisel, " + keyOf(Keys::PutSculpture) + " puts it down where you aim");
                     }
                     carriedStatues = event.statues.count;
                     break;
@@ -2479,7 +2484,7 @@ namespace Tomulo {
         const double now = glfwGetTime();
         if (self != nullptr && now - lootHintTime > 6.0 && chickenView->deadNear(self->transform.position) != 0) {
             lootHintTime = now;
-            showMessage("Press F to loot", 3.0);
+            showMessage("Press " + keyOf(Keys::Loot) + " to loot", 3.0);
         }
     }
 
@@ -3749,19 +3754,19 @@ void Application::reconcile() {
                 speed << std::fixed << std::setprecision(1) << Tomulo::World::boatSpeed(wood, sailing);
                 showMessage(std::string("In the ") + Tomulo::Terrain::woodName(wood) + " boat (" + speed.str() + "x speed"
                                 + (sailing < needed ? ", all of it at Seafaring " + std::to_string(needed) : std::string())
-                                + "): W, A, S, D row it, the fishing rod fishes from it, E or Space gets out", 6.0);
+                                + "): " + moveKeys() + " row it, the fishing rod fishes from it, " + keyOf(Keys::Interact) + " or " + keyOf(Keys::Jump) + " gets out", 6.0);
             } else if (net->ownPassenger()) {
-                showMessage("In the boat, in front: the rower rows, the fishing rod fishes from here, E or Space gets out", 5.0);
+                showMessage("In the boat, in front: the rower rows, the fishing rod fishes from here, " + keyOf(Keys::Interact) + " or " + keyOf(Keys::Jump) + " gets out", 5.0);
             } else if (net->ownPose() != 0) {
-                showMessage(net->ownPose() == static_cast<uint8_t>(Tomulo::Building::SeatPose::Lie) ? "Lying in bed: W, A, S, D, Space or E gets up"
-                                                                                                     : "Sitting: W, A, S, D, Space or E gets up");
+                showMessage((net->ownPose() == static_cast<uint8_t>(Tomulo::Building::SeatPose::Lie) ? "Lying in bed: " : "Sitting: ") + moveKeys() + ", "
+                            + keyOf(Keys::Jump) + " or " + keyOf(Keys::Interact) + " gets up");
             }
             shownPose = net->ownPose();
         }
         if (net->ownMount() != shownMount) {
             if (net->ownMount() != 0) {
                 showMessage(std::string("On the ") + Tomulo::Chickens::speciesName(Tomulo::Chickens::mountSpecies(Tomulo::World::mountOf(net->ownMount())))
-                                + ": W, A, S, D ride, Shift gallops, Space jumps, E gets off", 5.0);
+                                + ": " + moveKeys() + " ride, " + keyOf(Keys::Sprint) + " gallops, " + keyOf(Keys::Jump) + " jumps, " + keyOf(Keys::Interact) + " gets off", 5.0);
             }
             shownMount = net->ownMount();
         }
@@ -3822,7 +3827,7 @@ void Application::reconcile() {
         move.cooldown = std::max(0.0f, move.cooldown - deltaTime);
         move.waiting = std::max(0.0f, move.waiting - deltaTime);
         const bool typing = chatOpen || menuOpen || noticeTyping || config.demoInput || autoRaid.stage != AutoRaid::Stage::Off;
-        const bool altPressed = cameraController->keyPressed(GLFW_KEY_LEFT_ALT);
+        const bool altPressed = cameraController->pressed(Keys::Roll);
         // Space with Ctrl held and a way to go springs out of the crouch. (With no movement key it is the crouched jump it always was.)
         const bool space = (input.buttons & PlayerInput::Jump) != 0;
         const bool spacePressed = space && !move.spaceWas;
@@ -3883,13 +3888,13 @@ void Application::reconcile() {
         if (chatOpen || menuOpen || noticeTyping) {
             return input;
         }
-        if (cameraController->keyDown(GLFW_KEY_W)) input.buttons |= Tomulo::PlayerInput::Forward;
-        if (cameraController->keyDown(GLFW_KEY_S)) input.buttons |= Tomulo::PlayerInput::Back;
-        if (cameraController->keyDown(GLFW_KEY_A)) input.buttons |= Tomulo::PlayerInput::Left;
-        if (cameraController->keyDown(GLFW_KEY_D)) input.buttons |= Tomulo::PlayerInput::Right;
-        if (cameraController->keyDown(GLFW_KEY_SPACE)) input.buttons |= Tomulo::PlayerInput::Jump;
-        // Left Ctrl crouches. Shift while moving sprints (forward only in World::stepBody); Shift+R/T/Y still reverse rotation.
-        if (cameraController->keyDown(GLFW_KEY_LEFT_CONTROL) || cameraController->keyDown(GLFW_KEY_RIGHT_CONTROL)) {
+        if (cameraController->down(Keys::Forward)) input.buttons |= Tomulo::PlayerInput::Forward;
+        if (cameraController->down(Keys::Back)) input.buttons |= Tomulo::PlayerInput::Back;
+        if (cameraController->down(Keys::Left)) input.buttons |= Tomulo::PlayerInput::Left;
+        if (cameraController->down(Keys::Right)) input.buttons |= Tomulo::PlayerInput::Right;
+        if (cameraController->down(Keys::Jump)) input.buttons |= Tomulo::PlayerInput::Jump;
+        // Ctrl crouches. Shift while moving sprints (forward only in World::stepBody); Shift+R/T/Y still reverse rotation.
+        if (cameraController->down(Keys::Crouch)) {
             input.buttons |= Tomulo::PlayerInput::Crouch;
         }
         if (wantsBlock()) {
@@ -3902,7 +3907,7 @@ void Application::reconcile() {
             input.yaw = autoRaid.moveYaw;
             return input;
         }
-        const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
+        const bool shift = cameraController->down(Keys::Sprint);
         if (shift && (input.buttons & (Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left | Tomulo::PlayerInput::Right))) {
             input.buttons |= Tomulo::PlayerInput::Sprint;
         }
@@ -4071,7 +4076,7 @@ void Application::reconcile() {
         }
         if (!chatOpen) {
             // keyPressed consumes the edge, so the menu must be tested first (the wallet uses Enter).
-            if (!menuOpen && cameraController->keyPressed(GLFW_KEY_ENTER) && !tradeOpen) {
+            if (!menuOpen && cameraController->pressed(Keys::Chat) && !tradeOpen) {
                 chatOpen = true;
                 chatInput.clear();
                 // Keys typed before are not part of the message.
@@ -4130,7 +4135,7 @@ void Application::reconcile() {
                 // "/tag <name>": the wooden tag on the animal E was pressed at (Game/breeding.hpp).
                 const std::string name = Tomulo::Breeding::cleanName(chatInput.size() > 4 ? chatInput.substr(4) : std::string());
                 if (tagTarget == 0 || chickenView == nullptr || !chickenView->alive(tagTarget)) {
-                    showMessage("Select a wooden tag on the hotbar, aim at an animal and press E");
+                    showMessage("Select a wooden tag on the hotbar, aim at an animal and press " + keyOf(Keys::Interact));
                 } else if (name.empty()) {
                     showMessage("/tag needs a name: letters, digits and spaces");
                 } else {
@@ -4164,7 +4169,7 @@ void Application::reconcile() {
             skillGuideWheel += scroll;
             scroll = 0.0;
         }
-        bool control = cameraController->keyDown(GLFW_KEY_LEFT_CONTROL) || cameraController->keyDown(GLFW_KEY_RIGHT_CONTROL);
+        bool control = cameraController->down(Keys::Zoom);
         bool changed = false;
         if (control) {
             // Ctrl + wheel zooms the third person camera.
@@ -4174,13 +4179,13 @@ void Application::reconcile() {
             changed = hotbar.cycle(-static_cast<int>(std::round(scroll))) || changed;
         }
         for (size_t i = 0; i < hotbar.size() && i < Tomulo::Items::Hotbar::MaxSlots; i++) {
-            if (cameraController->keyPressed(GLFW_KEY_1 + static_cast<int>(i))) {
+            if (cameraController->pressed(static_cast<Keys::Action>(Keys::Hotbar1 + static_cast<int>(i)))) {
                 changed = hotbar.select(i) || changed;
             }
         }
         // I opens and closes the inventory.
         handleTradeKeys();
-        if (cameraController->keyPressed(GLFW_KEY_I) && !tradeOpen) {
+        if (cameraController->pressed(Keys::Inventory) && !tradeOpen) {
             if (npcOpen) {
                 closeNpc();
             } else {
@@ -4191,21 +4196,21 @@ void Application::reconcile() {
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
         // G opens and closes the spell book (Game/sorcery.hpp): the mouse chooses the spell a staff casts.
-        if (cameraController->keyPressed(GLFW_KEY_G) && !tradeOpen && !chatOpen && !menuOpen) {
+        if (cameraController->pressed(Keys::Spellbook) && !tradeOpen && !chatOpen && !menuOpen) {
             if (npcOpen) {
                 closeNpc();
             }
             openSpellbook(!spellbookOpen);
         }
         // H changes the melee combat style (Shift: the other way): what a landed melee hit trains, as in Old School RuneScape.
-        if (cameraController->keyPressed(GLFW_KEY_H) && !tradeOpen && !chatOpen && !menuOpen) {
+        if (cameraController->pressed(Keys::CombatStyle) && !tradeOpen && !chatOpen && !menuOpen) {
             const int step = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) ? Tomulo::Combat::StyleCount - 1 : 1;
             combatStyle = static_cast<uint8_t>((combatStyle + step) % Tomulo::Combat::StyleCount);
             showMessage(std::string("Combat style: ") + Tomulo::Combat::styleName(combatStyle) + " (trains " + Tomulo::Combat::styleTrains(combatStyle) + ")", 2.5);
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
         // U opens and closes the skills panel (our level and xp in every skill).
-        if (cameraController->keyPressed(GLFW_KEY_U) && !tradeOpen) {
+        if (cameraController->pressed(Keys::SkillsPanel) && !tradeOpen) {
             if (npcOpen) {
                 closeNpc();
             } else {
@@ -4215,7 +4220,7 @@ void Application::reconcile() {
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
         // O opens and closes the list of our quests (Game/quests.hpp).
-        if (cameraController->keyPressed(GLFW_KEY_O) && !tradeOpen) {
+        if (cameraController->pressed(Keys::Quests) && !tradeOpen) {
             if (npcOpen) {
                 closeNpc();
             }
@@ -4236,7 +4241,7 @@ void Application::reconcile() {
         // E works on the nearest chest, crafting table or door under the crosshair (an open door's leaf too); aiming at none of
         // them, the nearest chest or the crafting table within reach, or a trader or a villager next to us. E again closes
         // the window.
-        if (cameraController->keyPressed(GLFW_KEY_E) && !tradeOpen && net != nullptr) {
+        if (cameraController->pressed(Keys::Interact) && !tradeOpen && net != nullptr) {
             uint32_t aimedId = 0;
             const Aimed aimed = !craftOpen && !storageOpen && net->ownPose() == 0 ? interactAimed(aimedId) : Aimed::Nothing;
             // (Seated, E gets up; cooking from the seat is the left click with raw food.)
@@ -4427,7 +4432,7 @@ void Application::reconcile() {
                     craftOpen = true;
                     inventoryOpen = false;
                 } else {
-                    showMessage("Nothing to use within reach: E opens a door, a chest or a crafting table you aim at (or the one next to you), sits on a bench or stool, lies in a bed, gets on a horse, or trades with someone next to you");
+                    showMessage("Nothing to use within reach: " + keyOf(Keys::Interact) + " opens a door, a chest or a crafting table you aim at (or the one next to you), sits on a bench or stool, lies in a bed, gets on a horse, or trades with someone next to you");
                 }
             } else if (tableNear() == 0 && chestNear() != 0) {
                 openChest(chestNear());
@@ -4435,12 +4440,12 @@ void Application::reconcile() {
                 craftOpen = true;
                 inventoryOpen = false;
             } else {
-                showMessage("Nothing to use within reach: E opens a door, a chest or a crafting table you aim at (or the one next to you), sits on a bench or stool, lies in a bed, gets on a horse, or trades with someone next to you");
+                showMessage("Nothing to use within reach: " + keyOf(Keys::Interact) + " opens a door, a chest or a crafting table you aim at (or the one next to you), sits on a bench or stool, lies in a bed, gets on a horse, or trades with someone next to you");
             }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
         // F picks up the nearest thing dropped on the ground (Game/drops.hpp), else takes what a dead chicken near us dropped.
-        if (cameraController->keyPressed(GLFW_KEY_F) && !tradeOpen && net != nullptr) {
+        if (cameraController->pressed(Keys::Loot) && !tradeOpen && net != nullptr) {
             const Tomulo::GameObject* self = ownPlayerObject();
             const uint32_t drop = dropNear();
             const uint32_t corpse = drop == 0 && self != nullptr && chickenView != nullptr ? chickenView->deadNear(self->transform.position) : 0;
@@ -4456,9 +4461,9 @@ void Application::reconcile() {
         }
         // R turns around the vertical axis, T pitches and Y rolls (like Transform: yaw, then pitch, then roll).
         bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
-        const std::pair<int, int> rotationKeys[] = {{GLFW_KEY_T, 0}, {GLFW_KEY_R, 1}, {GLFW_KEY_Y, 2}};
+        const std::pair<Keys::Action, int> rotationKeys[] = {{Keys::PitchPiece, 0}, {Keys::TurnPiece, 1}, {Keys::RollPiece, 2}};
         for (const auto& key : rotationKeys) {
-            if (cameraController->keyPressed(key.first)) {
+            if (cameraController->pressed(key.first)) {
                 placeRotation[key.second] = Tomulo::Building::snapYaw(placeRotation[key.second] + (shift ? -1.0f : 1.0f) * Tomulo::Building::RotationStep);
                 changed = true;
             }
@@ -4466,10 +4471,10 @@ void Application::reconcile() {
         // Z and C make the G dump pile smaller and larger (with the chisel they choose its material: updateChisel).
         if (heldItem().kind != Tomulo::Items::Kind::Chisel) {
             int tenths = dumpTenths;
-            if (cameraController->keyPressed(GLFW_KEY_Z)) {
+            if (cameraController->pressed(Keys::Smaller)) {
                 tenths -= Tomulo::Terrain::DumpTenthsStep;
             }
-            if (cameraController->keyPressed(GLFW_KEY_C)) {
+            if (cameraController->pressed(Keys::Larger)) {
                 tenths += Tomulo::Terrain::DumpTenthsStep;
             }
             tenths = std::clamp<int>(tenths, Tomulo::Terrain::MinDumpTenths, Tomulo::Terrain::MaxDumpTenths);
@@ -4480,7 +4485,7 @@ void Application::reconcile() {
                 showMessage(text.str());
             }
         }
-        if (cameraController->keyPressed(GLFW_KEY_BACKSPACE)) {
+        if (cameraController->pressed(Keys::ResetRotation)) {
             placeRotation = glm::vec3(0.0f);
             changed = true;
         }
@@ -4534,7 +4539,7 @@ void Application::reconcile() {
             return;
         }
         // Read the inputs every frame, so nothing pressed earlier counts later.
-        bool leftPressed = cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT);
+        bool leftPressed = cameraController->pressed(Keys::Use);
         if (shieldUp) {
             // Behind the shield the hands do nothing else.
             if (bowDrawStart >= 0.0) {
@@ -4584,7 +4589,7 @@ void Application::reconcile() {
         // Herblore::DrinkSeconds) eats or drinks one, and the left button does nothing else meanwhile (no punch, no pick). Let
         // go, or away from this for a moment (a window open, over the hotbar), and it starts over. After one nothing more is
         // taken until the button is let go and pressed again. The right button stays the camera's.
-        const bool eatDown = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar;
+        const bool eatDown = cameraController->down(Keys::Use) && !overHotbar;
         if (!eatDown) {
             eatWaitRelease = false;
         }
@@ -4661,9 +4666,10 @@ void Application::reconcile() {
         if (heldTorch() && net != nullptr) {
             if (!torchHintShown) {
                 torchHintShown = true;
-                showMessage("Left click puts the torch down. Crouch (Ctrl) and left click to set grass, trees or wood alight", 6.0);
+                showMessage(keyStart(Keys::Use) + " puts the torch down. Crouch (" + keyOf(Keys::Crouch) + ") and " + keyOf(Keys::Use)
+                            + " to set grass, trees or wood alight", 6.0);
             }
-            if (leftPressed && net->ownPose() == 0 && !overHotbar && (cameraController->keyDown(GLFW_KEY_LEFT_CONTROL) || cameraController->keyDown(GLFW_KEY_RIGHT_CONTROL))) {
+            if (leftPressed && net->ownPose() == 0 && !overHotbar && cameraController->down(Keys::Crouch)) {
                 glm::dvec3 lightOrigin;
                 glm::vec3 lightDirection;
                 if (aimRay(lightOrigin, lightDirection)) {
@@ -4682,8 +4688,7 @@ void Application::reconcile() {
                 leftPressed = false;
             }
         }
-        bool removeKey = cameraController->keyPressed(GLFW_KEY_X);
-        removeKey = cameraController->keyPressed(GLFW_KEY_DELETE) || removeKey;
+        bool removeKey = cameraController->pressed(Keys::Remove);
         const Tomulo::Items::Item& item = heldItem();
 
         glm::dvec3 origin;
@@ -4851,7 +4856,7 @@ void Application::reconcile() {
         // click while the tool is still busy is done as soon as it's ready. Refused tries wait
         // too, so they don't repeat every frame.
         double now = glfwGetTime();
-        bool leftHeld = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar;
+        bool leftHeld = cameraController->down(Keys::Use) && !overHotbar;
         if (leftPressed && item.kind == Tomulo::Items::Kind::Leveller && hasHit && hit.terrain) {
             levelLock = hit.point.y;
         }
@@ -4868,7 +4873,7 @@ void Application::reconcile() {
             }
             leftPressed = false;
         }
-        if (breaksStatue && !inventoryOpen && (leftPressed || (cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar && now >= toolReadyTime))) {
+        if (breaksStatue && !inventoryOpen && (leftPressed || (cameraController->down(Keys::Use) && !overHotbar && now >= toolReadyTime))) {
             const int pickaxeTier = Tomulo::Terrain::bestPickaxeTier(carried());
             if (pickaxeTier < 0) {
                 showMessage("You have no pickaxe");
@@ -4882,7 +4887,7 @@ void Application::reconcile() {
             toolReadyTime = now + Tomulo::Terrain::PickaxeSeconds / Tomulo::Terrain::toolTierSpeed(pickaxeTier);
             leftPressed = false;
         }
-        if (breaksCampfire && !inventoryOpen && (leftPressed || (cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar && now >= toolReadyTime))) {
+        if (breaksCampfire && !inventoryOpen && (leftPressed || (cameraController->down(Keys::Use) && !overHotbar && now >= toolReadyTime))) {
             const int pickaxeTier = Tomulo::Terrain::bestPickaxeTier(carried());
             if (pickaxeTier < 0) {
                 showMessage("You have no pickaxe");
@@ -5176,7 +5181,7 @@ void Application::reconcile() {
                 }
                 uint32_t cost = Tomulo::Building::woodCostOf(asset->id);
                 if (carried().totalWood() < cost) {
-                    showMessage("Need " + std::to_string(cost) + " wood: chop trees with the axe (8)");
+                    showMessage("Need " + std::to_string(cost) + " wood: chop trees with the axe (" + keyOf(Keys::Hotbar8) + ")");
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
                     return;
                 }
@@ -5745,7 +5750,7 @@ void Application::reconcile() {
                     choices.push_back(Tomulo::Sculpt::woolCell(shade));
                 }
             }
-            const int step = (cameraController->keyPressed(GLFW_KEY_C) ? 1 : 0) - (cameraController->keyPressed(GLFW_KEY_Z) ? 1 : 0);
+            const int step = (cameraController->pressed(Keys::Larger) ? 1 : 0) - (cameraController->pressed(Keys::Smaller) ? 1 : 0);
             if (step != 0) {
                 if (choices.empty()) {
                     showMessage("You carry nothing to sculpt with: dig some soil, clay, stone, sand, ... first");
@@ -5756,11 +5761,11 @@ void Application::reconcile() {
                     index = (index % static_cast<int>(choices.size()) + static_cast<int>(choices.size())) % static_cast<int>(choices.size());
                     sculptMaterial = choices[static_cast<size_t>(index)];
                     showMessage("Sculpting with " + Tomulo::Sculpt::cellName(sculptMaterial) + " (" + std::to_string(choices.size())
-                                + " to choose from: Z, C)");
+                                + " to choose from: " + keyOf(Keys::Smaller) + ", " + keyOf(Keys::Larger) + ")");
                     Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f);
                 }
             }
-            if (cameraController->mousePressed(GLFW_MOUSE_BUTTON_MIDDLE) && bestTable != 0 && bestFilled >= 0) {
+            if (cameraController->pressed(Keys::PickMaterial) && bestTable != 0 && bestFilled >= 0) {
                 const uint8_t picked = sculpts[bestTable].block.cells[static_cast<size_t>(bestFilled)];
                 if (canSculptWith(bag, picked)) {
                     sculptMaterial = picked;
@@ -5773,11 +5778,11 @@ void Application::reconcile() {
         }
         // J and K step the sculpture's two behaviours through the list (Sculpt::Behavior).
         for (int slot = 0; slot < 2; slot++) {
-            if (!cameraController->keyPressed(slot == 0 ? GLFW_KEY_J : GLFW_KEY_K)) {
+            if (!cameraController->pressed(slot == 0 ? Keys::Behaviour1 : Keys::Behaviour2)) {
                 continue;
             }
             if (bestTable == 0) {
-                showMessage("Aim the chisel at a sculpture within reach: J and K choose what it does");
+                showMessage("Aim the chisel at a sculpture within reach: " + keyOf(Keys::Behaviour1) + " and " + keyOf(Keys::Behaviour2) + " choose what it does");
                 continue;
             }
             const Tomulo::Sculpt::State state = sculpts[bestTable].state;
@@ -5785,13 +5790,13 @@ void Application::reconcile() {
             net->sendSculptConfig(bestTable, static_cast<uint8_t>(slot), next);
             const uint8_t other = state.behaviors[1 - slot];
             showMessage(std::string("Sculpture: ") + Tomulo::Sculpt::behaviorName(slot == 0 ? next : other) + ", " + Tomulo::Sculpt::behaviorName(slot == 0 ? other : next)
-                        + " (J, K change; E uses)");
+                        + " (" + keyOf(Keys::Behaviour1) + ", " + keyOf(Keys::Behaviour2) + " change; " + keyOf(Keys::Interact) + " uses)");
         }
         // P lifts the sculpture off the table under the crosshair: we carry it.
-        if (cameraController->keyPressed(GLFW_KEY_P)) {
+        if (cameraController->pressed(Keys::LiftSculpture)) {
             auto found = sculpts.find(bestTable);
             if (bestTable == 0 || found == sculpts.end() || found->second.block.empty()) {
-                showMessage("Aim the chisel at a sculpture on a sculpting table: P lifts it off to carry it");
+                showMessage("Aim the chisel at a sculpture on a sculpting table: " + keyOf(Keys::LiftSculpture) + " lifts it off to carry it");
             } else {
                 net->sendStatuePack(bestTable);
             }
@@ -5827,17 +5832,17 @@ void Application::reconcile() {
                 ghost->lightRadius = 0.0f;
                 ghost->snap();
                 ghost->visible = true;
-                if (cameraController->keyPressed(GLFW_KEY_L)) {
+                if (cameraController->pressed(Keys::PutSculpture)) {
                     net->sendPlace(statue->id, position, rotation);
                 }
             }
-        } else if (cameraController->keyPressed(GLFW_KEY_L)) {
-            showMessage(carriedStatues == 0 ? "You carry no sculpture: P (with the chisel, at a sculpting table) lifts one off"
-                                            : "Aim away from the sculpting table, where the statue should stand: L puts it down");
+        } else if (cameraController->pressed(Keys::PutSculpture)) {
+            showMessage(carriedStatues == 0 ? "You carry no sculpture: " + keyOf(Keys::LiftSculpture) + " (with the chisel, at a sculpting table) lifts one off"
+                                            : "Aim away from the sculpting table, where the statue should stand: " + keyOf(Keys::PutSculpture) + " puts it down");
         }
         const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
         const uint8_t radius = static_cast<uint8_t>(shift ? Tomulo::Sculpt::BigBrush : Tomulo::Sculpt::SmallBrush);
-        const bool carveHeld = cameraController->keyDown(GLFW_KEY_X) || cameraController->keyDown(GLFW_KEY_DELETE);
+        const bool carveHeld = cameraController->down(Keys::Remove);
         // The brush under the crosshair, as the server will cut it (Sculpt::brushBox): green where the left button adds, red
         // over the cells X carves (while it is held, or when there is no room to add).
         if (bestTable != 0 && (bestFilled >= 0 || bestEmpty >= 0)) {
@@ -5868,7 +5873,7 @@ void Application::reconcile() {
             }
         }
         const double now = glfwGetTime();
-        const bool leftHeld = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT);
+        const bool leftHeld = cameraController->down(Keys::Use);
         const bool carve = carvePressed || (carveHeld && now >= chiselReadyTime);
         const bool add = !carve && (leftPressed || (leftHeld && now >= chiselReadyTime));
         if (!carve && !add) {
@@ -5907,7 +5912,8 @@ void Application::reconcile() {
                             + Tomulo::Terrain::lootName(Tomulo::Gems::uncutLoot(locked)));
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             } else if (leftPressed || carvePressed) {
-                showMessage("Aim the chisel at the block over a sculpting table within reach: the left button adds, X carves (or cuts uncut gems away from one)");
+                showMessage("Aim the chisel at the block over a sculpting table within reach: " + keyOf(Keys::Use) + " adds, " + keyOf(Keys::Remove)
+                            + " carves (or cuts uncut gems away from one)");
             }
             return;
         }
@@ -6132,7 +6138,7 @@ void Application::reconcile() {
         // A staff channels the spells up to the next gem's bolt (Sorcery::staffCasts).
         if (const int staff = Tomulo::Sorcery::staffGemOf(focus); staff >= 0 && !Tomulo::Sorcery::staffCasts(staff, gem)) {
             deny("The " + Tomulo::Crafting::kindName(focus) + " cannot channel " + spell + ": it needs the "
-                     + Tomulo::Crafting::kindName(Tomulo::Sorcery::staffItem(Tomulo::Sorcery::focusGem(gem))) + " or better (G: spell book)",
+                     + Tomulo::Crafting::kindName(Tomulo::Sorcery::staffItem(Tomulo::Sorcery::focusGem(gem))) + " or better (" + keyOf(Keys::Spellbook) + ": spell book)",
                  3.0);
             return;
         }
@@ -6740,7 +6746,7 @@ void Application::reconcile() {
         const uint32_t reachable = dropNear();
         if (reachable != 0 && reachable != dropHinted && !inventoryOpen) {
             if (const Tomulo::Building::PlacedObject* object = placed.find(reachable)) {
-                showMessage("F: pick up " + Tomulo::Crafting::kindName(Tomulo::Drops::kindOf(object->asset)) + " (dropped by " + object->owner + ")", 2.5);
+                showMessage(keyOf(Keys::Loot) + ": pick up " + Tomulo::Crafting::kindName(Tomulo::Drops::kindOf(object->asset)) + " (dropped by " + object->owner + ")", 2.5);
             }
         }
         dropHinted = reachable;
@@ -6769,10 +6775,10 @@ void Application::reconcile() {
         if (net == nullptr || heldItem().kind != Tomulo::Items::Kind::Sword || inventoryOpen || tradeOpen || craftOpen || storageOpen || noticeOpen) {
             return;
         }
-        const int keys[Tomulo::Combat::SkillCount] = {GLFW_KEY_F1, GLFW_KEY_F2, GLFW_KEY_F3, GLFW_KEY_F4};
+        const Keys::Action keys[Tomulo::Combat::SkillCount] = {Keys::Skill1, Keys::Skill2, Keys::Skill3, Keys::Skill4};
         const double now = glfwGetTime();
         for (int skill = 0; skill < Tomulo::Combat::SkillCount; skill++) {
-            if (!cameraController->keyPressed(keys[skill])) {
+            if (!cameraController->pressed(keys[skill])) {
                 continue;
             }
             if (now < skillReadyAt[skill]) {
@@ -6830,7 +6836,7 @@ void Application::reconcile() {
     }
 
     bool Application::wantsBlock() {
-        const bool held = cameraController->keyDown(GLFW_KEY_Q) || cameraController->mouseDown(GLFW_MOUSE_BUTTON_MIDDLE);
+        const bool held = cameraController->down(Keys::Shield);
         shieldUp = held && net != nullptr && carried().shield != 0 && net->ownPose() == 0 && !inventoryOpen && !tradeOpen && !craftOpen && !storageOpen && !noticeOpen;
         return shieldUp;
     }
@@ -6949,7 +6955,7 @@ void Application::reconcile() {
     }
 
     void Application::updateBow(const glm::dvec3& origin, const glm::vec3& direction, bool aiming, bool leftPressed, bool overHotbar) {
-        const bool down = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !overHotbar;
+        const bool down = cameraController->down(Keys::Use) && !overHotbar;
         const double now = glfwGetTime();
         if (net == nullptr) {
             bowDrawStart = -1.0;
@@ -8293,13 +8299,13 @@ void Application::reconcile() {
             destroyText = upperCase(text);
             destroyTextUntil = glfwGetTime() + 3.0;
         };
-        if (net != nullptr && (cameraController->keyPressed(GLFW_KEY_DELETE) || cameraController->keyPressed(GLFW_KEY_X))) {
+        if (net != nullptr && cameraController->pressed(Keys::Remove)) {
             const BagCell* target = heldCell.type >= 2 ? &heldCell
                 : hoverBag >= 0 ? &bagCells[static_cast<size_t>(hoverBag)]
                 : hoverBar >= 0 && static_cast<size_t>(hoverBar) < barCells.size() ? &barCells[static_cast<size_t>(hoverBar)] : nullptr;
             const double now = glfwGetTime();
             if (target == nullptr || target->type < 2 || target->count == 0) {
-                destroyNote("Point at a stack in the bag (or pick it up) and press Delete to destroy it");
+                destroyNote("Point at a stack in the bag (or pick it up) and press " + Keys::label(Keys::Remove) + " to destroy it");
             } else if (target->type == 6) {
                 destroyNote("The crafting table can't be destroyed");
             } else if (target->material == destroyKind && target->count == destroyCount && now < destroyUntil) {
@@ -8313,7 +8319,7 @@ void Application::reconcile() {
                 destroyUntil = now + 3.0;
                 const std::string what = target->type == 2 ? upperCase(Tomulo::Terrain::carriedName(Tomulo::Terrain::itemMaterial(target->material))) + " " + std::to_string(target->count)
                                                            : cellName(*target) + (target->count > 1 ? " x" + std::to_string(target->count) : std::string());
-                destroyNote("Destroy " + what + " for good? Press Delete (or X) again");
+                destroyNote("Destroy " + what + " for good? Press " + Keys::label(Keys::Remove) + " again");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             }
         }
@@ -8342,7 +8348,7 @@ void Application::reconcile() {
                 const uint32_t count = leftClick ? heldCell.count : 1u;
                 net->sendDrop(heldCell.material, count);
                 dropAwaitUntil = glfwGetTime() + 1.0;
-                destroyNote("Dropped " + cellName(heldCell) + (count > 1 ? " x" + std::to_string(count) : std::string()) + " (F picks it up)");
+                destroyNote("Dropped " + cellName(heldCell) + (count > 1 ? " x" + std::to_string(count) : std::string()) + " (" + keyOf(Keys::Loot) + " picks it up)");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.4f, 0.8f);
             }
         }
@@ -8389,7 +8395,7 @@ void Application::reconcile() {
                 int metal = -1, piece = -1;
                 const std::string stats = Tomulo::Combat::armourOf(wornKind, metal, piece) ? "  " + Tomulo::Combat::armourStats(metal, piece) : std::string();
                 tooltipText = upperCase(Tomulo::Crafting::kindName(wornKind)) + stats + "  " + std::to_string(left) + " / " + std::to_string(full) + " HITS LEFT   CLICK: TAKE OFF"
-                              + (hoverArmour == Tomulo::Combat::ShieldSlot ? "   HOLD Q: RAISE IT" : "");
+                              + (hoverArmour == Tomulo::Combat::ShieldSlot ? "   HOLD " + keyUp(Keys::Shield) + ": RAISE IT" : std::string());
             } else {
                 tooltipText = upperCase(std::string(PieceNames[hoverArmour])) + ": PUT ONE ON HERE";
             }
@@ -8592,7 +8598,7 @@ void Application::reconcile() {
         title << "INVENTORY   " << bagUsed << " / " << Tomulo::Terrain::InventorySlots << " SLOTS   COINS "
               << carrying.loot[static_cast<size_t>(Tomulo::Terrain::CoinLoot)];
         line(0, title.str(), gridHeight * 0.5f + slotSize * 0.6f, slotSize * 0.34f);
-        line(64, storageOpen ? "CLICK CHEST: TAKE OR STORE   SHIFT+CLICK BAG: STORE   E: CLOSE" : "LEFT: TAKE OR PUT   RIGHT: HALF OR ONE   I: CLOSE",
+        line(64, storageOpen ? "CLICK CHEST: TAKE OR STORE   SHIFT+CLICK BAG: STORE   " + keyUp(Keys::Interact) + ": CLOSE" : "LEFT: TAKE OR PUT   RIGHT: HALF OR ONE   " + keyUp(Keys::Inventory) + ": CLOSE",
              -(gridHeight * 0.5f + slotSize * 0.55f), slotSize * 0.24f);
     }
 
@@ -8691,13 +8697,13 @@ void Application::reconcile() {
             // The window takes the place of the inventory.
             inventoryOpen = false;
             craftOpen = false;
-            showMessage("Trade with " + state.partnerName + ": click your items to offer them, Enter confirms, B cancels", 6.0);
+            showMessage("Trade with " + state.partnerName + ": click your items to offer them, Enter confirms, " + keyOf(Keys::Trade) + " cancels", 6.0);
         }
         if (state.state == Net::TradeStateMessage::InvitedByPartner && before != state.state) {
-            showMessage(state.partnerName + " wants to trade: B accepts, N declines", 10.0);
+            showMessage(state.partnerName + " wants to trade: " + keyOf(Keys::Trade) + " accepts, " + keyOf(Keys::DeclineTrade) + " declines", 10.0);
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.5f);
         } else if (state.state == Net::TradeStateMessage::InviteSent && before != state.state) {
-            showMessage("Trade request sent to " + state.partnerName + " (B cancels)", 6.0);
+            showMessage("Trade request sent to " + state.partnerName + " (" + keyOf(Keys::Trade) + " cancels)", 6.0);
         }
         switch (state.event) {
             case Net::TradeStateMessage::EventDone:
@@ -8725,14 +8731,14 @@ void Application::reconcile() {
         if (net == nullptr) {
             return;
         }
-        if (cameraController->keyPressed(GLFW_KEY_N) && tradeState.state == Net::TradeStateMessage::InvitedByPartner) {
+        if (cameraController->pressed(Keys::DeclineTrade) && tradeState.state == Net::TradeStateMessage::InvitedByPartner) {
             net->sendTrade(Net::TradeRequestMessage::Cancel, tradeState.partner);
         }
         if (cameraController->keyPressed(GLFW_KEY_ENTER) && tradeOpen) {
             net->sendTrade(tradeState.youConfirmed ? Net::TradeRequestMessage::Unconfirm : Net::TradeRequestMessage::Confirm, tradeState.partner);
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
-        if (!cameraController->keyPressed(GLFW_KEY_B)) {
+        if (!cameraController->pressed(Keys::Trade)) {
             return;
         }
         if (tradeState.state == Net::TradeStateMessage::InvitedByPartner) {
@@ -9025,7 +9031,7 @@ void Application::reconcile() {
         line(3, "YOU CARRY", gridLeft + up * (-rowStep + labelOffset), labelHeight, true);
         line(4, std::string("YOU: ") + (tradeState.youConfirmed ? "READY" : "NOT READY") + "    " + (tradeState.partnerConfirmed ? "THEY ARE READY" : "THEY ARE NOT READY"),
              center + up * (-slotSize * 2.85f), slotSize * 0.26f, false);
-        line(5, "CLICK: 1  RIGHT: 10  SHIFT: ALL   ENTER: CONFIRM   B: CANCEL", center + up * (-slotSize * 3.3f), slotSize * 0.2f, false);
+        line(5, "CLICK: 1  RIGHT: 10  SHIFT: ALL   ENTER: CONFIRM   " + keyUp(Keys::Trade) + ": CANCEL", center + up * (-slotSize * 3.3f), slotSize * 0.2f, false);
     }
 
     // ---- Crafting ----
@@ -9103,7 +9109,7 @@ void Application::reconcile() {
     void Application::useDismantler(uint32_t machine) {
         const Tomulo::Terrain::ItemKind kind = selectedKind();
         if (kind == 0) {
-            showMessage("Dismantler: select a sculpture or a crafted item on the hotbar, then E takes it apart", 3.5);
+            showMessage("Dismantler: select a sculpture or a crafted item on the hotbar, then " + keyOf(Keys::Interact) + " takes it apart", 3.5);
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
             return;
         }
@@ -9852,14 +9858,15 @@ void Application::reconcile() {
         label(0.0f, -0.56f, 0.028f, "CLICK AN ITEM BELOW, THEN A SQUARE: RIGHT CLICK EMPTIES A SQUARE", true);
         label(0.0f, -0.61f, 0.028f, "SAME WOOD: WWW PLANKS, W/W BEAMS, WW/WW CRATE, W/W/W PILLAR, 3X3 WALLS", true);
         label(0.0f, -0.66f, 0.028f, "STAIRS STEP UP, FENCE W W/W W, DOOR WW X3, SHELF WWW/W W, STOOL W/WWW", true);
-        label(0.0f, -0.71f, 0.028f, "CLICK THE RESULT   E OR ESC: CLOSE", true);
+        label(0.0f, -0.71f, 0.028f, "CLICK THE RESULT   " + keyUp(Keys::Interact) + " OR ESC: CLOSE", true);
         for (size_t i = glyphs; i < craftGlyphIds.size(); i++) show(craftGlyphIds[i], false);
     }
 
     namespace {
         // The menu is laid out in screen units like the login screen: y from -1 to 1 (up), x reaching the aspect ratio.
         constexpr size_t MenuQuads = 36;
-        constexpr size_t MenuGlyphs = 700;
+        // (The CONTROLS page has the most: thirteen rows of a name and two keys.)
+        constexpr size_t MenuGlyphs = 900;
         const Tomulo::Appearance::Part MenuParts[Tomulo::Appearance::PartCount] = {
             Tomulo::Appearance::Part::Body, Tomulo::Appearance::Part::Skin, Tomulo::Appearance::Part::HairStyle, Tomulo::Appearance::Part::Hair,
             Tomulo::Appearance::Part::Shirt, Tomulo::Appearance::Part::Trousers};
@@ -9978,6 +9985,10 @@ void Application::reconcile() {
                 menuPage = 0;
             } else if (menuPage == 15 || menuPage == 16) {
                 menuPage = 14;
+            } else if (menuPage == 17) {
+                // Waiting for a key, Esc leaves it as it was; else back to the menu.
+                if (controlsAction >= 0) controlsAction = -1;
+                else menuPage = 0;
             } else if (menuPage == 6 || menuPage == 1 || menuPage == 2) {
                 if (menuPage == 2) wipeWalletEntry();
                 menuPage = menuPage == 1 || menuPage == 2 ? 0 : 2;
@@ -10022,6 +10033,10 @@ void Application::reconcile() {
         }
         if (menuPage >= 14 && menuPage <= 16) {
             updateFriendsMenu();
+            return;
+        }
+        if (menuPage == 17) {
+            updateControlsMenu();
             return;
         }
         // The friends pages colour some letters (online friends): the other pages draw in the plain font.
@@ -10177,7 +10192,14 @@ void Application::reconcile() {
                     startRecording();
                 }
             }
-            if (button(0.0f, -0.42f, 0.8f, 0.11f, "CREDITS", 0.055f)) {
+            if (button(-0.205f, -0.42f, 0.39f, 0.11f, "CONTROLS", 0.05f)) {
+                menuPage = 17;
+                controlsAction = -1;
+                controlsScroll = 0;
+                controlsNote.clear();
+                opened = true;
+            }
+            if (button(0.205f, -0.42f, 0.39f, 0.11f, "CREDITS", 0.05f)) {
                 menuPage = 13;
                 opened = true;
             }
@@ -10498,7 +10520,7 @@ void Application::reconcile() {
                 menuPage = 0;
             }
             label(0.0f, rowY - 0.18f, 0.026f, "NATURE: WIND, BIRDS, CRICKETS, CAVE DRIPS", true);
-            label(0.0f, rowY - 0.24f, 0.026f, "SHIFT+M: SOUND ON OR OFF   ESC: BACK", true);
+            label(0.0f, rowY - 0.24f, 0.026f, "SHIFT+" + keyUp(Keys::Map) + ": SOUND ON OR OFF   ESC: BACK", true);
         } else {
             if (resolutionOptions.empty()) {
                 resolutionOptions = renderer->getSupportedResolutions();
@@ -10864,9 +10886,9 @@ void Application::reconcile() {
                 for (std::string* text : {&styleName, &weaponName}) {
                     std::transform(text->begin(), text->end(), text->begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
                 }
-                bag << weaponName << " (" << styleName << ", H: STYLE) ";
+                bag << weaponName << " (" << styleName << ", " << keyUp(Keys::CombatStyle) << ": STYLE) ";
                 for (int skill = 0; skill < Tomulo::Combat::SkillCount; skill++) {
-                    bag << "  F" << (skill + 1) << " " << names[skill];
+                    bag << "  " << keyUp(static_cast<Keys::Action>(Keys::Skill1 + skill)) << " " << names[skill];
                     if (now < skillReadyAt[skill]) {
                         bag << " " << static_cast<int>(std::ceil(skillReadyAt[skill] - now));
                     }
@@ -10888,14 +10910,15 @@ void Application::reconcile() {
                     bag << " (SHOOTING " << Tomulo::Crafting::kindName(Tomulo::Combat::arrowItem(best)) << ")";
                 }
                 if (bowDrawStart < 0.0) {
-                    bag << "   HOLD LEFT: DRAW   LET GO: SHOOT";
+                    bag << "   HOLD " << keyUp(Keys::Use) << ": DRAW   LET GO: SHOOT";
                 }
             } else if (heldItem().kind == Tomulo::Items::Kind::Chisel) {
                 // The chisel's own line: what it adds and how to change it.
                 const uint8_t material = chiselMaterial();
                 std::string name = material != 0 ? Tomulo::Sculpt::cellName(material) : "nothing";
                 std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-                bag << "CHISEL: " << name << "   Z C: MATERIAL   LEFT: ADD   X: CARVE";
+                bag << "CHISEL: " << name << "   " << keyUp(Keys::Smaller) << " " << keyUp(Keys::Larger) << ": MATERIAL   " << keyUp(Keys::Use) << ": ADD   "
+                    << keyUp(Keys::Remove) << ": CARVE";
                 // At a sculpture: its two behaviours (J the first, K the second, E does them) and P, which lifts it off
                 // to carry with its blueprint (a cloning machine makes copies of that). Carrying one: L puts it down.
                 auto shown = chiselTable != 0 ? sculpts.find(chiselTable) : sculpts.end();
@@ -10905,16 +10928,17 @@ void Application::reconcile() {
                     for (std::string* text : {&first, &second}) {
                         std::transform(text->begin(), text->end(), text->begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
                     }
-                    bag << "   J: BEHAVIOUR 1 (" << first << ")   K: BEHAVIOUR 2 (" << second << ")   E: USE";
+                    bag << "   " << keyUp(Keys::Behaviour1) << ": BEHAVIOUR 1 (" << first << ")   " << keyUp(Keys::Behaviour2) << ": BEHAVIOUR 2 (" << second << ")   "
+                        << keyUp(Keys::Interact) << ": USE";
                     if (!shown->second.block.empty()) {
-                        bag << "   P: LIFT OFF + BLUEPRINT";
+                        bag << "   " << keyUp(Keys::LiftSculpture) << ": LIFT OFF + BLUEPRINT";
                     }
                 } else if (carriedStatues > 0) {
-                    bag << "   L: PUT DOWN SCULPTURE";
+                    bag << "   " << keyUp(Keys::PutSculpture) << ": PUT DOWN SCULPTURE";
                 }
                 for (int gem = 0; gem < Tomulo::Terrain::GemKinds; gem++) {
                     if (carried().loot[static_cast<size_t>(Tomulo::Gems::uncutLoot(gem))] > 0) {
-                        bag << "   LEFT (NO TABLE): CUT GEMS";
+                        bag << "   " << keyUp(Keys::Use) << " (NO TABLE): CUT GEMS";
                         break;
                     }
                 }
@@ -10930,26 +10954,27 @@ void Application::reconcile() {
                     } else if (spellReadyAt[static_cast<size_t>(cast)] > now) {
                         bag << " (" << static_cast<int>(std::ceil(spellReadyAt[static_cast<size_t>(cast)] - now)) << " S)";
                     }
-                    bag << "   LEFT: CAST   G: SPELL BOOK";
+                    bag << "   " << keyUp(Keys::Use) << ": CAST   " << keyUp(Keys::Spellbook) << ": SPELL BOOK";
                 } else {
-                    bag << spell << "   LEFT: CAST (USES A GEM, " << carried().items(heldFocus()) << " LEFT)   G: SPELL BOOK";
+                    bag << spell << "   " << keyUp(Keys::Use) << ": CAST (USES A GEM, " << carried().items(heldFocus()) << " LEFT)   " << keyUp(Keys::Spellbook)
+                        << ": SPELL BOOK";
                 }
             } else if (selectedMaterial != 0) {
                 std::string name = Tomulo::Terrain::materialName(selectedMaterial);
                 std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-                bag << "LEFT CLICK: PUT DOWN " << name << "   RIGHT CLICK: DUMP   ";
+                bag << keyUp(Keys::Use) << ": PUT DOWN " << name << "   " << keyUp(Keys::Look) << ": DUMP   ";
             }
             if (heldItem().kind != Tomulo::Items::Kind::Chisel && heldItem().kind != Tomulo::Items::Kind::Sword && heldItem().kind != Tomulo::Items::Kind::Bow && heldGem() < 0) {
-                bag << "PILE " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M   I: INVENTORY   U: SKILLS";
+                bag << "PILE " << std::fixed << std::setprecision(1) << Tomulo::Terrain::dumpRadius(dumpTenths) << " M   " << keyUp(Keys::Inventory) << ": INVENTORY   " << keyUp(Keys::SkillsPanel) << ": SKILLS";
             }
             // Aiming at a cloning machine or a dismantler: what E does there.
             if (!inventoryOpen && !tradeOpen) {
                 uint32_t machine = 0;
                 const Aimed aimedMachine = interactAimed(machine);
                 if (aimedMachine == Aimed::Cloner) {
-                    bag << "   CLONING MACHINE  E: CLONE THE BLUEPRINT SELECTED (OR DRAW A SCULPTURE'S BLUEPRINT)";
+                    bag << "   CLONING MACHINE  " << keyUp(Keys::Interact) << ": CLONE THE BLUEPRINT SELECTED (OR DRAW A SCULPTURE'S BLUEPRINT)";
                 } else if (aimedMachine == Aimed::Dismantler) {
-                    bag << "   DISMANTLER  E: TAKE THE SELECTED SCULPTURE OR CRAFTED ITEM APART";
+                    bag << "   DISMANTLER  " << keyUp(Keys::Interact) << ": TAKE THE SELECTED SCULPTURE OR CRAFTED ITEM APART";
                 }
             }
             // The inventory covers this part of the screen: its own hint is there instead.
@@ -11547,9 +11572,9 @@ void Application::reconcile() {
                 if (capacityLeft == 0) {
                     counterBlinkUntil = glfwGetTime() + 1.5;
                     showMessage("Bag full (" + std::to_string(std::lround(Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity)))
-                                + " L): put some down with a stack on the hotbar (left or right click)");
+                                + " L): put some down with a stack on the hotbar (" + keyOf(Keys::Use) + " or " + keyOf(Keys::Look) + ")");
                 } else if (tool == Tomulo::Terrain::Tool::Shovel && terrain.materialAt(hit.point, hit.normal) == Tomulo::Terrain::Rock) {
-                    showMessage("Rock is too hard for the shovel: use the pickaxe (7)");
+                    showMessage("Rock is too hard for the shovel: use the pickaxe (" + keyOf(Keys::Hotbar7) + ")");
                 } else if (tool == Tomulo::Terrain::Tool::Bucket && terrain.materialAt(hit.point, hit.normal) == Tomulo::Terrain::Lava) {
                     showMessage("Lava would melt this bucket: scoop it with an iron one");
                 } else if (tool == Tomulo::Terrain::Tool::Bucket) {
@@ -12450,7 +12475,7 @@ void Application::reconcile() {
             if (enter) {
                 const Tomulo::Terrain::ItemKind pay = noticePayKind();
                 if (pay == 0) {
-                    showMessage("Pick the stack to pay with on the hotbar (1 to 9, or the mouse wheel)");
+                    showMessage("Pick the stack to pay with on the hotbar (" + hotbarKeys(false) + ", or the mouse wheel)");
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
                     return;
                 }
@@ -12484,7 +12509,7 @@ void Application::reconcile() {
         for (const Tomulo::Notices::Notice& notice : boardNotices) {
             trades += notice.isMessage() ? 0 : 1;
         }
-        if (cameraController->keyPressed(GLFW_KEY_N)) {
+        if (cameraController->pressed(Keys::NewNotice)) {
             if (trades >= Tomulo::Notices::MaxNotices) {
                 showMessage("The board has no room for another trade notice");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
@@ -12493,7 +12518,7 @@ void Application::reconcile() {
             }
             return;
         }
-        if (cameraController->keyPressed(GLFW_KEY_T)) {
+        if (cameraController->pressed(Keys::PinNote)) {
             if (boardNotices.size() - trades >= Tomulo::Notices::MaxMessages) {
                 showMessage("The board has no room for another note");
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
@@ -12675,7 +12700,7 @@ void Application::reconcile() {
                 lines.push_back("");
                 lines.push_back("LEFT RIGHT: WHAT YOU WANT (SHIFT: FASTER)");
                 lines.push_back("UP DOWN: HOW MANY YOU WANT (SHIFT: 10 AT A TIME)");
-                lines.push_back("- =: HOW MANY YOU PAY, OF THE HOTBAR STACK (1 TO 9 PICKS IT)");
+                lines.push_back("- =: HOW MANY YOU PAY, OF THE HOTBAR STACK (" + hotbarKeys(true) + " PICKS IT)");
                 lines.push_back("THE PAYMENT STAYS ON THE BOARD UNTIL SOMEONE FILLS IT");
                 lines.push_back("");
                 lines.push_back("ENTER: POST IT   BACKSPACE: BACK");
@@ -12684,7 +12709,7 @@ void Application::reconcile() {
                 const Tomulo::Building::PlacedObject* shown = placed.find(noticeBoardId);
                 const bool boardMine = shown != nullptr && shown->owner == config.playerName;
                 if (boardNotices.empty()) {
-                    lines.push_back("  NOTHING ON THE BOARD YET. T PINS A NOTE, N POSTS A TRADE.");
+                    lines.push_back("  NOTHING ON THE BOARD YET. " + keyUp(Keys::PinNote) + " PINS A NOTE, " + keyUp(Keys::NewNotice) + " POSTS A TRADE.");
                 }
                 bool notesShown = false;
                 for (size_t at = 0; at < order.size(); at++) {
@@ -12718,7 +12743,7 @@ void Application::reconcile() {
                     lines.push_back("TYPE IT, ENTER: PIN IT   ESC: CANCEL");
                 } else {
                     lines.push_back("");
-                    std::string help = "T: PIN A NOTE   N: TRADE   UP DOWN: CHOOSE   E: CLOSE";
+                    std::string help = keyUp(Keys::PinNote) + ": PIN A NOTE   " + keyUp(Keys::NewNotice) + ": TRADE   UP DOWN: CHOOSE   " + keyUp(Keys::Interact) + ": CLOSE";
                     if (!order.empty()) {
                         const Tomulo::Notices::Notice& chosen = boardNotices[order[static_cast<size_t>(std::clamp(noticeSelected, 0, static_cast<int>(order.size()) - 1))]];
                         const bool mine = chosen.poster == config.playerName;
@@ -13079,7 +13104,7 @@ void Application::reconcile() {
         const bool close = nearest <= 40.0f;
         const bool around = nearest <= 60.0f;
         if (close && !townWasNear) {
-            showMessage("A village. Press E to trade with a villager.", 3.5);
+            showMessage("A village. Press " + keyOf(Keys::Interact) + " to trade with a villager.", 3.5);
         }
         if (!around) {
             townWasNear = false;
@@ -13192,7 +13217,7 @@ void Application::reconcile() {
                                 + (questOfferSkips > 0 ? std::to_string(questOfferSkips) + " LEFT)" : "NONE LEFT FOR NOW)"));
             }
             lines.push_back("");
-            lines.push_back("UP DOWN: CHOOSE    ENTER: TRADE    E OR ESC: CLOSE    O: QUESTS");
+            lines.push_back("UP DOWN: CHOOSE    ENTER: TRADE    " + keyUp(Keys::Interact) + " OR ESC: CLOSE    " + keyUp(Keys::Quests) + ": QUESTS");
         }
         layoutTextPanel(npcPanelId, npcGlyphIds, "npc", lines, 72, 18, center, right, up, front, glyphWidth);
     }
@@ -13263,7 +13288,7 @@ void Application::reconcile() {
             request.quest = chosen.id == trackedQuest ? 0 : chosen.id;
             net->sendQuest(request);
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
-        } else if (cameraController->keyPressed(GLFW_KEY_X) || cameraController->keyPressed(GLFW_KEY_DELETE)) {
+        } else if (cameraController->pressed(Keys::Remove)) {
             Net::QuestRequestMessage request;
             request.action = Net::QuestRequestMessage::Abandon;
             request.quest = chosen.id;
@@ -13284,7 +13309,7 @@ void Application::reconcile() {
             lines.push_back("YOUR QUESTS (" + std::to_string(quests.size()) + "/" + std::to_string(Tomulo::Quests::MaxTaken) + ")");
             lines.push_back("");
             if (quests.empty()) {
-                lines.push_back("NONE TAKEN. THE WANDERERS GIVE QUESTS: E NEXT TO ONE.");
+                lines.push_back("NONE TAKEN. THE WANDERERS GIVE QUESTS: " + keyUp(Keys::Interact) + " NEXT TO ONE.");
             }
             for (size_t i = 0; i < quests.size(); i++) {
                 const Tomulo::Quests::Quest& quest = quests[i];
@@ -13297,7 +13322,7 @@ void Application::reconcile() {
             }
             lines.push_back("");
             lines.push_back("* TRACKED (THE MAP'S WAYPOINT)   UP DOWN: CHOOSE   ENTER: TRACK");
-            lines.push_back("X: DROP THE QUEST   O OR ESC: CLOSE");
+            lines.push_back(keyUp(Keys::Remove) + ": DROP THE QUEST   " + keyUp(Keys::Quests) + " OR ESC: CLOSE");
         }
         // (Smaller than the rest of the HUD's text, as the skills panel's: ten quests of two lines fit.)
         layoutTextPanel(questPanelId, questGlyphIds, "quest", lines, 72, 26, center, right, up, front, glyphWidth * 0.8f);
@@ -13395,7 +13420,7 @@ void Application::reconcile() {
             if (skillGuide < 0) {
                 // How to close it at the right end of the title row (the rows below are all taken).
                 std::string title = "SKILLS   TOTAL LEVEL " + std::to_string(skills.totalLevel());
-                const std::string close = "CLICK: GUIDE  U: CLOSE";
+                const std::string close = "CLICK: GUIDE  " + keyUp(Keys::SkillsPanel) + ": CLOSE";
                 title.resize(std::max(title.size() + 1, Columns - close.size()), ' ');
                 lines.push_back(title + close);
                 lines.push_back("");
@@ -13413,7 +13438,7 @@ void Application::reconcile() {
                     lines.push_back(line.str());
                 }
                 lines.push_back("");
-                lines.push_back("COMBAT STYLE   H: CHANGE");
+                lines.push_back("COMBAT STYLE   " + keyUp(Keys::CombatStyle) + ": CHANGE");
                 for (int style = 0; style < Tomulo::Combat::StyleCount; style++) {
                     std::ostringstream line;
                     line << (style == combatStyle ? "> " : "  ") << std::left << std::setw(11) << upper(Tomulo::Combat::styleName(style)) << " TRAINS "
@@ -13445,7 +13470,7 @@ void Application::reconcile() {
                 int open = 0;
                 for (const auto& entry : entries) open += entry.level <= level ? 1 : 0;
                 lines.push_back("YOUR LEVEL " + std::to_string(level) + "   UNLOCKED " + std::to_string(open) + " OF " + std::to_string(entries.size()));
-                lines.push_back(upper(Tomulo::SkillGuide::note(skill)));
+                lines.push_back(upper(Keys::fillDefaults(Tomulo::SkillGuide::note(skill))));
                 lines.push_back("");
                 if (entries.empty()) {
                     lines.push_back("NOTHING HERE WAITS FOR A LEVEL.");
@@ -13623,7 +13648,7 @@ void Application::reconcile() {
         std::vector<std::string> lines;
         if (shown) {
             std::string title = "SPELL BOOK   SORCERY LEVEL " + std::to_string(level) + "   MANA " + std::to_string(static_cast<int>(mana * 100.0f)) + "%";
-            const std::string close = "G: CLOSE";
+            const std::string close = keyUp(Keys::Spellbook) + ": CLOSE";
             title.resize(std::max(title.size() + 1, Columns - close.size()), ' ');
             lines.push_back(title + close);
             lines.resize(FirstEntryRow + EntryRows);
@@ -13667,7 +13692,7 @@ void Application::reconcile() {
                     head << "   EVERY " << static_cast<int>(spell.cooldown) << " S";
                 }
                 lines.push_back(head.str());
-                lines.push_back(upper(spell.about));
+                lines.push_back(upper(Keys::fillDefaults(spell.about)));
                 const int focus = Tomulo::Sorcery::focusGem(about);
                 std::string with = "CAST WITH " + upper(Tomulo::Crafting::kindName(Tomulo::Sorcery::staffItem(focus))) + " OR BETTER";
                 if (about < Tomulo::Sorcery::GemKinds) {
@@ -14455,7 +14480,7 @@ void Application::reconcile() {
             // The fight: hold the button to reel (the line tightens, more so while the fish runs), let go to ease it (the
             // fish takes line back while it pulls).
             const Tomulo::Fishing::Fight fight = Tomulo::Fishing::fightOf(fightKind);
-            const bool reeling = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT) && !inventoryOpen && !menuOpen && !craftOpen && !storageOpen && !tradeOpen && !mapOpen;
+            const bool reeling = cameraController->down(Keys::Use) && !inventoryOpen && !menuOpen && !craftOpen && !storageOpen && !tradeOpen && !mapOpen;
             fightRunLeft -= deltaTime;
             if (fightRunLeft <= 0.0f) {
                 fightRun = !fightRun && fishUnit() < fight.runs;
@@ -14540,11 +14565,11 @@ void Application::reconcile() {
                     fishBiteShown = false;
                     digEffects->burst(at, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 8, 0.5f);
                     Tomulo::Audio::play(Tomulo::Sfx::Splash, at, 0.6f, 1.3f);
-                    showMessage("A fish bites! Click to strike", 1.0);
+                    showMessage("A fish bites! " + keyStart(Keys::Use) + " to strike", 1.0);
                 }
             } else if (fishState == 2 && now >= fishBiteAt + Tomulo::Fishing::BiteSeconds && !fishBiteShown) {
                 fishBiteShown = true;
-                showMessage("The fish let go. Click to reel in and cast again");
+                showMessage("The fish let go. " + keyStart(Keys::Use) + " to reel in and cast again");
             }
         }
         if (fishState == 2 && now >= nibbleAt + 0.3) {

@@ -41,6 +41,26 @@
 #include "Game/parcels.hpp"
 
 namespace Tomulo {
+    // The player's key bindings (Input/keybinds.hpp), in the working directory as hiili-options.txt is.
+    inline const char* KeysFile = "hiili-keys.txt";
+    // The player's keys as the hints name them: keyOf in a sentence ("E", "left click"), keyStart to begin one ("Left click"),
+    // keyUp in the HUD's capitals ("LEFT CLICK").
+    inline std::string keyOf(Keys::Action action) { return Keys::first(action); }
+    inline std::string keyUp(Keys::Action action) { return Keys::first(action, true); }
+    inline std::string keyStart(Keys::Action action) {
+        std::string text = Keys::first(action);
+        if (!text.empty() && text[0] >= 'a' && text[0] <= 'z') text[0] = static_cast<char>(text[0] - 'a' + 'A');
+        return text;
+    }
+    // The four moving keys, "W, A, S, D".
+    inline std::string moveKeys() {
+        return keyOf(Keys::Forward) + ", " + keyOf(Keys::Left) + ", " + keyOf(Keys::Back) + ", " + keyOf(Keys::Right);
+    }
+    // The hotbar's keys, "1 to 9" (upper: "1 TO 9").
+    inline std::string hotbarKeys(bool upper) {
+        return Keys::first(Keys::Hotbar1, upper) + (upper ? " TO " : " to ") + Keys::first(Keys::Hotbar9, upper);
+    }
+
     struct ApplicationConfig {
         // Most simulation steps run in one frame before excess time is dropped.
         int maxStepsPerFrame = 5;
@@ -672,7 +692,8 @@ namespace Tomulo {
             void showAimMarker(const glm::dvec3& point, bool valid, bool inReach);
             bool inventoryOpen = false;
             // The menu (Esc): resume, character, wallet, sound, options, credits, quit.
-            // Page 0 is the menu, page 1 the character, pages 2-6 the Hoosat wallet, 7-8 its land parcels, 9 the options, 13 the credits.
+            // Page 0 is the menu, page 1 the character, pages 2-6 the Hoosat wallet, 7-8 its land parcels, 9 the options, 13 the credits,
+            // 14-16 the friends, 17 the controls.
             bool menuOpen = false;
             int menuPage = 0;
             int menuRow = 0;
@@ -688,6 +709,18 @@ namespace Tomulo {
             int friendScroll = 0;
             bool menuGlyphsTinted = false;
             void updateFriendsMenu();
+            // The CONTROLS page of the menu (page 17, applicationcontrols.cpp): every action of Keys with its two keys. A key
+            // clicked waits for the next key or mouse button pressed and binds it (Esc: as it was); a right click empties it.
+            // Keys that clash are in red, and what they clash with is said under the list. Every change is saved to
+            // hiili-keys.txt (KeysFile); RESET puts the defaults back.
+            int controlsScroll = 0;
+            // The action and slot waiting for a key (-1: none), and the line under the list (what the last change did; Clash: it
+            // made two actions share a key).
+            int controlsAction = -1;
+            int controlsSlot = 0;
+            std::string controlsNote;
+            bool controlsNoteClash = false;
+            void updateControlsMenu();
             // Opens the chat line with this already typed.
             void openChatWith(const std::string& text);
             Tomulo::Appearance::Look menuLook;

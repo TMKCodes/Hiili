@@ -144,6 +144,13 @@ Hiili is played on a server (see Multiplayer; `run-multiplayer.ps1` starts a loc
 
 # Controls
 
+These are the default keys. Esc, CONTROLS lists every action with two keys each: click a key and press the key or mouse
+button it should be (Esc leaves it as it was), right click a key to empty it, RESET TO DEFAULTS puts them all back. A key
+two actions share is red, and pointing at it says which. The keys are saved at once to `hiili-keys.txt` in the working
+directory (one line per action, e.g. `interact E -`), and every hint on screen names the key as it is now, on the keyboard's
+own layout (an AZERTY player sees Z, Q, S, D for moving). Shift and Ctrl are either side; Esc and the keys menus use by
+themselves (arrows, Enter, Backspace in their pages, typing) stay as they are.
+
 | Input | Action |
 | --- | --- |
 | W / A / S / D | Move forward / left / back / right |

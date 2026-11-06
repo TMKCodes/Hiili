@@ -2993,7 +2993,7 @@ namespace {
                     chat.text = "is enraged! Its wings beat and its eyes burn.";
                 } else {
                     auto killer = players.find(shout.player);
-                    chat.text = "has been slain" + (killer != players.end() ? " by " + killer->second.name : std::string()) + "! Press F by it for a share of its hoard.";
+                    chat.text = "has been slain" + (killer != players.end() ? " by " + killer->second.name : std::string()) + "! Press [F] by it for a share of its hoard.";
                     std::cout << "[server] Krikkenkakkelkookel was slain" << (killer != players.end() ? " by " + killer->second.name : std::string()) << std::endl;
                 }
                 showNear(shout.position, Net::ChickenRange, Net::encode(chat, Net::MessageType::Chat));
@@ -4191,7 +4191,7 @@ namespace {
             // Map teleport: to the point picked on the map, within the spell's reach, onto the ground there (never under it:
             // not into a dungeon or a lair), not into water, someone else's parcel or (fog of war) a square not explored.
             if (target == nullptr) {
-                sorceryNotice(player, std::string(cast.name) + " is cast from the world map (M): Shift+click where to go");
+                sorceryNotice(player, std::string(cast.name) + " is cast from the world map ([M]): Shift+click where to go");
                 return false;
             }
             const double edge = Tomulo::World::PlayerAreaHalfSize - 2.0;

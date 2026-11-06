@@ -153,7 +153,7 @@ void Application::handleStallKeys() {
         const int by = shift ? 10 : 1;
         if (cameraController->keyPressed(GLFW_KEY_UP)) stallCount = static_cast<uint32_t>(std::clamp<int64_t>(static_cast<int64_t>(stallCount) + by, 1, Tomulo::Market::MaxCount));
         if (cameraController->keyPressed(GLFW_KEY_DOWN)) stallCount = static_cast<uint32_t>(std::clamp<int64_t>(static_cast<int64_t>(stallCount) - by, 1, Tomulo::Market::MaxCount));
-        if (cameraController->keyPressed(GLFW_KEY_P)) {
+        if (cameraController->pressed(Keys::SetPrice)) {
             noticeTyping = true;
             noticeText.clear();
             cameraController->takeTypedText();
@@ -166,7 +166,7 @@ void Application::handleStallKeys() {
         if (enter) {
             std::string why;
             if (kind == 0) {
-                why = "Pick the stack to sell on the hotbar (1 to 9, or the mouse wheel)";
+                why = "Pick the stack to sell on the hotbar (" + hotbarKeys(false) + ", or the mouse wheel)";
             } else if (have < stallCount) {
                 why = "You have only " + std::to_string(have) + " " + Tomulo::Crafting::kindName(kind);
             } else if (stallPrice < Tomulo::Market::MinPrice) {
@@ -209,7 +209,7 @@ void Application::handleStallKeys() {
         if (cameraController->keyPressed(GLFW_KEY_DOWN)) noticeSelected = (noticeSelected + 1) % count;
         if (cameraController->keyPressed(GLFW_KEY_UP)) noticeSelected = (noticeSelected + count - 1) % count;
     }
-    if (mine && cameraController->keyPressed(GLFW_KEY_N)) {
+    if (mine && cameraController->pressed(Keys::NewNotice)) {
         if (stallLots.size() >= Tomulo::Market::Slots) {
             showMessage("The stall has no room for another lot");
             denied();
@@ -254,12 +254,12 @@ void Application::stallPanel(std::vector<std::string>& lines, size_t rows) const
         lines.push_back("SELLING:  " + std::to_string(stallCount) + " " + (kind != 0 ? upper(Tomulo::Crafting::kindName(kind)) : std::string("(PICK A STACK ON THE HOTBAR)")));
         lines.push_back("FOR ALL:  " + (noticeTyping ? noticeText + "_ HTN" : stallPrice > 0 ? priceText(stallPrice, usd) : std::string("(SET A PRICE)")));
         lines.push_back("");
-        lines.push_back("1 TO 9: THE STACK TO SELL   UP DOWN: HOW MANY (SHIFT: 10 AT A TIME)");
+        lines.push_back(hotbarKeys(true) + ": THE STACK TO SELL   UP DOWN: HOW MANY (SHIFT: 10 AT A TIME)");
         lines.push_back("THE GOODS STAY ON THE STALL UNTIL SOLD OR TAKEN BACK");
         lines.push_back("BUYERS PAY STRAIGHT INTO YOUR WALLET:");
         lines.push_back(stallPayTo.empty() ? std::string("(UNLOCK IT FIRST: ESC, WALLET)") : stallPayTo);
         lines.push_back("");
-        lines.push_back(noticeTyping ? "TYPE THE PRICE IN HTN, ENTER: SET IT   ESC: CANCEL" : "P: SET THE PRICE   ENTER: PUT IT UP   BACKSPACE: BACK");
+        lines.push_back(noticeTyping ? "TYPE THE PRICE IN HTN, ENTER: SET IT   ESC: CANCEL" : keyUp(Keys::SetPrice) + ": SET THE PRICE   ENTER: PUT IT UP   BACKSPACE: BACK");
         return;
     }
     if (stallConfirming && !stallLots.empty()) {
@@ -277,7 +277,7 @@ void Application::stallPanel(std::vector<std::string>& lines, size_t rows) const
         return;
     }
     if (stallLots.empty()) {
-        lines.push_back(mine ? "  NOTHING FOR SALE YET. N PUTS A LOT UP." : "  NOTHING FOR SALE RIGHT NOW.");
+        lines.push_back(mine ? "  NOTHING FOR SALE YET. " + keyUp(Keys::NewNotice) + " PUTS A LOT UP." : std::string("  NOTHING FOR SALE RIGHT NOW."));
     }
     for (size_t i = 0; i < stallLots.size(); i++) {
         const Tomulo::Market::Lot& lot = stallLots[i];
@@ -298,9 +298,9 @@ void Application::stallPanel(std::vector<std::string>& lines, size_t rows) const
                     : htnWallet.balanceKnown()                  ? "YOUR WALLET: " + Tomulo::Parcels::formatHtn(htnWallet.balanceSompi()) + " HTN"
                                                                 : std::string("YOUR WALLET: ..."));
     lines.push_back("");
-    std::string help = "UP DOWN: CHOOSE   E: CLOSE";
+    std::string help = "UP DOWN: CHOOSE   " + keyUp(Keys::Interact) + ": CLOSE";
     if (mine) {
-        help = std::string(stallLots.empty() ? "" : "ENTER: TAKE BACK   ") + "N: NEW LOT   " + help;
+        help = std::string(stallLots.empty() ? "" : "ENTER: TAKE BACK   ") + keyUp(Keys::NewNotice) + ": NEW LOT   " + help;
     } else if (!stallLots.empty()) {
         help = "ENTER: BUY   " + help;
     }

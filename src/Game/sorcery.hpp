@@ -126,7 +126,7 @@ namespace Tomulo {
             {"Meteor", 85, Burst, Colour::Topaz, 0.40f, 0.72f, 5.0f, 5.0f, 0.0f, 0, 0.0f, 0, -1, 0, 0.0f, "A great burst, striking all within 5 m"},
             {"Tempest", 94, Chain, Colour::Sunstone, 0.38f, 0.74f, 10.0f, 0.0f, 0.0f, 0, 0.0f, 4, -1, 0, 0.0f, "Lightning that leaps on to four more within 10 m"},
             {"Rebirth", 97, Heal, Colour::Sunstone, 0.60f, 1.0f, 0.0f, 60.0f, 0.0f, 0, 0.0f, 0, Herblore::RegenerationPotion, 2, 60.0f, "All your health back, then 2% a second for 60 s"},
-            {"Map teleport", 52, GoToPoint, Colour::Amethyst, 0.40f, 0.0f, 5000.0f, 5.0f, 0.0f, 0, 0.0f, 0, -1, 0, 0.0f, "Click a point on the map (M): up to 5 km away"},
+            {"Map teleport", 52, GoToPoint, Colour::Amethyst, 0.40f, 0.0f, 5000.0f, 5.0f, 0.0f, 0, 0.0f, 0, -1, 0, 0.0f, "Click a point on the map ([M]): up to 5 km away"},
         };
         constexpr bool valid(int spell) { return spell >= 0 && spell < SpellCount; }
         constexpr const Spell& spell(int id) { return Spells[id < 0 ? 0 : id >= SpellCount ? SpellCount - 1 : id]; }

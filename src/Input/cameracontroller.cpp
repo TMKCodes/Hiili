@@ -36,7 +36,26 @@ namespace Tomulo {
         glfwSetInputMode(window, GLFW_STICKY_KEYS, GLFW_TRUE);
         glfwSetInputMode(window, GLFW_STICKY_MOUSE_BUTTONS, GLFW_TRUE);
     }
-    void CameraController::update(Tomulo::Camera& camera, float deltaTime, bool allowMove, int lookButton) {
+    bool CameraController::lookRawDown(bool lookAllowed) {
+        if (!lookAllowed) {
+            return false;
+        }
+        for (int slot = 0; slot < Keys::Slots; slot++) {
+            const int code = Keys::code(Keys::Look, slot);
+            if (code == Keys::None) continue;
+            if (code >= Keys::MouseBase) {
+                if (glfwGetMouseButton(window, code - Keys::MouseBase) == GLFW_PRESS) return true;
+            } else if (glfwGetKey(window, code) == GLFW_PRESS) {
+                return true;
+            } else if (code == GLFW_KEY_LEFT_SHIFT && glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS) {
+                return true;
+            } else if (code == GLFW_KEY_LEFT_CONTROL && glfwGetKey(window, GLFW_KEY_RIGHT_CONTROL) == GLFW_PRESS) {
+                return true;
+            }
+        }
+        return false;
+    }
+    void CameraController::update(Tomulo::Camera& camera, float deltaTime, bool allowMove, bool lookAllowed) {
         // Esc: release the mouse first, close the window on a second press.
         bool escapeDown = keyDown(GLFW_KEY_ESCAPE);
         if (escapeDown && !escapeWasDown && !escapeBlocked) {
@@ -49,8 +68,8 @@ namespace Tomulo {
         }
         escapeWasDown = escapeDown;
 
-        // Mouse look while the look button is held (or while forced).
-        const bool buttonHeld = glfwGetMouseButton(window, lookButton) == GLFW_PRESS;
+        // Mouse look while the Look key is held (or while forced).
+        const bool buttonHeld = lookRawDown(lookAllowed);
         if (buttonHeld && !lookWasHeld) {
             // Before the cursor is captured: where the player clicked.
             lookPressTime = glfwGetTime();
@@ -90,14 +109,14 @@ namespace Tomulo {
         glm::vec3 direction(0.0f);
         glm::vec3 front = camera.getFront();
         glm::vec3 right = camera.getRight();
-        if (keyDown(GLFW_KEY_W)) direction += front;
-        if (keyDown(GLFW_KEY_S)) direction -= front;
-        if (keyDown(GLFW_KEY_D)) direction += right;
-        if (keyDown(GLFW_KEY_A)) direction -= right;
-        if (keyDown(GLFW_KEY_SPACE) || keyDown(GLFW_KEY_E)) direction.y += 1.0f;
-        if (keyDown(GLFW_KEY_LEFT_CONTROL) || keyDown(GLFW_KEY_Q)) direction.y -= 1.0f;
+        if (down(Keys::Forward)) direction += front;
+        if (down(Keys::Back)) direction -= front;
+        if (down(Keys::Right)) direction += right;
+        if (down(Keys::Left)) direction -= right;
+        if (down(Keys::Jump)) direction.y += 1.0f;
+        if (down(Keys::Crouch)) direction.y -= 1.0f;
         if (glm::dot(direction, direction) > 0.0f) {
-            float speed = moveSpeed * (keyDown(GLFW_KEY_LEFT_SHIFT) ? fastMultiplier : 1.0f);
+            float speed = moveSpeed * (down(Keys::Sprint) ? fastMultiplier : 1.0f);
             camera.move(glm::normalize(direction) * speed * deltaTime);
         }
     }
@@ -206,6 +225,59 @@ namespace Tomulo {
         x = lookClickX;
         y = lookClickY;
         return true;
+    }
+    bool CameraController::inputDown(int code) {
+        if (code == Keys::None) return false;
+        if (code >= Keys::MouseBase) return mouseDown(code - Keys::MouseBase);
+        if (code == GLFW_KEY_LEFT_SHIFT || code == GLFW_KEY_RIGHT_SHIFT) return keyDown(GLFW_KEY_LEFT_SHIFT) || keyDown(GLFW_KEY_RIGHT_SHIFT);
+        if (code == GLFW_KEY_LEFT_CONTROL || code == GLFW_KEY_RIGHT_CONTROL) return keyDown(GLFW_KEY_LEFT_CONTROL) || keyDown(GLFW_KEY_RIGHT_CONTROL);
+        return keyDown(code);
+    }
+    bool CameraController::inputPressed(int code) {
+        if (code == Keys::None) return false;
+        if (code >= Keys::MouseBase) return mousePressed(code - Keys::MouseBase);
+        // (Both sides are read, so neither keeps a press for later.)
+        if (code == GLFW_KEY_LEFT_SHIFT || code == GLFW_KEY_RIGHT_SHIFT) {
+            const bool left = keyPressed(GLFW_KEY_LEFT_SHIFT);
+            return keyPressed(GLFW_KEY_RIGHT_SHIFT) || left;
+        }
+        if (code == GLFW_KEY_LEFT_CONTROL || code == GLFW_KEY_RIGHT_CONTROL) {
+            const bool left = keyPressed(GLFW_KEY_LEFT_CONTROL);
+            return keyPressed(GLFW_KEY_RIGHT_CONTROL) || left;
+        }
+        return keyPressed(code);
+    }
+    bool CameraController::down(Keys::Action action) {
+        for (int slot = 0; slot < Keys::Slots; slot++) {
+            if (inputDown(Keys::code(action, slot))) return true;
+        }
+        return false;
+    }
+    bool CameraController::pressed(Keys::Action action) {
+        bool any = false;
+        for (int slot = 0; slot < Keys::Slots; slot++) {
+            any = inputPressed(Keys::code(action, slot)) || any;
+        }
+        return any;
+    }
+    int CameraController::takeAnyPress() {
+        int found = Keys::None;
+        const bool first = anyWasDown.empty();
+        for (int key = GLFW_KEY_SPACE; key <= GLFW_KEY_LAST; key++) {
+            // (Only the keys GLFW has: it reports an error for the numbers between them.)
+            if (!Keys::bindable(key)) continue;
+            const bool isDown = glfwGetKey(window, key) == GLFW_PRESS;
+            bool& was = anyWasDown[key];
+            if (isDown && !was && !first && found == Keys::None) found = key;
+            was = isDown;
+        }
+        for (int button = GLFW_MOUSE_BUTTON_1; button < Keys::MouseButtons && button <= GLFW_MOUSE_BUTTON_LAST; button++) {
+            const bool isDown = glfwGetMouseButton(window, button) == GLFW_PRESS;
+            bool& was = anyWasDown[Keys::MouseBase + button];
+            if (isDown && !was && !first && found == Keys::None) found = Keys::MouseBase + button;
+            was = isDown;
+        }
+        return found;
     }
     bool CameraController::keyPressed(int key) {
         bool down = keyDown(key);

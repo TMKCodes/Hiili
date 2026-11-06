@@ -7,19 +7,19 @@
 #include <unordered_map>
 
 #include "Renderer/camera.hpp"
+#include "Input/keybinds.hpp"
 
 namespace Tomulo {
-    // Fly camera controls:
-    //   W/A/S/D move, Space/E up, Left Ctrl/Q down, Left Shift faster,
-    //   hold the right mouse button (or another lookButton) to look around; a short click of it
+    // Fly camera controls (the keys of Keys: Forward, Back, Left, Right, Jump up, Crouch down, Sprint faster),
+    //   hold the Look key (the right mouse button) to look around; a short click of it
     //   (takeLookClick) is left to the game, e.g. to remove what you aim at,
     //   Esc releases the mouse, or closes the window when the mouse is free.
     class CameraController {
         public:
             CameraController(GLFWwindow* window);
             // allowMove false: only Esc handling and mouse look, e.g. while the camera follows a player.
-            // lookButton: mouse button held to look around.
-            void update(Tomulo::Camera& camera, float deltaTime, bool allowMove = true, int lookButton = GLFW_MOUSE_BUTTON_RIGHT);
+            // lookAllowed false: the Look key does not look around (a window is open and the mouse is the pointer).
+            void update(Tomulo::Camera& camera, float deltaTime, bool allowMove = true, bool lookAllowed = true);
             bool keyDown(int key);
             // True once per press: on the first call after the key went down.
             bool keyPressed(int key);
@@ -27,6 +27,16 @@ namespace Tomulo {
             bool mousePressed(int button);
             // True while the mouse button is held.
             bool mouseDown(int button);
+            // An action of Keys (its keys as the player bound them): held now, or pressed since the last call (once per press of
+            // either of its keys; both are read, so neither press waits for a later call).
+            bool down(Keys::Action action);
+            bool pressed(Keys::Action action);
+            // A key code of Keys (a key, or Keys::MouseBase + a button; Shift and Ctrl either side): held, or pressed once.
+            bool inputDown(int code);
+            bool inputPressed(int code);
+            // The first key or mouse button that went down since the last call (Keys::None when none did), for the CONTROLS
+            // page to bind. The first call only takes stock.
+            int takeAnyPress();
             // The printable ASCII characters typed since the last call (for text fields).
             std::string takeTypedText();
             // While true Esc does nothing here (the game uses it, e.g. to leave the chat line).
@@ -84,5 +94,8 @@ namespace Tomulo {
             std::unordered_map<int, bool> syntheticKeys;
             std::unordered_map<int, bool> syntheticButtons;
             std::unordered_map<int, bool> realWasDown;
+            std::unordered_map<int, bool> anyWasDown;
+            // A Look key held on the keyboard or the mouse itself (not a program's).
+            bool lookRawDown(bool lookAllowed);
     };
 }

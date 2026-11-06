@@ -4,6 +4,11 @@
 
 Network protocol 175, unchanged: old clients and servers still talk to new ones. An old client sees a roll as a player sliding along; a new client on an old server rolls and is put back.
 
+### Controls
+- Key rebinding: CONTROLS in the menu (Esc) lists every action (moving, the camera, the hands, building, the chisel, fighting, the windows, boards and stalls, the hotbar) with two keys each. Click a key and press the new one, a key or a mouse button; Esc leaves it as it was, a right click empties it, RESET TO DEFAULTS puts every key back. A key two actions share turns red and the page says which (the defaults share only where they are used apart, as T pitches a piece and pins a note at a board).
+- Saved at once to `hiili-keys.txt` (one line per action: `interact E -`), read when the game starts.
+- Every hint names the key as it is bound: the HUD's hint line (chisel, staff, bow, sword skills, piles), tooltips, the inventory, chest, trade, board, stall, quest, skills and spell book panels, the map, the messages, the skill guide, and the server's own lines (they name the default in brackets, `[F]`, and the client puts the player's key there; an old client shows `[F]`). Keys are named as on the keyboard's layout.
+
 ### Moderation
 - `/mute <player> [minutes] [reason]` for admins (no minutes: until `/unmute`), `/unmute` and `/mutes`. The mute is saved on the account like a ban, so it lasts through relogs and restarts; the muted player is told for how long and why, and again when they try to chat.
 - Report a player: with the chat line open, click a player or a line they said, choose REPORT and a reason (chat, griefing, cheating, name, other). The server writes it to `reports.txt` with the reported player's last lines and where they were, and tells the admins online; `/reports` reads them in the game. A player can report once a minute, 6 times an hour, and the same player once in 10 minutes.

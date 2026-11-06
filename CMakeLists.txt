@@ -409,6 +409,13 @@ if (HIILI_BUILD_CLIENT)
     ${VULKAN_SDK_PATH}/Include)
   target_link_libraries(hiili_playersheet HiiliShared)
 
+  # Checks the key bindings (Input/keybinds.hpp) with no window: defaults, names, hiili-keys.txt, clashes. See tools/keysprobe.cpp.
+  add_executable(hiili_keysprobe tools/keysprobe.cpp src/Input/keybinds.cpp)
+  target_include_directories(hiili_keysprobe PRIVATE
+    ${PROJECT_SOURCE_DIR}/src
+    ${GLFW_PATH}/include)
+  target_compile_features(hiili_keysprobe PUBLIC cxx_std_17)
+
   # Draws the animals' head poses to a PNG with no window, and checks their necks. See tools/beastsheet.cpp.
   add_executable(hiili_beastsheet tools/beastsheet.cpp)
   target_include_directories(hiili_beastsheet PRIVATE
