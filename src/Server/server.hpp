@@ -29,6 +29,7 @@
 #include "Game/sorcery.hpp"
 #include "Game/storm.hpp"
 #include "accounts.hpp"
+#include "chatfilter.hpp"
 #include "mailer.hpp"
 #include "Net/sealed.hpp"
 #include "parcelledger.hpp"
@@ -89,6 +90,10 @@ namespace Tomulo {
         // --no-accounts lets anyone join under any name (for tests and a trusted network).
         bool requireAccounts = true;
         std::string accountsPath = "accounts.txt";
+        // Moderation (Server/servermoderation.cpp): the words the chat and new names may not have (--chat-filter), and where the
+        // players' reports are written (--reports). Empty: chatfilter.txt and reports.txt next to the accounts file.
+        std::string chatFilterPath;
+        std::string reportsPath;
         // Where mail is handed to (Server/mailer.hpp): lets a player whose account has an e-mail address reset a lost password
         // (--mail-webhook). Empty: no mail is sent, and a lost password is an admin's /passwd.
         std::string mailWebhook;
@@ -309,6 +314,14 @@ namespace Tomulo {
         private:
             // Every blow's damage roll (Combat::damageRoll).
             std::mt19937 damageRandom{std::random_device{}()};
+            // A chat line a player said (or tried to: muted, or blocked by the filter), kept for a report on them.
+            struct SaidLine {
+                int64_t when = 0;
+                std::string text;
+                // "" sent as it was, "masked", "blocked" or "muted".
+                const char* how = "";
+            };
+            static constexpr size_t RecentChatLines = 10;
             struct Player {
                 uint32_t id = 0;
                 std::string name;
@@ -514,6 +527,8 @@ namespace Tomulo {
                 double lastSwing = 0.0;
                 // steady clock seconds of the last chat message.
                 double lastChat = 0.0;
+                // The player's last RecentChatLines chat lines, oldest first (for reports).
+                std::deque<SaidLine> recentChat;
                 // steady clock seconds of the last strike this player made.
                 double lastStrike = 0.0;
                 // Steady clock seconds of the last arrow shot.
@@ -1562,6 +1577,49 @@ namespace Tomulo {
             void tellPlayer(const Player& player, const std::string& text);
             // A connected player by name, any capitals (not a bot), or null.
             Player* findOnline(const std::string& name);
+
+            // Moderation (Server/servermoderation.cpp): mutes (kept on the account), reports (reports.txt) and the chat filter.
+            // Players may report someone once in ReportSeconds, at most ReportsPerHour times an hour, and the same player once
+            // in ReportSameSeconds.
+            static constexpr double ReportSeconds = 60.0;
+            static constexpr int ReportsPerHour = 6;
+            static constexpr double ReportSameSeconds = 600.0;
+            // What a player said is kept this long after they leave, for a report on them.
+            static constexpr double LeftChatSeconds = 1800.0;
+            ChatFilter chatFilter;
+            std::string reportsPath;
+            // The last report's number (0: not read from the file yet, -1: the file has none).
+            long reportNumber = 0;
+            struct LeftChatter {
+                double leftAt = 0.0;
+                std::string name;
+                glm::dvec3 position = glm::dvec3(0.0);
+                std::deque<SaidLine> lines;
+            };
+            // Players who left lately, by lower-case name.
+            std::map<std::string, LeftChatter> leftChat;
+            // By the reporter's lower-case name: the steady clock seconds of their reports in the last hour, and of their last
+            // report on each player.
+            std::map<std::string, std::deque<double>> reportTimes;
+            std::map<std::pair<std::string, std::string>, double> reportedPairs;
+            void loadModeration();
+            // Reads the filter's file again if it changed.
+            void updateModeration();
+            // A chat line before it goes out: false if it does not (muted, or blocked; the player is told), else text may come back
+            // masked. Remembers it for reports either way.
+            bool moderateChat(Player& player, std::string& text);
+            void rememberChat(Player& player, const std::string& text, const char* how);
+            // A leaving player's lines are kept a while, and are theirs again if they come back meanwhile.
+            void keepLeftChat(const Player& player);
+            void takeLeftChat(Player& player);
+            // /report (everyone's) and /mute, /unmute, /mutes, /reports, /filter (admins'): true if the command was one of them.
+            bool handleModerationCommand(Player& player, const std::string& command, const std::vector<std::string>& args);
+            void handleReport(Player& player, const std::vector<std::string>& args);
+            void listReports(Player& player, const std::vector<std::string>& args);
+            void handleFilterCommand(Player& player, const std::vector<std::string>& args);
+            // A name for a new account that the filter allows (logged if not).
+            bool nameAllowed(const std::string& name);
+
             // Moves a player there at once (off any seat or boat); the client jumps there with the next snapshot.
             void teleport(Player& player, Tomulo::GameObject& body, const glm::dvec3& to);
             // Tells the player why and disconnects it.

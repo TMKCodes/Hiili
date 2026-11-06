@@ -36,6 +36,7 @@ namespace Tomulo {
                 case ReasonBirthDate: return "a new account needs your date of birth (day, month, year)";
                 case ReasonTooYoung: return "you must be 13 or older to play";
                 case ReasonIdle: return "you were away from the keyboard too long";
+                case ReasonBadName: return "that name is not allowed on this server: choose another";
                 case ReasonTerms: return "you have to accept the Terms of Service (is the game up to date?)";
                 default: return "unknown reason";
             }

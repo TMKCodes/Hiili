@@ -482,7 +482,9 @@ namespace Tomulo {
             ReasonTooYoung = 12,
             ReasonTerms = 13,
             // Away from the keyboard too long (--idle-minutes).
-            ReasonIdle = 14
+            ReasonIdle = 14,
+            // A new account's name has a word the server's chat filter does not allow (Server/chatfilter.hpp).
+            ReasonBadName = 15
         };
         const char* disconnectReasonText(uint32_t reason);
 

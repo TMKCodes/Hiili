@@ -1427,6 +1427,9 @@ namespace Tomulo {
             if (signTyping && !chatOpen && !menuOpen) {
                 handleSignTyping();
             }
+            if (reportOpen && !chatOpen && !menuOpen) {
+                handleReportKeys();
+            }
             handleChatKeys();
             // V: first/third person.
             if (cameraController->keyPressed(GLFW_KEY_V)) {
@@ -1800,7 +1803,8 @@ namespace Tomulo {
                     break;
                 }
                 case Tomulo::NetClient::WorldEvent::Type::Chat:
-                    addChatLine(event.chat.name + ": " + event.chat.text);
+                    // (A player's line has their id; the server's, a skill's or the boss's none.)
+                    addChatLine(event.chat.name + ": " + event.chat.text, event.chat.id != 0 ? event.chat.name : std::string());
                     if (autoRaid.stage == AutoRaid::Stage::Asking && event.chat.name == "Server" && event.chat.text == "Autoraid: granted") {
                         autoRaidGranted();
                     }
@@ -3973,13 +3977,13 @@ void Application::reconcile() {
         camera->setPosition(eye);
     }
 
-    void Application::addChatLine(const std::string& text) {
+    void Application::addChatLine(const std::string& text, const std::string& speaker) {
         std::cout << "Chat: " << text << std::endl;
         // Long messages wrap onto more lines.
         const std::string& upper = text;
         const double until = glfwGetTime() + ChatLineSeconds;
         for (size_t at = 0; at < upper.size(); at += ChatLineGlyphs) {
-            chatLines.push_back({upper.substr(at, ChatLineGlyphs), until});
+            chatLines.push_back({upper.substr(at, ChatLineGlyphs), until, speaker});
         }
         while (chatLines.size() > ChatLineCount) {
             chatLines.pop_front();
@@ -4064,6 +4068,13 @@ void Application::reconcile() {
                 Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
             }
             return;
+        }
+        // A click on a player, or on a line someone said, opens the menu to report them.
+        if (cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT)) {
+            clickToReport();
+            if (!chatOpen) {
+                return;
+            }
         }
         const bool send = cameraController->keyPressed(GLFW_KEY_ENTER) || cameraController->keyPressed(GLFW_KEY_KP_ENTER);
         const bool cancel = cameraController->keyPressed(GLFW_KEY_ESCAPE);
@@ -4498,7 +4509,7 @@ void Application::reconcile() {
     }
 
     void Application::updateInteraction() {
-        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping || npcOpen || questsOpen || spellbookOpen || skillsOpen || mapOpen) {
+        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping || npcOpen || questsOpen || spellbookOpen || skillsOpen || mapOpen || reportOpen) {
             // The mouse works the inventory (updateInventory), or the spell book (updateSpellbook).
             if (bowDrawStart >= 0.0) {
                 bowDrawStart = -1.0;
@@ -11050,6 +11061,7 @@ void Application::reconcile() {
             updateQuestPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
             updateSkillsPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth, halfHeight);
             updateSpellbook(front * distance + up * (halfHeight * 0.33f), right, up, front, glyphWidth, halfHeight);
+            updateReportPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth, halfHeight);
         }
         // Where you are (X east, Z south, in meters from the spawn point), right aligned in the top right corner.
         {
@@ -11179,20 +11191,35 @@ void Application::reconcile() {
                 }
             };
             // The lines still showing (all of them while typing; they fade after a while), oldest first, from the top.
-            std::vector<const std::string*> shown;
+            std::vector<const ChatLine*> shown;
             for (const ChatLine& entry : chatLines) {
                 if (chatOpen || now < entry.until) {
-                    shown.push_back(&entry.text);
+                    shown.push_back(&entry);
                 }
             }
+            chatRowAreas.clear();
             for (size_t i = 0; i < chatLineGlyphIds.size(); i++) {
-                layout(chatLineGlyphIds[i], i < shown.size() ? *shown[i] : std::string(), static_cast<int>(i));
+                layout(chatLineGlyphIds[i], i < shown.size() ? shown[i]->text : std::string(), static_cast<int>(i));
+                if (i < shown.size()) {
+                    // Where it is on the screen, for a click on it (clickToReport).
+                    ChatRowArea area;
+                    const float middle = halfHeight - margin - glyphHeight * 0.5f - glyphHeight * 1.25f * static_cast<float>(i);
+                    area.top = (middle + glyphHeight * 0.625f) / halfHeight;
+                    area.bottom = (middle - glyphHeight * 0.625f) / halfHeight;
+                    area.left = (-halfWidth + margin) / halfWidth;
+                    area.right = (-halfWidth + margin + glyphWidth * static_cast<float>(std::min(shown[i]->text.size(), ChatLineGlyphs))) / halfWidth;
+                    area.speaker = shown[i]->speaker;
+                    chatRowAreas.push_back(std::move(area));
+                }
             }
             std::string typing;
             if (chatOpen) {
                 typing = "> " + chatInput;
                 if (std::fmod(now, 1.0) < 0.5) {
                     typing += '_';
+                }
+                if (chatInput.empty()) {
+                    typing += std::string(typing.size() < 3 ? 1 : 0, ' ') + "  (click a player or their line to report)";
                 }
                 // The end of a long line, so what is typed stays in view.
                 if (typing.size() > ChatLineGlyphs) {

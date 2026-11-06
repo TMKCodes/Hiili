@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <ctime>
@@ -53,6 +54,33 @@ namespace Tomulo {
                 }
             }
             return true;
+        }
+        // A mute's reason in the file: no spaces (the flags are split at them), so those and anything not plain are %XX.
+        std::string escapeWhy(const std::string& text) {
+            static const char digits[] = "0123456789ABCDEF";
+            std::string out;
+            for (unsigned char c : text) {
+                if (c <= 0x20 || c >= 0x7F || c == '%') {
+                    out += '%';
+                    out += digits[c >> 4];
+                    out += digits[c & 15];
+                } else {
+                    out += static_cast<char>(c);
+                }
+            }
+            return out;
+        }
+        std::string unescapeWhy(const std::string& text) {
+            std::string out;
+            for (size_t i = 0; i < text.size(); i++) {
+                if (text[i] == '%' && i + 2 < text.size() && std::isxdigit(static_cast<unsigned char>(text[i + 1])) && std::isxdigit(static_cast<unsigned char>(text[i + 2]))) {
+                    out += static_cast<char>(std::stoi(text.substr(i + 1, 2), nullptr, 16));
+                    i += 2;
+                } else {
+                    out += text[i];
+                }
+            }
+            return out;
         }
         // Compares without stopping at the first difference.
         bool sameText(const std::string& a, const std::string& b) {
@@ -192,6 +220,42 @@ namespace Tomulo {
         found->second.banned = banned;
         save(error);
         return true;
+    }
+    int64_t Accounts::mutedUntil(const std::string& name, int64_t now, std::string* why) const {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = accounts.find(key(name));
+        if (found == accounts.end() || found->second.mutedUntil <= now) {
+            return 0;
+        }
+        if (why != nullptr) {
+            *why = found->second.muteWhy;
+        }
+        return found->second.mutedUntil;
+    }
+    bool Accounts::setMuted(const std::string& name, int64_t until, const std::string& why, int64_t now, std::string& error) {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = accounts.find(key(name));
+        if (found == accounts.end()) {
+            return false;
+        }
+        Account& account = found->second;
+        if (until == 0 && account.mutedUntil <= now) {
+            return false;
+        }
+        account.mutedUntil = until;
+        account.muteWhy = until == 0 ? std::string() : why;
+        save(error);
+        return true;
+    }
+    std::vector<std::pair<std::string, int64_t>> Accounts::muted(int64_t now) const {
+        std::lock_guard<std::mutex> lock(mutex);
+        std::vector<std::pair<std::string, int64_t>> list;
+        for (const auto& entry : accounts) {
+            if (entry.second.mutedUntil > now) {
+                list.push_back({entry.second.name, entry.second.mutedUntil});
+            }
+        }
+        return list;
     }
     bool Accounts::validEmail(const std::string& address) {
         if (address.size() < 5 || address.size() > 100) {
@@ -413,6 +477,12 @@ namespace Tomulo {
                 account.banned = true;
             } else if (flag.compare(0, 5, "born=") == 0 && flag.size() == 13 && flag.find_first_not_of("0123456789", 5) == std::string::npos) {
                 account.birth = static_cast<uint32_t>(std::stoul(flag.substr(5)));
+            } else if (flag == "muted=forever") {
+                account.mutedUntil = MuteForever;
+            } else if (flag.compare(0, 6, "muted=") == 0 && flag.size() > 6 && flag.size() < 25 && flag.find_first_not_of("0123456789", 6) == std::string::npos) {
+                account.mutedUntil = static_cast<int64_t>(std::stoll(flag.substr(6)));
+            } else if (flag.compare(0, 8, "mutewhy=") == 0) {
+                account.muteWhy = unescapeWhy(flag.substr(8));
             } else if (flag.compare(0, 6, "email=") == 0 && validEmail(flag.substr(6))) {
                 account.email = flag.substr(6);
             } else if (flag.compare(0, 6, "terms=") == 0 && flag.find_first_not_of("0123456789:", 6) == std::string::npos && flag.find(':') != std::string::npos
@@ -421,7 +491,7 @@ namespace Tomulo {
                 account.terms = static_cast<uint16_t>(std::stoul(flag.substr(6, colon - 6)));
                 account.termsAt = static_cast<int64_t>(std::stoll(flag.substr(colon + 1)));
             } else {
-                error = ": unknown flag " + flag + " (admin, banned, born=YYYYMMDD, email=ADDRESS or terms=VERSION:SECONDS)";
+                error = ": unknown flag " + flag + " (admin, banned, born=YYYYMMDD, email=ADDRESS, terms=VERSION:SECONDS, muted=SECONDS|forever or mutewhy=TEXT)";
                 return false;
             }
         }
@@ -435,11 +505,17 @@ namespace Tomulo {
         if (found == accounts.end()) {
             return std::string();
         }
-        const Account& account = found->second;
+        return format(found->second, static_cast<int64_t>(std::time(nullptr)));
+    }
+    std::string Accounts::format(const Account& account, int64_t now) {
+        // (A mute that is over is left out.)
+        const bool muted = account.mutedUntil > now;
         return "account " + account.name + " " + account.salt + " " + account.hash + " " + std::to_string(account.created)
                + (account.admin ? " admin" : "") + (account.banned ? " banned" : "") + (account.birth != 0 ? " born=" + std::to_string(account.birth) : "")
                + (account.email.empty() ? "" : " email=" + account.email)
-               + (account.terms != 0 ? " terms=" + std::to_string(account.terms) + ":" + std::to_string(account.termsAt) : "");
+               + (account.terms != 0 ? " terms=" + std::to_string(account.terms) + ":" + std::to_string(account.termsAt) : "")
+               + (!muted ? "" : account.mutedUntil == MuteForever ? " muted=forever" : " muted=" + std::to_string(account.mutedUntil))
+               + (muted && !account.muteWhy.empty() ? " mutewhy=" + escapeWhy(account.muteWhy) : "");
     }
     bool Accounts::applyLine(const std::string& text, std::string& error) {
         std::lock_guard<std::mutex> lock(mutex);
@@ -479,13 +555,11 @@ namespace Tomulo {
             }
             file << "# Hiili accounts. One per line: account <name> <salt> <password hash> <created> [admin] [banned] [born=YYYYMMDD]\n"
                  << "# Passwords are not stored. Delete a line to let that name be registered again.\n"
-                 << "# admin: runs the server (/help in the game's chat). banned: cannot log in. Edit only while the server is stopped.\n";
+                 << "# admin: runs the server (/help in the game's chat). banned: cannot log in. muted=SECONDS (or forever): cannot chat until then,\n"
+                 << "# mutewhy=TEXT says why (%20 for a space). Edit only while the server is stopped.\n";
+            const int64_t now = static_cast<int64_t>(std::time(nullptr));
             for (const auto& entry : accounts) {
-                file << "account " << entry.second.name << " " << entry.second.salt << " " << entry.second.hash << " " << entry.second.created
-                     << (entry.second.admin ? " admin" : "") << (entry.second.banned ? " banned" : "")
-                     << (entry.second.birth != 0 ? " born=" + std::to_string(entry.second.birth) : std::string())
-                     << (entry.second.email.empty() ? std::string() : " email=" + entry.second.email)
-                     << (entry.second.terms != 0 ? " terms=" + std::to_string(entry.second.terms) + ":" + std::to_string(entry.second.termsAt) : std::string()) << "\n";
+                file << format(entry.second, now) << "\n";
             }
             file.flush();
             if (!file) {

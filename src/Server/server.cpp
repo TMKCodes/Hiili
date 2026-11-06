@@ -198,6 +198,7 @@ namespace {
         } else {
             std::cout << "[server] accounts are off: anyone can join under any name" << std::endl;
         }
+        loadModeration();
         terrain.setTreeClock(unixSeconds());
         // New trees do not grow within 8 m of anything players placed: build without trees coming up.
         // Players walking into new ground need the generator's tiles there, most of a millisecond each: other threads
@@ -638,6 +639,7 @@ namespace {
             section(SectionAreas);
             updateCluster(steadySeconds());
             sendAwayIdle(steadySeconds());
+            updateModeration();
             handOutbox();
             section(SectionCluster);
             // (This wake-up's parts, taken before the stats line starts them again from nothing.)
@@ -1019,6 +1021,8 @@ namespace {
         }
         Player& player = addPlayer(playerName, peer, false);
         player.lastActive = steadySeconds();
+        // What they said before leaving a little while ago (for a report on them).
+        takeLeftChat(player);
         setPeerPlayer(peer, player.id);
         player.admin = config.requireAccounts && accounts.isAdmin(playerName);
         if (player.admin) {
@@ -1433,6 +1437,12 @@ namespace {
                     }
                     // Who is this? The password's hash is made on a login thread (it takes a while on purpose), and the join
                     // goes on in finishLogins once it is checked.
+                    // A new account's name goes through the chat filter (one made already keeps its name).
+                    std::string known;
+                    if (hello.registerAccount && !accounts.find(playerName, known) && !nameAllowed(playerName)) {
+                        disconnectLater(peer, Net::ReasonBadName);
+                        break;
+                    }
                     if (loggingIn.insert(peer).second) {
                         LoginJob job;
                         job.peer = peer;
@@ -1447,6 +1457,10 @@ namespace {
                         }
                         loginWake.notify_one();
                     }
+                    break;
+                }
+                if (!nameAllowed(playerName)) {
+                    disconnectLater(peer, Net::ReasonBadName);
                     break;
                 }
                 joinPlayer(peer, playerName);
@@ -2185,6 +2199,8 @@ namespace {
             return;
         }
         std::cout << "[server] " << it->second.name << " left" << std::endl;
+        // What they said stays a while, for a report on them.
+        keepLeftChat(it->second);
         for (uint32_t area : it->second.knownAreas) {
             unwatchArea(area);
         }
@@ -3656,6 +3672,10 @@ namespace {
             return;
         }
         player.lastChat = now;
+        // Muted, or the chat filter's (servermoderation.cpp): not sent, or sent masked.
+        if (!moderateChat(player, message.text)) {
+            return;
+        }
         message.id = player.id;
         message.name = player.name;
         const std::vector<uint8_t> bytes = Net::encode(message, Net::MessageType::Chat);
@@ -10818,8 +10838,12 @@ namespace {
             sendAccount(player.name);
             return;
         }
+        // Everyone's /report, and the admins' /mute, /unmute, /mutes, /reports and /filter (servermoderation.cpp).
+        if (handleModerationCommand(player, command, args)) {
+            return;
+        }
         if (!player.admin) {
-            tellPlayer(player, "Unknown command /" + command + " (commands are for admins; /email <address> keeps your address for a lost password, /follow [name] and /stay lead your tagged animals, /release <name> lets one go)");
+            tellPlayer(player, "Unknown command /" + command + " (commands are for admins; /email <address> keeps your address for a lost password, /follow [name] and /stay lead your tagged animals, /release <name> lets one go, /report <player> <reason> tells the admins)");
             return;
         }
         if (command == "help") {
@@ -10833,6 +10857,8 @@ namespace {
             tellPlayer(player, "/town [max radius] teleports to the village nearest the spawn");
             tellPlayer(player, "/kick <player> [reason], /ban <player> [reason], /unban <player>, /bans");
             tellPlayer(player, "/op <player> makes an account an admin, /admins lists them");
+            tellPlayer(player, "/mute <player> [minutes] [reason] (no minutes: until /unmute), /unmute <player>, /mutes");
+            tellPlayer(player, "/reports [count | player | #number] reads the players' reports, /filter the chat filter's words and mode");
             tellPlayer(player, "/passwd <player> [new password] resets a lost password (a random one if none is given)");
             tellPlayer(player, "/birth <player> <YYYY-MM-DD> corrects an account's date of birth (the HTN wallet is from age 18)");
             tellPlayer(player, "/give <item> [count] puts items in your bag: /give iron pickaxe, /give lava 20");

@@ -252,6 +252,15 @@ else()
   target_link_libraries(hiili_marketprobe Threads::Threads)
 endif()
 
+# Moderation probe: the chat filter, /mute, /report and /reports on a real server. See tools/modprobe.cpp.
+add_executable(hiili_modprobe tools/modprobe.cpp)
+target_link_libraries(hiili_modprobe HiiliShared)
+if(WIN32)
+  target_link_libraries(hiili_modprobe winmm)
+else()
+  target_link_libraries(hiili_modprobe Threads::Threads)
+endif()
+
 add_executable(hiili_dyeprobe tools/dyeprobe.cpp)
 target_link_libraries(hiili_dyeprobe HiiliShared)
 if (WIN32)

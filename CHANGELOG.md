@@ -4,6 +4,12 @@
 
 Network protocol 175, unchanged: old clients and servers still talk to new ones. An old client sees a roll as a player sliding along; a new client on an old server rolls and is put back.
 
+### Moderation
+- `/mute <player> [minutes] [reason]` for admins (no minutes: until `/unmute`), `/unmute` and `/mutes`. The mute is saved on the account like a ban, so it lasts through relogs and restarts; the muted player is told for how long and why, and again when they try to chat.
+- Report a player: with the chat line open, click a player or a line they said, choose REPORT and a reason (chat, griefing, cheating, name, other). The server writes it to `reports.txt` with the reported player's last lines and where they were, and tells the admins online; `/reports` reads them in the game. A player can report once a minute, 6 times an hour, and the same player once in 10 minutes.
+- Chat filter on the server: an editable word list (`chatfilter.txt`, read again when saved, `/filter` in the game) that sees through capitals, stand-ins for letters (4, @, 1, !, $ ...), repeated letters and spacing. Masking with *** or blocking the line is a setting in the file. New account names get the same check. Server options `--chat-filter PATH` and `--reports PATH`.
+- An old client refused for a filtered name says "unknown reason" (the reason is new; the protocol is unchanged).
+
 ### Game
 - Roll, leap and slide. Left Alt rolls the way the movement keys say (straight ahead with none): about 4 m in under half a second, low enough to pass under a 1.5 m gap. Ctrl + Space with a movement key held is a leap: a long, low dive of about 5.5 m (with no movement key it is still a crouched jump). Ctrl in a sprint is a slide: feet first and slowing, about 4.7 m, low enough for the same 1.5 m gap, and Space in its first moment springs out of it into a leap. One of the three in about 2 seconds, not in deep water, not riding, and a press in the air waits a moment for the ground. Swiftness and a chill change them as they do walking. Both are predicted and checked by the server like walking.
 

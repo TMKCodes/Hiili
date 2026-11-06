@@ -332,7 +332,29 @@ namespace Tomulo {
             struct ChatLine {
                 std::string text;
                 double until = 0.0;
+                // The player who said it (empty: the server, a skill, the boss).
+                std::string speaker;
             };
+            // Where each chat line was drawn last frame (in normalized device coordinates, y up) and who said it, for a click on it.
+            struct ChatRowArea {
+                float left = 0.0f, right = 0.0f, top = 0.0f, bottom = 0.0f;
+                std::string speaker;
+            };
+            std::vector<ChatRowArea> chatRowAreas;
+            // Reporting a player (the server's /report, Server/servermoderation.cpp): with the chat line open, a click on a player or
+            // on a line they said opens a menu of their name with REPORT, then the reasons. reportStep 0 is the menu, 1 the reasons.
+            bool reportOpen = false;
+            std::string reportName;
+            int reportStep = 0;
+            int reportSelected = 0;
+            int reportHovered = -1;
+            uint32_t reportPanelId = 0;
+            std::vector<uint32_t> reportGlyphIds;
+            void clickToReport();
+            void openReport(const std::string& name);
+            void handleReportKeys();
+            void chooseReport(int row);
+            void updateReportPanel(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth, float halfHeight);
             std::deque<ChatLine> chatLines;
             bool chatOpen = false;
             std::string chatInput;
@@ -1390,7 +1412,7 @@ namespace Tomulo {
             // Hotbar keys: 1-9 / wheel select, R rotates; Ctrl + wheel zooms the camera.
             void handleHotbarKeys();
             void handleChatKeys();
-            void addChatLine(const std::string& text);
+            void addChatLine(const std::string& text, const std::string& speaker = std::string());
             // Preview, place and remove with the selected item, every frame alongside everything else.
             void updateInteraction();
             // Uses the selected item on what the ray hits (left = primary, right = secondary use).

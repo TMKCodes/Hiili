@@ -28,6 +28,8 @@
 //          --parcel-config PATH (land parcels sold for HTN, default parcels.cfg next to the world file),
 //          --follow-price 0|1 (parcel prices: fixed htn-per-m2, or following the HTN/USD price; overrides parcels.cfg),
 //          --map-fog 0|1 (the world map's fog of war: 1 shows each player only where they have been, default 0: everything),
+//          --chat-filter PATH (the words the chat and new names may not have, default chatfilter.txt next to the accounts),
+//          --reports PATH (where the players' reports are written, default reports.txt next to the accounts),
 //          --terrain-save-minutes N (how often the terrain's changed regions are saved, default 2; the placed objects and
 //          the players every 30 s),
 //          --cluster HOST:PORT,HOST:PORT,... --node N --cluster-key KEY (several servers playing one world: every server's
@@ -85,6 +87,10 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             config.maxObjects = static_cast<size_t>(maxObjects);
         } else if (arg == "--accounts" && hasValue) {
             config.accountsPath = argv[++i];
+        } else if (arg == "--chat-filter" && hasValue) {
+            config.chatFilterPath = argv[++i];
+        } else if (arg == "--reports" && hasValue) {
+            config.reportsPath = argv[++i];
         } else if (arg == "--mail-webhook" && hasValue) {
             config.mailWebhook = argv[++i];
             if (config.mailWebhook.compare(0, 7, "http://") != 0 && config.mailWebhook.compare(0, 8, "https://") != 0) throw std::invalid_argument("--mail-webhook is an http:// or https:// address");
@@ -131,7 +137,7 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             // New worlds use the hotspot generator (Terrain::HotspotSeedBit).
             config.terrainSeed = static_cast<uint32_t>(seed) | Tomulo::Terrain::HotspotSeedBit;
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --area-rate KB, --network-threads N, --water-step CM, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --mail-webhook URL, --idle-minutes N, --parcel-config PATH, --follow-price 0|1, --map-fog 0|1, --terrain-save-minutes N, --cluster HOST:PORT,..., --node N, --cluster-key KEY)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --area-rate KB, --network-threads N, --water-step CM, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --chat-filter PATH, --reports PATH, --mail-webhook URL, --idle-minutes N, --parcel-config PATH, --follow-price 0|1, --map-fog 0|1, --terrain-save-minutes N, --cluster HOST:PORT,..., --node N, --cluster-key KEY)");
         }
     }
     if (!config.clusterAddresses.empty() && config.clusterNode < 0) {

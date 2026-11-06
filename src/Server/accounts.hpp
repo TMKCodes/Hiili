@@ -1,9 +1,11 @@
 #pragma once
 
+#include <climits>
 #include <cstdint>
 #include <map>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace Tomulo {
@@ -65,6 +67,15 @@ namespace Tomulo {
             // error is set if saving failed (the flag holds for this run anyway).
             bool setAdmin(const std::string& name, bool admin, std::string& error);
             bool setBanned(const std::string& name, bool banned, std::string& error);
+            // Muted (Server's /mute): may play but not chat, until a time (seconds since 1970, MuteForever: until /unmute), with
+            // the reason the admin gave (empty: none). Saved as muted=SECONDS (or muted=forever) and mutewhy=TEXT. mutedUntil is 0
+            // when the account is not muted now (never, or the time has passed). setMuted with until 0 unmutes; false: no such
+            // account, or unmuting one that is not muted; error is set if saving failed.
+            static constexpr int64_t MuteForever = INT64_MAX;
+            int64_t mutedUntil(const std::string& name, int64_t now, std::string* why = nullptr) const;
+            bool setMuted(const std::string& name, int64_t until, const std::string& why, int64_t now, std::string& error);
+            // The accounts muted now, as registered, and until when.
+            std::vector<std::pair<std::string, int64_t>> muted(int64_t now) const;
             // The account's date of birth (0: none, an account from before it was asked). setBirth sets it and saves: once
             // by the player (only while there is none), any time with overwrite (an admin, /birth). False: no such account,
             // a date that is not sane, or one is set already.
@@ -112,6 +123,9 @@ namespace Tomulo {
                 int64_t termsAt = 0;
                 bool admin = false;
                 bool banned = false;
+                // Muted until then (0: not muted, MuteForever: until /unmute), and why.
+                int64_t mutedUntil = 0;
+                std::string muteWhy;
                 // Where a password reset code is sent (saved as email=ADDRESS), empty: none.
                 std::string email;
                 // Wrong passwords in a row, and when the next try is allowed (seconds, steady clock).
@@ -122,6 +136,8 @@ namespace Tomulo {
             std::map<std::string, Account> accounts;
             mutable std::mutex mutex;
             bool save(std::string& error) const;
+            // An account's line of the file.
+            static std::string format(const Account& account, int64_t now);
             // One line of the file (false: it is not an account; error says why).
             static bool parse(const std::string& line, Account& account, std::string& error);
             static std::string key(const std::string& name);
