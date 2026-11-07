@@ -73,6 +73,9 @@ Network protocol 176: old clients cannot connect to a new server, nor new client
 - The chat lines are drawn under every window and panel: the quest list, the skills, the spell book, notice boards, a trader's trades and the report panel no longer have chat written over them. The chat looks the same and is where it was.
 - Roll, leap and slide. Left Alt rolls the way the movement keys say (straight ahead with none): about 4 m in under half a second, low enough to pass under a 1.5 m gap. Ctrl + Space with a movement key held is a leap: a long, low dive of about 5.5 m (with no movement key it is still a crouched jump). Ctrl in a sprint is a slide: feet first and slowing, about 4.7 m, low enough for the same 1.5 m gap, and Space in its first moment springs out of it into a leap. One of the three in about 2 seconds, not in deep water, not riding, and a press in the air waits a moment for the ground. Swiftness and a chill change them as they do walking. Both are predicted and checked by the server like walking.
 
+### Server
+- Fix: when a crowd left at once, the server stalled for half a minute (1000 players logging out together held it at 1 Hz for about 35 s, with nobody left on it). Its terrain cache fell from about 120,000 tiles to 4,000, and freeing them was slow on Windows, which hands the pages of blocks this big back to the system one by one. Tiles now live in slabs that are kept, and a dropped tile only goes back on a list. The cache is also cut down to its size in one pass, not a quarter at a time.
+
 ## 0.44.0 (4.11.2026)
 
 Network protocol 175, unchanged: clients and servers of 0.43.0 talk to this one. Worlds saved by 0.43.0 load as they are (new item kinds are appended; wool cells are saved as `woolcells` lines).

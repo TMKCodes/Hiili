@@ -1705,7 +1705,50 @@ namespace Tomulo {
         struct Field::Chunk {
             std::array<Voxel, VoxelsPerChunk> voxels;
         };
+        namespace {
+            // Where the tiles live: slabs of SlabTiles taken from the heap once and kept, and a list of the free places in
+            // them. A tile dropped is a place put back on the list, never a free to the heap: Windows gives the pages of a
+            // block this big (32 KB) back to the system as it is freed, about 10 us each alone and far more with the other
+            // threads making tiles at the same time, and when everyone left a crowd's server the cache's hundred thousand
+            // tiles dropped held its tick for 35 s. The slabs stay as big as the most tiles there have been.
+            class TileSlabs {
+            public:
+                void* take(size_t size) {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    if (free.empty()) {
+                        grow(size);
+                    }
+                    void* place = free.back();
+                    free.pop_back();
+                    return place;
+                }
+                void give(void* place) {
+                    std::lock_guard<std::mutex> lock(mutex);
+                    free.push_back(place);
+                }
+
+            private:
+                static constexpr size_t SlabTiles = 64;
+                void grow(size_t size) {
+                    // (A tile's size is a multiple of its alignment, and the heap's block is aligned for anything.)
+                    char* slab = static_cast<char*>(::operator new(size * SlabTiles));
+                    free.reserve(free.size() + SlabTiles);
+                    for (size_t i = SlabTiles; i-- > 0;) {
+                        free.push_back(slab + i * size);
+                    }
+                }
+                std::mutex mutex;
+                std::vector<void*> free;
+            };
+            // (Never destroyed: a tile may still be let go of after the statics are gone, as the program ends.)
+            TileSlabs& tileSlabs() {
+                static TileSlabs* slabs = new TileSlabs();
+                return *slabs;
+            }
+        }
         struct Field::Tile {
+            static void* operator new(size_t size) { return tileSlabs().take(size); }
+            static void operator delete(void* place) { tileSlabs().give(place); }
             std::array<Column, ChunkVoxels * ChunkVoxels> columns;
             // Lowest and highest surface in the tile (mm), for skipping empty and solid chunks.
             int32_t minSurface = 0;
@@ -2785,8 +2828,11 @@ namespace Tomulo {
             for (const auto& entry : tiles) {
                 stamps.push_back(entry.second->used.load(std::memory_order_relaxed));
             }
-            std::nth_element(stamps.begin(), stamps.begin() + static_cast<std::ptrdiff_t>(stamps.size() / 4), stamps.end());
-            const uint64_t cutoff = stamps[stamps.size() / 4];
+            // (Or down to maxTiles at once when far over: the cache wanted shrinks at once when many players leave, and a
+            // quarter at a time it was a dozen passes over a hundred thousand tiles.)
+            const size_t drop = std::max(stamps.size() / 4, stamps.size() > maxTiles ? stamps.size() - maxTiles : size_t(0));
+            std::nth_element(stamps.begin(), stamps.begin() + static_cast<std::ptrdiff_t>(drop), stamps.end());
+            const uint64_t cutoff = stamps[drop];
             // (Handed to the preparing threads to make new tiles of, up to a quarter of the cache: freeing them all here
             // was the most of it.)
             std::vector<std::unique_ptr<Tile>> dropped;
