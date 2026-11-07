@@ -29,6 +29,9 @@ namespace Tomulo {
     // change; the server disconnects clients with another version.
     //
     //   KeyRequest     client -> server  reliable    (empty) a client's first word: what to seal a Hello to?
+    //   ServerVersion  server -> client  reliable    protocol u16, version str (the server's build, "0.45.0"): sent just before ServerKey,
+    //                                                so a client of another protocol can say who has to update before it sends a password.
+    //                                                It reads the same in every version: new fields only ever go at the end.
     //   ServerKey      server -> client  reliable    publicKey str, challenge str: the answer, and what a Hello waits for
     //   ResetPassword  client -> server  reliable    name str, sealed str (empty: e-mail me a code; else the new password and the code)
     //   ResetResult    server -> client  reliable    status u8 (Net::ResetStatus)
@@ -296,6 +299,10 @@ namespace Tomulo {
         constexpr uint16_t TermsVersion = 1;
         // Where the Terms and the Privacy Policy can be read.
         constexpr const char* LegalUrl = "https://hiili.hoosat.fi/legal/";
+        // Where a new Hiili can be downloaded: the client offers it when the server it meets has a newer protocol (ServerVersion).
+        constexpr const char* DownloadUrl = "https://hiili.hoosat.fi/download/";
+        // This build's version, "0.45.0" (the project's VERSION in CMakeLists.txt).
+        const char* gameVersion();
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -468,7 +475,8 @@ namespace Tomulo {
             // Private messages and the friends list (Server/serverfriends.cpp).
             Whisper = 104,
             Friends = 105,
-            CombatLevel = 106
+            CombatLevel = 106,
+            ServerVersion = 107
         };
 
         // Sent as ENet disconnect data.
@@ -509,6 +517,11 @@ namespace Tomulo {
             bool registerAccount = false;
             // The Terms of Service this player accepted (TermsVersion).
             uint16_t terms = 0;
+        };
+        // The server's protocol and build, before its key: it reads the same in every version.
+        struct ServerVersionMessage {
+            uint16_t protocol = ProtocolVersion;
+            std::string version;
         };
         // The server's key and this connection's challenge, for sealing (Net/sealed.hpp).
         struct ServerKeyMessage {
@@ -1974,6 +1987,8 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, ResetPasswordMessage& message);
         std::vector<uint8_t> encode(const ResetResultMessage& message);
         bool decode(const uint8_t* data, size_t size, ResetResultMessage& message);
+        std::vector<uint8_t> encode(const ServerVersionMessage& message);
+        bool decode(const uint8_t* data, size_t size, ServerVersionMessage& message);
         std::vector<uint8_t> encode(const WhisperMessage& message);
         bool decode(const uint8_t* data, size_t size, WhisperMessage& message);
         std::vector<uint8_t> encode(const FriendsMessage& message);

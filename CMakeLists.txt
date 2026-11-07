@@ -109,6 +109,8 @@ file(GLOB_RECURSE SHARED_SOURCES
   ${PROJECT_SOURCE_DIR}/src/Net/*.cpp)
 add_library(HiiliShared STATIC ${SHARED_SOURCES})
 target_compile_features(HiiliShared PUBLIC cxx_std_17)
+# (Net::gameVersion: what a server tells a client it is, ServerVersion. Only protocol.cpp needs it.)
+set_property(SOURCE ${PROJECT_SOURCE_DIR}/src/Net/protocol.cpp APPEND PROPERTY COMPILE_DEFINITIONS HIILI_VERSION="${PROJECT_VERSION}")
 # GCC 10.3 at -O3 vectorized the random engine's state refill (std::mt19937, inlined into Flock::breed) so that it wrote past
 # the engine and the next draw read far out of bounds: a crash at dawn when the refill fell in the breeding. The animals'
 # file goes without loop vectorization (a handful of small loops lose it): nothing narrower cured it.

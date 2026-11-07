@@ -1145,6 +1145,10 @@ namespace {
             }
             found = peerChallenges.emplace(peer, challenge).first;
         }
+        // First what this server is, so a client of another protocol says who has to update, and sends no password.
+        Net::ServerVersionMessage version;
+        version.version = Net::gameVersion();
+        send(peer, Net::encode(version), Net::ReliableChannel, true);
         Net::ServerKeyMessage key;
         key.publicKey.assign(loginPublic.begin(), loginPublic.end());
         key.challenge.assign(found->second.begin(), found->second.end());

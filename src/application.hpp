@@ -140,6 +140,9 @@ namespace Tomulo {
             // Connects as an account; false and an error text if the server says no.
             bool connectToServer(const std::string& server, const std::string& name, const std::string& password, bool registerAccount, uint32_t birth,
                                  std::string& error);
+            // The version of the last server that refused us for being newer than this client (empty: none did); the login screen
+            // offers the download page (Net::DownloadUrl).
+            std::string newerServer;
             bool quitRequested = false;
             // The player chose LOG OUT in the menu: run() has returned, and main starts the game again at the login screen.
             bool logoutRequested = false;

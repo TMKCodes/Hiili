@@ -18,12 +18,19 @@
 #include <map>
 #include <stdexcept>
 
+#ifndef HIILI_VERSION
+#define HIILI_VERSION "?"
+#endif
+
 namespace Tomulo {
     namespace Net {
+        const char* gameVersion() {
+            return HIILI_VERSION;
+        }
         const char* disconnectReasonText(uint32_t reason) {
             switch (reason) {
                 case ReasonNone: return "disconnected";
-                case ReasonVersionMismatch: return "protocol version mismatch";
+                case ReasonVersionMismatch: return "the server runs another version of Hiili";
                 case ReasonServerShutdown: return "server shut down";
                 case ReasonBadMessage: return "malformed message";
                 case ReasonUnknownAccount: return "no such account (register it with --register)";
@@ -339,6 +346,20 @@ namespace Tomulo {
                 name = r.str();
             }
             return finish(r);
+        }
+        std::vector<uint8_t> encode(const ServerVersionMessage& message) {
+            Writer w = begin(MessageType::ServerVersion);
+            w.u16(message.protocol);
+            w.str(message.version);
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, ServerVersionMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::ServerVersion)) return false;
+            message.protocol = r.u16();
+            message.version = r.str();
+            // (Not finish: a later version may say more after these.)
+            return r.ok();
         }
         std::vector<uint8_t> encode(const ServerKeyMessage& message) {
             Writer w = begin(MessageType::ServerKey);

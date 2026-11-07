@@ -286,6 +286,9 @@ namespace Tomulo {
                 } else if (needTerms && over(termsRow)) {
                     termsTicked = !termsTicked;
                     Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+                } else if (!newerServer.empty() && over(termsLink)) {
+                    Tomulo::openUrl(Tomulo::Net::DownloadUrl);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
                 } else if (needTerms && over(termsLink)) {
                     Tomulo::openUrl(Tomulo::Net::LegalUrl);
                     Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
@@ -536,7 +539,10 @@ namespace Tomulo {
             for (size_t line = 0; line < lines.size() && line < 2; line++) {
                 text(lines[line], 0.0f, -0.635f - 0.05f * static_cast<float>(line), 0.045f, true);
             }
-            if (lines.size() < 2) {
+            if (!newerServer.empty()) {
+                // (In the Terms link's place: they can't be accepted on this server before the update.)
+                text("CLICK HERE TO DOWNLOAD HIILI " + newerServer, 0.0f, -0.735f, 0.032f, true);
+            } else if (lines.size() < 2) {
                 text(needTerms ? "CLICK HERE TO READ THE TERMS AND PRIVACY POLICY" : "TAB: NEXT FIELD     ENTER: GO", 0.0f, -0.735f, 0.032f, true);
             }
 
@@ -579,6 +585,10 @@ namespace Tomulo {
                         const bool worked = resetter.resetPassword(host, port, Tomulo::Net::sanitizeName(name), sendCode ? 0u : static_cast<uint32_t>(std::stoul(birthDigits)),
                                                                    sendCode ? std::string() : password, answer);
                         status = answer;
+                        newerServer = resetter.needsUpdate() ? resetter.getServerVersion() : std::string();
+                        if (!newerServer.empty()) {
+                            status = "This Hiili is out of date";
+                        }
                         if (worked && !sendCode) {
                             // Changed: back to the log in, with the new password still typed.
                             forgot = false;
@@ -629,6 +639,10 @@ namespace Tomulo {
                     // Just the reason: "Server refused the connection: wrong password" -> "wrong password".
                     size_t colon = error.rfind(": ");
                     status = colon == std::string::npos ? error : error.substr(colon + 2);
+                    if (!newerServer.empty()) {
+                        // (One line: the download link goes under it.)
+                        status = "This Hiili is out of date";
+                    }
                     Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.45f);
                     if (!status.empty()) {
                         status[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(status[0])));

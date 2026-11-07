@@ -31,7 +31,12 @@ Network protocol 176: old clients cannot connect to a new server, nor new client
 - Saved as `hints <bits> <name>` in the world file, and they go with the player across a cluster. An account that has levels already at its first login since the first steps came gets only the parcel hint.
 - `hiili_hintsprobe` meets each of them on a real server as new accounts, logs in again, steps off a parcel, and steps into lava.
 
-### New-player protection
+### Updates
+- A server says what it runs (its protocol and build, "0.44.0") the moment a client connects, before its key. A client of another protocol leaves at once, before it sends the password, and says who has to update. If the client is the older one, the login screen says "This Hiili is out of date" and, in the Terms link's place, CLICK HERE TO DOWNLOAD HIILI 0.45.0, which opens the download page (`Net::DownloadUrl`, https://hiili.hoosat.fi/download/). If the server is the older one, it says so: "The server runs an older Hiili 0.43.0 and has to be updated". `--connect` prints the same with the address of the page.
+- A server from before says nothing of its version, and its refusal now reads "the server runs another version of Hiili". A client from before skips the new message and logs in as always, so no protocol bump. The message reads the same in every version from now on: anything new goes at its end.
+- It downloads nothing by itself. A real updater that fetches and swaps the files comes after 1.0.
+- `hiili_logintest` checks that the server says its version before its key, and has a pretend server of a newer and of an older protocol check that the client leaves at once, says the right one, and sends no password.
+
 - No other player can hurt a player below combat level 10. Melee, arrows, spells and their burning all count. The striker is told "<name> is new here" (at most every 10 seconds) and the blow does nothing. Combat level is worked out the OSRS way without Prayer, so a new player is 3. It shows in the skills panel (K), in its title and as a row of its own over the combat skills.
 - The protection also ends at total level 200, so a player who only gathers and never fights is not kept safe forever.
 - Striking a player who is not protected, outside the parcels, ends your own protection for good, and you are told so. Striking another protected player does not. Saved on the account (a bit of its `hints` line), so it lasts through relogs and goes across a cluster.

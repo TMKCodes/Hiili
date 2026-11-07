@@ -62,8 +62,41 @@ namespace Tomulo {
         out << server << " " << hex << "\n";
         return true;
     }
+    std::string NetClient::takeServerVersion(const Net::ServerVersionMessage& message) {
+        serverProtocol = message.protocol;
+        serverVersion = message.version.empty() ? std::string("?") : message.version;
+        if (message.protocol == Net::ProtocolVersion) {
+            return std::string();
+        }
+        // (No ": " in these: the login screen shows what comes after the last one.)
+        const std::string ours = Net::gameVersion();
+        if (message.protocol > Net::ProtocolVersion) {
+            return "Your Hiili " + ours + " is out of date, the server runs " + serverVersion + ". Download the new one from " + Net::DownloadUrl;
+        }
+        // (Two lines of the login screen at most.)
+        return "The server runs an older Hiili " + serverVersion + " and has to be updated";
+    }
+    void NetClient::leaveNow() {
+        if (peer != nullptr && host != nullptr) {
+            enet_peer_disconnect_now(peer, 0);
+            enet_host_flush(host);
+        }
+        destroyHost();
+        connected = false;
+    }
+    const std::string& NetClient::getServerVersion() const {
+        return serverVersion;
+    }
+    uint16_t NetClient::getServerProtocol() const {
+        return serverProtocol;
+    }
+    bool NetClient::needsUpdate() const {
+        return serverProtocol > Net::ProtocolVersion;
+    }
     void NetClient::connect(const std::string& hostName, uint16_t port, const std::string& name, const std::string& password, bool registerAccount, uint32_t birth,
                             double timeoutSeconds) {
+        serverVersion.clear();
+        serverProtocol = 0;
         ENetAddress serverAddress;
         if (enet_address_set_host(&serverAddress, hostName.c_str()) != 0) {
             throw std::runtime_error("Unknown server host: " + hostName);
@@ -102,6 +135,17 @@ namespace Tomulo {
                 connected = true;
                 send(Net::encodeKeyRequest(), Net::ReliableChannel, true);
             } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                // What the server runs comes before its key: of another protocol, it is told nothing (an older server says nothing).
+                Net::ServerVersionMessage version;
+                if (!helloSent && Net::decode(event.packet->data, event.packet->dataLength, version)) {
+                    enet_packet_destroy(event.packet);
+                    const std::string refusal = takeServerVersion(version);
+                    if (!refusal.empty()) {
+                        leaveNow();
+                        throw std::runtime_error(refusal);
+                    }
+                    continue;
+                }
                 // The hello waits for the server's key: nothing secret goes out before it can be sealed.
                 Net::ServerKeyMessage key;
                 if (!helloSent && Net::decode(event.packet->data, event.packet->dataLength, key)) {
@@ -149,6 +193,8 @@ namespace Tomulo {
     }
     bool NetClient::resetPassword(const std::string& hostName, uint16_t port, const std::string& name, uint32_t code, const std::string& newPassword,
                                   std::string& message) {
+        serverVersion.clear();
+        serverProtocol = 0;
         ENetAddress serverAddress;
         if (enet_address_set_host(&serverAddress, hostName.c_str()) != 0) {
             message = "Unknown server host: " + hostName;
@@ -189,6 +235,16 @@ namespace Tomulo {
             } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
                 Net::ServerKeyMessage key;
                 Net::ResetResultMessage result;
+                Net::ServerVersionMessage version;
+                if (!asked && Net::decode(event.packet->data, event.packet->dataLength, version)) {
+                    const std::string refusal = takeServerVersion(version);
+                    enet_packet_destroy(event.packet);
+                    if (!refusal.empty()) {
+                        message = refusal;
+                        break;
+                    }
+                    continue;
+                }
                 if (!asked && Net::decode(event.packet->data, event.packet->dataLength, key)) {
                     std::copy(key.publicKey.begin(), key.publicKey.end(), serverKey.begin());
                     std::copy(key.challenge.begin(), key.challenge.end(), serverChallenge.begin());

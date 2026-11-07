@@ -5,7 +5,9 @@
 // JSON to FILE (tools/mailrelay.py does), and the test e-mails itself a code and sets a new password with it.
 // With --idle-test (the server started with --idle-minutes 0.1), a player who does nothing is sent away after 6 seconds.
 // A password and a date of birth are sealed to the server's key, a recording can't be sent again, the server refuses those under
-// 13 and those who did not accept the Terms, and the client refuses a server whose key has changed. Exit code 0: all good.
+// 13 and those who did not accept the Terms, and the client refuses a server whose key has changed. The server says its version
+// before its key, and the client tells a pretend server of a newer or an older protocol which of them has to update, without
+// sending it a password (that part needs no server). Exit code 0: all good.
 
 #include "Game/market.hpp"
 #include "Net/netclient.hpp"
@@ -15,6 +17,7 @@
 
 #include <enet/enet.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <ctime>
@@ -47,6 +50,9 @@ namespace {
         ENetHost* host = nullptr;
         ENetPeer* peer = nullptr;
         Net::ServerKeyMessage key;
+        // What the server said it is before its key, and whether it said so.
+        Net::ServerVersionMessage version;
+        bool versionFirst = false;
         Net::PublicKey publicKey{};
         Net::Challenge challenge{};
         bool open(uint16_t port, bool askForKey = true) {
@@ -69,6 +75,11 @@ namespace {
                     return true;
                 }
                 if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                    if (Net::decode(event.packet->data, event.packet->dataLength, version)) {
+                        versionFirst = true;
+                        enet_packet_destroy(event.packet);
+                        continue;
+                    }
                     const bool got = Net::decode(event.packet->data, event.packet->dataLength, key);
                     enet_packet_destroy(event.packet);
                     if (got) {
@@ -138,6 +149,76 @@ namespace {
         check("a sealed message fits a one-byte string", Net::sealCredentials(publicKey, challenge, std::string(1000, 'x'), 0).size() <= 255);
         std::string longOpened;
         check("a long password stays too long for the server to accept", Net::openCredentials(secret, publicKey, challenge, Net::sealCredentials(publicKey, challenge, std::string(1000, 'x'), 0), longOpened, birth) && longOpened.size() > 64);
+    }
+
+    // A pretend server that says it runs another protocol: the client has to leave at once, say who has to update, and send no
+    // Hello (an old server would never read its password).
+    void testOtherProtocol(uint16_t protocol, const char* version, bool clientOld) {
+        const std::string what = std::string(clientOld ? "a newer" : "an older") + " server";
+        ENetAddress address;
+        enet_address_set_host(&address, "127.0.0.1");
+        address.port = 47791;
+        ENetHost* server = enet_host_create(&address, 4, Net::ChannelCount, 0, 0);
+        if (server == nullptr) {
+            check(what + ": the pretend server starts", false);
+            return;
+        }
+        std::atomic<bool> hello{false};
+        std::atomic<bool> stop{false};
+        std::thread serving([&]() {
+            while (!stop) {
+                ENetEvent event;
+                if (enet_host_service(server, &event, 10) <= 0) {
+                    continue;
+                }
+                if (event.type != ENET_EVENT_TYPE_RECEIVE) {
+                    continue;
+                }
+                const uint8_t type = Net::peekType(event.packet->data, event.packet->dataLength);
+                enet_packet_destroy(event.packet);
+                if (type == static_cast<uint8_t>(Net::MessageType::KeyRequest)) {
+                    Net::ServerVersionMessage told;
+                    told.protocol = protocol;
+                    told.version = version;
+                    const std::vector<uint8_t> first = Net::encode(told);
+                    enet_peer_send(event.peer, Net::ReliableChannel, enet_packet_create(first.data(), first.size(), ENET_PACKET_FLAG_RELIABLE));
+                    Net::ServerKeyMessage key;
+                    key.publicKey.assign(32, '');
+                    key.challenge.assign(16, '');
+                    const std::vector<uint8_t> second = Net::encode(key);
+                    enet_peer_send(event.peer, Net::ReliableChannel, enet_packet_create(second.data(), second.size(), ENET_PACKET_FLAG_RELIABLE));
+                } else if (type == static_cast<uint8_t>(Net::MessageType::Hello)) {
+                    hello = true;
+                }
+            }
+        });
+        NetClient client;
+        client.setVerbose(false);
+        client.setKnownServers("hiili-logintest-servers.txt");
+        std::string error;
+        const auto start = std::chrono::steady_clock::now();
+        try {
+            client.connect("127.0.0.1", address.port, "someone", "secret-1234", false, 0, 5.0);
+        } catch (const std::exception& e) {
+            error = e.what();
+        }
+        const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        // Long enough for a Hello to have come, had one been sent.
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        stop = true;
+        serving.join();
+        enet_host_destroy(server);
+        std::remove("hiili-logintest-servers.txt");
+        std::cout << "INFO " << what << ": \"" << error << "\"" << std::endl;
+        check(what + ": refused at once (" + std::to_string(took).substr(0, 4) + " s)", !error.empty() && took < 2.0);
+        check(what + ": no password sent", !hello);
+        check(what + ": its version kept", client.getServerVersion() == version && client.getServerProtocol() == protocol);
+        if (clientOld) {
+            check(what + ": this client is the one to update", client.needsUpdate() && error.find("out of date") != std::string::npos
+                  && error.find(Net::DownloadUrl) != std::string::npos);
+        } else {
+            check(what + ": the server is the one to update", !client.needsUpdate() && error.find("has to be updated") != std::string::npos);
+        }
     }
 
     std::string connectError(NetClient& client, uint16_t port, const std::string& name, const std::string& password, bool create, uint32_t birth) {
@@ -287,6 +368,8 @@ namespace {
         {
             Raw raw;
             check("the server sends its key on connecting", raw.open(port) && raw.key.publicKey.size() == 32 && raw.key.challenge.size() == 16);
+            check("before the key, the server says its protocol and build (" + raw.version.version + ")",
+                  raw.versionFirst && raw.version.protocol == Net::ProtocolVersion && raw.version.version == Net::gameVersion());
             Net::HelloMessage hello;
             hello.name = adult;
             hello.sealed = Net::sealCredentials(raw.publicKey, raw.challenge, "secret-1234", 0);
@@ -385,6 +468,8 @@ int main(int argc, char** argv) {
     }
     enet_initialize();
     testSealing();
+    testOtherProtocol(static_cast<uint16_t>(Net::ProtocolVersion + 1), "9.0.0", true);
+    testOtherProtocol(static_cast<uint16_t>(Net::ProtocolVersion - 1), "0.1.0", false);
     if (port != 0) {
         if (idleTest) {
             testIdle(port);

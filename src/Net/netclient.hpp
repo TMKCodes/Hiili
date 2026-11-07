@@ -324,6 +324,12 @@ namespace Tomulo {
             bool isConnected() const;
             // Why the connection ended, empty while connected.
             const std::string& getDisconnectReason() const;
+            // What the last server we reached said it runs (ServerVersion): its build ("0.45.0", empty if it did not say: an older
+            // server) and its protocol (0 then).
+            const std::string& getServerVersion() const;
+            uint16_t getServerProtocol() const;
+            // Is the last server we reached newer than this client, so it can't be played on without a new Hiili (Net::DownloadUrl)?
+            bool needsUpdate() const;
             // Entity id of our own player.
             uint32_t getPlayerId() const;
             double getTickRate() const;
@@ -350,6 +356,12 @@ namespace Tomulo {
             Net::Challenge serverChallenge{};
             // False: the key is not the one remembered for this server.
             bool checkServerKey(const std::string& server) const;
+            std::string serverVersion;
+            uint16_t serverProtocol = 0;
+            // A ServerVersion message: kept. Empty if the server speaks our protocol, else why we can't play on it.
+            std::string takeServerVersion(const Net::ServerVersionMessage& message);
+            // Leaves at once, before anything else is sent.
+            void leaveNow();
             _ENetPeer* peer = nullptr;
             bool connected = false;
             bool welcomed = false;
