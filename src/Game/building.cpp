@@ -1901,8 +1901,6 @@ namespace Tomulo {
                 // Armour lines may come before this one (saves made before they moved after it): what is worn stays.
                 if (auto known = inventories.find(name); known != inventories.end()) {
                     inventory.worn = known->second->worn;
-                    inventory.wornLeft = known->second->wornLeft;
-                    inventory.wear = known->second->wear;
                     inventory.shield = known->second->shield;
                     inventory.shieldLeft = known->second->shieldLeft;
                     inventory.shieldWear = known->second->shieldWear;
@@ -1942,7 +1940,8 @@ namespace Tomulo {
                 }
                 bagOf(name).woods[static_cast<size_t>(kind)] = pieces;
             } else if (keyword == "armour" || keyword == "armour-wear") {
-                // armour <piece> <item kind> <hits left> <name>: worn. armour-wear <index> <hits used> <name>: on a spare.
+                // armour <piece> <item kind> <hits left> <name>: worn. armour-wear <index> <hits used> <name>: from when armour
+                // wore out; the hits are read past and dropped.
                 int first = 0, second = 0, third = 0;
                 in >> first >> second;
                 if (keyword == "armour") {
@@ -1956,11 +1955,8 @@ namespace Tomulo {
                     return;
                 }
                 Tomulo::Terrain::Inventory& bag = bagOf(name);
-                if (keyword == "armour" && first < Tomulo::Terrain::ArmourPieces && second > 0 && second < Tomulo::Terrain::ItemKindEnd && third > 0) {
+                if (keyword == "armour" && first < Tomulo::Terrain::ArmourPieces && second > 0 && second < Tomulo::Terrain::ItemKindEnd) {
                     bag.worn[static_cast<size_t>(first)] = static_cast<Tomulo::Terrain::ItemKind>(second);
-                    bag.wornLeft[static_cast<size_t>(first)] = static_cast<uint16_t>(std::min(third, 65535));
-                } else if (keyword == "armour-wear" && first < static_cast<int>(bag.wear.size()) && second >= 0) {
-                    bag.wear[static_cast<size_t>(first)] = static_cast<uint16_t>(std::min(second, 65535));
                 }
             } else if (keyword == "shield" || keyword == "shield-wear") {
                 // shield <item kind> <hits left> <name>: worn. shield-wear <kind> <hits used> <name>: on a spare.
@@ -2971,12 +2967,8 @@ namespace Tomulo {
             // After the inventory line, which sets the whole bag: what is worn on top of it.
             for (size_t piece = 0; piece < inventory.worn.size(); piece++) {
                 if (inventory.worn[piece] != 0) {
-                    file << "armour " << piece << " " << inventory.worn[piece] << " " << inventory.wornLeft[piece] << " " << name << "\n";
-                }
-            }
-            for (size_t index = 0; index < inventory.wear.size(); index++) {
-                if (inventory.wear[index] != 0) {
-                    file << "armour-wear " << index << " " << inventory.wear[index] << " " << name << "\n";
+                    // (The hits-left field stays, as many as a u16 holds, so an older server reading this file keeps the piece.)
+                    file << "armour " << piece << " " << inventory.worn[piece] << " 65535 " << name << "\n";
                 }
             }
             if (inventory.shield != 0) {

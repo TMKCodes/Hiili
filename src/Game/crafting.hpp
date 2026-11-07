@@ -96,8 +96,8 @@ namespace Tomulo {
         // back its own wood, any other "any wood" cell oak (the plainest). Dug materials (soil, stone, sand, ...) come back
         // as whole items here; the server then keeps back what the player's crafts took less than whole items (a part used
         // last item counts as a whole one in a craft: PlacedObjects::craftShortfall), so only what was really used returns.
-        // A piece of armour or a shield with hits used up on it (Inventory::wear, shieldWear) gives back the share it has
-        // left (rounded down) and the wear goes with it.
+        // A shield with hits used up on it (Inventory::shieldWear) gives back the share it has left (rounded down) and the
+        // wear goes with it.
         struct Reversal {
             int recipe = -1;
             // How many of the item it takes (the recipe's output count).

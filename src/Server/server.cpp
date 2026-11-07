@@ -3122,9 +3122,6 @@ namespace {
         sendSplat(victim.id, body.transform.position + glm::dvec3(0.0f, Tomulo::World::PlayerHeight * 0.75f, 0.0f), std::clamp(victim.health - victim.hitDamage, 0.0f, rammed),
                   Net::HitSplatMessage::Melee);
         victim.hitDamage += rammed;
-        if (armour > 0.0f) {
-            wearArmour(victim);
-        }
         victim.hitBy = by;
         victim.hitByAnimal = true;
         // (A negative throw pulls the player toward the animal: an octopus's grip.)
@@ -3971,8 +3968,8 @@ namespace {
             who.verticalSpeed = std::max(who.verticalSpeed, 2.5f);
         };
         const bool guarding = now < victim.guardUntil;
-        // A raised shield takes its share of a hit from in front (wearing down), the armour worn its share of the rest (and
-        // wears down for it), a guard most of what is left.
+        // A raised shield takes its share of a hit from in front (wearing down), the armour worn its share of the rest, a
+        // guard most of what is left.
         const float blocked = shieldTakes(victim, body, from, arrow);
         damage *= 1.0f - blocked;
         throwSpeed *= blocked > 0.0f ? Combat::BlockThrow : 1.0f;
@@ -3987,9 +3984,6 @@ namespace {
         sendSplat(victim.id, body.transform.position + glm::dvec3(0.0f, Tomulo::World::PlayerHeight * 0.75f, 0.0f), std::clamp(victim.health - victim.hitDamage, 0.0f, taken),
                   splatKind(arrow, spell));
         victim.hitDamage += taken;
-        if (armour > 0.0f && damage > 0.0f) {
-            wearArmour(victim);
-        }
         victim.hitBy = striker.name;
         victim.hitByAnimal = false;
         if (guarding) {
@@ -4036,21 +4030,6 @@ namespace {
             world.setInventory(player.name, player.inventory);
         }
         sendInventory(player);
-    }
-    void Server::wearArmour(Player& player) {
-        std::vector<Terrain::ItemKind> broken;
-        Combat::wearDown(player.inventory, broken);
-        world.setInventory(player.name, player.inventory);
-        sendInventory(player);
-        for (Terrain::ItemKind kind : broken) {
-            std::cout << "[server] " << player.name << "'s " << Crafting::kindName(kind) << " broke" << std::endl;
-            if (player.peer != nullptr) {
-                Net::ChatMessage chat;
-                chat.name = "Armour";
-                chat.text = "Your " + Crafting::kindName(kind) + " broke";
-                send(player.peer, Net::encode(chat, Net::MessageType::Chat), Net::ReliableChannel, true);
-            }
-        }
     }
     Net::ArrowMessage Server::arrowMessage(const FlyingArrow& arrow, uint8_t state) const {
         Net::ArrowMessage message;

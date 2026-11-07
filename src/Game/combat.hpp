@@ -17,8 +17,7 @@ namespace Tomulo {
     // Arms made at a crafting table of the metals mined and smelted (and of stone): melee weapons of four kinds (WeaponType)
     // and armour. A weapon is held like a tool and strikes harder than one; with it in hand, F1 to F4 use its skills (Skill). Armour is put
     // on in the inventory's four armour slots (helmet, chestplate, leggings, boots): together the pieces worn take a share off
-    // every hit (protection), and every hit wears each of them down until it breaks (durability). The server decides every
-    // hit with these rules. No rendering or networking code.
+    // every hit (protection). Armour does not wear out. The server decides every hit with these rules. No rendering or networking code.
     namespace Combat {
         // Past astralite (and stone, 9) the boss metals: arms and armour no recipe makes, dropped only by the beasts of level 300
         // and over (Flock::loot): wyrmsteel (Attack and Defence 60), dreadforged (75) and starforged (90).
@@ -116,14 +115,10 @@ namespace Tomulo {
         inline int swordLevel(int metal) { return metal == StoneWeapon ? 1 : armourLevel(metal); }
         // The metal and the piece of an armour item kind (false if it is none).
         bool armourOf(Tomulo::Terrain::ItemKind kind, int& metal, int& piece);
-        // How many hits a piece takes before it breaks: copper 200, gold 300, iron 400, up to astralite 1200.
-        uint16_t durability(int metal);
         // Puts on a piece (or a shield) from the bag (into its own slot; one worn there goes back to the bag), or takes the
         // one on a slot (ShieldSlot: the shield) off into the bag. False (nothing changed) when there is none to put on or no room in the bag.
         bool putOn(Tomulo::Terrain::Inventory& bag, Tomulo::Terrain::ItemKind kind);
         bool takeOff(Tomulo::Terrain::Inventory& bag, int piece);
-        // A hit taken: every piece worn loses one; broken: the kinds of those that broke (and are gone).
-        void wearDown(Tomulo::Terrain::Inventory& bag, std::vector<Tomulo::Terrain::ItemKind>& broken);
         float protection(const Worn& worn);
         // What the archer's or the mage's armour worn adds (each piece by its share, as protection: the chestplate 40 %, the
         // leggings 30 %, the helmet 20 %, the boots 10 %): effective levels to every shot's or spell's attack (Skills::hitShare;

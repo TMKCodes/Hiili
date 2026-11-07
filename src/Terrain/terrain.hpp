@@ -812,13 +812,11 @@ namespace Tomulo {
             // Sculptures, by place (StatueItemBase + place is the item kind): 0 or 1 each.
             std::array<uint32_t, StatueSlots> statues{};
             // Armour worn (Game/combat.hpp), out of the bag: the item kind on each piece (helmet, chestplate, leggings,
-            // boots; 0 none) and the hits it still takes before it breaks. wear: the hits used up on a piece of each kind that
-            // was taken off and lies in the bag (the next one put on carries them; index metal * ArmourPieces + piece).
+            // boots; 0 none). Armour does not wear out.
             std::array<ItemKind, ArmourPieces> worn{};
-            std::array<uint16_t, ArmourPieces> wornLeft{};
-            std::array<uint16_t, ArmourMaterialKinds * ArmourPieces> wear{};
-            // The shield worn (its slot under the armour; 0 none), the hits it still takes, and the hits used up on a spare
-            // of each kind (wooden, iron), as for the armour.
+            // The shield worn (its slot under the armour; 0 none), the hits it still takes before it breaks, and the hits
+            // used up on a spare of each kind (wooden, iron) that was taken off and lies in the bag (the next one put on
+            // carries them).
             ItemKind shield = 0;
             uint16_t shieldLeft = 0;
             std::array<uint16_t, ShieldKinds> shieldWear{};

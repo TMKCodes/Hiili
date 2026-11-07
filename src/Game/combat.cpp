@@ -142,33 +142,6 @@ namespace Tomulo {
             return metal >= 0 && metal < Tomulo::Terrain::ArmourMaterialKinds ? levels[metal] : 1;
         }
 
-        uint16_t durability(int metal) {
-            switch (metal) {
-                case Copper: return 200;
-                case Gold: return 300;
-                case Bronze: return 300;
-                case Silver: return 350;
-                case Steel: return 550;
-                case Mithril: return 700;
-                case Tungstenite: return 900;
-                case Astralite: return 1200;
-                case Wyrmsteel: return 1500;
-                case Dreadforged: return 1800;
-                case Starforged: return 2200;
-                case Leather: return 300;
-                case Studded: return 500;
-                case MithrilStudded: return 700;
-                case Wyrmhide: return 1000;
-                case Stormstalker: return 1400;
-                case Wool: return 250;
-                case Silverweave: return 400;
-                case SapphireWoven: return 600;
-                case Voidweave: return 900;
-                case Starfall: return 1200;
-                default: return 400;
-            }
-        }
-
         int shieldKind(Tomulo::Terrain::ItemKind kind) {
             for (int shield = 0; shield < Tomulo::Terrain::ShieldKinds; shield++) {
                 if (kind == shieldItem(shield)) {
@@ -225,13 +198,8 @@ namespace Tomulo {
             if (kind == 0 || !armourOf(kind, metal, kindPiece) || bag.roomFor(kind) < 1) {
                 return false;
             }
-            // Back in the bag, with the hits it took (the worst one kept, when there are more of that kind).
-            const size_t index = static_cast<size_t>(metal * Tomulo::Terrain::ArmourPieces + piece);
-            const uint16_t used = static_cast<uint16_t>(durability(metal) - std::min(bag.wornLeft[static_cast<size_t>(piece)], durability(metal)));
-            bag.wear[index] = std::max(bag.wear[index], used);
             bag.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(kind))] += 1;
             bag.worn[static_cast<size_t>(piece)] = 0;
-            bag.wornLeft[static_cast<size_t>(piece)] = 0;
             return true;
         }
 
@@ -265,25 +233,8 @@ namespace Tomulo {
                 return true;
             }
             bag.loot[static_cast<size_t>(Tomulo::Terrain::lootOf(kind))] -= 1;
-            const size_t index = static_cast<size_t>(metal * Tomulo::Terrain::ArmourPieces + piece);
             bag.worn[static_cast<size_t>(piece)] = kind;
-            bag.wornLeft[static_cast<size_t>(piece)] = static_cast<uint16_t>(std::max(1, durability(metal) - bag.wear[index]));
-            bag.wear[index] = 0;
             return true;
-        }
-
-        void wearDown(Tomulo::Terrain::Inventory& bag, std::vector<Tomulo::Terrain::ItemKind>& broken) {
-            for (int piece = 0; piece < Tomulo::Terrain::ArmourPieces; piece++) {
-                if (bag.worn[static_cast<size_t>(piece)] == 0) {
-                    continue;
-                }
-                uint16_t& left = bag.wornLeft[static_cast<size_t>(piece)];
-                left = left > 0 ? static_cast<uint16_t>(left - 1) : 0;
-                if (left == 0) {
-                    broken.push_back(bag.worn[static_cast<size_t>(piece)]);
-                    bag.worn[static_cast<size_t>(piece)] = 0;
-                }
-            }
         }
 
         float protection(const Worn& worn) {

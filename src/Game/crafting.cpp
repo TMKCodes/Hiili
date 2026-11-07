@@ -889,13 +889,8 @@ namespace Tomulo {
                     + " " + kindName(kind) + " to take apart";
                 return false;
             }
-            // Worn armour or a shield: the share of its hits still left.
-            int metal = 0, part = 0;
-            if (Tomulo::Combat::armourOf(kind, metal, part)) {
-                const uint16_t used = inventory.wear[static_cast<size_t>(metal * Tomulo::Terrain::ArmourPieces + part)];
-                const uint16_t full = std::max<uint16_t>(1, Tomulo::Combat::durability(metal));
-                result.share = used > 0 ? std::max(0.0f, 1.0f - static_cast<float>(used) / static_cast<float>(full)) : 1.0f;
-            } else if (const int shield = Tomulo::Combat::shieldKind(kind); shield >= 0) {
+            // A worn shield: the share of its hits still left.
+            if (const int shield = Tomulo::Combat::shieldKind(kind); shield >= 0) {
                 const uint16_t used = inventory.shieldWear[static_cast<size_t>(shield)];
                 const uint16_t full = std::max<uint16_t>(1, Tomulo::Combat::shieldDurability(shield));
                 result.share = used > 0 ? std::max(0.0f, 1.0f - static_cast<float>(used) / static_cast<float>(full)) : 1.0f;
@@ -928,11 +923,8 @@ namespace Tomulo {
             }
             Tomulo::Terrain::Inventory after = inventory;
             take(after, kind, result.taken);
-            // The wear went with the piece taken apart.
-            int metal = 0, part = 0;
-            if (Tomulo::Combat::armourOf(kind, metal, part)) {
-                after.wear[static_cast<size_t>(metal * Tomulo::Terrain::ArmourPieces + part)] = 0;
-            } else if (const int shield = Tomulo::Combat::shieldKind(kind); shield >= 0) {
+            // The wear went with the shield taken apart.
+            if (const int shield = Tomulo::Combat::shieldKind(kind); shield >= 0) {
                 after.shieldWear[static_cast<size_t>(shield)] = 0;
             }
             for (const Stack& stack : result.back) {

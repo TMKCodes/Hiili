@@ -8137,7 +8137,7 @@ void Application::reconcile() {
         // The server decides; the bag follows what it says.
         static const char* PieceNames[Tomulo::Jewellery::NecklaceSlot + 1] = {"helmet", "chestplate", "leggings", "boots", "shield", "ring", "necklace"};
         // What is worn on a slot (after the armour the shield, the ring and the necklace), the hits it still takes and takes
-        // when new (jewellery does not wear: 0 of 0).
+        // when new (only the shield wears: armour and jewellery 0 of 0).
         auto wornOn = [&](int slot, uint16_t& left, uint16_t& full) {
             if (slot >= Tomulo::Jewellery::RingSlot) {
                 left = full = 0;
@@ -8155,8 +8155,7 @@ void Application::reconcile() {
             if (kind == 0 || !Tomulo::Combat::armourOf(kind, metal, piece)) {
                 return static_cast<Tomulo::Terrain::ItemKind>(0);
             }
-            left = carrying.wornLeft[static_cast<size_t>(slot)];
-            full = Tomulo::Combat::durability(metal);
+            left = full = 0;
             return kind;
         };
         if (net != nullptr && hoverArmour >= 0 && (leftClick || rightClick)) {
@@ -8419,7 +8418,8 @@ void Application::reconcile() {
             } else if (wornKind != 0) {
                 int metal = -1, piece = -1;
                 const std::string stats = Tomulo::Combat::armourOf(wornKind, metal, piece) ? "  " + Tomulo::Combat::armourStats(metal, piece) : std::string();
-                tooltipText = upperCase(Tomulo::Crafting::kindName(wornKind)) + stats + "  " + std::to_string(left) + " / " + std::to_string(full) + " HITS LEFT   CLICK: TAKE OFF"
+                tooltipText = upperCase(Tomulo::Crafting::kindName(wornKind)) + stats
+                              + (full > 0 ? "  " + std::to_string(left) + " / " + std::to_string(full) + " HITS LEFT" : std::string()) + "   CLICK: TAKE OFF"
                               + (hoverArmour == Tomulo::Combat::ShieldSlot ? "   HOLD " + keyUp(Keys::Shield) + ": RAISE IT" : std::string());
             } else {
                 tooltipText = upperCase(std::string(PieceNames[hoverArmour])) + ": PUT ONE ON HERE";
@@ -8525,11 +8525,11 @@ void Application::reconcile() {
             if (wornKind != 0) {
                 worn.type = 4;
                 worn.material = wornKind;
-                worn.count = std::max<uint32_t>(1, left * 100u / std::max<uint16_t>(full, 1));
+                worn.count = full > 0 ? std::max<uint32_t>(1, left * 100u / full) : 1;
             }
             drawCell(worn, slot.iconId, slot.digitIds, armourSpots[static_cast<size_t>(i)], 0.0f, SlotHintModelPrefix + std::to_string(i));
-            if (i >= Tomulo::Jewellery::RingSlot) {
-                // (Jewellery does not wear out: no share of hits under it.)
+            if (full == 0) {
+                // (Armour and jewellery do not wear out: no share of hits under them.)
                 for (uint32_t id : slot.digitIds) {
                     show(id, false);
                 }

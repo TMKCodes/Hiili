@@ -984,8 +984,7 @@ namespace Tomulo {
             // thrown away from where the hit came from (a guarding one throws the striker back instead). False: nothing landed
             // (a parcel keeps the peace).
             void handleSkill(Player& player, const Net::SkillRequestMessage& request);
-            // Puts armour on or takes it off (the inventory's armour slots), and wears what a player wears down for a hit
-            // taken (a piece that breaks is gone; its owner is told).
+            // Puts armour on or takes it off (the inventory's armour slots).
             void handleEquip(Player& player, const Net::EquipMessage& request);
             // Archery (Game/combat.hpp): an arrow loosed from the bow held, the arrows' flight (step), and the stuck ones
             // picked up by walking over them.
@@ -1051,7 +1050,6 @@ namespace Tomulo {
             Net::ArrowMessage arrowMessage(const FlyingArrow& arrow, uint8_t state) const;
             // Tells the players near that a hit took this much health (Net::HitSplatMessage), over target at position.
             void sendSplat(uint32_t target, const glm::dvec3& position, float health, uint8_t kind);
-            void wearArmour(Player& player);
             // A blow (an arrow or not) of damage from a striker of this effective attack level (Skills::hitShare against the
             // victim's Defence); took: the health it took off the victim (what the striker earns xp for; for a player of
             // another server, the blow before that server's Defence and armour). False when nobody may fight there.

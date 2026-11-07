@@ -1664,10 +1664,11 @@ namespace Tomulo {
                 statues |= inventory.statues[i] > 0 ? (1u << i) : 0u;
             }
             w.u32(statues);
-            // The armour worn: the kind on each piece and the hits it still takes.
+            // The armour worn: the kind on each piece, and a u16 that held the hits it still took when armour wore out
+            // (always 0 now; kept so older clients still read the message).
             for (size_t i = 0; i < inventory.worn.size(); i++) {
                 w.u16(inventory.worn[i]);
-                w.u16(inventory.wornLeft[i]);
+                w.u16(0);
             }
             w.u16(inventory.shield);
             w.u16(inventory.shieldLeft);
@@ -1717,7 +1718,7 @@ namespace Tomulo {
             }
             for (size_t i = 0; i < inventory.worn.size(); i++) {
                 inventory.worn[i] = r.u16();
-                inventory.wornLeft[i] = r.u16();
+                r.u16();
             }
             inventory.shield = r.u16();
             inventory.shieldLeft = r.u16();
