@@ -300,7 +300,7 @@ namespace Tomulo {
         // Where the Terms and the Privacy Policy can be read.
         constexpr const char* LegalUrl = "https://hiili.hoosat.fi/legal/";
         // Where a new Hiili can be downloaded: the client offers it when the server it meets has a newer protocol (ServerVersion).
-        constexpr const char* DownloadUrl = "https://hiili.hoosat.fi/download/";
+        constexpr const char* DownloadUrl = "https://tomulo.itch.io/hiili";
         // This build's version, "0.45.0" (the project's VERSION in CMakeLists.txt).
         const char* gameVersion();
         constexpr uint16_t DefaultPort = 7777;
