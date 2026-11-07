@@ -11255,6 +11255,10 @@ void Application::reconcile() {
             const float halfWidth = halfHeight * static_cast<float>(width) / static_cast<float>(height);
             const float margin = 2.0f * halfHeight * 0.025f;
             const glm::vec3 topLeft = glm::vec3(0.0f) + front * distance + up * (halfHeight - margin - glyphHeight * 0.5f) + right * (-halfWidth + margin);
+            // The chat is laid out as the rest of the HUD (at distance) but drawn behind it, a quarter farther and as much
+            // bigger (the same on the screen): the panels at the HUD's distance (the quest list, the skills, the spell book,
+            // boards, traders, a report) and everything nearer cover it.
+            const float behind = 1.25f;
             const double now = glfwGetTime();
             auto layout = [&](const std::vector<uint32_t>& ids, const std::string& line, int row, const char* font) {
                 const size_t length = std::min(line.size(), ids.size());
@@ -11278,8 +11282,8 @@ void Application::reconcile() {
                         glyph->modelName = model;
                         glyph->model = resolveModel(model);
                     }
-                    glyph->transform = Tomulo::Transform(topLeft - up * (glyphHeight * 1.25f * static_cast<float>(row)) + right * ((static_cast<float>(g) + 0.5f) * glyphWidth),
-                                                         eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                    glyph->transform = Tomulo::Transform(behind * (topLeft - up * (glyphHeight * 1.25f * static_cast<float>(row)) + right * ((static_cast<float>(g) + 0.5f) * glyphWidth)),
+                                                         eulerYXZ(facing), behind * glm::vec3(glyphWidth, glyphHeight, 1.0f));
                     glyph->snap();
                 }
             };

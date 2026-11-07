@@ -69,6 +69,8 @@ Network protocol 176: old clients cannot connect to a new server, nor new client
 - The lists are kept on the account (`friend=` and `blocked=` in `accounts.txt`, up to 200 each), so they last and work on every server of a cluster. The servers of a cluster must be updated together (cluster version 7).
 
 ### Game
+- A wild griffin leaves players on the ground alone. It dives only at one more than 1.75 m over the terrain (or the water on it), however they got up there: on a flying mount, on a tower, on a ledge of placed pieces (higher than a jump goes, so standing 2 m up counts). It gives up the chase when they come down. One that is struck still turns on whoever struck it, on the ground too, and that is how to get one close enough to ride from the ground. Only the server changes.
+- The chat lines are drawn under every window and panel: the quest list, the skills, the spell book, notice boards, a trader's trades and the report panel no longer have chat written over them. The chat looks the same and is where it was.
 - Roll, leap and slide. Left Alt rolls the way the movement keys say (straight ahead with none): about 4 m in under half a second, low enough to pass under a 1.5 m gap. Ctrl + Space with a movement key held is a leap: a long, low dive of about 5.5 m (with no movement key it is still a crouched jump). Ctrl in a sprint is a slide: feet first and slowing, about 4.7 m, low enough for the same 1.5 m gap, and Space in its first moment springs out of it into a leap. One of the three in about 2 seconds, not in deep water, not riding, and a press in the air waits a moment for the ground. Swiftness and a chill change them as they do walking. Both are predicted and checked by the server like walking.
 
 ## 0.44.0 (4.11.2026)

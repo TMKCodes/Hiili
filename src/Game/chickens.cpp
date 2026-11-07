@@ -3283,8 +3283,13 @@ namespace Tomulo {
                 griffin.circleWay = uniform(0.0f, 1.0f) < 0.5f ? 1.0f : -1.0f;
                 griffin.moveTime = uniform(0.0f, 6.2831853f);
             }
-            // Who it is after: a player (one close by comes first), else a small animal.
+            // Who it is after: a player (one close by comes first), else a small animal. It goes for a player of itself only
+            // in the air on a flying mount, and lets them be once they are down; one on the ground only if they struck it
+            // (Flock::hit), which is also how one gets a griffin close enough to ride.
             const Target* player = nullptr;
+            if (griffin.rage <= 0.0f) {
+                griffin.huntsFlyer = false;
+            }
             if (griffin.rage > 0.0f) {
                 griffin.rage -= deltaTime;
                 for (const Target& candidate : players) {
@@ -3292,16 +3297,18 @@ namespace Tomulo {
                         player = &candidate;
                     }
                 }
-                if (player == nullptr || griffin.rage <= 0.0f || glm::distance(glm::dvec2(player->position.x, player->position.z), here) > fighting->giveUp) {
+                if (player == nullptr || griffin.rage <= 0.0f || glm::distance(glm::dvec2(player->position.x, player->position.z), here) > fighting->giveUp
+                    || (griffin.huntsFlyer && !player->aloft)) {
                     griffin.rage = 0.0f;
                     griffin.target = 0;
+                    griffin.huntsFlyer = false;
                     player = nullptr;
                 }
             } else {
                 float nearest = fighting->sense;
                 for (const Target& candidate : players) {
                     const float distance = static_cast<float>(glm::distance(glm::dvec2(candidate.position.x, candidate.position.z), here));
-                    if (!candidate.safe && distance < nearest) {
+                    if (!candidate.safe && candidate.aloft && distance < nearest) {
                         nearest = distance;
                         player = &candidate;
                     }
@@ -3311,6 +3318,7 @@ namespace Tomulo {
                     griffin.rage = RageSeconds;
                     griffin.backOff = 0.0f;
                     griffin.animalTarget = 0;
+                    griffin.huntsFlyer = true;
                 }
             }
             Chicken* prey = nullptr;
@@ -3591,6 +3599,7 @@ namespace Tomulo {
                 chicken.target = by.id;
                 chicken.rage = RageSeconds;
                 chicken.backOff = 0.0f;
+                chicken.huntsFlyer = false;
                 if (chicken.species == Net::Species::Wolf || Tomulo::Beasts::of(chicken.species) != nullptr) {
                     // And those of its pack (its herd) close by with it.
                     for (Chicken& other : chickens) {

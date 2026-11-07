@@ -2936,9 +2936,19 @@ namespace {
             }
             auto ground = [&](size_t i) {
                 Tomulo::Chickens::Target& target = targets[i];
+                if (target.remote) {
+                    return;
+                }
+                // The terrain under the feet: whether they stand on it, and whether they are up in the air over it (on
+                // anything: built, placed or ridden), measured from the water where there is water on it (a boat, a swimmer).
+                const glm::dvec3& at = target.position;
+                const float below = terrain.groundHeight(at.x, at.z, at.y + 0.2f);
                 if (!target.grounded) {
-                    const glm::dvec3& at = target.position;
-                    target.grounded = std::fabs(at.y - terrain.groundHeight(at.x, at.z, at.y + 0.2f)) < 0.3f;
+                    target.grounded = std::fabs(at.y - below) < 0.3f;
+                }
+                if (below > Tomulo::Terrain::NoGroundBelow && at.y - below > Tomulo::Chickens::AloftHeight) {
+                    const float floor = std::max(below, terrain.waterTopAt(at.x, below + 0.05f, at.z));
+                    target.aloft = at.y - floor > Tomulo::Chickens::AloftHeight;
                 }
             };
             if (targets.size() >= 32 && movers->threads() > 0) {

@@ -209,6 +209,8 @@ namespace Tomulo {
             // A predator after another animal: its id, and the seconds until it looks for prey again.
             uint32_t animalTarget = 0;
             float huntClock = 0.0f;
+            // A griffin after a player it saw in the air (not one that struck it): it lets them be once they are down.
+            bool huntsFlyer = false;
             // Getting nowhere: seconds since the anchor was taken, where it was, the seconds it stays calm after giving up a
             // chase it could not make (no new hunt), and which way it turns aside first (1 or -1) when something is in its way.
             float stuckClock = 0.0f;
@@ -389,6 +391,9 @@ namespace Tomulo {
         // A player the animals can see: where it stands, where it looks (degrees, as PlayerInput::yaw) and whether its feet
         // are on the ground. And a blow an animal struck a player with: a cow's ram, or one of the boss's attacks. It
         // takes damage of the player's health (before shields and armour) and throws it away from from (m/s), and up.
+        // How high over the terrain (meters, from the feet) a player is in the air for a griffin (Target::aloft): above
+        // the top of a jump (World::JumpSpeed, about 1.4 m), so standing 2 m up on anything counts.
+        constexpr float AloftHeight = 1.75f;
         struct Target {
             uint32_t id = 0;
             glm::dvec3 position = glm::dvec3(0.0);
@@ -399,6 +404,10 @@ namespace Tomulo {
             // A player of another server of a cluster: the animals here see it (flee, hunt, stay near it), but it brings no
             // new ones (its own server does) and wakes no lair.
             bool remote = false;
+            // More than AloftHeight over the terrain (or the water on it), however they got there: on a flying mount, on
+            // something built, on a ledge of placed pieces. The only players a griffin goes for unprovoked. One of another
+            // server's is taken to be on the ground.
+            bool aloft = false;
         };
         struct Ram {
             uint32_t animal = 0;
