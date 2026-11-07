@@ -134,6 +134,13 @@ Builds with CMake on Linux and on Windows (MinGW).
       left alone) and zips it with its shaders, textures and models to `dist\Hiili-<version>-windows.zip`
       to give to players (it needs only a Vulkan capable graphics driver). `-Server host:port` fills in the
       server on the login screen.
+    - `package-linux-client.sh`: the same on Linux. Builds in `build-dist-linux/` and packs `dist/linux/Hiili/` to
+      `dist/Hiili-<version>-linux-x86_64.tar.gz`, and to `dist/Hiili-<version>-x86_64.AppImage` when `appimagetool` is
+      on PATH (or `APPIMAGETOOL=`). Players run `Hiili`, a launcher (`packaging/linux/launcher.sh`) that first checks
+      the glibc, the libraries and above all Vulkan, and says what to install on their distribution, in a window when
+      there is no terminal; `--install-desktop` puts it in the application menu. The game is linked with libstdc++
+      inside and brings `libglfw.so.3` in `lib/`; build on the oldest distribution it should run on (the README in
+      the package names the glibc it needs). `--server host:port` as above, `--no-appimage`, `--clean`.
 
 Always run the engine from `build/`. Shaders, textures and models are loaded relative to the working
 directory, and the build copies `textures/` and `models/` there. Re-run `cmake` after adding new

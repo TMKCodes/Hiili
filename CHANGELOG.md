@@ -4,6 +4,12 @@
 
 Network protocol 176: old clients cannot connect to a new server, nor new clients to an old one. The first steps are a new kind of quest, and an old client throws away the whole quest list when it meets a kind it does not know. Worlds saved before load as they are.
 
+### Linux package
+- `package-linux-client.sh` makes the Linux client package as `package-windows-client.ps1` makes the Windows one: `dist/Hiili-<version>-linux-x86_64.tar.gz` with the game, its shaders, textures, models, the third-party notices and a README, and an AppImage too when `appimagetool` is found. The game is built with libstdc++ inside it and brings its own `libglfw.so.3`; from the system it needs glibc (the version it was built against or newer, named in the README), the Vulkan loader with a driver, and X11 or Wayland.
+- Players start `Hiili`, a launcher that checks first: an x86_64 computer, a new enough glibc, the libraries the game needs, above all the Vulkan loader. It says what is missing and what to install for the graphics card on the distribution (Debian and Ubuntu, Fedora, Arch, openSUSE; others in general words), in a window when started from the menu (zenity, kdialog or xmessage). Without a terminal what the game prints goes to `hiili-log.txt`, and if the game stops with an error its last lines are shown. `./Hiili --install-desktop` adds Hiili to the application menu with its new icon.
+- The game's own Vulkan check now works on Linux too: no driver, or none that can draw to a window, is said on the terminal and through the launcher, before the window opens. The game exits with 3 then (on Windows too).
+- From an unpacked folder the game keeps its files there, as on Windows; from the AppImage, or a folder it cannot write to, in `~/.local/share/Hiili`.
+
 ### First steps
 - A new player's first login puts First steps in the quest list (O), tracked: nine steps, one at a time. Each pays xp and puts in the bag what the next one needs:
   1. Fell a tree (6 oak wood)

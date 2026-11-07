@@ -21,6 +21,7 @@ world.terrain
 *__pycache__
 # Packaging (package-windows-client.ps1) and the Linux server's data (hiili-server-linux.sh)
 build-dist/
+build-dist-linux/
 dist/
 server-data/
 hiili-inventory-*.txt

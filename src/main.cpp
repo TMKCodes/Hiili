@@ -160,7 +160,7 @@ int main(int argc, char* argv[]) {
         // No usable Vulkan driver: says so and offers the driver page, instead of a bare error later.
         if (!Tomulo::VulkanCheck::ensureAvailable()) {
             Tomulo::CrashLog::write("error: no usable Vulkan driver");
-            return EXIT_FAILURE;
+            return Tomulo::VulkanCheck::NoDriverExitCode;
         }
         bool loggedOut = false;
         {
