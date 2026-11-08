@@ -1,0 +1,4 @@
+// The Windows client's icon (tools/generate_icon.py makes hiili.ico). CMakeLists.txt configures this file into the
+// build folder with the icon's full path. GLFW looks for a resource named GLFW_ICON, so the window and the taskbar
+// show it too.
+GLFW_ICON ICON "@HIILI_ICON_PATH@"

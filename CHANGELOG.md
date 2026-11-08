@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Icon
+- The game has an icon: a glossy lump of coal with embers in its cracks. `Hiili.exe` shows it in Explorer, and its window and the taskbar show it too. The Linux package's icon is the same coal now, and a Discord server icon is made with it (`packaging/discord/`). `tools/generate_icon.py` makes them all.
+
 ## 1.0.0 (8.11.2026)
 
 The first full release.

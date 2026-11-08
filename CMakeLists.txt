@@ -356,6 +356,12 @@ if (HIILI_BUILD_CLIENT)
   if (WIN32)
     message(STATUS "CREATING BUILD FOR WINDOWS")
 
+    # The exe's icon in Explorer, and the window's and the taskbar's (packaging/windows/hiili.rc.in).
+    enable_language(RC)
+    set(HIILI_ICON_PATH "${PROJECT_SOURCE_DIR}/packaging/windows/hiili.ico")
+    configure_file(${PROJECT_SOURCE_DIR}/packaging/windows/hiili.rc.in ${CMAKE_BINARY_DIR}/hiili.rc @ONLY)
+    target_sources(${PROJECT_NAME} PRIVATE ${CMAKE_BINARY_DIR}/hiili.rc)
+
     if (USE_MINGW)
       target_include_directories(${PROJECT_NAME} PUBLIC
         ${MINGW_PATH}/include
