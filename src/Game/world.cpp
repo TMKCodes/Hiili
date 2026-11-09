@@ -49,7 +49,7 @@ namespace Tomulo {
         // A door's parts in its own axes (meters from its center), from its size: posts at the sides, the header above the
         // opening, the leaf in the opening.
         static void doorLayout(const glm::vec3& size, glm::vec3 centers[4], glm::vec3 halves[4]) {
-            const float post = std::min(Tomulo::Building::DoorPostWidth, size.x * 0.25f);
+            const float post = Tomulo::Building::doorPostWidth(size);
             const float top = std::min(-size.y * 0.5f + Tomulo::Building::DoorOpeningHeight, size.y * 0.5f - 0.05f);
             const float inner = size.x * 0.5f - post;
             for (int side = 0; side < 2; side++) {
@@ -282,10 +282,25 @@ namespace Tomulo {
             // the box? Separating axis test over the 15 candidate axes of two boxes (the body's three,
             // the box's three and their cross products). Touching doesn't count, so the body can rest
             // on a box, also a tilted one.
+            // The body is upright, and turned round the vertical the way the box is when the box stands upright too (a
+            // piece turned in RotationStep steps): a door at 30 or 45 degrees then leaves the same room as a straight one,
+            // where a square kept to the world's axes is 0.82 or 0.85 m across it and stuck in its 0.88 m opening. A tilted
+            // box (no axis upright) meets the square on the world's axes.
             bool overlaps(const Box& box, const glm::dvec3& feet, float bottom, float top) {
                 const glm::vec3 bodyHalf(PlayerRadius, 0.5f * (top - bottom), PlayerRadius);
                 const glm::vec3 offset(box.center - (feet + glm::dvec3(0.0, 0.5f * (top + bottom), 0.0)));
-                const glm::vec3 worldAxes[3] = {glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f)};
+                glm::vec3 bodyAxes[3] = {glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f)};
+                for (int k = 0; k < 3; k++) {
+                    if (std::fabs(box.axes[k].y) > 0.9999f) {
+                        const glm::vec3& along = box.axes[(k + 1) % 3];
+                        const float length = std::sqrt(along.x * along.x + along.z * along.z);
+                        if (length > 1e-4f) {
+                            bodyAxes[0] = glm::vec3(along.x / length, 0.0f, along.z / length);
+                            bodyAxes[2] = glm::vec3(-bodyAxes[0].z, 0.0f, bodyAxes[0].x);
+                        }
+                        break;
+                    }
+                }
                 // Separated along axis (not necessarily unit length)?
                 auto separated = [&](const glm::vec3& axis) {
                     float length = glm::length(axis);
@@ -295,17 +310,17 @@ namespace Tomulo {
                     glm::vec3 n = axis / length;
                     float bodyRadius = 0.0f, boxRadius = 0.0f;
                     for (int i = 0; i < 3; i++) {
-                        bodyRadius += std::fabs(n[i]) * bodyHalf[i];
+                        bodyRadius += std::fabs(glm::dot(n, bodyAxes[i])) * bodyHalf[i];
                         boxRadius += std::fabs(glm::dot(n, box.axes[i])) * box.half[i];
                     }
                     return std::fabs(glm::dot(n, offset)) >= bodyRadius + boxRadius - BoxEpsilon;
                 };
                 for (int i = 0; i < 3; i++) {
-                    if (separated(worldAxes[i]) || separated(box.axes[i])) {
+                    if (separated(bodyAxes[i]) || separated(box.axes[i])) {
                         return false;
                     }
                     for (int j = 0; j < 3; j++) {
-                        if (separated(glm::cross(worldAxes[i], box.axes[j]))) {
+                        if (separated(glm::cross(bodyAxes[i], box.axes[j]))) {
                             return false;
                         }
                     }

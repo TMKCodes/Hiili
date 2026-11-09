@@ -2643,7 +2643,7 @@ namespace Tomulo {
     }
     static const glm::vec3 DoorUv(1.0f, Tomulo::Building::StoreyHeight / 2.0f, 1.0f);
     static float doorPostUnit() {
-        return std::min(Tomulo::Building::DoorPostWidth, doorSizeMeters().x * 0.25f) / doorSizeMeters().x;
+        return Tomulo::Building::doorPostWidth(doorSizeMeters()) / doorSizeMeters().x;
     }
     static float doorTopUnit() {
         const glm::vec3 size = doorSizeMeters();
@@ -2713,7 +2713,7 @@ namespace Tomulo {
         doorLeafParts(vertices, indices, glm::vec3(0.0f), glm::vec3(1.0f), leaf / glm::vec3(1.0f, 2.0f, 0.16f));
     }
     glm::vec3 Primitives::doorLeafSize(const glm::vec3& doorSize) {
-        const float post = std::min(Tomulo::Building::DoorPostWidth, doorSize.x * 0.25f);
+        const float post = Tomulo::Building::doorPostWidth(doorSize);
         const float top = std::min(-doorSize.y * 0.5f + Tomulo::Building::DoorOpeningHeight, doorSize.y * 0.5f - 0.05f);
         return glm::vec3(doorSize.x - 2.0f * post, top + doorSize.y * 0.5f, std::min(Tomulo::Building::DoorLeafThickness, doorSize.z));
     }
@@ -2730,7 +2730,7 @@ namespace Tomulo {
     }
     static const glm::vec3 GateUv(1.0f, 1.0f, 1.0f);
     static float gatePostUnit() {
-        return std::min(Tomulo::Building::DoorPostWidth, gateSizeMeters().x * 0.25f) / gateSizeMeters().x;
+        return Tomulo::Building::doorPostWidth(gateSizeMeters()) / gateSizeMeters().x;
     }
     static glm::vec3 gateLeafCenterUnit() {
         return glm::vec3(0.0f);
@@ -2763,7 +2763,7 @@ namespace Tomulo {
         gateLeafParts(vertices, indices, glm::vec3(0.0f), glm::vec3(1.0f), leaf / glm::vec3(1.0f, 1.0f, 0.18f));
     }
     glm::vec3 Primitives::gateLeafSize(const glm::vec3& gateSize) {
-        const float post = std::min(Tomulo::Building::DoorPostWidth, gateSize.x * 0.25f);
+        const float post = Tomulo::Building::doorPostWidth(gateSize);
         return glm::vec3(gateSize.x - 2.0f * post, gateSize.y, std::min(Tomulo::Building::DoorLeafThickness, gateSize.z));
     }
     glm::vec3 Primitives::gateHinge(const glm::vec3& gateSize) {

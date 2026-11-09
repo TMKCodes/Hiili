@@ -46,7 +46,7 @@ namespace Tomulo {
         // Players stay inside the terrain area, 1 m from its edges.
         constexpr double PlayerAreaHalfSize = -static_cast<double>(Tomulo::Terrain::OriginX) - 1.0;
         // The player collides with the terrain as a box: PlayerRadius to each side, PlayerHeight
-        // tall. It walks up steps of at most MaxStepUp and follows the ground down at most
+        // tall (with placed boxes it is turned the way the box is, so a door at any angle is as wide). It walks up steps of at most MaxStepUp and follows the ground down at most
         // MaxStepDown while walking (more than that: it falls).
         constexpr float PlayerRadius = 0.3f;
         constexpr float PlayerHeight = 1.8f;

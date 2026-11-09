@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -200,8 +201,15 @@ namespace Tomulo {
         // Doors: a frame as big as a wall panel (posts and a header) around an opening DoorOpeningHeight tall, with a leaf
         // hinged on one post. E (aimed at it, within DoorReach) opens and closes it; the server decides and tells everyone.
         // Closed, the leaf is solid; open, the opening lets players through (World::collectColliders).
+        // The posts are slim, so a body with its arms down (about 0.65 m across, armour more) has room in the 1 m door's
+        // 0.88 m opening. A fence gate keeps posts as thick as the fence's look, GatePostWidth (doorPostWidth tells them by
+        // height: a gate is under a meter and a half tall).
         constexpr float DoorOpeningHeight = 2.5f;
-        constexpr float DoorPostWidth = 0.12f;
+        constexpr float DoorPostWidth = 0.06f;
+        constexpr float GatePostWidth = 0.12f;
+        inline float doorPostWidth(const glm::vec3& size) {
+            return std::min(size.y < 1.5f ? GatePostWidth : DoorPostWidth, size.x * 0.25f);
+        }
         constexpr float DoorLeafThickness = 0.06f;
         constexpr float DoorReach = 4.0f;
         // How far an open leaf swings (degrees) around its hinge, toward the door's local -Z.
