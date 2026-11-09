@@ -147,4 +147,15 @@ namespace Tomulo::Strikes {
     inline float weaponGrip(int type) {
         return type == Tomulo::Combat::Dagger ? -0.06f : type == Tomulo::Combat::Spear ? -0.06f : type == Tomulo::Combat::Warhammer ? -0.11f : -0.08f;
     }
+    // A weapon's scale in a body's hand (third person; Primitives::weapon is in model units, the body in metres), so each is
+    // about its real size: a sword 0.94 m long (its blade 0.69), a dagger 0.41 (its blade 0.24), a warhammer 0.76 with a head
+    // 0.4 across, and a spear 2.05 m, drawn out along its length (y) only, so its shaft stays about 5 cm thick.
+    inline glm::vec3 weaponScale(int type) {
+        switch (type) {
+            case Tomulo::Combat::Dagger: return glm::vec3(1.3f);
+            case Tomulo::Combat::Spear: return glm::vec3(1.6f, 2.8f, 1.6f);
+            case Tomulo::Combat::Warhammer: return glm::vec3(1.5f);
+            default: return glm::vec3(1.6f);
+        }
+    }
 }

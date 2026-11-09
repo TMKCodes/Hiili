@@ -330,7 +330,7 @@ namespace {
         if (pose.weapon >= 0 && itemsAtlas != nullptr) {
             Mesh weapon;
             Primitives::weapon(pose.weapon, 1, weapon.vertices, weapon.indices);
-            const float scale = 2.4f;
+            const glm::vec3 scale = Strikes::weaponScale(pose.weapon);
             const glm::vec3 grip(0.0f, Strikes::weaponGrip(pose.weapon), 0.0f);
             const glm::mat4 turned = glm::rotate(glm::mat4(1.0f), glm::radians(pose.tool), glm::vec3(0.0f, 0.0f, 1.0f));
             const glm::vec3 place = right.hand + glm::vec3(turned * glm::vec4(-grip * scale, 0.0f));

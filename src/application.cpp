@@ -3599,7 +3599,8 @@ namespace Tomulo {
                         angle = glm::mix(angle, 70.0f, rig.pourTip);
                     }
                     angle += tumble.turn;
-                    const float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : bow ? 2.0f : shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
+                    const glm::vec3 scale = kind == Tomulo::Items::Kind::Sword ? Tomulo::Strikes::weaponScale(weaponType)
+                                                : glm::vec3(bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : bow ? 2.0f : shovel ? 3.0f : kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f);
                     const glm::vec3 grip(0.0f, bucket ? 0.15f : shovel ? 0.1f : chisel ? 0.08f : rod ? -0.07f : bow || staff ? 0.0f : kind == Tomulo::Items::Kind::Sword ? Tomulo::Strikes::weaponGrip(weaponType) : -0.12f, 0.0f);
                     const glm::mat4 toolTurn = glm::rotate(glm::mat4(1.0f), glm::radians(angle), glm::vec3(0.0f, 0.0f, 1.0f));
                     const glm::vec3 offset = glm::vec3(turn * glm::vec4(twisted(glm::vec3(toolTurn * glm::vec4(-grip * scale, 0.0f)) + (staff ? StaffBeside : glm::vec3(0.0f))), 0.0f));
@@ -14853,13 +14854,14 @@ void Application::reconcile() {
                 // Tipped while the stream runs.
                 angle = glm::mix(angle, 70.0f, pourTip);
             }
-            float scale = bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : bow ? 2.0f : item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f;
+            glm::vec3 scale(bucket ? 1.35f : chisel ? 0.9f : rod ? 2.6f : bow ? 2.0f : item.kind == Tomulo::Items::Kind::Shovel ? 3.0f : item.kind == Tomulo::Items::Kind::Pickaxe ? 2.6f : 2.4f);
             // Where the hand grips the model (model units); the hand itself is the end of the animated right arm.
             glm::vec3 grip(0.0f, bucket ? 0.15f : pickaxe ? -0.12f : chisel ? 0.08f : rod ? -0.07f : bow || staff ? 0.0f : 0.1f, 0.0f);
             if (item.kind == Tomulo::Items::Kind::Sword) {
                 int type = 0, metal = 0;
                 Net::meleeOf(heldWeapon(), type, metal);
                 grip.y = Tomulo::Strikes::weaponGrip(type);
+                scale = Tomulo::Strikes::weaponScale(type);
             }
             angle += ownTumble;
             float yaw = ownYaw + ownTwist;
