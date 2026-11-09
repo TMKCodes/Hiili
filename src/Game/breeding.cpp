@@ -62,6 +62,7 @@ namespace Tomulo {
                 case Net::Species::Duck:
                 case Net::Species::Crow:
                 case Net::Species::Eagle:
+                case Net::Species::Owl:
                 case Net::Species::Krikkenkakkelkookel:
                 case Net::Species::Chimera:
                 case Net::Species::Manticore:

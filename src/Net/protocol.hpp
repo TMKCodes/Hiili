@@ -293,7 +293,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 179;
+        constexpr uint16_t ProtocolVersion = 180;
         // The Terms of Service a new login has to accept: raise this when they change enough to ask again. The server keeps which
         // one each account accepted, and when.
         constexpr uint16_t TermsVersion = 1;
@@ -1004,6 +1004,8 @@ namespace Tomulo {
         constexpr float CrowHealth = 0.15f;
         // An eagle takes about two good arrows.
         constexpr float EagleHealth = 0.6f;
+        // An owl one or two.
+        constexpr float OwlBirdHealth = 0.3f;
         // What a cow's ram, and a wolf's bite, takes of the player's health (0 to 1).
         constexpr float CowRamDamage = 0.2f;
         constexpr float WolfBiteDamage = 0.12f;
@@ -1093,8 +1095,11 @@ namespace Tomulo {
             // The second boss, the sky raid's (Game/owl.cpp): the Majestic Owl, a great horned owl of gold and bronze 4 m tall with
             // wings 13 m across, on the roost islands (Terrain::SkyIsland::roost). After the people, so no number before it moved.
             constexpr uint8_t MajesticOwl = Villager + 1;
-            constexpr uint8_t Count = MajesticOwl + 1;
-            static_assert(Tomulo::Beasts::FirstSpecies == 21 && Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count + 3 < 256, "the beasts follow the griffin, the people the beasts, the owl the people");
+            // The third bird, after the crow and the eagle: an owl (a tawny one, half a meter tall), out only at night, alone, gliding
+            // low over the woods and perching in the trees, where it sits out the day (Game/chickens.cpp's birds).
+            constexpr uint8_t Owl = MajesticOwl + 1;
+            constexpr uint8_t Count = Owl + 1;
+            static_assert(Tomulo::Beasts::FirstSpecies == 21 && Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count + 4 < 256, "the beasts follow the griffin, the people the beasts, the owls the people");
         }
         // The bosses: they fight by moves (Net::BossState) and are a raid's.
         inline bool isBoss(uint8_t species) { return species == Species::Krikkenkakkelkookel || species == Species::MajesticOwl; }
@@ -1120,6 +1125,7 @@ namespace Tomulo {
                 case Species::Octopus: return OctopusHealth;
                 case Species::Crow: return CrowHealth;
                 case Species::Eagle: return EagleHealth;
+                case Species::Owl: return OwlBirdHealth;
                 case Species::Chimera: return ChimeraHealth;
                 case Species::Manticore: return ManticoreHealth;
                 case Species::Scylla: return ScyllaHealth;
@@ -1145,6 +1151,7 @@ namespace Tomulo {
                 case Species::Horse: return 5;
                 case Species::Dolphin: return 8;
                 case Species::Eagle: return 10;
+                case Species::Owl: return 6;
                 case Species::Wolf: return 12;
                 case Species::Octopus: return 15;
                 case Species::Unicorn: return 18;

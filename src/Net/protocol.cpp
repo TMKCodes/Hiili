@@ -1205,7 +1205,7 @@ namespace Tomulo {
                 }
                 const ChickenEntry chicken = entryOf(wire);
                 const bool boss = isBoss(chicken.species);
-                if (chicken.species >= Species::Count || (chicken.head != 255 && chicken.head >= Species::Count) || (chicken.tail != 255 && chicken.tail >= Species::Count) || (chicken.wings != 255 && chicken.wings >= Species::Count) || chicken.state > (boss ? BossState::Last : (chicken.species == Species::Crow || chicken.species == Species::Eagle) ? ChickenState::Flying : ChickenState::Dead)) return false;
+                if (chicken.species >= Species::Count || (chicken.head != 255 && chicken.head >= Species::Count) || (chicken.tail != 255 && chicken.tail >= Species::Count) || (chicken.wings != 255 && chicken.wings >= Species::Count) || chicken.state > (boss ? BossState::Last : (chicken.species == Species::Crow || chicken.species == Species::Eagle || chicken.species == Species::Owl) ? ChickenState::Flying : ChickenState::Dead)) return false;
                 message.animals.push_back(wire);
                 message.chickens.push_back(chicken);
             }

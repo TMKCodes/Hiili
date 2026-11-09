@@ -11,6 +11,7 @@
 // line in the accounts file, start it again). Never point this at a world you care about: it puts a chest on an island.
 #include "Net/netclient.hpp"
 #include "Game/world.hpp"
+#include "Game/chickens.hpp"
 #include "Terrain/terrain.hpp"
 #include "Terrain/trees.hpp"
 
@@ -32,6 +33,8 @@
 
 namespace {
     namespace Terrain = Tomulo::Terrain;
+    namespace Chickens = Tomulo::Chickens;
+    namespace Net = Tomulo::Net;
     using Clock = std::chrono::steady_clock;
     int failures = 0;
     void check(bool ok, const char* what) {
@@ -268,6 +271,8 @@ namespace {
             const float ground = field.groundHeight(x, z, 3000.0f);
             say("/tp " + std::to_string(x) + " " + std::to_string(ground + 1.0f) + " " + std::to_string(z));
             step(1.5, [] { return false; });
+            // (Maxed first: a fresh account was killed by a wild griffin on the way up now and then.)
+            say("/maxout");
             say("/fly");
             step(1.5, [] { return false; });
             check(net.ownMount() != 0, "/fly puts us on a griffin");
@@ -1011,6 +1016,97 @@ int main(int argc, char** argv) {
         Image side(960, 540, glm::vec3(0.74f, 0.85f, 0.96f));
         drawMesh(side, vertices, indices, glm::vec3(0.0f, -r * 0.3f, -r * 10.0f), glm::vec3(0.0f, -r * 0.3f, 0.0f), 30.0f, true, r * 1.0f);
         writePng(out + "/sky_far_side.png", side);
+    }
+
+    // ---- The owls (Net::Species::Owl): a player standing in woods, the flock run at night and then by day. ----
+    std::printf("\nowls:\n");
+    {
+        // Woods: the first spot out from the spawn with a dozen trees within 30 m.
+        glm::dvec2 woods(0.0);
+        bool found = false;
+        for (int ring = 4; ring < 60 && !found; ring++) {
+            for (int k = 0; k < 16 && !found; k++) {
+                const double a = 6.2831853 * k / 16.0, r = ring * 50.0;
+                const glm::dvec2 at(std::cos(a) * r, std::sin(a) * r);
+                if (Terrain::Trees::around(field, at.x, at.y, 30.0f).size() >= 12) {
+                    woods = at;
+                    found = true;
+                }
+            }
+        }
+        check(found, "woods near the spawn");
+        Chickens::Flock flock(field);
+        std::vector<Chickens::Target> players(1);
+        players[0].id = 1;
+        players[0].position = glm::dvec3(woods.x, field.groundHeight(woods.x, woods.y, 3000.0f), woods.y);
+        players[0].grounded = true;
+        std::vector<Chickens::Ram> rams;
+        auto run = [&](float seconds) {
+            for (float t = 0.0f; t < seconds; t += 0.05f) {
+                flock.update(0.05f, players, rams);
+                rams.clear();
+            }
+        };
+        struct Count {
+            int owls = 0, perched = 0, flying = 0, otherBirds = 0;
+            double highestPerch = 0.0;
+        };
+        auto count = [&]() {
+            Count c;
+            for (const Chickens::Chicken& animal : flock.all()) {
+                if (animal.dead) continue;
+                if (animal.species == Net::Species::Owl) {
+                    c.owls++;
+                    const double over = animal.position.y - field.groundHeight(animal.position.x, animal.position.z, static_cast<float>(animal.position.y) + 0.5f);
+                    if (animal.flight == Chickens::Flight::Grounded && over > 1.5) {
+                        c.perched++;
+                        c.highestPerch = std::max(c.highestPerch, over);
+                    } else if (animal.flight != Chickens::Flight::Grounded) {
+                        c.flying++;
+                    }
+                } else if (Chickens::bird(animal.species)) {
+                    c.otherBirds++;
+                }
+            }
+            return c;
+        };
+        flock.setNight(true);
+        int mostOwls = 0, everPerched = 0, everFlying = 0;
+        double perchHeight = 0.0;
+        for (int minute = 0; minute < 8; minute++) {
+            run(60.0f);
+            const Count c = count();
+            mostOwls = std::max(mostOwls, c.owls);
+            everPerched = std::max(everPerched, c.perched);
+            everFlying = std::max(everFlying, c.flying);
+            perchHeight = std::max(perchHeight, c.highestPerch);
+            std::printf("  night, minute %d: %d owls (%d perched in a tree, %d in the air), %d other birds\n", minute + 1, c.owls, c.perched, c.flying, c.otherBirds);
+        }
+        check(mostOwls >= 1, "owls come at night in the woods");
+        check(everFlying >= 1, "they fly");
+        check(everPerched >= 1, "they perch in the trees (over the ground on a branch)");
+        std::printf("  the highest perch %.1f m over the ground\n", perchHeight);
+        // Day: no new ones come, and those about come down onto a branch and sit it out.
+        flock.setNight(false);
+        run(150.0f);
+        const Count day = count();
+        std::printf("  day, after 150 s: %d owls (%d perched, %d in the air)\n", day.owls, day.perched, day.flying);
+        check(day.flying == 0, "by day no owl is in the air: they sit it out in the trees");
+        // One walked up to: it goes up.
+        const Chickens::Chicken* sitting = nullptr;
+        for (const Chickens::Chicken& animal : flock.all()) {
+            if (animal.species == Net::Species::Owl && !animal.dead && animal.flight == Chickens::Flight::Grounded) sitting = &animal;
+        }
+        if (sitting != nullptr) {
+            const uint32_t id = sitting->id;
+            players[0].position = glm::dvec3(sitting->position.x + 3.0, field.groundHeight(sitting->position.x + 3.0, sitting->position.z, 3000.0f), sitting->position.z);
+            run(2.0f);
+            const Chickens::Chicken* again = nullptr;
+            for (const Chickens::Chicken& animal : flock.all()) {
+                if (animal.id == id) again = &animal;
+            }
+            check(again != nullptr && again->flight != Chickens::Flight::Grounded, "an owl walked up to goes up from its branch");
+        }
     }
 
     std::printf("\n%s (%d failed)\n", failures == 0 ? "all checks passed" : "SOME CHECKS FAILED", failures);

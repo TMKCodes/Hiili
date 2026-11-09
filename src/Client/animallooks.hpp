@@ -381,6 +381,29 @@ namespace Tomulo {
             {{0.00f, 0.11f, -0.077f}, {0.055f, 0.22f, 0.055f}, EagleBeak, false, 1},
             {{0.00f, 0.11f, 0.077f}, {0.055f, 0.22f, 0.055f}, EagleBeak, false, -1}
         };
+        // An owl (a tawny one): upright and round, tawny barred feathers, a big round head with a rusty facial disc, amber eyes and
+        // little ear tufts, a pale barred breast, a small dark hooked beak and feathered legs; in the Majestic Owl's colours
+        // (owllook.hpp), half a meter tall. The first twelve parts as a crow's (placeBird); then the disc, the tufts and the
+        // breast, on the head or the body.
+        const Part OwlBirdParts[] = {
+            {{0.00f, 0.21f, 0.00f}, {0.22f, 0.27f, 0.22f}, "textures/owl_feather.png", false, 0},
+            {{-0.15f, 0.12f, 0.00f}, {0.12f, 0.03f, 0.10f}, "textures/owl_primary.png", false, 0},
+            {{0.04f, 0.39f, 0.00f}, {0.17f, 0.16f, 0.19f}, "textures/owl_feather.png", true, 0},
+            {{0.145f, 0.365f, 0.00f}, {0.03f, 0.045f, 0.025f}, "textures/owl_beak.png", true, 0},
+            {{0.14f, 0.405f, -0.043f}, {0.03f, 0.042f, 0.042f}, "textures/owl_eye.png", true, 0},
+            {{0.14f, 0.405f, 0.043f}, {0.03f, 0.042f, 0.042f}, "textures/owl_eye.png", true, 0},
+            {{-0.01f, 0.23f, -0.105f}, {0.22f, 0.17f, 0.025f}, "textures/owl_covert.png", false, 0},
+            {{-0.01f, 0.23f, 0.105f}, {0.22f, 0.17f, 0.025f}, "textures/owl_covert.png", false, 0},
+            {{-0.11f, 0.16f, -0.088f}, {0.12f, 0.10f, 0.02f}, "textures/owl_primary.png", false, 0},
+            {{-0.11f, 0.16f, 0.088f}, {0.12f, 0.10f, 0.02f}, "textures/owl_primary.png", false, 0},
+            {{0.02f, 0.05f, -0.045f}, {0.035f, 0.10f, 0.035f}, "textures/owl_toe.png", false, 1},
+            {{0.02f, 0.05f, 0.045f}, {0.035f, 0.10f, 0.035f}, "textures/owl_toe.png", false, -1},
+            {{0.115f, 0.39f, 0.00f}, {0.035f, 0.14f, 0.165f}, "textures/owl_face.png", true, 0},
+            {{0.05f, 0.475f, -0.06f}, {0.035f, 0.06f, 0.03f}, "textures/owl_tuft.png", true, 0},
+            {{0.05f, 0.475f, 0.06f}, {0.035f, 0.06f, 0.03f}, "textures/owl_tuft.png", true, 0},
+            {{0.085f, 0.2f, 0.00f}, {0.07f, 0.2f, 0.16f}, "textures/owl_breast.png", false, 0}
+        };
+        const SpeciesLook OwlBirdLook = {OwlBirdParts, sizeof(OwlBirdParts) / sizeof(OwlBirdParts[0]), 0.2f, 0.11f, 0.05f, 0.22f, 0.25f, 0.28f, 0.3f};
         // A chimera: a lion's body and mane, a goat's head with horns up on its back, a snake for a tail and a pair of small wings.
         const char* ChimeraFur = "textures/horse_coat_2.png";
         const char* ChimeraMane = "textures/boss_mane.png";
@@ -526,6 +549,9 @@ namespace Tomulo {
             }
             if (species >= Tomulo::Beasts::FirstSpecies && species < Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count) {
                 return BeastLooks[species - Tomulo::Beasts::FirstSpecies];
+            }
+            if (species == Net::Species::Owl) {
+                return OwlBirdLook;
             }
             return Looks[species < Tomulo::Beasts::FirstSpecies ? species : 0];
         }

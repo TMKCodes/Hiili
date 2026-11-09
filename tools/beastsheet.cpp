@@ -9,7 +9,8 @@
 //   hiili_beastsheet OUT.png --monsters N   the chimeras standing, larger, a page of 30 of them
 //   hiili_beastsheet OUT.png --hybrid BODY HEAD TAIL WINGS   a hybrid's head poses (- for the body's own)
 //   hiili_beastsheet OUT.png --parts NAME   every part of it, as text
-//   hiili_beastsheet OUT.png --owl [YAW]    the Majestic Owl (Client/owllook.hpp) in its moves, from the side and from the front
+//   hiili_beastsheet OUT.png --owl [FROM COUNT]  the Majestic Owl (Client/owllook.hpp) in its moves, from the side and from the front
+//   hiili_beastsheet OUT.png --birds        the crow, the eagle and the owl sitting (their parts as they are folded), three ways
 #include "Client/animallooks.hpp"
 #include "Client/owllook.hpp"
 
@@ -240,6 +241,33 @@ int main(int argc, char** argv) {
         return 2;
     }
     const int total = Beasts::FirstSpecies + Beasts::Count;
+    // --birds: the birds as they sit, each its own size, from the front, the side and behind.
+    if (argc > 2 && !std::strcmp(argv[2], "--birds")) {
+        const uint8_t birds[] = {Net::Species::Crow, Net::Species::Eagle, Net::Species::Owl};
+        constexpr int SS = 2, Cell = 360;
+        Image image(3 * Cell * SS, 3 * Cell * SS, glm::vec3(0.55f, 0.7f, 0.85f));
+        const Texture grass;
+        for (int column = 0; column < 3; column++) {
+            const SpeciesLook& look = lookOf(birds[column]);
+            const float tall = look.pivot * 2.6f;
+            for (int row = 0; row < 3; row++) {
+                const glm::vec3 target(0.0f, tall * 0.5f, 0.0f);
+                const glm::vec3 way = row == 0 ? glm::vec3(1.0f, 0.15f, 0.3f) : row == 1 ? glm::vec3(0.1f, 0.15f, 1.0f) : glm::vec3(-0.8f, 0.4f, -0.6f);
+                const glm::mat4 view = glm::lookAt(target + glm::normalize(way) * (tall * 2.6f), target, glm::vec3(0.0f, 1.0f, 0.0f));
+                const glm::mat4 proj = glm::perspective(glm::radians(30.0f), 1.0f, 0.01f, 100.0f);
+                const Camera camera{proj * view, column * Cell * SS, row * Cell * SS, Cell * SS, Cell * SS};
+                for (size_t i = 0; i < look.count; i++) {
+                    const Part& part = look.parts[i];
+                    const glm::mat4 model = glm::translate(glm::mat4(1.0f), part.offset) * glm::scale(glm::mat4(1.0f), part.size);
+                    draw(image, camera, textureOf(part.texture), meshOf(BeastShapes::shapeFor(part.size, part.leg != 0, part.texture != nullptr ? part.texture : "", part.segment)), model);
+                }
+                const glm::mat4 plate = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -0.005f, 0.0f)) * glm::scale(glm::mat4(1.0f), glm::vec3(tall * 3.0f, 0.01f, tall * 3.0f));
+                draw(image, camera, grass, meshOf(BeastShapes::Box), plate);
+            }
+        }
+        writePng(argv[1], image, SS);
+        return 0;
+    }
     // --owl: the sky raid's boss in its moves (columns), seen from the front and the side and from behind (rows).
     if (argc > 2 && !std::strcmp(argv[2], "--owl")) {
         struct Shown {

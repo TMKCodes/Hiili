@@ -286,9 +286,12 @@ namespace Tomulo {
             if (Tomulo::Npc::person(species)) {
                 return 0.3f;
             }
-            // (The Majestic Owl standing, its wings folded: Game/owl.cpp.)
+            // (The Majestic Owl standing, its wings folded: Game/owl.cpp; and the owl, the bird.)
             if (species == Tomulo::Npc::VillagerSpecies + 1) {
                 return 1.5f;
+            }
+            if (species == Tomulo::Npc::VillagerSpecies + 2) {
+                return 0.14f;
             }
             return species < 21 ? radii[species] : 0.22f;
         }
@@ -303,6 +306,9 @@ namespace Tomulo {
             }
             if (species == Tomulo::Npc::VillagerSpecies + 1) {
                 return 4.0f;
+            }
+            if (species == Tomulo::Npc::VillagerSpecies + 2) {
+                return 0.48f;
             }
             return species < 21 ? heights[species] : 0.65f;
         }
@@ -319,15 +325,20 @@ namespace Tomulo {
             if (species == Tomulo::Npc::VillagerSpecies + 1) {
                 return "the Majestic Owl";
             }
+            if (species == Tomulo::Npc::VillagerSpecies + 2) {
+                return "owl";
+            }
             return species < 21 ? names[species] : "animal";
         }
         // The birds (Net::Species::Crow and Eagle): they fly.
-        inline bool bird(uint8_t species) { return species == 15 || species == 16; }
+        inline bool bird(uint8_t species) { return species == 15 || species == 16 || species == Tomulo::Npc::VillagerSpecies + 2; }
+        // The owl (Net::Species::Owl): a bird of the night that perches in the trees.
+        inline bool owl(uint8_t species) { return species == Tomulo::Npc::VillagerSpecies + 2; }
         // A bird in the air: no blade reaches it there (only an arrow), and nobody bumps into it.
         inline bool flying(const Chicken& chicken) { return bird(chicken.species) && chicken.flight != Flight::Grounded && !chicken.dead; }
         // How close (meters, to the middle of its body) an arrow must pass to strike it: a flying bird's spread wings
         // make it a wider mark than its body (an eagle's are two meters across).
-        inline float arrowRadius(const Chicken& chicken) { return flying(chicken) ? (chicken.species == 16 ? 1.0f : 0.5f) : bodyRadius(chicken.species) + 0.1f; }
+        inline float arrowRadius(const Chicken& chicken) { return flying(chicken) ? (chicken.species == 16 ? 1.0f : owl(chicken.species) ? 0.6f : 0.5f) : bodyRadius(chicken.species) + 0.1f; }
         // How a kind of bird lives: how many come near a player by day (none at night: those about come down and sit it
         // out), and only one try in odds finds any; how many fly together; their speed in the air, hopping on the ground,
         // climbing and turning (degrees a second); how high they wheel over the ground and how wide; how near a player may
@@ -1006,6 +1017,9 @@ namespace Tomulo {
                 // Where a flock can come down near a point: open, dry, gentle ground with no tree, and no player near (false
                 // if none was found).
                 bool birdLanding(const BirdKind& kind, const glm::dvec2& near, float spread, float fromY, const std::vector<Target>& players, glm::dvec3& spot);
+                // An owl's perch: on a branch of a grown tree near (where its bare trunk ends, half a meter out from it), away from
+                // the players; false if there is none.
+                bool owlPerch(const BirdKind& kind, const glm::dvec2& near, float spread, const std::vector<Target>& players, glm::dvec3& spot);
                 // A point kept inside the world, margin meters from its edge.
                 glm::dvec2 insideWorld(const glm::dvec2& point, float margin) const;
                 // Moves a bird one step: flying, or (false) it is on the ground and walks as the others do.

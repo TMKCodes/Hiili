@@ -812,6 +812,8 @@ namespace Tomulo {
                 case Net::Species::Octopus: return WantedOctopuses;
                 case Net::Species::Crow:
                 case Net::Species::Eagle: return night ? 0 : birdKind(species).wanted;
+                // (The owl the other way round: only at night.)
+                case Net::Species::Owl: return night ? birdKind(species).wanted : 0;
                 default: break;
             }
             const float here = habitat(species, at.x, at.z, terrain.getSeed());
@@ -2984,7 +2986,7 @@ namespace Tomulo {
                         }
                         // A flock of birds came: none again here for BirdRestSeconds (as if each kind failed then).
                         if (bird(chosen)) {
-                            failed[Net::Species::Crow] = failed[Net::Species::Eagle] = spawnTime + BirdRestSeconds;
+                            failed[Net::Species::Crow] = failed[Net::Species::Eagle] = failed[Net::Species::Owl] = spawnTime + BirdRestSeconds;
                         }
                         break;
                     }
@@ -3002,7 +3004,10 @@ namespace Tomulo {
             // (Now and then, not always: a flock comes on one try in odds, and goes again after a while, BirdStaySeconds.)
             static const BirdKind crow{6, 10, 3, 6, 6.0f, 0.6f, 3.0f, 100.0f, 13.0f, 22.0f, 9.0f, 16.0f, 9.0f, 25.0f, 30.0f, 0.45f};
             static const BirdKind eagle{2, 8, 1, 2, 7.5f, 0.4f, 2.0f, 45.0f, 26.0f, 40.0f, 22.0f, 36.0f, 18.0f, 50.0f, 25.0f, 0.15f};
-            return species == Net::Species::Eagle ? eagle : crow;
+            // Owls: one alone, out only at night, gliding low and slow over the woods in small circles, often down on a branch,
+            // and letting a player come closer than a crow does before it goes up.
+            static const BirdKind owlKind{2, 5, 1, 1, 6.0f, 0.3f, 2.5f, 75.0f, 6.0f, 14.0f, 10.0f, 20.0f, 10.0f, 20.0f, 45.0f, 0.5f};
+            return species == Net::Species::Eagle ? eagle : species == Net::Species::Owl ? owlKind : crow;
         }
 
         glm::dvec2 Flock::insideWorld(const glm::dvec2& point, float margin) const {
@@ -3078,6 +3083,31 @@ namespace Tomulo {
                     chickens.push_back(bird);
                 }
                 return true;
+            }
+            return false;
+        }
+
+        bool Flock::owlPerch(const BirdKind& kind, const glm::dvec2& near, float spread, const std::vector<Target>& players, glm::dvec3& spot) {
+            const std::vector<Tomulo::Terrain::Trees::Tree> trees = Tomulo::Terrain::Trees::around(terrain, near.x, near.y, spread + 10.0f);
+            if (trees.empty()) {
+                return false;
+            }
+            for (int attempt = 0; attempt < 8; attempt++) {
+                const Tomulo::Terrain::Trees::Tree& tree = trees[static_cast<size_t>(uniform(0.0f, static_cast<float>(trees.size()) - 0.01f))];
+                // (A grown tree with a trunk to sit on, not a sapling.)
+                if (tree.scale < 0.9f || tree.trunkMm < 2200) {
+                    continue;
+                }
+                const float angle = uniform(0.0f, 6.2831853f);
+                const double x = tree.xMm * 0.001 + std::cos(angle) * 0.45, z = tree.zMm * 0.001 + std::sin(angle) * 0.45;
+                bool clear = true;
+                for (const Target& player : players) {
+                    clear = clear && glm::distance(glm::dvec2(player.position.x, player.position.z), glm::dvec2(x, z)) > kind.wary * 1.5f;
+                }
+                if (clear) {
+                    spot = glm::dvec3(x, (tree.baseMm + tree.trunkMm) * 0.001 + 0.1, z);
+                    return true;
+                }
             }
             return false;
         }
@@ -3181,7 +3211,11 @@ namespace Tomulo {
 
         void Flock::fallDead(Chicken& bird, float deltaTime) {
             if (bird.flight == Flight::Grounded) {
-                return;
+                // (An owl shot on its branch drops off it to the ground.)
+                if (!owl(bird.species) || bird.position.y <= birdFloor(bird.position.x, bird.position.z, bird.position.y + 0.5f) + 0.05f) {
+                    return;
+                }
+                bird.flight = Flight::Landing;
             }
             // Down like a stone, carried on a little the way it flew.
             bird.fall += 9.81f * deltaTime;
@@ -3201,24 +3235,27 @@ namespace Tomulo {
             const BirdKind& kind = birdKind(bird.species);
             const glm::dvec2 here(bird.position.x, bird.position.z);
             bird.leaveIn -= deltaTime;
+            // (A crow and an eagle sit out the night, an owl the day: it perches in a tree.)
+            const bool perches = owl(bird.species);
+            const bool resting = perches ? !night : night;
             if (bird.flight == Flight::Grounded) {
                 // A player coming near scares the whole flock up. By day it goes up again after a while anyway; at night it
-                // sits it out.
+                // sits it out (an owl the other way round).
                 for (const Target& player : players) {
                     if (glm::distance(player.position, bird.position) < kind.wary) {
                         birdsTakeOff(bird, true, glm::dvec2(player.position.x, player.position.z));
                         return true;
                     }
                 }
-                if (!night) {
+                if (!resting) {
                     bird.flightTime -= deltaTime;
                 }
                 if (bird.flightTime <= 0.0f) {
                     birdsTakeOff(bird, false, here);
                     return true;
                 }
-                // (It hops about and pecks as a chicken does: step.)
-                return false;
+                // (It hops about and pecks as a chicken does: step. An owl sits still on its branch.)
+                return perches;
             }
             bird.flightTime -= deltaTime;
             if (bird.flight == Flight::Landing) {
@@ -3226,8 +3263,8 @@ namespace Tomulo {
                 const float left = glm::length(to);
                 const float above = static_cast<float>(bird.position.y - bird.landAt.y);
                 if (left < 0.25f && above < 0.35f) {
-                    // Down: it folds its wings and sits a while.
-                    bird.position = glm::dvec3(bird.landAt.x, terrain.groundHeight(bird.landAt.x, bird.landAt.z, bird.landAt.y + 0.5f), bird.landAt.z);
+                    // Down: it folds its wings and sits a while (an owl on its branch, over the ground).
+                    bird.position = perches ? bird.landAt : glm::dvec3(bird.landAt.x, terrain.groundHeight(bird.landAt.x, bird.landAt.z, bird.landAt.y + 0.5f), bird.landAt.z);
                     bird.flight = Flight::Grounded;
                     bird.walking = false;
                     bird.rest = uniform(0.3f, 1.5f);
@@ -3316,7 +3353,8 @@ namespace Tomulo {
                     }
                     const glm::dvec2 away = glm::length(from) > 1.0 ? glm::normalize(from) : glm::dvec2(1.0, 0.0);
                     birdsWheel(bird, insideWorld(bird.circle + away * 400.0, 60.0f));
-                } else if ((night || uniform(0.0f, 1.0f) < kind.landOdds) && birdLanding(kind, bird.circle, bird.circleRadius, bird.position.y, players, spot)) {
+                } else if ((resting || uniform(0.0f, 1.0f) < kind.landOdds)
+                           && (perches ? owlPerch(kind, bird.circle, bird.circleRadius, players, spot) : birdLanding(kind, bird.circle, bird.circleRadius, bird.position.y, players, spot))) {
                     birdsLand(bird, spot);
                 } else {
                     const float angle = uniform(0.0f, 6.2831853f);
@@ -3949,6 +3987,10 @@ namespace Tomulo {
                 // Black feathers (for arrows), and sometimes a little meat.
                 dropped.pieces[1] = 1 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
                 dropped.pieces[Tomulo::Terrain::RawMeatLoot] = uniform(0.0f, 1.0f) < 0.5f ? 1 : 0;
+            } else if (chicken.species == Net::Species::Owl) {
+                // Its soft barred feathers, and seldom a little meat.
+                dropped.pieces[1] = 2 + static_cast<uint32_t>(uniform(0.0f, 3.0f));
+                dropped.pieces[Tomulo::Terrain::RawMeatLoot] = uniform(0.0f, 1.0f) < 0.3f ? 1 : 0;
             } else if (chicken.species == Net::Species::Eagle) {
                 // Its great flight feathers, and meat.
                 dropped.pieces[1] = 3 + static_cast<uint32_t>(uniform(0.0f, 4.0f));

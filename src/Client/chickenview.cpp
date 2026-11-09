@@ -123,12 +123,13 @@ namespace Tomulo {
         // one lies on its side, wings half open. The numbers are a crow's; a bigger bird is the same shape, k times the
         // size.
         const float k = look.pivot / 0.17f;
-        const float beatsPerSecond = view.species == Net::Species::Eagle ? 1.7f : 3.4f;
+        const float beatsPerSecond = view.species == Net::Species::Eagle ? 1.7f : view.species == Net::Species::Owl ? 2.4f : 3.4f;
         const float alive = 1.0f - std::clamp(view.lying * 2.0f, 0.0f, 1.0f);
         const float air = view.air;
         const float ground = 1.0f - air;
         const float moving = std::clamp(view.speed / look.walkSpeed, 0.0f, 1.0f) * alive * ground;
-        const float peck = (1.0f - moving) * alive * ground * Tomulo::Gait::dip(Tomulo::Gait::Peck, view.time);
+        // (An owl on its branch does not peck: it sits, turning its head.)
+        const float peck = view.species == Net::Species::Owl ? 0.0f : (1.0f - moving) * alive * ground * Tomulo::Gait::dip(Tomulo::Gait::Peck, view.time);
         const float hop = moving * 0.05f * k * std::fabs(std::sin(view.phase));
         const float beat = std::sin(view.time * 2.0f * Pi * beatsPerSecond);
         const float beatAmplitude = 42.0f * (1.0f - 0.85f * view.glide) * alive;
@@ -188,6 +189,10 @@ namespace Tomulo {
             const glm::vec3 hip = leg.offset + glm::vec3(0.0f, 0.5f * leg.size.y, 0.0f);
             const glm::mat4 stepping = about(hip, rotZ(28.0f * moving * swing)) * shift(glm::vec3(0.0f, 0.15f * leg.size.y * lift * moving, 0.0f));
             put(standing * stepping, mix(leg.offset, glm::vec3(-0.08f * k, 0.12f * k, leg.offset.z)), mix(leg.size, glm::vec3(0.025f, 0.05f, 0.025f) * k));
+        }
+        // (A look's parts past a crow's twelve: on its head or its body, as they are marked.)
+        for (size_t i = 12; i < look.count; i++) {
+            put(parts[i].head ? head : body, parts[i].offset, parts[i].size);
         }
     }
 
@@ -468,7 +473,8 @@ namespace Tomulo {
                                  || view.species == Net::Species::Crocodile || view.species == Net::Species::Dolphin || view.species == Net::Species::Shark
                                  || view.species == Net::Species::Octopus || view.species == Net::Species::Crow;
                 // (A wolf howls seldom, a whale sings seldom, and an eagle seldom cries.)
-                const bool wolf = view.species == Net::Species::Wolf || view.species == Net::Species::Whale || view.species == Net::Species::Eagle;
+                const bool wolf = view.species == Net::Species::Wolf || view.species == Net::Species::Whale || view.species == Net::Species::Eagle
+                                  || view.species == Net::Species::Owl;
                 view.callIn = (wolf ? 25.0f : cow ? 9.0f : 4.0f) + std::fmod(view.time * 7.31f, 1.0f) * (wolf ? 40.0f : cow ? 18.0f : 11.0f);
                 // (The people say nothing on their own.)
                 if (view.state != Net::ChickenState::Dead && !Tomulo::Npc::person(view.species)) {

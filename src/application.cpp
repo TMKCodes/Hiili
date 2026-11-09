@@ -2465,6 +2465,17 @@ namespace Tomulo {
                 }
                 continue;
             }
+            if (call.species == Tomulo::Net::Species::Owl) {
+                // A soft hoot from the dark, a shriek when hit; its wings hardly heard (an owl flies silently).
+                if (call.kind == Tomulo::ChickenView::Call::Kind::Gust) {
+                    playSound(Tomulo::Sfx::Wings, call.position, false, 0.15f, 1.1f * call.voice);
+                } else if (hurt) {
+                    playSound(Tomulo::Sfx::Screech, call.position, false, 0.55f, 1.9f * call.voice);
+                } else {
+                    playSound(Tomulo::Sfx::Hoot, call.position, false, 0.45f, 2.1f * call.voice);
+                }
+                continue;
+            }
             if (call.species == Tomulo::Net::Species::Eagle) {
                 // A thin, hoarse cry from high up; a screech when hit. Its big wings beat slower and deeper.
                 if (call.kind == Tomulo::ChickenView::Call::Kind::Gust) {
