@@ -66,8 +66,8 @@ namespace Tomulo {
 
         bool soilAt(const Terrain::Field& field, int32_t xMm, int32_t zMm, float& ground) {
             const int32_t vx = voxelX(xMm), vz = voxelZ(zMm);
-            // The top voxel of the column that is not water (or air): it must be soil.
-            ground = field.drawnGround(xMm * 0.001, zMm * 0.001);
+            // The top voxel of the column that is not water (or air): it must be soil. (The top of all: on a sky island, its.)
+            ground = field.drawnGroundUnder(xMm * 0.001, zMm * 0.001, 1.0e5f);
             const int vy = floorDiv(static_cast<int32_t>(ground * 1000.0f) - static_cast<int32_t>(Terrain::OriginY * 1000.0f), 500);
             for (int y = vy + 2; y >= vy - 3; y--) {
                 if (!Terrain::Field::inside(vx, y, vz)) {

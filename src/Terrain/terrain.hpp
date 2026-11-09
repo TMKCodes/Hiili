@@ -848,6 +848,59 @@ namespace Tomulo {
         // player comes near (the ground may not take it: water, lava, a parcel).
         constexpr float LootChestCellSize = 48.0f;
         bool lootChestSite(int cellX, int cellZ, uint32_t seed, double& x, double& z, float& yaw);
+        // ---- Sky islands: lumps of ground floating high over the land, part of the generated world like the hills (integer
+        // math from the seed, the same on the server and every client; nothing is sent or saved but the edits). Each
+        // SkyCellSize square of the world may hold one (about SkyIslandPermille of them), wholly inside its cell: a hilly
+        // grassy top over a rocky underside that narrows to a craggy point, hanging spikes under it. Its rim lies
+        // 300 to 850 m over the highest ground within 200 m of it (always more than 260 m clear of it: a flying mount was held
+        // to 250 m over the ground before them, so nothing a world saved then holds is up there) and its top under the
+        // clouds (2.1 km). Its rock is rich in the deep ores (Terrain::skyRockMaterial). Each has a griffins' nest and a chest
+        // of good loot on its top (the server puts the chest there, Server::updateLootChests). ----
+        constexpr int32_t SkyCellMm = 512000;
+        constexpr float SkyCellSize = 512.0f;
+        constexpr uint32_t SkyIslandPermille = 220;
+        // The highest an island's top reaches (meters), under the clouds' base (shader.frag cloudBase).
+        constexpr int32_t SkyCeilingMm = 2100000;
+        struct SkyIsland {
+            int32_t cellX = 0;
+            int32_t cellZ = 0;
+            // Its middle (mm), its radius before the noise of its edge (which reaches SkyEdgeReach times as far), its rim
+            // (where top and underside meet at the edge, mm), and bounds of its top and its underside (mm, a little loose).
+            int32_t xMm = 0;
+            int32_t zMm = 0;
+            int32_t radiusMm = 0;
+            int32_t baseMm = 0;
+            int32_t topMm = 0;
+            int32_t bottomMm = 0;
+            // The depth of its underside under the rim at the middle, the height of the dome of its top (mm), and the bits of
+            // its noises.
+            int32_t depthMm = 0;
+            int32_t domeMm = 0;
+            uint32_t salt = 0;
+            // The griffins' nest and the chest on its top (mm; the chest's turn in degrees); their ground is spanAt's top.
+            int32_t nestXMm = 0;
+            int32_t nestZMm = 0;
+            int32_t chestXMm = 0;
+            int32_t chestZMm = 0;
+            float chestYaw = 0.0f;
+            // Identifies it for good (its cell).
+            uint64_t key() const { return (static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ); }
+            // Over its column (x, z in mm): its underside, its top and the top of its rock under the soil (mm). False where it
+            // does not reach.
+            bool spanAt(int32_t x, int32_t z, int32_t& bottom, int32_t& top, int32_t& rock) const;
+            // The widest it reaches from its middle (mm).
+            int32_t reachMm() const { return radiusMm * 5 / 4 + 1000; }
+        };
+        // The island of a sky cell (cells counted from the world's origin, x / SkyCellSize), false when it has none. Kept per
+        // thread: making one looks at the ground under it (about a hundred columns).
+        bool skyIslandOfCell(int32_t cellX, int32_t cellZ, uint32_t seed, SkyIsland& island);
+        // The islands whose middle is within radius meters of (x, z) (along x and z), nearest first.
+        void skyIslandsNear(double x, double z, double radius, uint32_t seed, std::vector<SkyIsland>& out);
+        // The island over a point (x, z in meters), if any reaches there.
+        bool skyIslandAt(double x, double z, uint32_t seed, SkyIsland& island);
+        // The rock of an island at a voxel depthMm under its top: more of the deep ores, and nearer the top, than in the
+        // ground (astralite from 6 m, more than twice as often as at 35 m down there), and no lava.
+        uint8_t skyRockMaterial(int x, int y, int z, int32_t depthMm);
         // Villages stand on plots the seed picks, well away from the spawn pads. Each TownCellSize square of the
         // world may hold one (townSite is false when this cell has none: too close to the pads, wet, a cliff, a peak,
         // a dungeon under it, or a cave mouth on the plot). The ground is not flattened: each building takes its own
@@ -1080,8 +1133,11 @@ namespace Tomulo {
                 // Is the water of a column right up against a roof (a tunnel or cave full of it)? It has no surface to draw
                 // then, and nothing falls into it or out of it over an edge.
                 bool waterFull(int x, int z) const;
-                // The top of the ground exactly as it is drawn (the surface nets mesh of buildChunkMesh) over (x, z), meters.
+                // The top of the ground exactly as it is drawn (the surface nets mesh of buildChunkMesh) over (x, z), meters:
+                // the land's, under a sky island (what lies on the land, swims in its lakes and floats on them goes by this).
                 float drawnGround(double x, double z) const;
+                // The same for the top of what is drawn at or under fromY (meters): an island's top from over it.
+                float drawnGroundUnder(double x, double z, float fromY) const;
                 // drawnGround on a grid four times finer than the voxels: at (OriginX + i * VoxelSize / 4, OriginZ + j * ...).
                 // Remembered until the ground near it changes.
                 float latticeGround(int i, int j) const;
@@ -1749,7 +1805,12 @@ namespace Tomulo {
                 // The lake has risen: every dug column is looked at again (the lake may run into it now).
                 void seedLake();
             private:
-                int topVoxel(int x, int z) const;
+                // The highest solid voxel of a column under the voxel below (the whole column: SizeY), -1 for none.
+                int topVoxel(int x, int z, int below = SizeY) const;
+                // The voxels of a sky island over a column (its lowest and highest, partly full ones counted), false for none.
+                bool skyVoxels(int x, int z, int& bottom, int& top) const;
+                // drawnGround of what is drawn under the voxel below (-1: under the island over the point, if any).
+                float drawnGroundWithin(double x, double z, int below) const;
                 // The highest voxel of a column that can have any ground (the generated top, its edited chunks, a dungeon):
                 // only air over it.
                 int topBound(int x, int z) const;
@@ -1791,6 +1852,11 @@ namespace Tomulo {
             glm::vec3 normal;
         };
         void buildChunkMesh(const Field& field, ChunkIndex chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices);
+        // A sky island far off, from its shape alone (no voxels, so no edits): its top and its underside as one closed mesh
+        // a little inside the voxels' surface (so the ground meshed near it covers it), around its middle at the rim's
+        // height, in the colours and the uv of buildChunkMesh's ground (grass on top, rock under it), with its trees
+        // (Trees::onIsland) as plain cones and blobs. rings: the rings out from its middle on the top and on the underside.
+        void buildSkyIslandMesh(const SkyIsland& island, uint32_t seed, int rings, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices);
         // The same surface, coarser, for a chunk far from the camera (TerrainView's levels of detail): a cell is step voxels
         // on a side (2 or 4: 1 or 2 m), the density averaged up and down over it, so a hill keeps its height and only small things (a
         // dug hole, a thin wall) go. A chunk's surface stops half a cell short of its high sides, a coarse one further than a

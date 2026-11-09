@@ -1425,6 +1425,8 @@ namespace Tomulo {
             void updateLootChests(float deltaTime);
             // The generated sites (Terrain::lootChestSite, by cell) already given their chest this run.
             std::unordered_set<uint64_t> lootChestsMade;
+            // The same for the chests of the sky islands (by Terrain::SkyIsland::key).
+            std::unordered_set<uint64_t> skyChestsMade;
             // The dungeon raids (Chickens::Flock::raidStates): the walls shutting each lair's doorways (object ids, while
             // shut), the dungeons furnished this run (torches, braziers, crates, barrels, chests: owner DungeonOwner, which
             // nobody takes down), and their chests (object ids, filled again with each new raid).

@@ -77,6 +77,11 @@ namespace Tomulo {
             int32_t woodsChance(uint32_t seed, int32_t xMm, int32_t zMm);
             // Trees whose trunk is within radius meters of a point.
             std::vector<Tree> around(const Field& field, double x, double z, float radius);
+            // A sky island's own trees (Terrain::SkyIsland): a cell of 8 m whose spot lies on one's soil, gently sloped, a few
+            // meters in from its edge and off its nest and its chest, has one there with a chance of 1 in 3, besides the
+            // land's under it (inRect has both). A third of the rare ones are aetherwood, and yews come more often than
+            // on the land. onIsland: the natural ones of an island, from the seed alone (none felled).
+            std::vector<Tree> onIsland(const SkyIsland& island, uint32_t seed);
             // A tree stands as long as the ground under its trunk is still there. Cut it away (dig,
             // slump) and the tree falls.
             bool supported(const Field& field, const Tree& tree);

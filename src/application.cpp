@@ -916,6 +916,7 @@ namespace Tomulo {
         digEffects = new Tomulo::DigEffects(renderer->getAssets(), scene);
         fireView = new Tomulo::FireView(renderer->getAssets(), scene);
         stormView = new Tomulo::StormView(renderer->getAssets(), scene);
+        skyIslandView = new Tomulo::SkyIslandView(renderer->getAssets(), scene);
         chickenView = new Tomulo::ChickenView(renderer->getAssets(), scene);
         waterLife = new Tomulo::WaterLife(renderer->getAssets(), scene, digEffects);
         {
@@ -1556,6 +1557,9 @@ namespace Tomulo {
             renderer->setCloudDrift(cloudDrift());
             renderer->setViewRange(terrainView->getViewDistance(), terrainView->getViewFloor());
             const glm::dvec3 eye = camera->getPosition();
+            if (skyIslandView != nullptr) {
+                skyIslandView->update(terrain.getSeed(), eye, renderer->getLightDirection(), static_cast<float>(terrainView->getViewChunks()), *renderer);
+            }
             bool roofed = false;
             {
                 // Is there ground over the camera? Then it is dark (the light comes in through holes only).
@@ -4076,6 +4080,23 @@ void Application::reconcile() {
                 }
             }
         }
+        // A sky island over a cell shelters it however high it is (its top: from under it, no drop falls).
+        {
+            std::vector<Tomulo::Terrain::SkyIsland> islands;
+            Tomulo::Terrain::skyIslandsNear(eye.x, eye.z, 180.0, terrain.getSeed(), islands);
+            for (const Tomulo::Terrain::SkyIsland& island : islands) {
+                for (int row = 0; row < Cells; row++) {
+                    for (int column = 0; column < Cells; column++) {
+                        const double x = corner.x + (column + 0.5) * Cell, z = corner.y + (row + 0.5) * Cell;
+                        int32_t bottom = 0, top = 0, rock = 0;
+                        if (island.spanAt(static_cast<int32_t>(std::lround(x * 1000.0)), static_cast<int32_t>(std::lround(z * 1000.0)), bottom, top, rock)) {
+                            float& shelter = shelterTops[static_cast<size_t>(row * Cells + column)];
+                            shelter = std::max(shelter, static_cast<float>(top * 0.001));
+                        }
+                    }
+                }
+            }
+        }
         // The placed pieces near: the top of each one's box over the cells whose middles it covers (a roof, a floor above,
         // the top of a wall).
         for (const auto& entry : placed.getObjects()) {
@@ -6330,7 +6351,8 @@ void Application::reconcile() {
                 grown = static_cast<float>(std::clamp(1.0 - (view.readyAt - now) / total, 0.0, 1.0));
             }
             const float size = view.readyAt < 0.0 ? 0.8f : 0.8f + 0.5f * grown;
-            const glm::dvec3 position(x, terrain.drawnGround(x, z), z);
+            // (As Farming's soilAt: the top of all, a sky island's.)
+            const glm::dvec3 position(x, terrain.drawnGroundUnder(x, z, 1.0e5f), z);
             Tomulo::GameObject* object = view.id != 0 ? scene->findById(view.id) : nullptr;
             if (object == nullptr) {
                 object = &scene->addObject("planted seed", nullptr, renderer->getAssets()->loadMaterial(PlayerMaterial));

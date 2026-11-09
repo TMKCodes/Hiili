@@ -225,6 +225,15 @@ else()
   target_link_libraries(hiili_moveprobe Threads::Threads)
 endif()
 
+# Sky islands with no window: where they are, their voxels, surfaces and trees, and pictures of one. See tools/skyprobe.cpp.
+add_executable(hiili_skyprobe tools/skyprobe.cpp)
+target_link_libraries(hiili_skyprobe HiiliShared)
+if(WIN32)
+  target_link_libraries(hiili_skyprobe winmm)
+else()
+  target_link_libraries(hiili_skyprobe Threads::Threads)
+endif()
+
 # Storm probe: a bot on a real server brings a storm and calls lightning. See tools/stormprobe.cpp.
 add_executable(hiili_stormprobe tools/stormprobe.cpp)
 target_link_libraries(hiili_stormprobe HiiliShared)

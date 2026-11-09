@@ -377,6 +377,16 @@ you go), Shift gallops, Space jumps it and E gets you off on its side. A unicorn
 then the horse; a pig trots and a cow plods, and neither jumps as high as you do on foot. Everyone sees you in the
 saddle. A heavy blow, like a cow's ram, throws you off. Let go of it, and it is a wild animal again and wanders off.
 
+Sky islands float high over the land, about one in every five squares of 512 m: a hilly, grassy top with its own trees
+(aetherwood and yews among them more often than below) over a rocky underside that narrows to a craggy point, spikes of
+rock hanging from it. Their rims are 300 to 850 m over the highest ground near them, and they are seen from kilometres
+away (a far mesh made from the same shape, drawn until the island's own ground takes over); their shadows cross the
+land as the sun moves, and under one the sky lights less and no rain falls. A flying mount gets you up there: it climbs
+as high as you like now, up to the top of the world. Their rock is rich in the deep ores (astralite from 6 m in,
+tungstenite, mithril, gold and silver near the surface) and holds no lava. Each has a chest of good loot on its top
+(put there when someone first comes up) and a griffins' nest, three griffins circling over it at the island's height.
+An island holds itself up as the land's ground does: digging into one brings down only what is cut loose.
+
 Aim at a bench or a stool and press E to sit down on it (a bench seats two, one on each half), or at a bed to lie
 down in it. You sit facing the side you came from. The server holds you there and everyone sees you sitting or lying;
 E, or a fresh press of a walking key or jump, gets you up beside it (a key you were already holding when you sat down

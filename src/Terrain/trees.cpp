@@ -149,6 +149,72 @@ namespace Tomulo {
             }
 
             namespace {
+                // An island's ground for a tree: its soil (0.7 m of it at least), the slope gentle (within 1.5 m 2 m off each
+                // way), 3 m in from its edge and 4 m off its nest and its chest.
+                bool skyGroundOk(const SkyIsland& island, int32_t x, int32_t z, int32_t& surface) {
+                    int32_t bottom = 0, rock = 0;
+                    if (!island.spanAt(x, z, bottom, surface, rock) || surface - rock < 700) {
+                        return false;
+                    }
+                    const int32_t offsets[4][2] = {{3000, 0}, {-3000, 0}, {0, 3000}, {0, -3000}};
+                    for (const auto& offset : offsets) {
+                        int32_t b = 0, t = 0, r = 0;
+                        if (!island.spanAt(x + offset[0], z + offset[1], b, t, r) || std::abs(t - surface) > 2250) {
+                            return false;
+                        }
+                    }
+                    auto away = [&](int32_t px, int32_t pz) {
+                        const int64_t dx = x - px, dz = z - pz;
+                        return dx * dx + dz * dz > 4000LL * 4000LL;
+                    };
+                    return away(island.nestXMm, island.nestZMm) && away(island.chestXMm, island.chestZMm);
+                }
+                // The kind of an island's tree: pick 0 to 99, rare 0 to 999: aetherwood one in 25, a yew one in 14, else
+                // oak, birch, cherry, maple and pine; only pines and the odd giant cedar where it is cold.
+                uint8_t skySpecies(uint32_t pick, uint32_t rare, int32_t cold) {
+                    if (cold > 500) {
+                        return rare < 30 ? GiantCedar : Pine;
+                    }
+                    if (rare < 40) {
+                        return Aetherwood;
+                    }
+                    if (rare < 110) {
+                        return Yew;
+                    }
+                    return pick < 30 ? Oak : pick < 50 ? Birch : pick < 66 ? Cherry : pick < 84 ? Maple : Pine;
+                }
+                // The island tree of a cell, if it has one (from the seed alone).
+                bool skyCandidate(uint32_t seed, int32_t ix, int32_t iz, Tree& tree) {
+                    const int32_t centerX = ix * CellMm + CellMm / 2;
+                    const int32_t centerZ = iz * CellMm + CellMm / 2;
+                    SkyIsland island;
+                    if (!skyIslandOfCell(floorDiv(centerX, SkyCellMm), floorDiv(centerZ, SkyCellMm), seed, island)) {
+                        return false;
+                    }
+                    const int64_t dx = centerX - island.xMm, dz = centerZ - island.zMm;
+                    const int64_t reach = island.reachMm() + CellMm;
+                    if (dx * dx + dz * dz > reach * reach) {
+                        return false;
+                    }
+                    const uint32_t h = cellHash(ix, iz, seed ^ 0x5C7EEu);
+                    if (h % 1000u >= 330u) {
+                        return false;
+                    }
+                    const uint32_t h2 = cellHash(ix, iz, seed ^ 0x5C51Du);
+                    const int32_t x = ix * CellMm + 1500 + static_cast<int32_t>(h2 % static_cast<uint32_t>(CellMm - 3000));
+                    const int32_t z = iz * CellMm + 1500 + static_cast<int32_t>((h2 >> 12) % static_cast<uint32_t>(CellMm - 3000));
+                    int32_t surface = 0;
+                    if (!skyGroundOk(island, x, z, surface)) {
+                        return false;
+                    }
+                    tree.kind = skySpecies((h >> 6) % 100u, cellHash(ix, iz, seed ^ 0x5CA2Eu) % 1000u, coldness(x, z, seed));
+                    tree.trunkMm = trunkFor(tree.kind, static_cast<int32_t>((h2 >> 20) % 1000u));
+                    tree.xMm = x;
+                    tree.zMm = z;
+                    tree.baseMm = surface - 250;
+                    tree.variant = h ^ (h2 * 2654435761u);
+                    return true;
+                }
                 bool candidate(const Field& field, int32_t ix, int32_t iz, Tree& tree) {
                     const uint32_t seed = field.getSeed();
                     uint32_t h = cellHash(ix, iz, seed ^ 0x7EE5u);
@@ -211,11 +277,20 @@ namespace Tomulo {
                     int32_t x = px + static_cast<int32_t>(std::lround(std::cos(angle) * distance));
                     int32_t z = pz + static_cast<int32_t>(std::lround(std::sin(angle) * distance));
                     int32_t surface = 0;
-                    if (!groundOk(field, x, z, surface) || !groundUntouched(field, x, z, surface) || field.treeBlocked(x, z)) {
+                    // One of an island's grows on the island (as its kind does there).
+                    Tree parentSky;
+                    SkyIsland island;
+                    const bool sky = skyCandidate(seed, floorDiv(px, CellMm), floorDiv(pz, CellMm), parentSky) && parentSky.xMm == px && parentSky.zMm == pz
+                                     && skyIslandOfCell(floorDiv(px, SkyCellMm), floorDiv(pz, SkyCellMm), seed, island);
+                    if (!(sky ? skyGroundOk(island, x, z, surface) : groundOk(field, x, z, surface)) || !groundUntouched(field, x, z, surface) || field.treeBlocked(x, z)) {
                         return false;
                     }
-                    tree.kind = speciesFor(surface, (h >> 16) % 100u, coldness(x, z, seed), cellHash(px, pz, seed ^ 0x4A2Eu) % 1000u);
-                    tree.kind = biomeSpecies(tree.kind, biomeWeights(x, z, seed), (h >> 16) % 100u);
+                    if (sky) {
+                        tree.kind = skySpecies((h >> 16) % 100u, cellHash(px, pz, seed ^ 0x5CA2Eu) % 1000u, coldness(x, z, seed));
+                    } else {
+                        tree.kind = speciesFor(surface, (h >> 16) % 100u, coldness(x, z, seed), cellHash(px, pz, seed ^ 0x4A2Eu) % 1000u);
+                        tree.kind = biomeSpecies(tree.kind, biomeWeights(x, z, seed), (h >> 16) % 100u);
+                    }
                     int32_t spread = static_cast<int32_t>((h2 >> 8) % 1000u);
                     int32_t trunk = trunkFor(tree.kind, spread);
                     tree.scale = scale;
@@ -239,29 +314,38 @@ namespace Tomulo {
                     int32_t ix = 0;
                     int32_t iz = 0;
                     uint32_t seed = 0;
-                    // 0 empty, 1 no tree, 2 a tree.
+                    // 0 empty, 1 no tree, 2 a tree; and the same for the cell's sky island tree (skyCandidate).
                     uint8_t state = 0;
+                    uint8_t skyState = 0;
                     Tree tree;
+                    Tree skyTree;
                 };
-                bool cachedCandidate(const Field& field, int32_t ix, int32_t iz, Tree& tree) {
+                CandidateEntry& cachedEntry(const Field& field, int32_t ix, int32_t iz) {
                     thread_local std::vector<CandidateEntry> cache(CandidateSlots);
                     const uint32_t seed = field.getSeed();
                     CandidateEntry& entry = cache[(static_cast<uint32_t>(ix) * 73856093u ^ static_cast<uint32_t>(iz) * 19349663u) & (CandidateSlots - 1)];
-                    if (entry.state != 0 && entry.ix == ix && entry.iz == iz && entry.seed == seed) {
-                        if (entry.state == 2) {
-                            tree = entry.tree;
-                        }
-                        return entry.state == 2;
+                    if (entry.state == 0 || entry.ix != ix || entry.iz != iz || entry.seed != seed) {
+                        entry.ix = ix;
+                        entry.iz = iz;
+                        entry.seed = seed;
+                        entry.state = candidate(field, ix, iz, entry.tree) ? 2 : 1;
+                        entry.skyState = skyCandidate(seed, ix, iz, entry.skyTree) ? 2 : 1;
                     }
-                    const bool has = candidate(field, ix, iz, tree);
-                    entry.ix = ix;
-                    entry.iz = iz;
-                    entry.seed = seed;
-                    entry.state = has ? 2 : 1;
-                    if (has) {
-                        entry.tree = tree;
+                    return entry;
+                }
+                bool cachedCandidate(const Field& field, int32_t ix, int32_t iz, Tree& tree) {
+                    const CandidateEntry& entry = cachedEntry(field, ix, iz);
+                    if (entry.state == 2) {
+                        tree = entry.tree;
                     }
-                    return has;
+                    return entry.state == 2;
+                }
+                bool cachedSkyCandidate(const Field& field, int32_t ix, int32_t iz, Tree& tree) {
+                    const CandidateEntry& entry = cachedEntry(field, ix, iz);
+                    if (entry.skyState == 2) {
+                        tree = entry.skyTree;
+                    }
+                    return entry.skyState == 2;
                 }
             }
 
@@ -271,6 +355,9 @@ namespace Tomulo {
                     for (int32_t ix = floorDiv(minXMm, CellMm); ix <= floorDiv(maxXMm - 1, CellMm); ix++) {
                         Tree tree;
                         if (cachedCandidate(field, ix, iz, tree) && !field.isTreeFelled(keyOf(tree.xMm, tree.zMm)) && tree.xMm >= minXMm && tree.xMm < maxXMm && tree.zMm >= minZMm && tree.zMm < maxZMm) {
+                            trees.push_back(tree);
+                        }
+                        if (cachedSkyCandidate(field, ix, iz, tree) && !field.isTreeFelled(keyOf(tree.xMm, tree.zMm)) && tree.xMm >= minXMm && tree.xMm < maxXMm && tree.zMm >= minZMm && tree.zMm < maxZMm) {
                             trees.push_back(tree);
                         }
                     }
@@ -486,6 +573,20 @@ namespace Tomulo {
                 int32_t minZ = static_cast<int32_t>(std::floor((z - radius) * 1000.0));
                 int32_t maxZ = static_cast<int32_t>(std::ceil((z + radius) * 1000.0));
                 return inRect(field, minX, minZ, maxX, maxZ);
+            }
+
+            std::vector<Tree> onIsland(const SkyIsland& island, uint32_t seed) {
+                std::vector<Tree> trees;
+                const int32_t reach = island.reachMm();
+                for (int32_t iz = floorDiv(island.zMm - reach, CellMm); iz <= floorDiv(island.zMm + reach, CellMm); iz++) {
+                    for (int32_t ix = floorDiv(island.xMm - reach, CellMm); ix <= floorDiv(island.xMm + reach, CellMm); ix++) {
+                        Tree tree;
+                        if (skyCandidate(seed, ix, iz, tree)) {
+                            trees.push_back(tree);
+                        }
+                    }
+                }
+                return trees;
             }
         }
     }

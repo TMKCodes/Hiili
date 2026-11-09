@@ -780,7 +780,8 @@ namespace Tomulo {
             const float step = 0.1f;
             std::vector<float> ground;
             for (float r = 0.0f; r <= length + step; r += step) {
-                ground.push_back(field.drawnGround(base.x + along.x * r, base.z + along.y * r));
+                // (Under where it stood: a tree of a sky island falls on the island.)
+                ground.push_back(field.drawnGroundUnder(base.x + along.x * r, base.z + along.y * r, static_cast<float>(base.y) + 3.0f));
             }
             auto groundAt = [&](float r) {
                 const float at = std::clamp(r / step, 0.0f, static_cast<float>(ground.size() - 1));

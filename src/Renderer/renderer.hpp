@@ -58,6 +58,25 @@ namespace Tomulo {
             // the top of what shelters each of the cells (UniformBufferObject::ShelterCells a side, row by row; world y).
             // cells 0: none.
             void setRainShelter(const glm::dvec2& corner, float cell, const std::vector<float>& tops);
+            // The sky islands the shaders shade the land by and haze apart from it (UniformBufferObject::MaxSkyIslands at
+            // most; Client/skyislandview.hpp picks them), and how far the terrain is drawn (TerrainView's chunks): an
+            // island's far mesh is left out where its voxels are drawn. Each: its middle at its rim's height, its radius,
+            // its top and the bottom of its underside (world y), and its edge's noise: the corner of its lattice (world x, z,
+            // and as lattice cells), its bits and its cell (mm).
+            struct SkyShade {
+                glm::dvec3 middle = glm::dvec3(0.0);
+                float radius = 0.0f;
+                double top = 0.0;
+                double bottom = 0.0;
+                glm::dvec2 corner = glm::dvec2(0.0);
+                int32_t cellX = 0;
+                int32_t cellZ = 0;
+                uint32_t salt = 0;
+                uint32_t cellMm = 1;
+            };
+            void setSkyIslands(const std::vector<SkyShade>& islands, float viewChunks);
+            // Which way the light comes from now (the sun's, or the moon's at night): towards it, of length 1.
+            glm::vec3 getLightDirection() const;
             GLFWwindow* getWindow();
             Tomulo::Assets* getAssets();
             void recreateSwapchain();
@@ -147,6 +166,8 @@ namespace Tomulo {
             glm::dvec2 shelterCorner = glm::dvec2(0.0);
             float shelterCell = 0.0f;
             std::vector<float> shelterTops;
+            std::vector<SkyShade> skyShades;
+            float skyViewChunks = 0.0f;
             // Where the shaders' world is counted from (shader.frag's fragWorld, the camera, the torches and the shadow map
             // in the frame uniform): a whole number of PatternStep from the world's origin, moved by a step when the camera
             // gets far from it. Every pattern the shaders paint by world position (the clouds every 16384 m, the ground's

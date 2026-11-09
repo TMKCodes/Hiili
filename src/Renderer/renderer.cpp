@@ -410,6 +410,14 @@ namespace Tomulo {
         shelterCell = cell;
         shelterTops = tops;
     }
+    void Renderer::setSkyIslands(const std::vector<SkyShade>& islands, float viewChunks) {
+        skyShades = islands;
+        skyViewChunks = viewChunks;
+    }
+    glm::vec3 Renderer::getLightDirection() const {
+        const glm::vec3 sunDirection = glm::normalize(glm::vec3(sun));
+        return sunDirection.y > -0.03f ? sunDirection : -sunDirection;
+    }
     void Renderer::setUnderground(float amount) {
         sun.w = std::clamp(amount, 0.0f, 1.0f);
     }
@@ -458,6 +466,19 @@ namespace Tomulo {
                 for (int i = 0; i < Cells * Cells; i++) {
                     ubo.rainTops[i / 4][i % 4] = static_cast<float>(shelterTops[static_cast<size_t>(i)] - patternOrigin.y);
                 }
+            }
+        }
+        {
+            constexpr int Most = Tomulo::UniformBuffers::UniformBufferObject::MaxSkyIslands;
+            const int count = std::min<int>(Most, static_cast<int>(skyShades.size()));
+            ubo.skyInfo = glm::vec4(static_cast<float>(count), skyViewChunks, 0.0f, 0.0f);
+            for (int i = 0; i < count; i++) {
+                const SkyShade& sky = skyShades[static_cast<size_t>(i)];
+                const glm::dvec3 middle = sky.middle - patternOrigin;
+                ubo.skyA[i] = glm::vec4(static_cast<float>(middle.x), static_cast<float>(middle.z), sky.radius, static_cast<float>(middle.y));
+                ubo.skyB[i] = glm::vec4(static_cast<float>(sky.corner.x - patternOrigin.x), static_cast<float>(sky.corner.y - patternOrigin.z),
+                                        static_cast<float>(sky.top - patternOrigin.y), static_cast<float>(sky.bottom - patternOrigin.y));
+                ubo.skyC[i] = glm::uvec4(static_cast<uint32_t>(sky.cellX), static_cast<uint32_t>(sky.cellZ), sky.salt, sky.cellMm);
             }
         }
         gatherPointLights(scene, camera.getPosition(), patternOrigin, waterState.x, ubo);

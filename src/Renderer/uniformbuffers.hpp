@@ -42,6 +42,15 @@ namespace Tomulo {
                 static constexpr int ShelterCells = 48;
                 glm::vec4 rainShelter = glm::vec4(0.0f);
                 glm::vec4 rainTops[ShelterCells * ShelterCells / 4] = {};
+                // The sky islands near (Renderer::setSkyIslands; shader.frag's skyShade, skyAmbient, onSkyIsland and
+                // inTerrainView): skyInfo x how many, y how far the terrain is drawn (chunks); skyA the middle (x, z), radius and
+                // rim (y) of each; skyB the corner of its edge noise's lattice (x, z), its top and the bottom of its underside;
+                // skyC that corner's lattice cell (x, z), the noise's bits and its cell (mm). From the pattern origin.
+                static constexpr int MaxSkyIslands = 16;
+                glm::vec4 skyInfo = glm::vec4(0.0f);
+                glm::vec4 skyA[MaxSkyIslands] = {};
+                glm::vec4 skyB[MaxSkyIslands] = {};
+                glm::uvec4 skyC[MaxSkyIslands] = {};
             };
             void UpdateUniformBuffer(const UniformBufferObject& ubo, uint32_t currentFrame);
             VkBuffer get(uint32_t currentFrame);

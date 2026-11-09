@@ -211,6 +211,9 @@ namespace Tomulo {
             float huntClock = 0.0f;
             // A griffin after a player it saw in the air (not one that struck it): it lets them be once they are down.
             bool huntsFlyer = false;
+            // A griffin of a sky island's nest: where the nest is (on the island's top).
+            bool nested = false;
+            glm::dvec3 nest = glm::dvec3(0.0);
             // Getting nowhere: seconds since the anchor was taken, where it was, the seconds it stays calm after giving up a
             // chase it could not make (no new hunt), and which way it turns aside first (1 or -1) when something is in its way.
             float stuckClock = 0.0f;
@@ -468,8 +471,13 @@ namespace Tomulo {
                 static constexpr size_t WantedScyllas = 1;
                 static constexpr int ScyllaOdds = 5;
                 static constexpr float ScyllaSwimSpeed = 1.62f;
-                // The griffin: one near a player on high ground (from GriffinMinGround meters up), by day and by night.
+                // The griffin: one near a player on high ground (from GriffinMinGround meters up), by day and by night; and
+                // WantedNestGriffins round a sky island's nest (Terrain::SkyIsland) within NestReach of a player (along x and z,
+                // and NestRise up or down), circling over it: they keep to the island's height even off its edge.
                 static constexpr size_t WantedGriffins = 1;
+                static constexpr size_t WantedNestGriffins = 3;
+                static constexpr float NestReach = 140.0f;
+                static constexpr float NestRise = 120.0f;
                 static constexpr float GriffinMinGround = 25.0f;
                 static constexpr float GriffinCruiseSpeed = 7.2f;
                 static constexpr float GriffinRetreatSpeed = 8.1f;

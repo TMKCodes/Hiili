@@ -25,6 +25,14 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     // a roof, a ceiling), four cells to an entry, row by row: a drop under it is not drawn.
     vec4 rainShelter;
     vec4 rainTops[576];
+    // The sky islands near (Renderer::setSkyIslands; shader.frag shades and hazes by them): skyInfo x how many, y how far the
+    // terrain is drawn (TerrainView's chunks); skyA the middle (x, z), radius and rim (y) of each, skyB the corner of the
+    // lattice of its edge's noise (x, z), its top and the bottom of its underside, skyC that corner's lattice cell (x, z),
+    // the noise's bits and its cell (mm). All from the pattern origin, as camera.
+    vec4 skyInfo;
+    vec4 skyA[16];
+    vec4 skyB[16];
+    uvec4 skyC[16];
 } ubo;
 
 // The shadow map of the sun or the moon, looked up with a depth to compare to.
@@ -42,6 +50,7 @@ layout(location = 5) in vec4 fragShadow;
 layout(location = 6) in vec3 fragWorld;
 layout(location = 7) in float fragOverlay;
 layout(location = 8) in float fragFade;
+layout(location = 9) in float fragSky;
 
 layout(location = 0) out vec4 outColor;
 
@@ -285,6 +294,106 @@ float cloudShadow(vec3 world, vec3 lightDirection) {
     return 1.0 - 0.6 * smoothstep(0.0, 0.08, cloudExcess(q, cloudCover(q)));
 }
 
+// ---- Sky islands (Terrain::SkyIsland): the ubo's skyInfo, skyA, skyB and skyC. ----
+// Terrain's hash of a lattice cell (integer, the same bits as on the CPU).
+uint skyHash(int x, int z, uint seed) {
+    uint h = seed ^ 0x9E3779B9u;
+    h ^= uint(x) * 0x85EBCA6Bu;
+    h = ((h << 13) | (h >> 19)) * 0xC2B2AE35u;
+    h ^= uint(z) * 0x27D4EB2Fu;
+    h = ((h << 15) | (h >> 17)) * 0x165667B1u;
+    h ^= h >> 16;
+    h *= 0x7FEB352Du;
+    h ^= h >> 15;
+    h *= 0x846CA68Bu;
+    h ^= h >> 16;
+    return h;
+}
+// How far out a point is (x, z) against island i's edge there: below 1 inside (SkyIsland::spanAt's t, its edge's noise
+// in floating point).
+float skyEdge(int i, vec2 xz) {
+    vec2 d = xz - ubo.skyA[i].xy;
+    float cell = float(ubo.skyC[i].w) * 0.001;
+    vec2 local = (xz - ubo.skyB[i].xy) / cell;
+    vec2 base = floor(local);
+    vec2 f = local - base;
+    f = f * f * (3.0 - 2.0 * f);
+    int x = int(ubo.skyC[i].x) + int(base.x);
+    int z = int(ubo.skyC[i].y) + int(base.y);
+    uint salt = ubo.skyC[i].z;
+    float v00 = float(skyHash(x, z, salt) % 1001u), v10 = float(skyHash(x + 1, z, salt) % 1001u);
+    float v01 = float(skyHash(x, z + 1, salt) % 1001u), v11 = float(skyHash(x + 1, z + 1, salt) % 1001u);
+    float wobble = mix(mix(v00, v10, f.x), mix(v01, v11, f.x), f.y);
+    return length(d) / (ubo.skyA[i].z * (0.75 + wobble * 0.0005));
+}
+// How much of the sun's (or the moon's) light the islands leave a point: their shadows, soft at the edge, cast from their
+// rims (they are widest there).
+float skyShade(vec3 world, vec3 lightDirection) {
+    if (lightDirection.y < 0.05) {
+        return 1.0;
+    }
+    float lit = 1.0;
+    int count = int(ubo.skyInfo.x);
+    for (int i = 0; i < count; i++) {
+        float rim = ubo.skyA[i].w;
+        if (world.y > rim - 0.5) {
+            continue;
+        }
+        vec2 q = world.xz + lightDirection.xz * ((rim - world.y) / lightDirection.y);
+        vec2 d = q - ubo.skyA[i].xy;
+        float r = ubo.skyA[i].z * 1.3;
+        if (dot(d, d) > r * r) {
+            continue;
+        }
+        lit = min(lit, smoothstep(0.9, 1.06, skyEdge(i, q)));
+    }
+    return lit;
+}
+// How much of the sky an island hides over a point under it (the sky's own light, the ambient), softly round its edge.
+float skyAmbient(vec3 world) {
+    float open = 1.0;
+    int count = int(ubo.skyInfo.x);
+    for (int i = 0; i < count; i++) {
+        vec2 d = world.xz - ubo.skyA[i].xy;
+        float r = ubo.skyA[i].z * 1.6;
+        if (world.y > ubo.skyB[i].w || dot(d, d) > r * r) {
+            continue;
+        }
+        // (The higher over the point, the less of the sky it hides.)
+        float under = ubo.skyB[i].w - world.y;
+        float hides = (1.0 - smoothstep(0.8, 1.5, skyEdge(i, world.xz))) * mix(0.32, 0.12, smoothstep(150.0, 900.0, under));
+        open = min(open, 1.0 - hides);
+    }
+    return open;
+}
+// Is the point part of an island near (in the box round it)? Its ground is hazed by its distance, not cut off by the fog
+// at the edge of the drawn terrain: its far mesh (drawn where its voxels are not) goes on past it.
+bool onSkyIsland(vec3 world) {
+    int count = int(ubo.skyInfo.x);
+    for (int i = 0; i < count; i++) {
+        vec2 d = world.xz - ubo.skyA[i].xy;
+        float r = ubo.skyA[i].z * 1.3;
+        if (dot(d, d) < r * r && world.y > ubo.skyB[i].w - 2.0 && world.y < ubo.skyB[i].z + 30.0) {
+            return true;
+        }
+    }
+    return false;
+}
+// Where the terrain's voxels are drawn round the camera (TerrainView::scan's view, a chunk and a half less): the chunks
+// round the line from the camera down to the bottom of the view, reaching four times as far up. An island's far mesh is
+// left out there (its voxels are drawn), but not past 700 m, where the far mesh is drawn nearer than it is.
+bool inTerrainView(vec3 world) {
+    vec3 d = world - ubo.camera.xyz;
+    if (dot(d, d) > 700.0 * 700.0) {
+        return false;
+    }
+    float floorY = min(ubo.camera.w, ubo.camera.y);
+    float off = max(world.y - ubo.camera.y, 0.0) / 64.0 + max(floorY - world.y, 0.0) / 16.0;
+    float across = length(d.xz) / 16.0;
+    float reach = ubo.skyInfo.y - 1.5;
+    return across * across + off * off < reach * reach;
+}
+
 // The whole sky in one direction: the gradient, the glow around the sun, the sun and the moon, the stars (the clouds go
 // over it: clouds()).
 vec3 skyColor(vec3 direction) {
@@ -415,6 +524,10 @@ void main() {
         }
         outColor = vec4(mix(vec3(0.62, 0.7, 1.0), vec3(1.0), core), alpha);
         return;
+    }
+    // A sky island's far mesh where its voxels are drawn.
+    if (fragSky > 0.5 && inTerrainView(fragWorld)) {
+        discard;
     }
     // Fading in or out (GameObject::fade): a fixed noise per screen pixel, so a mesh fading in and the one it replaces,
     // at minus its share, cover each pixel between them exactly once.
@@ -688,9 +801,13 @@ void main() {
         if (ubo.pointCount.y > 0.5 && diffuse > 0.0 && fragDistance > 0.5) {
             diffuse *= shadowAmount(fragShadow, 1.0 - roofed, ubo.pointCount.z);
         }
-        // The shadows of the clouds drift over the ground.
+        // The shadows of the clouds drift over the ground, and the sky islands' lie on it.
         if (diffuse > 0.0 && fragOverlay < 0.5) {
-            diffuse *= cloudShadow(fragWorld, lightDirection);
+            diffuse *= cloudShadow(fragWorld, lightDirection) * skyShade(fragWorld, lightDirection);
+        }
+        // Under an island less of the sky lights the ground.
+        if (fragOverlay < 0.5 && ubo.skyInfo.x > 0.5) {
+            ambient *= skyAmbient(fragWorld);
         }
         // Under a roof the sky gives no ambient light either: caves are dark.
         ambient *= mix(1.0, 0.12, roofed) * (1.0 - 0.2 * ubo.water.z);
@@ -741,7 +858,9 @@ void main() {
         }
         // (Colours here are linear: the screen shows them much brighter, so the fog of a cave must be nearly black.)
         vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.004, roofed);
-        color = mix(albedo.rgb * lighting + emission, fogColor, fogAmount(fragWorld));
+        // A sky island (its far mesh, or its voxels near) is hazed by its distance alone, a little less than the land's haze.
+        float fog = fragSky > 0.5 || (ubo.skyInfo.x > 0.5 && onSkyIsland(fragWorld)) ? (1.0 - exp(-fragDistance / 3000.0)) * (1.0 - roofed) : fogAmount(fragWorld);
+        color = mix(albedo.rgb * lighting + emission, fogColor, fog);
         // Under water everything is tinted green blue even close by and fades into the murk quickly (in a cave, a dark
         // murk: no daylight comes down to it).
         vec3 murk = underwaterColor(sunHeight) * mix(1.0, 0.15, roofed);

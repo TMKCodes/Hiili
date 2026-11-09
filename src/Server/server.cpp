@@ -8793,6 +8793,58 @@ namespace {
                     std::cout << "[server] loot chest " << added.id << " at " << x << ", " << ground << ", " << z << std::endl;
                 }
             }
+            // Each sky island has a chest of good loot on its top (Terrain::SkyIsland's chest spot), put there when a player
+            // comes within SpawnRange of it (so up there, or flying close: not from the land under it).
+            Terrain::SkyIsland sky;
+            for (int32_t cz = static_cast<int32_t>(std::floor(spot.z / Terrain::SkyCellSize)) - 1; cz <= static_cast<int32_t>(std::floor(spot.z / Terrain::SkyCellSize)) + 1; cz++) {
+                for (int32_t cx = static_cast<int32_t>(std::floor(spot.x / Terrain::SkyCellSize)) - 1; cx <= static_cast<int32_t>(std::floor(spot.x / Terrain::SkyCellSize)) + 1; cx++) {
+                    if (!Terrain::skyIslandOfCell(cx, cz, terrain.getSeed(), sky) || skyChestsMade.count(sky.key()) != 0) {
+                        continue;
+                    }
+                    int32_t bottom = 0, top = 0, rock = 0;
+                    const double x = sky.chestXMm * 0.001, z = sky.chestZMm * 0.001;
+                    if (!sky.spanAt(sky.chestXMm, sky.chestZMm, bottom, top, rock) || glm::distance(glm::dvec3(x, top * 0.001, z), spot) > SpawnRange) {
+                        continue;
+                    }
+                    if (!terrain.tilesReady(x, z, 2.0f)) {
+                        terrain.prepareTiles(x, z, 2.0f);
+                        continue;
+                    }
+                    skyChestsMade.insert(sky.key());
+                    bool there = false;
+                    std::vector<const Building::PlacedObject*> standing;
+                    for (int az = Terrain::areaAlongZ(z - 1.5f); az <= Terrain::areaAlongZ(z + 1.5f) && !there; az++) {
+                        for (int ax = Terrain::areaAlongX(x - 1.5f); ax <= Terrain::areaAlongX(x + 1.5f) && !there; ax++) {
+                            world.objectsIn(Terrain::areaKey(ax, az), standing);
+                            for (const Building::PlacedObject* object : standing) {
+                                there = there || (object->owner == LootChestOwner && glm::distance(glm::dvec2(object->position.x, object->position.z), glm::dvec2(x, z)) < 1.5);
+                            }
+                        }
+                    }
+                    if (there || parcelMap.safe(x, z)) {
+                        continue;
+                    }
+                    // (On the top as it is now: dug away, wherever the ground under the spot is.)
+                    const float ground = terrain.groundHeight(x, z, static_cast<float>(top * 0.001) + 4.0f);
+                    if (ground < static_cast<float>(sky.bottomMm * 0.001)) {
+                        continue;
+                    }
+                    Building::PlacedObject added;
+                    const glm::dvec3 center(x, ground + asset->size.y * 0.5f + 0.02f, z);
+                    if (world.place(scene, assetId, center, glm::vec3(0.0f, sky.chestYaw, 0.0f), LootChestOwner, &added) != Building::Result::Ok) {
+                        continue;
+                    }
+                    // Better than a dungeon's chest: four to six rolls favouring the better kinds, and a solo dungeon's sure prize.
+                    Terrain::Inventory contents;
+                    std::mt19937 roller{random()};
+                    ChestLoot::roll(contents, 4 + static_cast<int>(roller() % 3u), 0.6f, roller);
+                    ChestLoot::soloPrize(contents, roller);
+                    world.setChest(added.uid, contents);
+                    terrainDirty = true;
+                    sendAt(added.position, Net::encode(objectAddMessage(added)));
+                    std::cout << "[server] sky island chest " << added.id << " at " << x << ", " << ground << ", " << z << std::endl;
+                }
+            }
         }
     }
     void Server::updateTowns(float deltaTime) {

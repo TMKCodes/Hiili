@@ -55,6 +55,9 @@ namespace Tomulo {
             bool veil = false;
             // Never left out for being far off (a bolt of lightning: shader.vert brings what is past the far plane back inside it).
             bool faraway = false;
+            // A sky island's far mesh (Client/skyislandview.hpp): faraway too, and shader.vert draws what is far off of it
+            // nearer than the sky (squeezing its distance), shader.frag leaves it out where the island's voxels are drawn.
+            bool skyFar = false;
             // A column's blades of grass (model: Model's constructor for them; position: the column's corner): drawn with
             // their own pipeline, after what is solid and before the water. Cast no shadow.
             bool grass = false;

@@ -33,6 +33,7 @@
 #include "Client/digeffects.hpp"
 #include "Client/fireview.hpp"
 #include "Client/stormview.hpp"
+#include "Client/skyislandview.hpp"
 #include "Client/chickenview.hpp"
 #include "Client/waterlife.hpp"
 #include "Client/videorecorder.hpp"
@@ -129,6 +130,8 @@ namespace Tomulo {
             float storm = 0.0f;
             float stormTarget = 0.0f;
             Tomulo::StormView* stormView = nullptr;
+            // The sky islands from afar, their nests, and the ones the shaders shade the land by (Client/skyislandview.hpp).
+            Tomulo::SkyIslandView* skyIslandView = nullptr;
             float builtLakeLevel = Tomulo::Terrain::LakeRestMm * 0.001f;
             uint32_t rainId = 0;
             // The login screen before the game starts (src/applicationlogin.cpp): server, name and password,

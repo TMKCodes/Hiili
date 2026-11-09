@@ -17,6 +17,31 @@ namespace Tomulo {
         namespace {
             // The players near the animal being stepped on this thread (Flock::update), for blockedByPlayer.
             thread_local const std::vector<Target>* nearSolid = nullptr;
+            // The nest of a sky island within Flock::NestReach of a point (along x and z) and Flock::NestRise up or down: on its
+            // top (the island's generated top there). From the 3 x 3 sky cells round it, no allocation.
+            bool nestNear(const glm::dvec3& at, uint32_t seed, glm::dvec3& nest) {
+                const int32_t cellX = static_cast<int32_t>(std::floor(at.x / Tomulo::Terrain::SkyCellSize));
+                const int32_t cellZ = static_cast<int32_t>(std::floor(at.z / Tomulo::Terrain::SkyCellSize));
+                Tomulo::Terrain::SkyIsland island;
+                for (int32_t cz = cellZ - 1; cz <= cellZ + 1; cz++) {
+                    for (int32_t cx = cellX - 1; cx <= cellX + 1; cx++) {
+                        if (!Tomulo::Terrain::skyIslandOfCell(cx, cz, seed, island)) {
+                            continue;
+                        }
+                        const double x = island.nestXMm * 0.001, z = island.nestZMm * 0.001;
+                        if (std::hypot(x - at.x, z - at.z) > Flock::NestReach) {
+                            continue;
+                        }
+                        int32_t bottom = 0, top = 0, rock = 0;
+                        if (!island.spanAt(island.nestXMm, island.nestZMm, bottom, top, rock) || std::fabs(top * 0.001 - at.y) > Flock::NestRise) {
+                            continue;
+                        }
+                        nest = glm::dvec3(x, top * 0.001, z);
+                        return true;
+                    }
+                }
+                return false;
+            }
             // A number from 0 to 1 for a cell of the hotspot grid (the same for a seed and a species).
             float cellValue(int32_t cx, int32_t cz, uint32_t seed, uint32_t salt) {
                 uint32_t h = static_cast<uint32_t>(cx) * 73856093u ^ static_cast<uint32_t>(cz) * 19349663u ^ seed * 83492791u ^ salt * 2654435761u;
@@ -744,7 +769,13 @@ namespace Tomulo {
                 case Net::Species::Shark: return WantedSharks;
                 case Net::Species::Whale: return WantedWhales;
                 case Net::Species::Scylla: return WantedScyllas;
-                case Net::Species::Griffin: return at.y >= GriffinMinGround && !inDark(at + glm::dvec3(0.0, 1.0f, 0.0)) ? WantedGriffins : 0;
+                case Net::Species::Griffin: {
+                    glm::dvec3 nest;
+                    if (nestNear(at, terrain.getSeed(), nest)) {
+                        return WantedNestGriffins;
+                    }
+                    return at.y >= GriffinMinGround && !inDark(at + glm::dvec3(0.0, 1.0f, 0.0)) ? WantedGriffins : 0;
+                }
                 case Net::Species::Octopus: return WantedOctopuses;
                 case Net::Species::Crow:
                 case Net::Species::Eagle: return night ? 0 : birdKind(species).wanted;
@@ -1541,6 +1572,28 @@ namespace Tomulo {
         bool Flock::spawnNear(const glm::dvec3& player, uint8_t species) {
             const bool cow = species == Net::Species::Cow;
             if (species == Net::Species::Griffin) {
+                // Round a sky island's nest near.
+                glm::dvec3 nest;
+                if (nestNear(player, terrain.getSeed(), nest)) {
+                    if (!groundMade(nest.x, nest.z, 1.0f)) {
+                        return false;
+                    }
+                    const float angle = uniform(0.0f, 6.2831853f);
+                    const float distance = uniform(4.0f, 14.0f);
+                    Chicken animal;
+                    animal.id = newId();
+                    animal.species = species;
+                    animal.altitude = uniform(6.0f, 13.0f);
+                    animal.nested = true;
+                    animal.nest = nest;
+                    animal.position = glm::dvec3(nest.x + std::cos(angle) * distance, nest.y + animal.altitude, nest.z + std::sin(angle) * distance);
+                    animal.circle = glm::dvec2(nest.x, nest.z);
+                    animal.circleRadius = uniform(9.0f, 22.0f);
+                    animal.yaw = uniform(0.0f, 360.0f);
+                    animal.health = Net::maxHealth(species);
+                    chickens.push_back(animal);
+                    return true;
+                }
                 // In the air over high ground a good way off.
                 for (int attempt = 0; attempt < 12; attempt++) {
                     const float angle = uniform(0.0f, 6.2831853f);
@@ -3345,8 +3398,13 @@ namespace Tomulo {
             }
             auto groundAt = [&](double x, double z) {
                 // (Over ground not made yet, as over none.)
-                const float ground = tileMade(x, z) ? terrain.groundHeight(x, z, griffin.position.y + 40.0f) : Tomulo::Terrain::NoGroundBelow - 1.0f;
-                return ground > Tomulo::Terrain::NoGroundBelow ? ground : griffin.position.y - griffin.altitude;
+                const float found = tileMade(x, z) ? terrain.groundHeight(x, z, griffin.position.y + 40.0f) : Tomulo::Terrain::NoGroundBelow - 1.0f;
+                double ground = found > Tomulo::Terrain::NoGroundBelow ? found : griffin.position.y - griffin.altitude;
+                // A nest's griffin keeps to its island's height near it, off the edge too.
+                if (griffin.nested && glm::distance(glm::dvec2(x, z), glm::dvec2(griffin.nest.x, griffin.nest.z)) < NestReach * 1.5) {
+                    ground = std::max(ground, griffin.nest.y);
+                }
+                return ground;
             };
             glm::dvec3 goal;
             float speed = GriffinCruiseSpeed;
@@ -3379,8 +3437,10 @@ namespace Tomulo {
                     }
                 }
             } else {
-                // Circling over the high ground.
-                if (glm::distance(here, griffin.circle) > 60.0f) {
+                // Circling over the high ground (a nest's griffin over its nest).
+                if (griffin.nested) {
+                    griffin.circle = glm::dvec2(griffin.nest.x, griffin.nest.z);
+                } else if (glm::distance(here, griffin.circle) > 60.0f) {
                     griffin.circle = here;
                 }
                 griffin.moveTime += deltaTime * 6.0f / griffin.circleRadius * griffin.circleWay;

@@ -25,6 +25,14 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     // a roof, a ceiling), four cells to an entry, row by row: a drop under it is not drawn.
     vec4 rainShelter;
     vec4 rainTops[576];
+    // The sky islands near (Renderer::setSkyIslands; shader.frag shades and hazes by them): skyInfo x how many, y how far the
+    // terrain is drawn (TerrainView's chunks); skyA the middle (x, z), radius and rim (y) of each, skyB the corner of the
+    // lattice of its edge's noise (x, z), its top and the bottom of its underside, skyC that corner's lattice cell (x, z),
+    // the noise's bits and its cell (mm). All from the pattern origin, as camera.
+    vec4 skyInfo;
+    vec4 skyA[16];
+    vec4 skyB[16];
+    uvec4 skyC[16];
 } ubo;
 
 // Per-object matrices. One draw covers every object that shares a mesh: these come from the
@@ -48,6 +56,8 @@ layout(location = 6) out vec3 fragWorld;
 layout(location = 7) out float fragOverlay;
 // GameObject::fade (in the normal matrix's last column, see CommandBuffers::record): shader.frag dithers the object in or out.
 layout(location = 8) out float fragFade;
+// 1 for a sky island's far mesh (GameObject::skyFar, the normal matrix's last column too).
+layout(location = 9) out float fragSky;
 
 // The height of the waves on still water at p (meters, about +-10 cm, more in a storm): the sum whose slope shader.frag's
 // waveSlope is (each term there is the gradient of one here), so the normals there fit the surface moved here.
@@ -93,6 +103,7 @@ void main() {
         fragShadow = vec4(0.0);
         fragOverlay = 0.0;
         fragFade = inNormalMatrix[3][0];
+        fragSky = 0.0;
         return;
     }
     if (inColor.b > 2.5) {
@@ -128,6 +139,7 @@ void main() {
         fragShadow = vec4(0.0);
         fragOverlay = 0.0;
         fragFade = 0.0;
+        fragSky = 0.0;
         return;
     }
     // Where the vertex is from the camera, and in the world (from the pattern origin, see the top).
@@ -150,10 +162,21 @@ void main() {
     // The HUD and the menus (marked by the corner of the normal matrix, see CommandBuffers::record).
     fragOverlay = inNormalMatrix[3][3] > 1.5 ? 1.0 : 0.0;
     fragFade = inNormalMatrix[3][0];
-    vec4 viewPosition = ubo.view * vec4(relativePosition, 1.0);
+    fragSky = inNormalMatrix[3][1];
+    // A sky island far off is drawn nearer than the sky (900 m) and the far plane: past 700 m its distance is squeezed into
+    // the 180 m beyond, along the line of sight, so it looks the same and stays behind what is nearer. fragWorld and
+    // fragDistance stay where it really is (its light and its haze).
+    vec3 drawnPosition = relativePosition;
+    if (fragSky > 0.5) {
+        float far = length(relativePosition);
+        if (far > 700.0) {
+            drawnPosition *= (700.0 + 180.0 * (1.0 - exp(-(far - 700.0) / 2500.0))) / far;
+        }
+    }
+    vec4 viewPosition = ubo.view * vec4(drawnPosition, 1.0);
     fragWorld = worldPosition.xyz;
     gl_Position = ubo.proj * viewPosition;
-    fragDistance = length(viewPosition.xyz);
+    fragDistance = length(relativePosition);
     // The sky dome is a unit sphere: its position is the direction of the sky there.
     fragDirection = inPosition;
     fragColor = inColor;
