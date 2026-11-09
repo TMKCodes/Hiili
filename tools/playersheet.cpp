@@ -636,9 +636,9 @@ int main(int argc, char** argv) {
             const glm::vec3 armZ = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), armY));
             return glm::mat3(glm::cross(armY, armZ), armY, armZ);
         };
-        const auto placeArm = [&](const Camera& camera, glm::vec3 hand, glm::vec3 reach, glm::vec3 handle, bool left = false) {
+        const auto placeArm = [&](const Camera& camera, glm::vec3 hand, glm::vec3 reach, glm::vec3 handle, bool left = false, glm::vec3 thumb = glm::vec3(0.0f)) {
             const glm::mat3 axes = armAxes(reach);
-            if (glm::dot(handle, axes[0]) < 0.0f) {
+            if (glm::dot(handle, thumb == glm::vec3(0.0f) ? axes[0] : thumb) < 0.0f) {
                 handle = -handle;
             }
             const glm::mat3 fistAxes = Primitives::fistTurn(handle, axes[1]);
@@ -682,11 +682,23 @@ int main(int argc, char** argv) {
                 draw(image, camera, *itemsAtlas, weapon, glm::scale(model, glm::vec3(scale)));
             }
         }
-        // Both hands as the whole view shows them.
+        // The shield raised, from the eye: the left fist round its level grip, the thumb toward the middle of the view, as
+        // Application::updateHands holds it.
         {
-            const Camera camera = lookAt(glm::vec3(0.0f), glm::vec3(1.0f, -0.32f, 0.0f), 78.0f, 3 * cell, 0, cell, cell);
-            placeArm(camera, hand, reach, Primitives::emptyFistHandle(armAxes(reach)[0], reach));
-            placeArm(camera, leftHand, leftReach, Primitives::emptyFistHandle(armAxes(leftReach)[0], leftReach), true);
+            const glm::vec3 raisedHand(0.29f, -0.045f, -0.1f);
+            const glm::vec3 raisedReach = glm::normalize(glm::vec3(0.42f, 0.55f, 0.5f));
+            const Camera camera = lookAt(glm::vec3(0.0f), raisedHand + glm::vec3(0.0f, -0.02f, 0.03f), 40.0f, 3 * cell, 0, cell, cell);
+            const glm::vec3 face = glm::normalize(glm::vec3(1.0f, 0.0f, 0.26f));
+            const glm::vec3 top = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) - face * face.y);
+            const glm::mat3 shieldAxes(face, top, glm::cross(face, top));
+            placeArm(camera, raisedHand, raisedReach, shieldAxes[2], true, glm::vec3(0.0f, 0.0f, 1.0f));
+            if (itemsAtlas != nullptr) {
+                Mesh shield;
+                Primitives::shield(1, false, shield.vertices, shield.indices);
+                glm::mat4 model(shieldAxes);
+                model[3] = glm::vec4(raisedHand - raisedReach * (0.04f * armScale), 1.0f);
+                draw(image, camera, *itemsAtlas, shield, glm::scale(model, glm::vec3(0.56f)));
+            }
         }
         // The fist on its own in its own frame (x along the handle, the wrist toward +y), on the end of its arm (the shoulder
         // 0.6 up +y), seen from four sides.

@@ -12258,7 +12258,10 @@ void Application::reconcile() {
                 raised->visible = true;
                 leftAlong = glm::mix(leftAlong, shieldAxes[2], r);
             }
-            placeFist(leftFistPart, leftArm, leftShoulder, leftFist, leftAlong, leftY, glm::cross(leftY, leftZ));
+            // (The raised shield's grip is level, so "the thumb up" does not tell which way round the hand goes: the thumb toward the
+            // middle of the view, the back of the hand toward the eye. Taken as "up" it fell either way, and the hand turned palm up.)
+            const glm::vec3 leftThumb = glm::normalize(glm::mix(glm::cross(leftY, leftZ), glm::vec3(0.0f, 0.0f, 1.0f), r));
+            placeFist(leftFistPart, leftArm, leftShoulder, leftFist, leftAlong, leftY, leftThumb);
         }
 
         std::string model, material;
