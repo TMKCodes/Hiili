@@ -398,10 +398,28 @@ namespace Tomulo {
             }
             young.tag.home = glm::dvec2(mother->position.x, mother->position.z);
             // By her it stands (and grazes, pecks) while she does.
-            return keepUp(young, spot, Tomulo::Breeding::FollowDistance * 0.5f, deltaTime);
+            const float pace = paceOf(young, glm::dvec2(mother->position.x, mother->position.z), deltaTime);
+            return keepUp(young, spot, Tomulo::Breeding::FollowDistance * 0.5f, deltaTime, pace);
         }
 
-        bool Flock::keepUp(Chicken& chicken, const glm::dvec2& spot, float near, float deltaTime) {
+        float Flock::paceOf(Chicken& chicken, const glm::dvec2& followed, float deltaTime) {
+            const double moved = glm::length(followed - chicken.pacedFrom);
+            chicken.pacedFrom = followed;
+            if (deltaTime <= 0.0f) {
+                return std::max(chicken.pace, 0.0f);
+            }
+            const float seen = static_cast<float>(moved) / deltaTime;
+            // First seen, or a jump no feet make (a new one followed, a step it spent defending, a teleport): nothing from it.
+            if (chicken.pace < 0.0f || seen > FollowTopSpeed * 1.5f) {
+                chicken.pace = std::max(chicken.pace, 0.0f);
+                return chicken.pace;
+            }
+            // (Smoothed: a player's moves come in with their inputs, now two in a step, now none.)
+            chicken.pace += (seen - chicken.pace) * std::min(1.0f, deltaTime * 5.0f);
+            return chicken.pace;
+        }
+
+        bool Flock::keepUp(Chicken& chicken, const glm::dvec2& spot, float near, float deltaTime, float pace) {
             const glm::dvec2 offset = spot - glm::dvec2(chicken.position.x, chicken.position.z);
             const float distance = static_cast<float>(glm::length(offset));
             chicken.walking = false;
@@ -410,9 +428,23 @@ namespace Tomulo {
             }
             const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(chicken.species);
             const float walk = beast != nullptr ? beast->walk : WalkSpeed;
-            // It trots to keep up, and runs when it is far behind (never past a sprinting player).
-            const float speed = std::min(walk * (distance > 6.0f ? 2.5f : 1.4f), 6.0f);
-            return move(chicken, glm::vec2(offset / static_cast<double>(distance)), std::min(distance - near * 0.5f, speed * deltaTime));
+            // It trots to keep up, and runs when it is far behind; and it goes as fast as the one it follows, and more by how far
+            // behind it is (what it is behind by, closed in about a second and a half), so it does not fall back.
+            const float own = std::min(walk * (distance > 6.0f ? 2.5f : 1.4f), 6.0f);
+            const float speed = std::min(std::max(own, pace + (distance - near) * 0.7f), FollowTopSpeed);
+            const glm::vec2 way(offset / static_cast<double>(distance));
+            // (In steps of at most half a meter: a body steps up or down at most 0.6 m at a time, Flock::standable.)
+            float left = std::min(distance - near * 0.5f, speed * deltaTime);
+            bool moved = false;
+            while (left > 1e-4f) {
+                const float step = std::min(left, 0.5f);
+                if (!move(chicken, way, step)) {
+                    break;
+                }
+                moved = true;
+                left -= step;
+            }
+            return moved;
         }
 
         bool Flock::followLeader(Chicken& chicken, float deltaTime, const std::vector<Target>& players) {
@@ -439,7 +471,7 @@ namespace Tomulo {
             chicken.tag.home = here;
             // (Held up behind a cliff or water it keeps trying where it is: the animals do not look for ways round, and none is
             // ever moved to its leader. Past LeadLost it stays.)
-            keepUp(chicken, spot, 1.0f, deltaTime);
+            keepUp(chicken, spot, 1.0f, deltaTime, paceOf(chicken, glm::dvec2(leader->position.x, leader->position.z), deltaTime));
             return true;
         }
 
@@ -535,6 +567,7 @@ namespace Tomulo {
                 }
                 chicken.leader = player;
                 chicken.walking = false;
+                chicken.pace = -1.0f;
                 count++;
             }
             return count;

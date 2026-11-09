@@ -251,6 +251,10 @@ namespace Tomulo {
             uint32_t follow = 0;
             // The player leading it (Flock::lead; 0: nobody): it walks after them until they say stay, leave, or get away.
             uint32_t leader = 0;
+            // Following (a leader, a mother): where the one it follows was at its last step, and how fast that one goes (m/s,
+            // smoothed; below 0 not yet seen), so it keeps the same pace (Flock::paceOf).
+            glm::dvec2 pacedFrom = glm::dvec2(0.0);
+            float pace = -1.0f;
             // The beast camp it came of (Flock::Camp, by the key of its square; NoCamp: none). Cleared once it is dead, when
             // the camp's wait for its next herd starts.
             int64_t camp = NoCamp;
@@ -865,8 +869,14 @@ namespace Tomulo {
                 bool defend(Chicken& chicken, float deltaTime, const std::vector<Target>& players);
                 std::unordered_map<uint32_t, std::pair<uint32_t, double>> attackedBy;
                 // Walks a tagged one toward a spot it keeps up with: standing when within near of it, trotting, and running
-                // when it is far behind. False if it got nowhere.
-                bool keepUp(Chicken& chicken, const glm::dvec2& spot, float near, float deltaTime);
+                // when it is far behind; never slower than the one it follows goes (pace, m/s: Flock::paceOf) and a little
+                // faster while behind, up to FollowTopSpeed. False if it got nowhere.
+                bool keepUp(Chicken& chicken, const glm::dvec2& spot, float near, float deltaTime, float pace);
+                // How fast the one it follows (a leader, a mother) goes, from where that one was the last step
+                // (Chicken::pacedFrom), smoothed over about a fifth of a second.
+                static float paceOf(Chicken& chicken, const glm::dvec2& followed, float deltaTime);
+                // The fastest a follower goes to keep up (a led one behind a galloping rider, a potion of swiftness).
+                static constexpr float FollowTopSpeed = 20.0f;
                 static Tomulo::Breeding::Pet petOf(const Chicken& chicken);
                 uint32_t idBase = 0;
                 uint32_t idMask = 0x3fffffffu;

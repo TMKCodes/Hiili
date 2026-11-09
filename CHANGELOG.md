@@ -19,6 +19,9 @@ Network protocol 178: old clients cannot connect to a new server, nor new client
 ### Flying
 - A flying mount climbs as high as its rider likes: the 250 m over the ground below is gone, and only the top of the world (about 6075 m) stops it. At 6 m/s that is about 17 minutes from the lakes. No protocol change: an old client stops climbing at 250 m and the server sets it right, and a new client on an old server is held at 250 m.
 
+### Pets
+- A led animal (a hybrid too) keeps up with its player, and a young one with its mother: it goes as fast as the one it follows, a little faster while behind. It trotted at most 1.4 to 2.5 times its own walk (a chicken about 2 m/s, against a player's 4 walking and 6.4 sprinting), fell further behind every second and, 60 m back, stopped following. No protocol change.
+
 ### Icon
 - The game has an icon: a glossy lump of coal with embers in its cracks. `Hiili.exe` shows it in Explorer, and its window and the taskbar show it too. The Linux package's icon is the same coal now, and a Discord server icon is made with it (`packaging/discord/`). `tools/generate_icon.py` makes them all.
 
