@@ -170,44 +170,55 @@ namespace Tomulo {
                     return away(island.nestXMm, island.nestZMm) && away(island.chestXMm, island.chestZMm);
                 }
                 // The kind of an island's tree: pick 0 to 99, rare 0 to 999: aetherwood one in 25, a yew one in 14, else
-                // oak, birch, cherry, maple and pine; only pines and the odd giant cedar where it is cold.
-                uint8_t skySpecies(uint32_t pick, uint32_t rare, int32_t cold) {
-                    if (cold > 500) {
-                        return rare < 30 ? GiantCedar : Pine;
+                // oak, birch, cherry, maple and pine; only pines and the odd giant cedar where it is cold and on a snowy
+                // peak; pines and yews on a crag; a forest's more aetherwood, yews and broad leaves.
+                uint8_t skySpecies(uint32_t pick, uint32_t rare, int32_t cold, uint8_t kind) {
+                    if (cold > 500 || kind == SkySnow) {
+                        return rare < 60 ? GiantCedar : Pine;
                     }
-                    if (rare < 40) {
+                    if (kind == SkyCrag) {
+                        return rare < 30 ? Aetherwood : rare < 250 ? Yew : Pine;
+                    }
+                    if (rare < (kind == SkyForest ? 60u : 40u)) {
                         return Aetherwood;
                     }
-                    if (rare < 110) {
+                    if (rare < (kind == SkyForest ? 160u : 110u)) {
                         return Yew;
+                    }
+                    if (kind == SkyForest) {
+                        return pick < 34 ? Oak : pick < 52 ? Birch : pick < 60 ? Cherry : pick < 84 ? Maple : pick < 92 ? Mahogany : Pine;
                     }
                     return pick < 30 ? Oak : pick < 50 ? Birch : pick < 66 ? Cherry : pick < 84 ? Maple : Pine;
                 }
-                // The island tree of a cell, if it has one (from the seed alone).
+                // How many of an island's 8 m cells have a tree (thousandths), by its kind.
+                uint32_t skyTreeChance(uint8_t kind) {
+                    switch (kind) {
+                        case SkyForest: return 720;
+                        case SkyCrag: return 260;
+                        case SkyMesa: return 200;
+                        case SkySnow: return 380;
+                        default: return 330;
+                    }
+                }
+                // The island tree of a cell, if it has one (from the seed alone): on whichever of the cell's island and
+                // islets its spot is.
                 bool skyCandidate(uint32_t seed, int32_t ix, int32_t iz, Tree& tree) {
-                    const int32_t centerX = ix * CellMm + CellMm / 2;
-                    const int32_t centerZ = iz * CellMm + CellMm / 2;
-                    SkyIsland island;
-                    if (!skyIslandOfCell(floorDiv(centerX, SkyCellMm), floorDiv(centerZ, SkyCellMm), seed, island)) {
-                        return false;
-                    }
-                    const int64_t dx = centerX - island.xMm, dz = centerZ - island.zMm;
-                    const int64_t reach = island.reachMm() + CellMm;
-                    if (dx * dx + dz * dz > reach * reach) {
-                        return false;
-                    }
                     const uint32_t h = cellHash(ix, iz, seed ^ 0x5C7EEu);
-                    if (h % 1000u >= 330u) {
+                    if (h % 1000u >= skyTreeChance(SkyForest)) {
                         return false;
                     }
                     const uint32_t h2 = cellHash(ix, iz, seed ^ 0x5C51Du);
                     const int32_t x = ix * CellMm + 1500 + static_cast<int32_t>(h2 % static_cast<uint32_t>(CellMm - 3000));
                     const int32_t z = iz * CellMm + 1500 + static_cast<int32_t>((h2 >> 12) % static_cast<uint32_t>(CellMm - 3000));
+                    SkyIsland island;
+                    if (!skyIslandReaching(x, z, 0, seed, island) || h % 1000u >= skyTreeChance(island.kind)) {
+                        return false;
+                    }
                     int32_t surface = 0;
                     if (!skyGroundOk(island, x, z, surface)) {
                         return false;
                     }
-                    tree.kind = skySpecies((h >> 6) % 100u, cellHash(ix, iz, seed ^ 0x5CA2Eu) % 1000u, coldness(x, z, seed));
+                    tree.kind = skySpecies((h >> 6) % 100u, cellHash(ix, iz, seed ^ 0x5CA2Eu) % 1000u, coldness(x, z, seed), island.kind);
                     tree.trunkMm = trunkFor(tree.kind, static_cast<int32_t>((h2 >> 20) % 1000u));
                     tree.xMm = x;
                     tree.zMm = z;
@@ -281,12 +292,12 @@ namespace Tomulo {
                     Tree parentSky;
                     SkyIsland island;
                     const bool sky = skyCandidate(seed, floorDiv(px, CellMm), floorDiv(pz, CellMm), parentSky) && parentSky.xMm == px && parentSky.zMm == pz
-                                     && skyIslandOfCell(floorDiv(px, SkyCellMm), floorDiv(pz, SkyCellMm), seed, island);
+                                     && skyIslandReaching(px, pz, 0, seed, island);
                     if (!(sky ? skyGroundOk(island, x, z, surface) : groundOk(field, x, z, surface)) || !groundUntouched(field, x, z, surface) || field.treeBlocked(x, z)) {
                         return false;
                     }
                     if (sky) {
-                        tree.kind = skySpecies((h >> 16) % 100u, cellHash(px, pz, seed ^ 0x5CA2Eu) % 1000u, coldness(x, z, seed));
+                        tree.kind = skySpecies((h >> 16) % 100u, cellHash(px, pz, seed ^ 0x5CA2Eu) % 1000u, coldness(x, z, seed), island.kind);
                     } else {
                         tree.kind = speciesFor(surface, (h >> 16) % 100u, coldness(x, z, seed), cellHash(px, pz, seed ^ 0x4A2Eu) % 1000u);
                         tree.kind = biomeSpecies(tree.kind, biomeWeights(x, z, seed), (h >> 16) % 100u);
@@ -581,7 +592,9 @@ namespace Tomulo {
                 for (int32_t iz = floorDiv(island.zMm - reach, CellMm); iz <= floorDiv(island.zMm + reach, CellMm); iz++) {
                     for (int32_t ix = floorDiv(island.xMm - reach, CellMm); ix <= floorDiv(island.xMm + reach, CellMm); ix++) {
                         Tree tree;
-                        if (skyCandidate(seed, ix, iz, tree)) {
+                        int32_t bottom = 0, top = 0, rock = 0;
+                        // (Only its own: an islet's cells may reach over it.)
+                        if (skyCandidate(seed, ix, iz, tree) && island.spanAt(tree.xMm, tree.zMm, bottom, top, rock)) {
                             trees.push_back(tree);
                         }
                     }

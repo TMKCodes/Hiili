@@ -166,7 +166,7 @@ namespace Tomulo {
             }
             std::vector<Terrain::MeshVertex> mesh;
             std::vector<uint32_t> indices;
-            Terrain::buildSkyIslandMesh(island, seed, island.radiusMm > 60000 ? 12 : 9, mesh, indices);
+            Terrain::buildSkyIslandMesh(island, seed, island.radiusMm > 60000 ? 12 : island.radiusMm < 20000 ? 6 : 9, mesh, indices);
             std::vector<Vertex> vertices(mesh.size());
             for (size_t i = 0; i < mesh.size(); i++) {
                 vertices[i] = Vertex{mesh[i].position, mesh[i].color, mesh[i].uv, mesh[i].normal};
@@ -189,7 +189,8 @@ namespace Tomulo {
         for (auto& pair : shown) {
             Shown& entry = pair.second;
             const Terrain::SkyIsland& island = entry.island;
-            const bool wanted = flat(island.nestXMm * 0.001, island.nestZMm * 0.001) < NestReach;
+            // (Only an island's own: an islet's nest spot is its island's.)
+            const bool wanted = island.index == 0 && flat(island.nestXMm * 0.001, island.nestZMm * 0.001) < NestReach;
             if (wanted && entry.nest == 0) {
                 int32_t bottom = 0, top = 0, rock = 0;
                 if (!island.spanAt(island.nestXMm, island.nestZMm, bottom, top, rock)) {

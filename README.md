@@ -377,9 +377,10 @@ you go), Shift gallops, Space jumps it and E gets you off on its side. A unicorn
 then the horse; a pig trots and a cow plods, and neither jumps as high as you do on foot. Everyone sees you in the
 saddle. A heavy blow, like a cow's ram, throws you off. Let go of it, and it is a wild animal again and wanders off.
 
-Sky islands float high over the land, about one in every five squares of 512 m: a hilly, grassy top with its own trees
-(aetherwood and yews among them more often than below) over a rocky underside that narrows to a craggy point, spikes of
-rock hanging from it. Their rims are 300 to 850 m over the highest ground near them, and they are seen from kilometres
+Sky islands float high over the land, about one in every five squares of 512 m: grassy meadows, thick forests, bare
+crags with pinnacles of rock, flat mesas and snowy peaks, each with its own trees (aetherwood and yews among them more
+often than below), over a rocky underside that narrows to a craggy point, a flat slab or a long hanging spire, spikes of
+rock hanging from it. A third of them have a few small islets round them. Their rims are 300 to 850 m over the highest ground near them, and they are seen from kilometres
 away (a far mesh made from the same shape, drawn until the island's own ground takes over); their shadows cross the
 land as the sun moves, and under one the sky lights less and no rain falls. A flying mount gets you up there: it climbs
 as high as you like now, up to the top of the world. Their rock is rich in the deep ores (astralite from 6 m in,

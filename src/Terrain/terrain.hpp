@@ -850,10 +850,10 @@ namespace Tomulo {
         bool lootChestSite(int cellX, int cellZ, uint32_t seed, double& x, double& z, float& yaw);
         // ---- Sky islands: lumps of ground floating high over the land, part of the generated world like the hills (integer
         // math from the seed, the same on the server and every client; nothing is sent or saved but the edits). Each
-        // SkyCellSize square of the world may hold one (about SkyIslandPermille of them), wholly inside its cell: a hilly
-        // grassy top over a rocky underside that narrows to a craggy point, hanging spikes under it. Its rim lies
-        // 300 to 850 m over the highest ground within 200 m of it (always more than 260 m clear of it: a flying mount was held
-        // to 250 m over the ground before them, so nothing a world saved then holds is up there) and its top under the
+        // SkyCellSize square of the world may hold one (about SkyIslandPermille of them), wholly inside its cell, and a third
+        // of them a few islets round them: a top of its SkyKind over a rocky underside of its SkyUnder, hanging spikes under
+        // it. Its underside's lowest is always more than 260 m over the highest ground within 200 m of it (a flying mount
+        // was held to 250 m over the ground before them, so nothing a world saved then holds is up there), and its top under the
         // clouds (2.1 km). Its rock is rich in the deep ores (Terrain::skyRockMaterial). Each has a griffins' nest and a chest
         // of good loot on its top (the server puts the chest there, Server::updateLootChests). ----
         constexpr int32_t SkyCellMm = 512000;
@@ -861,9 +861,22 @@ namespace Tomulo {
         constexpr uint32_t SkyIslandPermille = 220;
         // The highest an island's top reaches (meters), under the clouds' base (shader.frag cloudBase).
         constexpr int32_t SkyCeilingMm = 2100000;
+        // What an island's top is like: a meadow (grass, hills, trees), a forest (trees close together), a crag (bare rock
+        // in ridges and pinnacles, soil and pines only in its hollows, its rock richer still in ores), a mesa (a flat top
+        // with a sharp rim) or a snowy peak (a high dome under snow, pines and giant cedars).
+        enum SkyKind : uint8_t { SkyMeadow = 0, SkyForest, SkyCrag, SkyMesa, SkySnow, SkyKindCount };
+        // And its underside: a cone down to a point, a slab (flat under, cliffs round it, more spikes hanging) or a long
+        // spire hanging far down.
+        enum SkyUnder : uint8_t { SkyCone = 0, SkySlab, SkySpire };
+        // The most islands one cell holds: its island and the islets round some of them.
+        constexpr int SkyMostPerCell = 6;
         struct SkyIsland {
             int32_t cellX = 0;
             int32_t cellZ = 0;
+            // 0 for a cell's island, 1 on for the islets round it (small, no nest or chest: those are the island's).
+            uint8_t index = 0;
+            uint8_t kind = SkyMeadow;
+            uint8_t under = SkyCone;
             // Its middle (mm), its radius before the noise of its edge (which reaches SkyEdgeReach times as far), its rim
             // (where top and underside meet at the edge, mm), and bounds of its top and its underside (mm, a little loose).
             int32_t xMm = 0;
@@ -883,8 +896,8 @@ namespace Tomulo {
             int32_t chestXMm = 0;
             int32_t chestZMm = 0;
             float chestYaw = 0.0f;
-            // Identifies it for good (its cell).
-            uint64_t key() const { return (static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ); }
+            // Identifies it for good (its cell; and which islet of it).
+            uint64_t key() const { return ((static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ)) ^ (index * 0x9E3779B97F4A7C15ull); }
             // Over its column (x, z in mm): its underside, its top and the top of its rock under the soil (mm). False where it
             // does not reach.
             bool spanAt(int32_t x, int32_t z, int32_t& bottom, int32_t& top, int32_t& rock) const;
@@ -894,13 +907,18 @@ namespace Tomulo {
         // The island of a sky cell (cells counted from the world's origin, x / SkyCellSize), false when it has none. Kept per
         // thread: making one looks at the ground under it (about a hundred columns).
         bool skyIslandOfCell(int32_t cellX, int32_t cellZ, uint32_t seed, SkyIsland& island);
-        // The islands whose middle is within radius meters of (x, z) (along x and z), nearest first.
+        // All of a cell's: its island first, then its islets (none of them reach over another's columns). The count, 0 when
+        // it has none; the pointer is good until this thread asks for this many cells again.
+        int skyIslandsOfCell(int32_t cellX, int32_t cellZ, uint32_t seed, const SkyIsland*& islands);
+        // The one of a cell (of the point's) whose reach, padded by padMm, takes in (xMm, zMm); false for none.
+        bool skyIslandReaching(int32_t xMm, int32_t zMm, int32_t padMm, uint32_t seed, SkyIsland& island);
+        // The islands and islets whose middle is within radius meters of (x, z) (along x and z), nearest first.
         void skyIslandsNear(double x, double z, double radius, uint32_t seed, std::vector<SkyIsland>& out);
         // The island over a point (x, z in meters), if any reaches there.
         bool skyIslandAt(double x, double z, uint32_t seed, SkyIsland& island);
         // The rock of an island at a voxel depthMm under its top: more of the deep ores, and nearer the top, than in the
-        // ground (astralite from 6 m, more than twice as often as at 35 m down there), and no lava.
-        uint8_t skyRockMaterial(int x, int y, int z, int32_t depthMm);
+        // ground (astralite from 6 m, more than twice as often as at 35 m down there), and no lava; a crag's (rich) more yet.
+        uint8_t skyRockMaterial(int x, int y, int z, int32_t depthMm, bool rich = false);
         // Villages stand on plots the seed picks, well away from the spawn pads. Each TownCellSize square of the
         // world may hold one (townSite is false when this cell has none: too close to the pads, wet, a cliff, a peak,
         // a dungeon under it, or a cave mouth on the plot). The ground is not flattened: each building takes its own

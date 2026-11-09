@@ -318,6 +318,28 @@ namespace {
             });
             std::printf("  %d griffins round the nest\n", griffins);
             check(griffins >= 2, "griffins come round the nest, up at the island");
+            // 90 to 140 m off the nest (past the spawning's NearRadius, within NestReach), on a griffin over the air: no more
+            // than its three come (one stood there counted none of them and had thirty and more come).
+            {
+                int32_t b = 0, t = 0, r = 0;
+                island.spanAt(island.nestXMm, island.nestZMm, b, t, r);
+                say("/tp " + std::to_string(nx + 115.0) + " " + std::to_string(t * 0.001 + 4.0) + " " + std::to_string(nz));
+                say("/fly");
+                int most = 0;
+                step(45.0, [&] {
+                    int round = 0;
+                    for (const Tomulo::Net::ChickenEntry& animal : net.getChickens()) {
+                        if (animal.species == Tomulo::Net::Species::Griffin && std::hypot(animal.position.x - nx, animal.position.z - nz) < 200.0) {
+                            round++;
+                        }
+                    }
+                    most = std::max(most, round);
+                    return false;
+                });
+                const glm::dvec3 at = net.ownServerTransform().position;
+                std::printf("  at %.0f m from the nest for 45 s: at most %d griffins within 200 m of it\n", std::hypot(at.x - nx, at.z - nz), most);
+                check(most <= 5, "no more than the nest's griffins come, 115 m off it");
+            }
         }
         net.disconnect();
         std::printf("\n%s (%d failed)\n", failures == 0 ? "all checks passed" : "SOME CHECKS FAILED", failures);
@@ -333,7 +355,12 @@ int main(int argc, char** argv) {
     uint32_t seed = Terrain::DefaultSeed;
     double atX = 0.0, atZ = 0.0;
     int pick = 0;
+    int wantKind = -1;
     for (int i = 1; i < argc; i++) {
+        if (std::strcmp(argv[i], "--kind") == 0 && i + 1 < argc) {
+            wantKind = std::atoi(argv[++i]);
+            continue;
+        }
         if (std::strcmp(argv[i], "--seed") == 0 && i + 1 < argc) {
             seed = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
         } else if (std::strcmp(argv[i], "--at") == 0 && i + 2 < argc) {
@@ -370,22 +397,117 @@ int main(int argc, char** argv) {
         std::printf("  %d of %d cells (%.1f %%), radius %.0f m on average, rims %.0f to %.0f m (%.0f on average); %.3f ms a cell\n", islands, cells,
                     100.0 * islands / cells, radiusSum / std::max(islands, 1), lowest, highest, heightSum / std::max(islands, 1), ms / cells);
         check(islands > cells / 8 && islands < cells / 3, "about a fifth of the cells have one");
+        // Their kinds and undersides, and the islets: apart from each other and their island, inside the cell, and every
+        // span of each (a few hundred of them, on a 2 m grid) inside its bounds.
+        int kinds[Terrain::SkyKindCount] = {}, unders[3] = {}, withIslets = 0, islets = 0, apartWrong = 0, cellWrong = 0, boundsLooked = 0, boundsWrong = 0;
+        double worstOver = 0.0, worstUnder = 0.0;
+        for (int cz = -98; cz < 98; cz++) {
+            for (int cx = -98; cx < 98; cx++) {
+                const Terrain::SkyIsland* all = nullptr;
+                const int count = Terrain::skyIslandsOfCell(cx, cz, seed, all);
+                if (count == 0) {
+                    continue;
+                }
+                kinds[all[0].kind]++;
+                unders[all[0].under]++;
+                withIslets += count > 1 ? 1 : 0;
+                islets += count - 1;
+                for (int a = 0; a < count; a++) {
+                    const Terrain::SkyIsland& s = all[a];
+                    const int64_t keep = s.reachMm() + 8000;
+                    const int64_t x0 = static_cast<int64_t>(cx) * Terrain::SkyCellMm, z0 = static_cast<int64_t>(cz) * Terrain::SkyCellMm;
+                    cellWrong += s.xMm - keep < x0 || s.xMm + keep > x0 + Terrain::SkyCellMm || s.zMm - keep < z0 || s.zMm + keep > z0 + Terrain::SkyCellMm ? 1 : 0;
+                    for (int b = a + 1; b < count; b++) {
+                        const double apart = std::hypot((s.xMm - all[b].xMm) * 0.001, (s.zMm - all[b].zMm) * 0.001);
+                        apartWrong += apart < (s.reachMm() + all[b].reachMm()) * 0.001 + 1.0 ? 1 : 0;
+                    }
+                    if (boundsLooked < 400 && (a > 0 || s.kind != Terrain::SkyMeadow || s.under != Terrain::SkyCone)) {
+                        boundsLooked++;
+                        const int32_t reach = s.reachMm();
+                        for (int32_t z = s.zMm - reach; z <= s.zMm + reach; z += 2000) {
+                            for (int32_t x = s.xMm - reach; x <= s.xMm + reach; x += 2000) {
+                                int32_t bottom = 0, top = 0, rock = 0;
+                                if (!s.spanAt(x, z, bottom, top, rock)) {
+                                    continue;
+                                }
+                                worstOver = std::max(worstOver, (top - s.topMm) * 0.001);
+                                worstUnder = std::max(worstUnder, (s.bottomMm - bottom) * 0.001);
+                                boundsWrong += top > s.topMm || bottom < s.bottomMm || rock > top || bottom >= top ? 1 : 0;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        std::printf("  kinds: %d meadow, %d forest, %d crag, %d mesa, %d snowy; undersides: %d cones, %d slabs, %d spires\n", kinds[Terrain::SkyMeadow],
+                    kinds[Terrain::SkyForest], kinds[Terrain::SkyCrag], kinds[Terrain::SkyMesa], kinds[Terrain::SkySnow], unders[Terrain::SkyCone], unders[Terrain::SkySlab],
+                    unders[Terrain::SkySpire]);
+        std::printf("  %d have islets, %d islets in all; %d too close together, %d near a cell's side\n", withIslets, islets, apartWrong, cellWrong);
+        std::printf("  %d islands' spans looked at: %d out of bounds (the most over its top %.1f m, under its underside %.1f m)\n", boundsLooked, boundsWrong, worstOver, worstUnder);
+        check(kinds[Terrain::SkyMeadow] > 0 && kinds[Terrain::SkyForest] > 0 && kinds[Terrain::SkyCrag] > 0 && kinds[Terrain::SkyMesa] > 0 && kinds[Terrain::SkySnow] > 0,
+              "every kind of island is made");
+        check(unders[Terrain::SkyCone] > 0 && unders[Terrain::SkySlab] > 0 && unders[Terrain::SkySpire] > 0, "every kind of underside is made");
+        check(islets > withIslets * 2 - 1 && withIslets > islands / 5, "about a third have islets, two or more each");
+        check(apartWrong == 0, "no islet reaches over another or its island");
+        check(cellWrong == 0, "every island and islet keeps off its cell's sides");
+        check(boundsLooked > 100 && boundsWrong == 0, "the new kinds' spans stay inside their bounds");
+    }
+    // Islets clear of the ground under them as an island is.
+    {
+        int looked = 0, close = 0;
+        double nearest = 1e9;
+        for (int cz = -60; cz < 60 && looked < 150; cz++) {
+            for (int cx = -60; cx < 60 && looked < 150; cx++) {
+                const Terrain::SkyIsland* all = nullptr;
+                const int count = Terrain::skyIslandsOfCell(cx, cz, seed, all);
+                for (int a = 1; a < count && looked < 150; a++) {
+                    looked++;
+                    const Terrain::SkyIsland& s = all[a];
+                    int32_t ground = std::numeric_limits<int32_t>::min();
+                    const int32_t span = s.reachMm() + 60000;
+                    for (int32_t z = s.zMm - span; z <= s.zMm + span; z += 6000) {
+                        for (int32_t x = s.xMm - span; x <= s.xMm + span; x += 6000) {
+                            ground = std::max(ground, Terrain::generatedSurface(x, z, seed));
+                        }
+                    }
+                    const double clear = (s.bottomMm - ground) * 0.001;
+                    nearest = std::min(nearest, clear);
+                    close += clear < 255.0 ? 1 : 0;
+                }
+            }
+        }
+        std::printf("  %d islets' ground looked at (within 60 m of them, every 6 m): the nearest %.0f m under one\n", looked, nearest);
+        check(looked > 20 && close == 0, "islets are more than 255 m over the ground near them");
     }
 
     std::vector<Terrain::SkyIsland> near;
     Terrain::skyIslandsNear(atX, atZ, 4000.0, seed, near);
     std::printf("\n%zu islands within 4 km; the nearest:\n", near.size());
+    const char* kindNames[Terrain::SkyKindCount] = {"meadow", "forest", "crag", "mesa", "snowy"};
+    const char* underNames[3] = {"cone", "slab", "spire"};
     for (size_t i = 0; i < near.size() && i < 8; i++) {
         const Terrain::SkyIsland& s = near[i];
-        std::printf("  %zu: (%.0f, %.0f) %.0f m off, radius %.0f, rim %.0f, top %.0f, underside %.0f (depth %.0f, dome %.0f)\n", i, s.xMm * 0.001, s.zMm * 0.001,
-                    std::hypot(s.xMm * 0.001 - atX, s.zMm * 0.001 - atZ), s.radiusMm * 0.001, s.baseMm * 0.001, s.topMm * 0.001, s.bottomMm * 0.001, s.depthMm * 0.001,
-                    s.domeMm * 0.001);
+        std::printf("  %zu: %s %s%s (%.0f, %.0f) %.0f m off, radius %.0f, rim %.0f, top %.0f, underside %.0f (depth %.0f, dome %.0f)\n", i, kindNames[s.kind], underNames[s.under],
+                    s.index > 0 ? " islet" : "", s.xMm * 0.001, s.zMm * 0.001, std::hypot(s.xMm * 0.001 - atX, s.zMm * 0.001 - atZ), s.radiusMm * 0.001, s.baseMm * 0.001,
+                    s.topMm * 0.001, s.bottomMm * 0.001, s.depthMm * 0.001, s.domeMm * 0.001);
     }
     if (near.empty()) {
         std::printf("none\n");
         return 1;
     }
-    const Terrain::SkyIsland island = near[static_cast<size_t>(std::clamp<int>(pick, 0, static_cast<int>(near.size()) - 1))];
+    // (--kind K: the nearest of that kind and underside, the pick-th of them; K is kind * 3 + underside.)
+    std::vector<Terrain::SkyIsland> picked;
+    for (const Terrain::SkyIsland& s : near) {
+        if (wantKind < 0 || (s.index == 0 && s.kind * 3 + s.under == wantKind)) {
+            picked.push_back(s);
+        }
+    }
+    if (picked.empty()) {
+        std::printf("none of kind %d near\n", wantKind);
+        return 1;
+    }
+    const Terrain::SkyIsland island = picked[static_cast<size_t>(std::clamp<int>(pick, 0, static_cast<int>(picked.size()) - 1))];
+    std::printf("\nthe %s island with a %s under it%s\n", kindNames[island.kind], underNames[island.under], island.index > 0 ? " (an islet)" : "");
     const double cx = island.xMm * 0.001, cz = island.zMm * 0.001;
     std::printf("\nisland at (%.1f, %.1f):\n", cx, cz);
 
@@ -533,7 +655,9 @@ int main(int argc, char** argv) {
         const std::vector<Terrain::Trees::Tree> all = Terrain::Trees::inRect(field, island.xMm - reach, island.zMm - reach, island.xMm + reach, island.zMm + reach);
         int up = 0, kinds[Terrain::Trees::KindCount] = {};
         for (const Terrain::Trees::Tree& tree : all) {
-            if (tree.baseMm > island.bottomMm) {
+            // (Over its own columns: an islet's may be in the square too.)
+            int32_t bottom = 0, top = 0, rock = 0;
+            if (tree.baseMm > island.bottomMm && island.spanAt(tree.xMm, tree.zMm, bottom, top, rock)) {
                 up++;
                 kinds[tree.kind]++;
             }

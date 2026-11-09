@@ -2840,6 +2840,31 @@ namespace Tomulo {
                 for (uint32_t index : spawnedNow) {
                     countNear(index);
                 }
+                // A sky island's nest near: its griffins are the ones of that nest wherever they are round it, not those within
+                // NearRadius of the player (the nest is wanted from NestReach, further: one 90 to 140 m off counted none of
+                // them and had one more come every turn, thirty and more circling it).
+                {
+                    glm::dvec3 nest;
+                    if (nestNear(player.position, terrain.getSeed(), nest)) {
+                        size_t nested = 0;
+                        auto countNested = [&](uint32_t index) {
+                            const Chicken& chicken = index >= OthersFrom ? (*others)[index - OthersFrom] : chickens[index];
+                            if (chicken.species == Net::Species::Griffin && chicken.nested && std::fabs(chicken.nest.x - nest.x) < 1.0 && std::fabs(chicken.nest.z - nest.z) < 1.0) {
+                                nested++;
+                            }
+                        };
+                        const auto [nx, nz] = squareOf(nest, NearRadius);
+                        for (int64_t dz = -1; dz <= 1; dz++) {
+                            for (int64_t dx = -1; dx <= 1; dx++) {
+                                spawnGrid.each(squareKey(nx + dx, nz + dz), countNested);
+                            }
+                        }
+                        for (uint32_t index : spawnedNow) {
+                            countNested(index);
+                        }
+                        near[Net::Species::Griffin] = nested;
+                    }
+                }
                 // (The beasts together are only so many near one place; fewer on a busy server, density.)
                 const size_t maxBeasts = std::max<size_t>(1, static_cast<size_t>(std::lround(static_cast<float>(MaxBeastsNear) * density)));
                 const size_t reserved = std::max<size_t>(1, static_cast<size_t>(std::lround(static_cast<float>(BeastsReserved) * density)));

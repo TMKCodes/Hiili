@@ -1768,6 +1768,8 @@ namespace Tomulo {
                 int32_t bottom = 1;
                 int32_t top = 0;
                 int32_t rock = 0;
+                // Its island's SkyKind (snow on a snowy peak's, richer rock in a crag's).
+                uint8_t kind = 0;
             };
             std::vector<SkySpan> sky;
             int32_t skyBottomLow = 0;
@@ -1800,23 +1802,63 @@ namespace Tomulo {
             // Sixteen ways round, as whole thousandths (cos, sin), for spots on the top that every machine finds the same.
             constexpr int32_t SkyWays[16][2] = {{1000, 0}, {924, 383}, {707, 707}, {383, 924}, {0, 1000}, {-383, 924}, {-707, 707}, {-924, 383},
                                                 {-1000, 0}, {-924, -383}, {-707, -707}, {-383, -924}, {0, -1000}, {383, -924}, {707, -707}, {924, -383}};
-            bool makeSkyIsland(int32_t cellX, int32_t cellZ, uint32_t fullSeed, SkyIsland& island) {
+            // How deep an island's underside goes under its rim at the middle (thousandths of its radius) and how high the
+            // dome of its top (the same), by its underside and its top.
+            int32_t skyDepthMm(int32_t radiusMm, uint8_t under, uint32_t bits) {
+                const int64_t r = radiusMm;
+                switch (under) {
+                    case SkySlab: return static_cast<int32_t>(r * (350 + bits % 250u) / 1000);
+                    case SkySpire: return static_cast<int32_t>(r * (2000 + bits % 1000u) / 1000);
+                    default: return static_cast<int32_t>(r * (900 + bits % 600u) / 1000);
+                }
+            }
+            int32_t skyDomeMm(int32_t radiusMm, uint8_t kind, uint32_t bits) {
+                const int64_t r = radiusMm;
+                switch (kind) {
+                    case SkyCrag: return static_cast<int32_t>(r * (180 + bits % 170u) / 1000);
+                    case SkyMesa: return static_cast<int32_t>(r * (10 + bits % 30u) / 1000);
+                    case SkySnow: return static_cast<int32_t>(r * (350 + bits % 200u) / 1000);
+                    default: return static_cast<int32_t>(r * (100 + bits % 120u) / 1000);
+                }
+            }
+            // The most its hills, ridges and pinnacles stand over the dome (mm), for the bound of its top.
+            int32_t skyHillsMm(uint8_t kind) {
+                return kind == SkyCrag ? 4 * 500 + 12 * 500 + 2 * 500 + 12000 : kind == SkySnow ? 9 * 500 + 3 * 500 / 2 : 6 * 500 + 500;
+            }
+            // Its bounds, from its rim, depth and dome (the underside's lumps, crags and spikes reach SkyUnderMm under the
+            // depth at the most).
+            constexpr int32_t SkyUnderMm = 35100;
+            void skyBounds(SkyIsland& island) {
+                island.topMm = island.baseMm + SkyLipMm + island.domeMm + skyHillsMm(island.kind) + 100;
+                island.bottomMm = island.baseMm - SkyLipMm - island.depthMm - SkyUnderMm;
+            }
+            // The lowest an island's rim may be over ground whose highest is highest (mm): its underside's lowest more than
+            // SkyClearMm over it.
+            int32_t skyLowestBase(int32_t highest, const SkyIsland& island) {
+                return std::max(highest, 0) + SkyClearMm + SkyLipMm + island.depthMm + SkyUnderMm + 900;
+            }
+            // A cell's island and the islets round it (out, SkyMostPerCell at the most); how many (0 for none).
+            int makeSkyCell(int32_t cellX, int32_t cellZ, uint32_t fullSeed, SkyIsland* out) {
                 const uint32_t seed = (fullSeed & ~HotspotSeedBit) + 0x5C1E5u;
                 const uint32_t h = hash(cellX, cellZ, seed);
                 if (h % 1000u >= SkyIslandPermille) {
-                    return false;
+                    return 0;
                 }
                 // Not near the world's edge (a cell and a half in).
                 const int64_t x0 = static_cast<int64_t>(cellX) * SkyCellMm;
                 const int64_t z0 = static_cast<int64_t>(cellZ) * SkyCellMm;
                 const int64_t edge = static_cast<int64_t>(HalfWidthMm) - 3 * SkyCellMm / 2;
                 if (x0 < -edge || x0 + SkyCellMm > edge || z0 < -edge || z0 + SkyCellMm > edge) {
-                    return false;
+                    return 0;
                 }
                 const uint32_t h2 = hash(cellX, cellZ, seed + 1);
                 const uint32_t h3 = hash(cellX, cellZ, seed + 2);
                 const uint32_t h4 = hash(cellX, cellZ, seed + 3);
                 const uint32_t h5 = hash(cellX, cellZ, seed + 4);
+                const uint32_t h6 = hash(cellX, cellZ, seed + 5);
+                const uint32_t h7 = hash(cellX, cellZ, seed + 6);
+                SkyIsland& island = out[0];
+                island = SkyIsland{};
                 island.cellX = cellX;
                 island.cellZ = cellZ;
                 island.salt = h ^ (h2 * 0x9E3779B1u);
@@ -1828,9 +1870,23 @@ namespace Tomulo {
                 const uint32_t room = static_cast<uint32_t>(SkyCellMm - 2 * margin);
                 island.xMm = static_cast<int32_t>(x0 + margin + static_cast<int64_t>(h3 % room));
                 island.zMm = static_cast<int32_t>(z0 + margin + static_cast<int64_t>(h4 % room));
-                island.depthMm = static_cast<int32_t>(static_cast<int64_t>(island.radiusMm) * (900 + h5 % 600u) / 1000);
-                island.domeMm = static_cast<int32_t>(static_cast<int64_t>(island.radiusMm) * (100 + (h5 >> 10) % 120u) / 1000);
-                // The highest ground within 200 m of its edge, from 11 x 11 columns (64 m apart for the biggest).
+                // Its kind: meadows and forests most, then crags, mesas and snowy peaks (most of them where the land is cold).
+                const uint32_t pick = h6 % 1000u;
+                if (coldness(island.xMm, island.zMm, fullSeed) > 500) {
+                    island.kind = pick < 200 ? SkyCrag : pick < 300 ? SkyForest : SkySnow;
+                } else {
+                    island.kind = pick < 300 ? SkyMeadow : pick < 520 ? SkyForest : pick < 690 ? SkyCrag : pick < 850 ? SkyMesa : SkySnow;
+                }
+                // Its underside: a mesa's mostly a slab; a spire only under one of 64 m or less.
+                const uint32_t pickUnder = (h6 >> 10) % 1000u;
+                island.under = island.kind == SkyMesa ? (pickUnder < 700 ? SkySlab : SkyCone) : pickUnder < 550 ? SkyCone : pickUnder < 770 ? SkySlab : SkySpire;
+                if (island.under == SkySpire && island.radiusMm > 64000) {
+                    island.under = SkyCone;
+                }
+                island.depthMm = skyDepthMm(island.radiusMm, island.under, h5);
+                island.domeMm = skyDomeMm(island.radiusMm, island.kind, h5 >> 10);
+                // The highest ground within 200 m of its edge, from 11 x 11 columns (64 m apart for the biggest). (Its islets
+                // are all within 140 m of its edge: on ground looked at.)
                 int32_t highest = std::numeric_limits<int32_t>::min();
                 const int32_t span = reach + 200000;
                 for (int j = 0; j <= 10; j++) {
@@ -1840,25 +1896,71 @@ namespace Tomulo {
                         highest = std::max(highest, makeColumn(x, z, fullSeed).surface);
                     }
                 }
-                // Its rim 40 to 440 m more over that than it must be (its underside's point, spikes and crags, more than
-                // SkyClearMm over the ground).
+                // Its rim 40 to 440 m more over that than it must be.
                 const int32_t extra = 40000 + static_cast<int32_t>((h5 >> 20) % 401u) * 1000;
-                island.baseMm = std::max(highest, 0) + SkyClearMm + SkyLipMm + island.depthMm + 36000 + extra;
-                island.topMm = island.baseMm + SkyLipMm + island.domeMm + 3600;
-                island.bottomMm = island.baseMm - SkyLipMm - island.depthMm - 35100;
+                island.baseMm = skyLowestBase(highest, island) + extra;
+                skyBounds(island);
                 if (island.topMm > SkyCeilingMm) {
-                    return false;
+                    return 0;
                 }
                 // The nest about a third of the way out one way, the chest the other way round.
                 const int way = static_cast<int>(h3 >> 24) & 15;
                 const int other = (way + 6 + static_cast<int>((h4 >> 24) % 5u)) & 15;
-                const int64_t out = island.radiusMm * 35 / 100;
-                island.nestXMm = island.xMm + static_cast<int32_t>(out * SkyWays[way][0] / 1000);
-                island.nestZMm = island.zMm + static_cast<int32_t>(out * SkyWays[way][1] / 1000);
-                island.chestXMm = island.xMm + static_cast<int32_t>(out * SkyWays[other][0] / 1000);
-                island.chestZMm = island.zMm + static_cast<int32_t>(out * SkyWays[other][1] / 1000);
+                const int64_t outward = island.radiusMm * 35 / 100;
+                island.nestXMm = island.xMm + static_cast<int32_t>(outward * SkyWays[way][0] / 1000);
+                island.nestZMm = island.zMm + static_cast<int32_t>(outward * SkyWays[way][1] / 1000);
+                island.chestXMm = island.xMm + static_cast<int32_t>(outward * SkyWays[other][0] / 1000);
+                island.chestZMm = island.zMm + static_cast<int32_t>(outward * SkyWays[other][1] / 1000);
                 island.chestYaw = static_cast<float>((h5 >> 4) % 360u);
-                return true;
+                // About a third of them have two to five islets round them: 7 to 18 m, 10 to 70 m off its edge, up to 30 m
+                // under its rim and 70 m over it (never nearer the ground than an island may be), of its kind.
+                int count = 1;
+                if (h7 % 1000u < 340u) {
+                    const int wanted = 2 + static_cast<int>((h7 >> 10) % 4u);
+                    for (int tries = 0; tries < 12 && count <= wanted && count < SkyMostPerCell; tries++) {
+                        const uint32_t g = hash(cellX * 16 + tries, cellZ, seed + 7);
+                        const uint32_t g2 = hash(cellX * 16 + tries, cellZ, seed + 8);
+                        SkyIsland islet;
+                        islet.cellX = cellX;
+                        islet.cellZ = cellZ;
+                        islet.index = static_cast<uint8_t>(count);
+                        islet.kind = island.kind == SkyMesa ? SkyMeadow : island.kind;
+                        islet.under = (g >> 20) % 10u < 3u ? SkySpire : SkyCone;
+                        islet.salt = g ^ (g2 * 0x9E3779B1u);
+                        islet.radiusMm = 7000 + static_cast<int32_t>(g % 11001u);
+                        islet.depthMm = skyDepthMm(islet.radiusMm, islet.under, g2);
+                        islet.domeMm = skyDomeMm(islet.radiusMm, islet.kind, g2 >> 10);
+                        const int ahead = static_cast<int>(g >> 26) & 15;
+                        const int64_t apart = reach + islet.reachMm() + 10000 + static_cast<int64_t>((g2 >> 20) % 60001u);
+                        islet.xMm = island.xMm + static_cast<int32_t>(apart * SkyWays[ahead][0] / 1000);
+                        islet.zMm = island.zMm + static_cast<int32_t>(apart * SkyWays[ahead][1] / 1000);
+                        const int64_t keep = islet.reachMm() + 8000;
+                        if (islet.xMm - keep < x0 || islet.xMm + keep > x0 + SkyCellMm || islet.zMm - keep < z0 || islet.zMm + keep > z0 + SkyCellMm) {
+                            continue;
+                        }
+                        bool clear = true;
+                        for (int k = 1; k < count && clear; k++) {
+                            const int64_t dx = islet.xMm - out[k].xMm, dz = islet.zMm - out[k].zMm;
+                            const int64_t gap = islet.reachMm() + out[k].reachMm() + 6000;
+                            clear = dx * dx + dz * dz >= gap * gap;
+                        }
+                        if (!clear) {
+                            continue;
+                        }
+                        islet.baseMm = std::max(skyLowestBase(highest, islet), island.baseMm - 30000 + static_cast<int32_t>((g >> 4) % 100001u));
+                        skyBounds(islet);
+                        if (islet.topMm > SkyCeilingMm) {
+                            continue;
+                        }
+                        // (Its nest and chest are the island's: none on it.)
+                        islet.nestXMm = island.nestXMm;
+                        islet.nestZMm = island.nestZMm;
+                        islet.chestXMm = island.chestXMm;
+                        islet.chestZMm = island.chestZMm;
+                        out[count++] = islet;
+                    }
+                }
+                return count;
             }
             // The islands of the cells last asked, per thread (direct mapped): a tile's 1024 columns, the next tiles of a cell
             // and the server's looks round each player ask the same few.
@@ -1866,9 +1968,10 @@ namespace Tomulo {
                 int32_t cellX = 0;
                 int32_t cellZ = 0;
                 uint32_t seed = 0;
-                // 0 empty, 1 none, 2 an island.
-                uint8_t state = 0;
-                SkyIsland island;
+                // false empty; then how many it has.
+                bool made = false;
+                uint8_t count = 0;
+                SkyIsland islands[SkyMostPerCell];
             };
             constexpr size_t SkyCacheSlots = 2048;
         }
@@ -1889,43 +1992,111 @@ namespace Tomulo {
             }
             const int64_t s = 1000 - t;
             const int64_t t2 = t * t / 1000;
-            // The top: the rim, a dome over the middle, and low hills and bumps that die out toward the edge (1 - t^4).
-            const int64_t hills = (valueNoise(x, z, 22000, salt + 1) - 500) * 6 + (valueNoise(x, z, 7000, salt + 4) - 500);
-            const int64_t fall = 1000 - t2 * t2 / 1000;
-            const int64_t topMm = std::max<int64_t>(baseMm + SkyLipMm + (static_cast<int64_t>(domeMm) * (1000 - t2) + hills * fall) / 1000, baseMm + 600);
-            // The underside: down to a point under the middle ((1 - t)^1.5 of its depth), lumpy (+-15 m in lumps of about
-            // 26 m) and craggy (+-4 m), with spikes of rock hanging from it (up to 15 m).
-            const int64_t shape = s * isqrt(s * 1000) / 1000;
-            const int64_t crag = (valueNoise(x, z, 26000, salt + 6) - 500) * 30 + (valueNoise(x, z, 9000, salt + 2) - 500) * 8;
-            int64_t under = baseMm - SkyLipMm - (static_cast<int64_t>(depthMm) * shape + crag * s) / 1000;
-            const int64_t spike = valueNoise(x, z, 4500, salt + 3);
-            if (spike > 650 && t < 900) {
-                under -= (spike - 650) * (spike - 650) / 8 * s / 1000;
+            // The top: the rim, a dome over the middle, and low hills and bumps that die out toward the edge (1 - t^4). A
+            // snowy peak's dome comes to a point; a mesa's hills are a quarter as high; a crag's are ridges (where a noise is
+            // halfway) with pinnacles of rock on them (up to 12 m, not by the nest or the chest).
+            const int64_t n1 = valueNoise(x, z, 22000, salt + 1) - 500, n2 = valueNoise(x, z, 7000, salt + 4) - 500;
+            const int64_t s15 = s * isqrt(s * 1000) / 1000;
+            int64_t hills = n1 * 6 + n2;
+            int64_t dome = static_cast<int64_t>(domeMm) * (1000 - t2);
+            int64_t pinnacle = 0;
+            switch (kind) {
+                case SkyMesa: hills = (n1 * 6 + n2) / 4; break;
+                case SkySnow:
+                    hills = n1 * 9 + n2 * 3 / 2;
+                    dome = static_cast<int64_t>(domeMm) * ((1000 - t2) + s15) / 2;
+                    break;
+                case SkyCrag: {
+                    const int64_t ridge = 500 - std::abs(static_cast<int64_t>(valueNoise(x, z, 16000, salt + 7)) - 500);
+                    hills = n1 * 4 + ridge * 12 + n2 * 2;
+                    const int64_t p = valueNoise(x, z, 5000, salt + 8);
+                    if (p > 720 && t < 850) {
+                        auto away = [&](int32_t px, int32_t pz) {
+                            const int64_t ax = x - px, az = z - pz;
+                            return ax * ax + az * az > 7000LL * 7000LL;
+                        };
+                        if (away(nestXMm, nestZMm) && away(chestXMm, chestZMm)) {
+                            pinnacle = (p - 720) * (p - 720) * 15 / 98;
+                        }
+                    }
+                    break;
+                }
+                default: break;
             }
-            under = std::min<int64_t>(under, baseMm - 600);
-            // Soil 0.8 to 2.4 m deep, thinner toward the edge, and half a meter of rock under it at the least.
-            int64_t soil = (800 + valueNoise(x, z, 11000, salt + 5) * 16 / 10) * (400 + s * 600 / 1000) / 1000;
-            soil = std::max<int64_t>(0, std::min<int64_t>(soil, topMm - under - 500));
-            bottom = static_cast<int32_t>(under);
+            const int64_t fall = 1000 - t2 * t2 / 1000;
+            const int64_t topMm = std::max<int64_t>(baseMm + SkyLipMm + (dome + (hills + pinnacle) * fall) / 1000, baseMm + 600);
+            // The underside: down to a point under the middle ((1 - t)^1.5 of its depth; a spire's (1 - t)^2.5, a slab flat
+            // under with cliffs round it, 1 - t^6), lumpy (+-15 m in lumps of about 26 m) and craggy (+-4 m), with spikes of
+            // rock hanging from it (up to 15 m; a slab's more of them).
+            int64_t shape = s15;
+            int64_t lumps = 1000;
+            int64_t spikeFrom = 650, spikeScale = 1000;
+            if (under == SkySlab) {
+                shape = 1000 - t2 * t2 / 1000 * t2 / 1000;
+                lumps = 500;
+                spikeFrom = 620;
+                spikeScale = 1200;
+            } else if (under == SkySpire) {
+                shape = s15 * s / 1000;
+                lumps = 600;
+            }
+            const int64_t crag = ((valueNoise(x, z, 26000, salt + 6) - 500) * 30 + (valueNoise(x, z, 9000, salt + 2) - 500) * 8) * lumps / 1000;
+            int64_t low = baseMm - SkyLipMm - (static_cast<int64_t>(depthMm) * shape + crag * s) / 1000;
+            const int64_t spike = valueNoise(x, z, 4500, salt + 3);
+            if (spike > spikeFrom && t < 900) {
+                low -= (spike - spikeFrom) * (spike - spikeFrom) / 8 * spikeScale / 1000 * s / 1000;
+            }
+            low = std::min<int64_t>(low, baseMm - 600);
+            // Soil 0.8 to 2.4 m deep, thinner toward the edge, and half a meter of rock under it at the least: a mesa's
+            // deeper, a crag's only in patches (none on a pinnacle). (A snowy peak's is snow, Field::generateVoxel.)
+            const int64_t soilNoise = valueNoise(x, z, 11000, salt + 5);
+            int64_t soil = 800 + soilNoise * 16 / 10;
+            if (kind == SkyMesa) {
+                soil += 600;
+            } else if (kind == SkyCrag) {
+                soil = pinnacle > 0 ? 0 : std::max<int64_t>(0, soilNoise - 560) * 55 / 10;
+            }
+            soil = soil * (400 + s * 600 / 1000) / 1000;
+            soil = std::max<int64_t>(0, std::min<int64_t>(soil, topMm - low - 500));
+            bottom = static_cast<int32_t>(low);
             top = static_cast<int32_t>(topMm);
             rock = static_cast<int32_t>(topMm - soil);
             return true;
         }
-        bool skyIslandOfCell(int32_t cellX, int32_t cellZ, uint32_t seed, SkyIsland& island) {
+        int skyIslandsOfCell(int32_t cellX, int32_t cellZ, uint32_t seed, const SkyIsland*& islands) {
             thread_local std::unique_ptr<SkyCacheEntry[]> cache;
             if (!cache) {
                 cache = std::make_unique<SkyCacheEntry[]>(SkyCacheSlots);
             }
             SkyCacheEntry& entry = cache[(static_cast<uint32_t>(cellX) * 73856093u ^ static_cast<uint32_t>(cellZ) * 19349663u) & (SkyCacheSlots - 1)];
-            if (entry.state == 0 || entry.cellX != cellX || entry.cellZ != cellZ || entry.seed != seed) {
+            if (!entry.made || entry.cellX != cellX || entry.cellZ != cellZ || entry.seed != seed) {
                 entry.cellX = cellX;
                 entry.cellZ = cellZ;
                 entry.seed = seed;
-                entry.state = makeSkyIsland(cellX, cellZ, seed, entry.island) ? 2 : 1;
+                entry.made = true;
+                entry.count = static_cast<uint8_t>(makeSkyCell(cellX, cellZ, seed, entry.islands));
             }
-            if (entry.state == 2) {
-                island = entry.island;
-                return true;
+            islands = entry.islands;
+            return entry.count;
+        }
+        bool skyIslandOfCell(int32_t cellX, int32_t cellZ, uint32_t seed, SkyIsland& island) {
+            const SkyIsland* islands = nullptr;
+            if (skyIslandsOfCell(cellX, cellZ, seed, islands) == 0) {
+                return false;
+            }
+            island = islands[0];
+            return true;
+        }
+        bool skyIslandReaching(int32_t xMm, int32_t zMm, int32_t padMm, uint32_t seed, SkyIsland& island) {
+            const SkyIsland* islands = nullptr;
+            const int count = skyIslandsOfCell(floorDiv(xMm, SkyCellMm), floorDiv(zMm, SkyCellMm), seed, islands);
+            for (int i = 0; i < count; i++) {
+                const int64_t dx = static_cast<int64_t>(xMm) - islands[i].xMm, dz = static_cast<int64_t>(zMm) - islands[i].zMm;
+                const int64_t reach = static_cast<int64_t>(islands[i].reachMm()) + padMm;
+                if (dx * dx + dz * dz < reach * reach) {
+                    island = islands[i];
+                    return true;
+                }
             }
             return false;
         }
@@ -1937,9 +2108,12 @@ namespace Tomulo {
             const int32_t cz1 = static_cast<int32_t>(std::floor((z + radius) / SkyCellSize));
             for (int32_t cz = cz0; cz <= cz1; cz++) {
                 for (int32_t cx = cx0; cx <= cx1; cx++) {
-                    SkyIsland island;
-                    if (skyIslandOfCell(cx, cz, seed, island) && std::hypot(island.xMm * 0.001 - x, island.zMm * 0.001 - z) <= radius) {
-                        out.push_back(island);
+                    const SkyIsland* islands = nullptr;
+                    const int count = skyIslandsOfCell(cx, cz, seed, islands);
+                    for (int i = 0; i < count; i++) {
+                        if (std::hypot(islands[i].xMm * 0.001 - x, islands[i].zMm * 0.001 - z) <= radius) {
+                            out.push_back(islands[i]);
+                        }
                     }
                 }
             }
@@ -1949,20 +2123,22 @@ namespace Tomulo {
             });
         }
         bool skyIslandAt(double x, double z, uint32_t seed, SkyIsland& island) {
-            if (!skyIslandOfCell(static_cast<int32_t>(std::floor(x / SkyCellSize)), static_cast<int32_t>(std::floor(z / SkyCellSize)), seed, island)) {
+            const int32_t xMm = static_cast<int32_t>(std::lround(x * 1000.0)), zMm = static_cast<int32_t>(std::lround(z * 1000.0));
+            if (!skyIslandReaching(xMm, zMm, 0, seed, island)) {
                 return false;
             }
             int32_t bottom = 0, top = 0, rock = 0;
-            return island.spanAt(static_cast<int32_t>(std::lround(x * 1000.0)), static_cast<int32_t>(std::lround(z * 1000.0)), bottom, top, rock);
+            return island.spanAt(xMm, zMm, bottom, top, rock);
         }
-        uint8_t skyRockMaterial(int x, int y, int z, int32_t depthMm) {
-            // (Salts of their own: the deposits are not the ground's under it.)
-            if (depthMm >= 6000 && inDeposit(x, y, z, 0x5B07E, 8, 60, 3)) return AstraliteOre;
-            if (depthMm >= 4000 && inDeposit(x, y, z, 0x5B07D, 8, 80, 3)) return TungsteniteOre;
-            if (depthMm >= 3000 && inDeposit(x, y, z, 0x5B07C, 8, 100, 3)) return MithrilOre;
-            if (depthMm >= 2500 && inDeposit(x, y, z, 0x5A01D, 8, 80, 3)) return GoldOre;
-            if (depthMm >= 2000 && inDeposit(x, y, z, 0x5B07B, 8, 70, 4)) return SilverOre;
-            if (depthMm >= 2000 && inDeposit(x, y, z, 0x5C0A1, 8, 150, 6)) return Coal;
+        uint8_t skyRockMaterial(int x, int y, int z, int32_t depthMm, bool rich) {
+            // (Salts of their own: the deposits are not the ground's under it. A crag's half as often again.)
+            const uint32_t more = rich ? 3 : 2;
+            if (depthMm >= 6000 && inDeposit(x, y, z, 0x5B07E, 8, 30 * more, 3)) return AstraliteOre;
+            if (depthMm >= 4000 && inDeposit(x, y, z, 0x5B07D, 8, 40 * more, 3)) return TungsteniteOre;
+            if (depthMm >= 3000 && inDeposit(x, y, z, 0x5B07C, 8, 50 * more, 3)) return MithrilOre;
+            if (depthMm >= 2500 && inDeposit(x, y, z, 0x5A01D, 8, 40 * more, 3)) return GoldOre;
+            if (depthMm >= 2000 && inDeposit(x, y, z, 0x5B07B, 8, 35 * more, 4)) return SilverOre;
+            if (depthMm >= 2000 && inDeposit(x, y, z, 0x5C0A1, 8, 75 * more, 6)) return Coal;
             return Rock;
         }
         bool townSite(int cellX, int cellZ, uint32_t seed, TownSite& site) {
@@ -3144,49 +3320,56 @@ namespace Tomulo {
                         tile.maxSurface = std::max(tile.maxSurface, column.surface);
                     }
                 }
-                // The sky island of the cell (a tile lies wholly in one: the cells are a whole number of tiles from the
-                // world's corner), over the tile's columns and one round them.
+                // The sky islands of the cell (a tile lies wholly in one: the cells are a whole number of tiles from the
+                // world's corner; its island and islets never share a column, and keep 8 m off its sides), over the tile's
+                // columns and one round them.
                 tile.sky.clear();
                 tile.skyFull = false;
                 {
                     const int32_t x0 = OriginXMm + tileX * ChunkVoxels * VoxelMm;
                     const int32_t z0 = OriginZMm + tileZ * ChunkVoxels * VoxelMm;
-                    SkyIsland island;
-                    if (skyIslandOfCell(floorDiv(x0, SkyCellMm), floorDiv(z0, SkyCellMm), seed, island)) {
+                    const int32_t x1 = x0 + ChunkVoxels * VoxelMm, z1 = z0 + ChunkVoxels * VoxelMm;
+                    const SkyIsland* islands = nullptr;
+                    const int count = skyIslandsOfCell(floorDiv(x0, SkyCellMm), floorDiv(z0, SkyCellMm), seed, islands);
+                    int covered = 0;
+                    int32_t bottomLow = std::numeric_limits<int32_t>::max(), bottomHigh = std::numeric_limits<int32_t>::min();
+                    int32_t topLow = std::numeric_limits<int32_t>::max(), topHigh = std::numeric_limits<int32_t>::min();
+                    std::vector<typename Tile::SkySpan> spans;
+                    for (int k = 0; k < count; k++) {
+                        const SkyIsland& island = islands[k];
                         const int32_t r = island.reachMm() + VoxelMm;
-                        const int32_t x1 = x0 + ChunkVoxels * VoxelMm, z1 = z0 + ChunkVoxels * VoxelMm;
-                        if (island.xMm + r > x0 && island.xMm - r < x1 && island.zMm + r > z0 && island.zMm - r < z1) {
-                            int covered = 0;
-                            int32_t bottomLow = std::numeric_limits<int32_t>::max(), bottomHigh = std::numeric_limits<int32_t>::min();
-                            int32_t topLow = std::numeric_limits<int32_t>::max(), topHigh = std::numeric_limits<int32_t>::min();
-                            std::vector<typename Tile::SkySpan> spans(static_cast<size_t>(ChunkVoxels * ChunkVoxels));
-                            for (int lz = -1; lz <= ChunkVoxels; lz++) {
-                                for (int lx = -1; lx <= ChunkVoxels; lx++) {
-                                    const int32_t xMm = x0 + VoxelMm * lx + VoxelMm / 2;
-                                    const int32_t zMm = z0 + VoxelMm * lz + VoxelMm / 2;
-                                    int32_t bottom = 0, top = 0, rock = 0;
-                                    if (!island.spanAt(xMm, zMm, bottom, top, rock)) {
-                                        continue;
-                                    }
-                                    covered++;
-                                    bottomLow = std::min(bottomLow, bottom);
-                                    bottomHigh = std::max(bottomHigh, bottom);
-                                    topLow = std::min(topLow, top);
-                                    topHigh = std::max(topHigh, top);
-                                    if (lx >= 0 && lz >= 0 && lx < ChunkVoxels && lz < ChunkVoxels) {
-                                        spans[static_cast<size_t>(lz) * ChunkVoxels + lx] = {bottom, top, rock};
-                                    }
+                        if (!(island.xMm + r > x0 && island.xMm - r < x1 && island.zMm + r > z0 && island.zMm - r < z1)) {
+                            continue;
+                        }
+                        if (spans.empty()) {
+                            spans.resize(static_cast<size_t>(ChunkVoxels * ChunkVoxels));
+                        }
+                        for (int lz = -1; lz <= ChunkVoxels; lz++) {
+                            for (int lx = -1; lx <= ChunkVoxels; lx++) {
+                                const int32_t xMm = x0 + VoxelMm * lx + VoxelMm / 2;
+                                const int32_t zMm = z0 + VoxelMm * lz + VoxelMm / 2;
+                                int32_t bottom = 0, top = 0, rock = 0;
+                                if (!island.spanAt(xMm, zMm, bottom, top, rock)) {
+                                    continue;
+                                }
+                                covered++;
+                                bottomLow = std::min(bottomLow, bottom);
+                                bottomHigh = std::max(bottomHigh, bottom);
+                                topLow = std::min(topLow, top);
+                                topHigh = std::max(topHigh, top);
+                                if (lx >= 0 && lz >= 0 && lx < ChunkVoxels && lz < ChunkVoxels) {
+                                    spans[static_cast<size_t>(lz) * ChunkVoxels + lx] = {bottom, top, rock, island.kind};
                                 }
                             }
-                            if (covered > 0) {
-                                tile.sky = std::move(spans);
-                                tile.skyBottomLow = bottomLow;
-                                tile.skyBottomHigh = bottomHigh;
-                                tile.skyTopLow = topLow;
-                                tile.skyTopHigh = topHigh;
-                                tile.skyFull = covered == (ChunkVoxels + 2) * (ChunkVoxels + 2);
-                            }
                         }
+                    }
+                    if (covered > 0) {
+                        tile.sky = std::move(spans);
+                        tile.skyBottomLow = bottomLow;
+                        tile.skyBottomHigh = bottomHigh;
+                        tile.skyTopLow = topLow;
+                        tile.skyTopHigh = topHigh;
+                        tile.skyFull = covered == (ChunkVoxels + 2) * (ChunkVoxels + 2);
                     }
                 }
                 // The dungeons whose boxes reach over this tile: from the 3 x 3 cells around it.
@@ -4077,10 +4260,14 @@ namespace Tomulo {
                         return Voxel{};
                     }
                     const int32_t middle = (low + high) / 2;
-                    // (As groundVoxel: the voxel the top passes through is rock or soil by the soil's thickness.)
+                    // (As groundVoxel: the voxel the top passes through is rock or soil by the soil's thickness.) A snowy
+                    // peak's soil is snow down to 0.7 m.
                     const bool surfaceVoxel = span.top - y0 <= VoxelMm;
                     const bool rockHere = surfaceVoxel ? span.top - span.rock < 300 : middle < span.rock;
-                    return Voxel{static_cast<uint8_t>(fill), rockHere ? skyRockMaterial(x, y, z, span.top - middle) : static_cast<uint8_t>(Soil)};
+                    if (rockHere) {
+                        return Voxel{static_cast<uint8_t>(fill), skyRockMaterial(x, y, z, span.top - middle, span.kind == SkyCrag)};
+                    }
+                    return Voxel{static_cast<uint8_t>(fill), static_cast<uint8_t>(span.kind == SkySnow && span.top - middle < 700 ? Snow : Soil)};
                 }
             }
             Voxel ground = groundVoxel(column, x, y, z);
@@ -8923,19 +9110,34 @@ namespace Tomulo {
             const glm::vec3 grass = materialColor(Soil, true) * tintOf(tint.grass);
             const glm::vec3 soil = materialColor(Soil, false) * tintOf(tint.soil);
             const glm::vec3 rock = materialColor(Rock, false) * tintOf(tint.rock);
-            const glm::vec2 soilUv = groundUv(Soil), rockUv = groundUv(Rock);
+            const glm::vec3 snow = materialColor(Snow, false);
+            const glm::vec2 soilUv = groundUv(Soil), rockUv = groundUv(Rock), snowUv = groundUv(Snow);
+            const bool snowy = island.kind == SkySnow;
             // Inside the voxels' surface: the top by a little (trees stand on it), the sides and the underside by more.
             constexpr float TopInset = 0.35f;
             constexpr float Inset = 1.0f;
-            const int ways = island.radiusMm > 60000 ? 72 : 48;
+            const int ways = island.radiusMm > 60000 ? 72 : island.radiusMm < 20000 ? 32 : 48;
             rings = std::max(rings, 2);
             const double base = island.baseMm * 0.001;
             // Where it ends along each way out (1 m steps, then halved to a few centimeters).
             std::vector<double> edge(static_cast<size_t>(ways));
             std::vector<glm::dvec2> along(static_cast<size_t>(ways));
+            int32_t rockMm = 0;
             auto span = [&](double x, double z, int32_t& bottom, int32_t& top) {
-                int32_t rockMm = 0;
                 return island.spanAt(island.xMm + static_cast<int32_t>(std::lround(x * 1000.0)), island.zMm + static_cast<int32_t>(std::lround(z * 1000.0)), bottom, top, rockMm);
+            };
+            // The top's colour where the last span was (snow on a snowy peak, rock where it is bare, as the voxels).
+            auto topColor = [&](int32_t top, bool rim, glm::vec2& uv) {
+                if (snowy) {
+                    uv = snowUv;
+                    return snow;
+                }
+                if (top - rockMm < 300) {
+                    uv = rockUv;
+                    return rock;
+                }
+                uv = rim ? soilUv : GrassUv;
+                return rim ? soil : grass;
             };
             for (int a = 0; a < ways; a++) {
                 const double angle = 6.283185307179586 * a / ways;
@@ -8975,20 +9177,29 @@ namespace Tomulo {
                 int32_t b = 0, t = 0;
                 span(0.0, 0.0, b, t);
                 const float middleY = static_cast<float>((top ? t * 0.001 - TopInset : b * 0.001 + Inset) - base);
-                vertex(glm::vec3(0.0f, middleY, 0.0f), top ? grass : rock, top ? GrassUv : rockUv);
+                glm::vec2 uv = rockUv;
+                glm::vec3 color = top ? topColor(t, false, uv) : rock;
+                vertex(glm::vec3(0.0f, middleY, 0.0f), color, uv);
                 for (int i = 1; i <= rings; i++) {
                     const double f = static_cast<double>(i) / rings;
                     const double out = 1.0 - (1.0 - f) * (1.0 - f);
                     for (int a = 0; a < ways; a++) {
                         const glm::dvec2 at = along[static_cast<size_t>(a)] * (edge[static_cast<size_t>(a)] * out);
                         double y = base;
+                        uv = rockUv;
+                        color = rock;
                         if (span(at.x, at.y, b, t)) {
                             y = top ? t * 0.001 - TopInset : b * 0.001 + Inset;
+                            if (top) {
+                                color = topColor(t, i == rings, uv);
+                            }
+                        } else if (top) {
+                            color = snowy ? snow : soil;
+                            uv = snowy ? snowUv : soilUv;
                         }
                         // (The rim is only 2.4 m thick: the two insets must not cross.)
                         y = top ? std::max(y, base + 0.15) : std::min(y, base - 0.15);
-                        vertex(glm::vec3(static_cast<float>(at.x), static_cast<float>(y - base), static_cast<float>(at.y)), top ? (i == rings ? soil : grass) : rock,
-                               top ? (i == rings ? soilUv : GrassUv) : rockUv);
+                        vertex(glm::vec3(static_cast<float>(at.x), static_cast<float>(y - base), static_cast<float>(at.y)), color, uv);
                     }
                 }
                 const glm::vec3 want(0.0f, top ? 1.0f : -1.0f, 0.0f);
@@ -9011,7 +9222,7 @@ namespace Tomulo {
             for (int a = 0; a < ways; a++) {
                 const MeshVertex upper = vertices[topFirst + 1 + static_cast<uint32_t>((rings - 1) * ways + a)];
                 const MeshVertex lower = vertices[bottomFirst + 1 + static_cast<uint32_t>((rings - 1) * ways + a)];
-                vertex(upper.position, soil, soilUv);
+                vertex(upper.position, upper.color == rock ? rock : snowy ? snow : soil, upper.color == rock ? rockUv : snowy ? snowUv : soilUv);
                 vertex(lower.position, rock, rockUv);
             }
             for (int a = 0; a < ways; a++) {
@@ -9045,7 +9256,11 @@ namespace Tomulo {
                 const float low = cone ? trunk * 0.3f : trunk * 0.45f;
                 const float wide = cone ? trunk * 0.4f : trunk + 0.6f;
                 const float high = cone ? trunk + 5.5f : trunk + 3.6f;
-                const glm::vec3 color = (cone ? needles : leaves) * (0.85f + static_cast<float>((tree.variant >> 8) % 100u) * 0.003f);
+                glm::vec3 color = (cone ? needles : leaves) * (0.85f + static_cast<float>((tree.variant >> 8) % 100u) * 0.003f);
+                // (A snowy peak's under snow.)
+                if (snowy) {
+                    color = glm::mix(color, snow, 0.45f);
+                }
                 constexpr int Sides = 6;
                 glm::vec3 ring[Sides];
                 for (int k = 0; k < Sides; k++) {
