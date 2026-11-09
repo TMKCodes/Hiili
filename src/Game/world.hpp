@@ -283,11 +283,12 @@ namespace Tomulo {
         }
         inline int coatOf(uint8_t packed) { return packed >> 6; }
         // A mount that flies (a griffin, or an animal with the wings of a flyer: Chickens::mountFlies) is not bound to the
-        // ground: Space climbs, Ctrl (Crouch) dives, neither holds its height; it never swims; and it climbs no higher than
-        // FlightCeiling over the ground below. It lands where the rider gets off (the server will not let them off higher
-        // than FlightDismountHeight).
+        // ground: Space climbs, Ctrl (Crouch) dives, neither holds its height; it never swims. It climbs as high as the rider
+        // likes, up to FlightCeiling, the top of the voxel grid (about 6080 m, less a body's height): nothing is there
+        // above it, as nothing is past the world's sides. It lands where the rider gets off (the server will not let them
+        // off higher than FlightDismountHeight).
         constexpr float FlyClimbSpeed = 6.0f;
-        constexpr float FlightCeiling = 250.0f;
+        constexpr double FlightCeiling = Tomulo::Terrain::OriginY + Tomulo::Terrain::SizeY * static_cast<double>(Tomulo::Terrain::VoxelSize) - 4.0;
         constexpr float FlightDismountHeight = 2.0f;
         void ride(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, Mount mount, const Tomulo::Terrain::Field* terrain,
                   const std::vector<Box>* boxes = nullptr, const std::vector<glm::dvec3>* others = nullptr, glm::vec3* push = nullptr,

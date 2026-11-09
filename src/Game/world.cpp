@@ -841,9 +841,9 @@ namespace Tomulo {
                 // Nothing below within reach: walked off an edge, start falling.
             }
             if (gait != nullptr && gait->flying) {
-                // On the wing: up with Space, down with Ctrl, else it holds its height; no higher than the ceiling.
+                // On the wing: up with Space, down with Ctrl, else it holds its height; no higher than the top of the world.
                 float desired = (input.buttons & PlayerInput::Jump) ? FlyClimbSpeed : (input.buttons & PlayerInput::Crouch) ? -FlyClimbSpeed : 0.0f;
-                if (desired > 0.0f && start.y - terrain->groundHeight(start.x, start.z, static_cast<float>(start.y)) > FlightCeiling) {
+                if (desired > 0.0f && start.y > FlightCeiling) {
                     desired = 0.0f;
                 }
                 verticalSpeed += (desired - verticalSpeed) * std::min(1.0f, 6.0f * deltaTime);

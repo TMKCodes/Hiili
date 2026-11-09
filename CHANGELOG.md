@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Flying
+- A flying mount climbs as high as its rider likes: the 250 m over the ground below is gone, and only the top of the world (about 6075 m) stops it. At 6 m/s that is about 17 minutes from the lakes. No protocol change: an old client stops climbing at 250 m and the server sets it right, and a new client on an old server is held at 250 m.
+
 ### Icon
 - The game has an icon: a glossy lump of coal with embers in its cracks. `Hiili.exe` shows it in Explorer, and its window and the taskbar show it too. The Linux package's icon is the same coal now, and a Discord server icon is made with it (`packaging/discord/`). `tools/generate_icon.py` makes them all.
 
