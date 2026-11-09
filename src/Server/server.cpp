@@ -3011,7 +3011,7 @@ namespace {
                 if (animal == nullptr || body == nullptr || victim->second.potionOn(Herblore::SanctuaryPotion)) {
                     continue;
                 }
-                const bool boss = animal->species == Net::Species::Krikkenkakkelkookel;
+                const bool boss = Net::isBoss(animal->species);
                 const std::string by = boss ? Tomulo::Chickens::speciesName(animal->species) : std::string("a ") + Tomulo::Chickens::speciesName(animal->species);
                 const int attack = Skills::effectiveLevel(Net::combatLevel(animal->species), 1);
                 // Harder the higher the animal's level (Skills::monsterDamageFactor).
@@ -3026,15 +3026,18 @@ namespace {
             // The boss's news, to everyone near it.
             for (const Tomulo::Chickens::Shout& shout : flock.takeShouts()) {
                 Net::ChatMessage chat;
-                chat.name = "Krikkenkakkelkookel";
+                const bool owl = shout.species == Net::Species::MajesticOwl;
+                chat.name = owl ? "Majestic Owl" : "Krikkenkakkelkookel";
                 if (shout.kind == Tomulo::Chickens::Shout::Kind::Wake) {
-                    chat.text = "wakes, rears up and roars!";
+                    chat.text = owl ? "wakes on its roost, spreads its golden wings and hoots!" : "wakes, rears up and roars!";
                 } else if (shout.kind == Tomulo::Chickens::Shout::Kind::Enrage) {
-                    chat.text = "is enraged! Its wings beat and its eyes burn.";
+                    chat.text = owl ? "is enraged! Its feathers bristle and it takes to the sky." : "is enraged! Its wings beat and its eyes burn.";
+                } else if (shout.kind == Tomulo::Chickens::Shout::Kind::Call) {
+                    chat.text = "screeches to the sky, and griffins answer!";
                 } else {
                     auto killer = players.find(shout.player);
                     chat.text = "has been slain" + (killer != players.end() ? " by " + killer->second.name : std::string()) + "! Press [F] by it for a share of its hoard.";
-                    std::cout << "[server] Krikkenkakkelkookel was slain" << (killer != players.end() ? " by " + killer->second.name : std::string()) << std::endl;
+                    std::cout << "[server] " << chat.name << " was slain" << (killer != players.end() ? " by " + killer->second.name : std::string()) << std::endl;
                 }
                 showNear(shout.position, Net::ChickenRange, Net::encode(chat, Net::MessageType::Chat));
             }
@@ -3783,7 +3786,7 @@ namespace {
         Tomulo::GameObject* self = scene.findById(player.id);
         if (const Net::ChickenEntry* remote = chicken == nullptr && self != nullptr ? remoteAnimal(request.target) : nullptr) {
             // One of another server's: the reach and the pace are checked here, the hit is done there.
-            const bool boss = remote->species == Net::Species::Krikkenkakkelkookel;
+            const bool boss = Net::isBoss(remote->species);
             const bool flying = !boss && remote->state == Net::ChickenState::Flying;
             // (The client's aim forgives a little: Net::MeleeSlack, and a big body's side.)
             const float bulk = Tomulo::Chickens::bodyRadius(remote->species) + Net::MeleeSlack;
@@ -3821,7 +3824,7 @@ namespace {
             std::cout << "[server] " << player.name << " killed a " << Tomulo::Npc::name(chicken->species) << " (" << chicken->person.cellX << ", " << chicken->person.cellZ << ", "
                       << static_cast<int>(chicken->person.who) << ")" << std::endl;
         } else if (killed) {
-            std::cout << "[server] " << player.name << " killed a " << Tomulo::Chickens::speciesName(chicken->species) << std::endl;
+            std::cout << "[server] " << player.name << " killed " << (Net::isBoss(chicken->species) ? "" : "a ") << Tomulo::Chickens::speciesName(chicken->species) << std::endl;
         }
         grantMeleeXp(player, took * Skills::MeleeXpPerDamage);
     }
@@ -4853,7 +4856,7 @@ namespace {
                 }
             }
             for (const Tomulo::Chickens::Chicken& animal : flock.all()) {
-                const float bulk = animal.species == Net::Species::Krikkenkakkelkookel ? Tomulo::Chickens::bodyRadius(animal.species) : 0.0f;
+                const float bulk = Net::isBoss(animal.species) ? Tomulo::Chickens::bodyRadius(animal.species) : 0.0f;
                 const float distance = animal.dead || Tomulo::Chickens::flying(animal) ? -1.0f : inReach(animal.position, bulk);
                 if (distance < 0.0f) {
                     continue;
@@ -4872,7 +4875,7 @@ namespace {
             uint32_t nearestRemote = 0;
             for (const ClusterLink& link : links) {
                 for (const Net::ChickenEntry& animal : link.animals) {
-                    const bool boss = animal.species == Net::Species::Krikkenkakkelkookel;
+                    const bool boss = Net::isBoss(animal.species);
                     const float bulk = boss ? Tomulo::Chickens::bodyRadius(animal.species) : 0.0f;
                     const bool down = animal.state == Net::ChickenState::Dead || (!boss && animal.state == Net::ChickenState::Flying);
                     const float distance = down ? -1.0f : inReach(animal.position, bulk);
@@ -8647,15 +8650,18 @@ namespace {
                 questCleared(player, cleared.key);
                 Terrain::Inventory reward;
                 // (A solo dungeon's mini-boss: a lesser reward, three rolls of somewhat poorer loot and one good prize for a lone
-                // player: ChestLoot::soloPrize.)
+                // player: ChestLoot::soloPrize. The sky raid's owl: the richest, seven rolls favouring the best and a sure prize.)
                 if (cleared.solo) {
                     ChestLoot::roll(reward, 3, 0.55f, random);
+                    ChestLoot::soloPrize(reward, random);
+                } else if (cleared.sky) {
+                    ChestLoot::roll(reward, 7, 0.85f, random);
                     ChestLoot::soloPrize(reward, random);
                 } else {
                     ChestLoot::roll(reward, 5, 0.75f, random);
                 }
-                const std::string what = cleared.solo ? "Solo dungeon cleared!" : "Raid cleared!";
-                std::cout << "[server] " << (cleared.solo ? "solo dungeon" : "raid") << " cleared by " << player.name << std::endl;
+                const std::string what = cleared.solo ? "Solo dungeon cleared!" : cleared.sky ? "Sky raid cleared: the Majestic Owl is slain!" : "Raid cleared!";
+                std::cout << "[server] " << (cleared.solo ? "solo dungeon" : cleared.sky ? "sky raid" : "raid") << " cleared by " << player.name << std::endl;
                 // Into the raid chest, for this player alone (taken out with E there); into the bag if there is no chest.
                 auto chestOf = raidRewardChest.find(cleared.key);
                 if (chestOf != raidRewardChest.end() && world.find(chestOf->second) != nullptr) {
@@ -10468,10 +10474,10 @@ namespace {
                 const float distance2 = closest[rank].first;
                 const Net::ChickenEntry& animal = animals[closest[rank].second];
                 seen.push_back(animal.id);
-                uint32_t every = animal.species == Net::Species::Krikkenkakkelkookel ? 1
+                uint32_t every = Net::isBoss(animal.species) ? 1
                                  : distance2 >= Net::AnimalMidRange * Net::AnimalMidRange || rank >= Net::AnimalMidCount ? 4
                                  : distance2 >= Net::AnimalNearRange * Net::AnimalNearRange || rank >= Net::AnimalNearCount ? 2 : 1;
-                if (animal.species != Net::Species::Krikkenkakkelkookel && animalStill[closest[rank].second] >= Net::SnapshotIdleTicks) {
+                if (!Net::isBoss(animal.species) && animalStill[closest[rank].second] >= Net::SnapshotIdleTicks) {
                     every = std::max(every, Net::SnapshotIdleEvery);
                 }
                 if ((snapshotsSent + animal.id) % every != 0 && std::binary_search(player.animalsInSnapshot.begin(), player.animalsInSnapshot.end(), animal.id)) {
@@ -11005,6 +11011,7 @@ namespace {
             tellPlayer(player, "/level <skill or all> <1 to 99> [player] sets a skill's level: /level sorcery 50, /level mining 99 Ann");
             tellPlayer(player, "/maxout [melee|archer|mage]: every skill 99, full health, starforged sword, starforged (or stormstalker, starfall) armour, a sunstone staff, the best food and fighting potions");
             tellPlayer(player, "/autoraid [record|stop] (client): plays the nearest dungeon raid by itself, for showcase videos");
+            tellPlayer(player, "/tp owl [max radius] onto the nearest roost of the Majestic Owl (the sky raid), by its arena; /bosshp <percent> sets the nearest boss's health");
             tellPlayer(player, "/rain [seconds] makes it rain now (5 min by default), /rain off stops it");
             tellPlayer(player, "/storm [seconds] brings a storm now with its rain and lightning (5 min by default), /storm off stops it");
             tellPlayer(player, "/bolt [meters] lets lightning fall that far ahead of you (25 by default, 0 on you), /bolt <x> <z> at a place");
@@ -11094,6 +11101,34 @@ namespace {
             // The client's raid autopilot asks first and starts only on this answer (only admins get past the check above).
             tellPlayer(player, AutoRaidGranted);
             std::cout << "[server] admin " << player.name << " started the raid autopilot" << std::endl;
+            return;
+        }
+        if (command == "bosshp") {
+            // /bosshp PERCENT: the nearest living boss within 60 m (Krikkenkakkelkookel, the Majestic Owl) down or up to that much
+            // of its health, for trying a fight's later stages and its end (the raids' rewards) without fighting it all through.
+            const Tomulo::GameObject* body = scene.findById(player.id);
+            const float percent = args.empty() ? -1.0f : std::strtof(args[0].c_str(), nullptr);
+            if (body == nullptr || percent <= 0.0f || percent > 100.0f) {
+                tellPlayer(player, "/bosshp PERCENT (more than 0, up to 100)");
+                return;
+            }
+            uint32_t nearest = 0;
+            double best = 60.0;
+            for (const Tomulo::Chickens::Chicken& animal : flock.all()) {
+                const double apart = glm::distance(animal.position, body->transform.position);
+                if (Net::isBoss(animal.species) && !animal.dead && apart < best) {
+                    best = apart;
+                    nearest = animal.id;
+                }
+            }
+            Tomulo::Chickens::Chicken* boss = nearest != 0 ? flock.find(nearest) : nullptr;
+            if (boss == nullptr) {
+                tellPlayer(player, "No boss within 60 m");
+                return;
+            }
+            boss->health = Net::maxHealth(boss->species) * percent / 100.0f;
+            tellPlayer(player, std::string(Tomulo::Chickens::speciesName(boss->species)) + " is at " + std::to_string(static_cast<int>(percent)) + "% of its health");
+            std::cout << "[server] admin " << player.name << " set " << Tomulo::Chickens::speciesName(boss->species) << " to " << percent << "% health" << std::endl;
             return;
         }
         if (command == "maxout") {
@@ -11205,7 +11240,7 @@ namespace {
                 for (int i = 0; i < Tomulo::Beasts::Count; i++) {
                     all += (all.empty() ? "" : ", ") + std::string(Tomulo::Beasts::List[i].name) + " " + std::to_string(Tomulo::Beasts::List[i].level);
                 }
-                tellPlayer(player, "unicorn, Krikkenkakkelkookel 1000 (every dungeon), " + all);
+                tellPlayer(player, "unicorn, Krikkenkakkelkookel 1000 (every dungeon), the Majestic Owl 2000 (the roost islands: /tp owl), " + all);
                 return;
             }
             // /tp volcano [max radius]: onto the crater rim of the nearest volcano (they are in the ash fields).
@@ -11267,6 +11302,55 @@ namespace {
                         << ", z " << to.z;
                     std::cout << "[server] admin " << player.name << ": " << out.str() << std::endl;
                     tellPlayer(player, out.str());
+                    return;
+                }
+                // The Majestic Owl ("owl"): onto the nearest roost island (Terrain::SkyIsland::roost), on its top just outside the
+                // arena (stepping in wakes it), looked for ring by ring of sky cells out to the radius.
+                if (wanted == "owl" || wanted == "majesticowl") {
+                    const glm::dvec3 at = body->transform.position;
+                    const int32_t cellX = static_cast<int32_t>(std::floor(at.x / Terrain::SkyCellSize)), cellZ = static_cast<int32_t>(std::floor(at.z / Terrain::SkyCellSize));
+                    const int rings = static_cast<int>(std::min(400.0, maxRadius / Terrain::SkyCellSize + 1.0));
+                    bool found = false;
+                    Terrain::SkyIsland roost;
+                    double best = 1.0e30;
+                    // (Square rings: once one is found, a nearer one may still lie in the rings out to 1.42 times as far.)
+                    int last = rings;
+                    for (int ring = 0; ring <= std::min(rings, last); ring++) {
+                        if (found && last == rings) {
+                            last = static_cast<int>(std::ceil(ring * 1.42)) + 1;
+                        }
+                        for (int32_t cz = cellZ - ring; cz <= cellZ + ring; cz++) {
+                            for (int32_t cx = cellX - ring; cx <= cellX + ring; cx++) {
+                                if (std::max(std::abs(cx - cellX), std::abs(cz - cellZ)) != ring) continue;
+                                Terrain::SkyIsland island;
+                                if (!Terrain::skyIslandOfCell(cx, cz, terrain.getSeed(), island) || !island.roost) continue;
+                                const double apart = std::hypot(island.xMm * 0.001 - at.x, island.zMm * 0.001 - at.z);
+                                if (apart <= maxRadius && apart < best) {
+                                    best = apart;
+                                    roost = island;
+                                    found = true;
+                                }
+                            }
+                        }
+                    }
+                    if (!found) {
+                        tellPlayer(player, "No roost island within " + std::to_string(static_cast<int>(maxRadius)) + " m");
+                        return;
+                    }
+                    const Terrain::Lair arena = Terrain::skyArena(roost);
+                    const double out = arena.half.x * 1.15;
+                    const double px = arena.center.x + out, pz = arena.center.y;
+                    if (!terrain.tilesReady(px, pz, 4.0f)) {
+                        terrain.prepareTiles(px, pz, 4.0f, true);
+                    }
+                    const float ground = terrain.groundHeight(px, pz, arena.floor + arena.height + 5.0f);
+                    to = glm::dvec3(px, (ground > arena.floor - 20.0f ? ground : arena.floor + arena.height) + 0.5f, pz);
+                    teleport(player, *body, to);
+                    std::ostringstream out2;
+                    out2 << std::fixed << std::setprecision(1) << "Teleported to the roost of the Majestic Owl (level 2000), by its arena at x " << to.x << ", y " << to.y << ", z " << to.z
+                         << " (" << static_cast<int>(arena.half.x) << " m round " << arena.center.x << ", " << arena.center.y << ")";
+                    tellPlayer(player, out2.str());
+                    std::cout << "[server] admin " << player.name << ": " << out2.str() << std::endl;
                     return;
                 }
                 // Krikkenkakkelkookel (or the start of its name, "krikken"): the nearest one awake, else the lair of the nearest

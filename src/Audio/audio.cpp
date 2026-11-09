@@ -39,7 +39,7 @@ namespace Tomulo {
         // Someone's steps are not heard as far as a shout, and in a crowd they leave the voices to everything else.
         constexpr float StepDistance = 24.0f;
         constexpr int StepVoices = MaxVoices * 2 / 3;
-        constexpr int SfxCount = static_cast<int>(Sfx::ThunderRoll) + 1;
+        constexpr int SfxCount = static_cast<int>(Sfx::Screech) + 1;
 
         // A sine by table: there can be a hundred oscillators going at once.
         constexpr int SineSize = 4096;
@@ -863,7 +863,7 @@ namespace Tomulo {
                     case Sfx::Cluck: case Sfx::Squawk: case Sfx::Moo: case Sfx::Bellow: case Sfx::Bleat:
                     case Sfx::Howl: case Sfx::Growl: case Sfx::Neigh: case Sfx::Oink: case Sfx::Squeal:
                     case Sfx::Whistle: case Sfx::WhaleSong: case Sfx::Quack: case Sfx::Caw: case Sfx::Croak:
-                    case Sfx::Cry: case Sfx::Roar:
+                    case Sfx::Cry: case Sfx::Roar: case Sfx::Hoot: case Sfx::Screech:
                         return true;
                     default:
                         return false;
@@ -930,6 +930,8 @@ namespace Tomulo {
                     case Sfx::Crackle: return 0.55f;
                     case Sfx::Thunder: return 1.0f;
                     case Sfx::ThunderRoll: return 1.0f;
+                    case Sfx::Hoot: return 0.9f;
+                    case Sfx::Screech: return 0.6f;
                 }
                 return 1.0f;
             }
@@ -1793,6 +1795,47 @@ namespace Tomulo {
                             roll.flutterRate = range(3.0f, 8.0f);
                             roll.send = 0.25f;
                         }
+                        break;
+                    }
+                    case Sfx::Hoot: {
+                        // A great horned owl's "hoo, hoo-hoo, hoooo": soft, round, low (this one is huge), each note sliding a
+                        // little down, the last the longest.
+                        const float at[4] = {0.0f, 0.5f, 0.7f, 1.12f};
+                        const float length[4] = {0.34f, 0.16f, 0.3f, 0.62f};
+                        const float pitch[4] = {150.0f, 158.0f, 154.0f, 146.0f};
+                        for (int i = 0; i < 4; i++) {
+                            Layer& h = add(vocal(length[i], 0.55f, pitch[i] * 1.03f, pitch[i] * 1.06f, pitch[i] * 0.94f, 0.3f));
+                            h.delay = at[i];
+                            h.attack = std::min(0.06f, length[i] * 0.3f);
+                            h.release = length[i] * 0.45f;
+                            h.bright = 1.5f;
+                            h.breath = 0.12f;
+                            h.body = 0.9f;
+                            vowel(h, 300.0f, 700.0f, 2200.0f);
+                            h.formantQ = 5.0f;
+                            h.send = 0.55f;
+                        }
+                        break;
+                    }
+                    case Sfx::Screech: {
+                        // A barn owl's shriek, of a giant: a hoarse hiss of a scream falling in pitch, ragged.
+                        Layer& s = add(vocal(1.15f, 0.5f, 1500.0f, 1700.0f, 1050.0f, 0.25f));
+                        s.attack = 0.04f;
+                        s.release = 0.35f;
+                        s.bright = 6.0f;
+                        s.breath = 0.75f;
+                        s.jitter = 0.06f;
+                        s.flutter = 0.35f;
+                        s.flutterRate = 31.0f;
+                        vowel(s, 1800.0f, 2900.0f, 4200.0f, 1400.0f, 2500.0f, 3800.0f);
+                        s.formantQ = 2.5f;
+                        s.send = 0.5f;
+                        Layer& n = add(noise(1.1f, 0.42f, 3200.0f, 2200.0f, Pass::Band, 1.1f));
+                        n.attack = 0.03f;
+                        n.decay = 0.6f;
+                        n.release = 0.3f;
+                        n.flutter = 0.4f;
+                        n.flutterRate = 27.0f;
                         break;
                     }
                 }
@@ -2938,7 +2981,7 @@ int main(int argc, char** argv) {
         "step-wood", "step-water", "jump", "land",
         "splash", "stroke", "chop", "tree", "build", "remove", "ui", "deny", "cluck", "squawk", "moo", "bellow",
         "ram", "bleat", "howl", "growl", "neigh", "oink", "squeal", "whistle", "whale", "hiss", "quack", "caw",
-        "croak", "cry", "wings", "roar", "swing", "twang", "thunk", "hit", "chime", "eat", "crackle", "thunder", "thunder-roll"};
+        "croak", "cry", "wings", "roar", "swing", "twang", "thunk", "hit", "chime", "eat", "crackle", "thunder", "thunder-roll", "hoot", "screech"};
     static_assert(sizeof(names) / sizeof(names[0]) == static_cast<size_t>(Tomulo::SfxCount), "a name for every effect");
     bool ok = true;
     const int frames = 44100 * 4;

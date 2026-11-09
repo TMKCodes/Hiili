@@ -896,6 +896,10 @@ namespace Tomulo {
             int32_t chestXMm = 0;
             int32_t chestZMm = 0;
             float chestYaw = 0.0f;
+            // The Majestic Owl's roost (the sky raid, Game/owl.cpp): some of the big meadows, forests and mesas. Its arena is
+            // the round clearing of arenaMm round its middle (no trees there); the nest and the chest stand out past it.
+            bool roost = false;
+            int32_t arenaMm() const { return radiusMm / 2; }
             // Identifies it for good (its cell; and which islet of it).
             uint64_t key() const { return ((static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ)) ^ (index * 0x9E3779B97F4A7C15ull); }
             // Over its column (x, z in mm): its underside, its top and the top of its rock under the soil (mm). False where it
@@ -1077,7 +1081,14 @@ namespace Tomulo {
             std::vector<glm::dvec4> pillars;
             // A solo dungeon's (a lesser boss, for one player), not a raid's.
             bool solo = false;
+            // A sky island's arena (the Majestic Owl's, Game/owl.cpp): round, half.x across from center, open to the sky; floor
+            // the lowest of its top and height up to well over its highest.
+            bool sky = false;
         };
+        // The arena of a roost island (SkyIsland::roost) as a lair: key the island's key with bit 62 flipped (a dungeon's key
+        // packs its cell as an island's does, and no cell's x is that far out, so none is one of these).
+        constexpr uint64_t SkyArenaKeyBit = 0x4000000000000000ull;
+        Lair skyArena(const SkyIsland& island);
 
         // A room of a dungeon (Field::dungeonRooms): meters, as Lair. level 0 is the top one (of levels); lair: the boss's room;
         // stairs: stairs come or go there; entry: the first room, where the entrance comes in.

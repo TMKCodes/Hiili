@@ -2183,6 +2183,7 @@ namespace Tomulo {
                                 case Tomulo::Net::Species::Scylla: struck = "Scylla bit you!"; break;
                                 case Tomulo::Net::Species::Griffin: struck = "A griffin clawed you!"; break;
                                 case Tomulo::Net::Species::Krikkenkakkelkookel: struck = "Krikkenkakkelkookel struck you!"; break;
+                                case Tomulo::Net::Species::MajesticOwl: struck = "The Majestic Owl struck you!"; break;
                                 case Tomulo::Net::Species::Trader: struck = "A trader stabbed you!"; break;
                                 default: struck = "Something struck you!"; break;
                             }
@@ -2402,6 +2403,25 @@ namespace Tomulo {
         for (const Tomulo::ChickenView::Call& call : chickenView->takeCalls()) {
             const bool cow = call.species == Tomulo::Net::Species::Cow;
             const bool hurt = call.kind == Tomulo::ChickenView::Call::Kind::Hurt;
+            if (call.species == Tomulo::Net::Species::MajesticOwl) {
+                // The owl: its hoot, the rush of its wings, the shriek of its screech.
+                using Kind = Tomulo::ChickenView::Call::Kind;
+                switch (call.kind) {
+                    case Kind::Idle: playSound(Tomulo::Sfx::Hoot, call.position, false, 0.5f, 1.0f); break;
+                    case Kind::Hurt: playSound(Tomulo::Sfx::Screech, call.position, false, 0.45f, 1.35f * call.voice); break;
+                    case Kind::Roar: playSound(Tomulo::Sfx::Hoot, call.position, false, 1.0f, call.voice); break;
+                    case Kind::Charge: playSound(Tomulo::Sfx::Wings, call.position, false, 1.0f, 0.7f); break;
+                    case Kind::Stomp: playSound(Tomulo::Sfx::Screech, call.position, false, 1.0f, 1.0f); break;
+                    case Kind::Lash: playSound(Tomulo::Sfx::Swing, call.position, false, 1.0f, 0.75f); break;
+                    case Kind::Gust: playSound(Tomulo::Sfx::Wings, call.position, false, 1.0f, 0.4f * call.voice); break;
+                    case Kind::Hiss: playSound(Tomulo::Sfx::Hoot, call.position, false, 0.7f, 0.8f); break;
+                    case Kind::Swish: playSound(Tomulo::Sfx::Wings, call.position, false, 0.8f, 0.6f); break;
+                }
+                if (call.kind == Kind::Hiss && listener != nullptr && glm::distance(listener->transform.position, call.position) < 30.0f) {
+                    showMessage("ITS EYES BURN - LOOK AWAY!", 2.2);
+                }
+                continue;
+            }
             if (call.species == Tomulo::Net::Species::Krikkenkakkelkookel) {
                 // The boss: deep and loud, a sound for each of its moves.
                 using Kind = Tomulo::ChickenView::Call::Kind;
@@ -11155,9 +11175,29 @@ void Application::reconcile() {
             std::string bossLine;
             std::vector<HudBarPiece> bossBarPieces;
             float bossHealth = 0.0f;
-            uint8_t bossState = 0;
+            uint8_t bossState = 0, bossSpecies = 0;
             const Tomulo::GameObject* me = ownPlayerObject();
-            if (chickenView != nullptr && me != nullptr && chickenView->nearestBoss(me->transform.position, 45.0f, bossHealth, bossState)) {
+            if (chickenView != nullptr && me != nullptr && chickenView->nearestBoss(me->transform.position, 45.0f, bossHealth, bossState, bossSpecies)
+                && bossSpecies == Tomulo::Net::Species::MajesticOwl) {
+                // The owl: what each wind-up asks of those fighting it.
+                bossLine = "MAJESTIC OWL";
+                if (bossState == Tomulo::Net::BossState::Gaze) {
+                    bossLine += "  LOOK AWAY!";
+                } else if (bossState == Tomulo::Net::BossState::Dazed) {
+                    bossLine += "  GROUNDED: STRIKE!";
+                } else if (bossState == Tomulo::Net::BossState::Rear) {
+                    bossLine += "  GET AWAY!";
+                } else if (bossState == Tomulo::Net::BossState::Coil) {
+                    bossLine += "  BACK OFF!";
+                } else if (bossState == Tomulo::Net::BossState::Scrape) {
+                    bossLine += "  DODGE ASIDE!";
+                } else if (bossState == Tomulo::Net::BossState::Spread) {
+                    bossLine += "  MIND THE EDGE!";
+                } else if (bossState == Tomulo::Net::BossState::Crouch) {
+                    bossLine += "  MOVE!";
+                }
+                bossBarPieces = barPieces(barWidth, barHeight, bossHealth, "c8962a");
+            } else if (bossSpecies != 0) {
                 bossLine = "KRIKKENKAKKELKOOKEL";
                 if (bossState == Tomulo::Net::BossState::Gaze) {
                     bossLine += "  LOOK AWAY!";

@@ -531,7 +531,7 @@ namespace Tomulo {
                 chicken.cooldown = std::max(0.0f, chicken.cooldown - deltaTime);
                 if (!foe->dead && chicken.cooldown <= 0.0f) {
                     const Fighting* fighting = fightingOf(foe->species);
-                    const bool boss = foe->species == Net::Species::Krikkenkakkelkookel;
+                    const bool boss = Net::isBoss(foe->species);
                     if (fighting != nullptr || boss) {
                         Target by;
                         by.id = foe->id;
@@ -1988,8 +1988,8 @@ namespace Tomulo {
         }
 
         bool Flock::nudge(Chicken& chicken, const glm::dvec2& by) {
-            // (Krikkenkakkelkookel is not moved by smaller things: they make way.)
-            if (chicken.species == Net::Species::Krikkenkakkelkookel) return false;
+            // (A boss is not moved by smaller things: they make way.)
+            if (Net::isBoss(chicken.species)) return false;
             const glm::dvec2 to = glm::dvec2(chicken.position.x, chicken.position.z) + by;
             if (chicken.raid != 0 && chicken.homeHalf.x > 0.0f && !(chicken.roam && (chicken.rage > 0.0f || chicken.homing))
                 && (std::fabs(to.x - chicken.home.x) > chicken.homeHalf.x + 1.0 || std::fabs(to.y - chicken.home.y) > chicken.homeHalf.y + 1.0)) {
@@ -2514,6 +2514,10 @@ namespace Tomulo {
                         const float ground = tileMade(chicken.position.x, chicken.position.z) ? terrain.groundHeight(chicken.position.x, chicken.position.z, chicken.position.y + 1.0f)
                                                                                               : Tomulo::Terrain::NoGroundBelow - 1.0f;
                         chicken.position.y = std::max(ground > Tomulo::Terrain::NoGroundBelow ? ground : chicken.position.y, chicken.position.y - 9.0f * dt);
+                    } else if (chicken.species == Net::Species::MajesticOwl) {
+                        // Slain in the air, it falls to its arena's ground.
+                        const double ground = bossFloor(chicken, glm::dvec2(chicken.position.x, chicken.position.z));
+                        chicken.position.y = std::max(ground, chicken.position.y - 9.0 * dt);
                     }
                 } else if (tagged(chicken) && !bird(chicken.species) && !seaAnimal(chicken.species)
                            && [&] {
@@ -2534,6 +2538,8 @@ namespace Tomulo {
                     stepGriffin(chicken, dt, around, struck);
                 } else if (chicken.species == Net::Species::Krikkenkakkelkookel) {
                     stepBoss(chicken, dt, around, struck);
+                } else if (chicken.species == Net::Species::MajesticOwl) {
+                    stepOwl(chicken, dt, around, struck);
                 } else if (bird(chicken.species) && stepBird(chicken, dt, around, near)) {
                     // (In the air, or just taking off.)
                 } else if ((!near && chicken.rage <= 0.0f && chicken.panic <= 0.0f && !Tomulo::Npc::person(chicken.species)) || !groundAround(chicken)) {
@@ -2546,7 +2552,7 @@ namespace Tomulo {
                 }
                 // Going nowhere while it tries to (a chase it cannot make, a goal it cannot reach, a flight it cannot make): it gives
                 // up, rests, and does not take up a hunt again for a while.
-                if (!chicken.dead && !bird(chicken.species) && chicken.species != Net::Species::Griffin && chicken.species != Net::Species::Krikkenkakkelkookel) {
+                if (!chicken.dead && !bird(chicken.species) && chicken.species != Net::Species::Griffin && !Net::isBoss(chicken.species)) {
                     chicken.calm = std::max(0.0f, chicken.calm - dt);
                     chicken.stuckClock += dt;
                     if (chicken.stuckClock >= 1.5f) {
@@ -2604,7 +2610,7 @@ namespace Tomulo {
                 return !bird(chicken.species) || (chicken.flight != Flight::Grounded && chicken.flightTime > wholeStep);
             };
             auto alone = [&](const Chicken& chicken) {
-                return !chicken.dead && birdAlone(chicken) && chicken.species != Net::Species::Griffin && chicken.species != Net::Species::Krikkenkakkelkookel
+                return !chicken.dead && birdAlone(chicken) && chicken.species != Net::Species::Griffin && !Net::isBoss(chicken.species)
                        && !tagged(chicken) && !huntsNow(chicken) && !Tomulo::Npc::person(chicken.species);
             };
             // (For --stats: the time before the stepping, on the threads together, and in turn here, with what was stepped here.)
@@ -2722,6 +2728,7 @@ namespace Tomulo {
             if (lairClock >= 1.0f && !hurry) {
                 lairClock = 0.0f;
                 visitLairs(players);
+                visitRoosts(players);
             }
             // The people due near the players.
             peopleClock += deltaTime;
@@ -2925,7 +2932,7 @@ namespace Tomulo {
                     const bool beast = kind != nullptr;
                     const bool none = near[species] == 0;
                     // (The beasts out in the land come at their camps: spawnAtCamp.)
-                    if (species == Net::Species::Krikkenkakkelkookel || spawnTime - failed[species] <= SpawnRetrySeconds
+                    if (Net::isBoss(species) || spawnTime - failed[species] <= SpawnRetrySeconds
                         || (beast && (kind->land != Tomulo::Beasts::Land::Cave || ((kind->biomes >> biome) & 1u) == 0 || fromSpawn < Tomulo::Beasts::nearestFromSpawn(kind->level)))) {
                         continue;
                     }
@@ -3369,7 +3376,7 @@ namespace Tomulo {
             switch (predator) {
                 // The chimera eats anything that walks (not the sea, the air, the boss or its own kind).
                 case S::Manticore:
-                case S::Chimera: return other != S::Chimera && other != S::Manticore && other != S::Krikkenkakkelkookel && !bird(other) && other != S::Dolphin && other != S::Shark
+                case S::Chimera: return other != S::Chimera && other != S::Manticore && !Net::isBoss(other) && !bird(other) && other != S::Dolphin && other != S::Shark
                                         && other != S::Whale && other != S::Octopus && !Tomulo::Npc::person(other);
                 case S::Wolf: return other == S::Chicken || other == S::Sheep || other == S::Pig || other == S::Duck || other == S::Frog;
                 case S::Crocodile: return other == S::Chicken || other == S::Duck || other == S::Frog || other == S::Pig || other == S::Sheep || other == S::Cow;
@@ -3619,17 +3626,17 @@ namespace Tomulo {
             if (chicken.dead) {
                 return false;
             }
-            const bool boss = chicken.species == Net::Species::Krikkenkakkelkookel;
+            const bool boss = Net::isBoss(chicken.species);
             if (boss) {
-                // Arrows glance off its dragon's scales; dazed, it is open to every blow.
-                damage *= (arrow ? 0.5f : 1.0f) * (chicken.move == Net::BossState::Dazed ? 1.5f : 1.0f);
+                // Arrows glance off its dragon's scales (the owl's thick feathers take three quarters of one); dazed (the
+                // owl down on the ground after a swoop), it is open to every blow.
+                damage *= (arrow ? (chicken.species == Net::Species::MajesticOwl ? 0.75f : 0.5f) : 1.0f) * (chicken.move == Net::BossState::Dazed ? 1.5f : 1.0f);
                 // A raid boss stands up to a group: each blow counts less the more players are in its room (as if it had
                 // that much more health: 1.6 times for two, 2.2 for three, ...).
-                auto raid = raids.find(chicken.lair.key);
-                if (raid != raids.end()) {
-                    damage /= 1.0f + 0.6f * static_cast<float>(std::max(0, raid->second.inside - 1));
-                    if (!by.remote && std::find(raid->second.fighters.begin(), raid->second.fighters.end(), by.id) == raid->second.fighters.end()) {
-                        raid->second.fighters.push_back(by.id);
+                if (Raid* raid = bossRaid(chicken)) {
+                    damage /= 1.0f + 0.6f * static_cast<float>(std::max(0, raid->inside - 1));
+                    if (!by.remote && std::find(raid->fighters.begin(), raid->fighters.end(), by.id) == raid->fighters.end()) {
+                        raid->fighters.push_back(by.id);
                     }
                 }
             }
@@ -3660,20 +3667,20 @@ namespace Tomulo {
                 chicken.move = Net::BossState::Dead;
                 lairEmptyUntil[chicken.lair.key] = clock + LairRespawnSeconds;
                 {
-                    auto raid = raids.find(chicken.lair.key);
                     RaidCleared cleared;
                     cleared.key = chicken.lair.key;
                     cleared.at = chicken.position;
-                    if (raid != raids.end()) {
-                        cleared.fighters = raid->second.fighters;
-                        raid->second.fighters.clear();
+                    cleared.sky = chicken.lair.sky;
+                    if (Raid* raid = bossRaid(chicken)) {
+                        cleared.fighters = raid->fighters;
+                        raid->fighters.clear();
                     }
                     if (std::find(cleared.fighters.begin(), cleared.fighters.end(), by.id) == cleared.fighters.end() && !by.remote) {
                         cleared.fighters.push_back(by.id);
                     }
                     raidClears.push_back(cleared);
                 }
-                shouts.push_back({Shout::Kind::Slain, chicken.id, by.id, chicken.position});
+                shouts.push_back({Shout::Kind::Slain, chicken.species, chicken.id, by.id, chicken.position});
                 return true;
             }
             if (boss) {
@@ -3684,7 +3691,7 @@ namespace Tomulo {
                 }
                 if (chicken.move == Net::BossState::Asleep) {
                     bossBegin(chicken, Net::BossState::Roar);
-                    shouts.push_back({Shout::Kind::Wake, chicken.id, by.id, chicken.position});
+                    shouts.push_back({Shout::Kind::Wake, chicken.species, chicken.id, by.id, chicken.position});
                 }
                 return false;
             }
@@ -3842,6 +3849,31 @@ namespace Tomulo {
                 dropped.pieces[Tomulo::Terrain::CoinLoot] = some(1500, 2500);
                 // And the best meat there is.
                 dropped.pieces[Tomulo::Terrain::rawMeatLoot(Tomulo::Cooking::KrikkenMeatTier)] = some(4, 6);
+                return dropped;
+            }
+            if (chicken.species == Net::Species::MajesticOwl) {
+                // The owl's share, once each, as the first boss's: golden feathers by the armful and the hoard of its roost,
+                // richer (it is the harder fight), and oftener the best arms there are.
+                if (std::find(chicken.looted.begin(), chicken.looted.end(), looter) != chicken.looted.end()) {
+                    return dropped;
+                }
+                chicken.looted.push_back(looter);
+                auto some = [&](int low, int high) { return static_cast<uint32_t>(low) + static_cast<uint32_t>(uniform(0.0f, static_cast<float>(high - low) + 0.999f)); };
+                dropped.pieces[1] = some(24, 36);
+                dropped.pieces[Tomulo::Terrain::FirstBarLoot + 5] = some(4, 7);
+                dropped.pieces[Tomulo::Terrain::FirstUncutGemLoot + 6] = some(2, 3);
+                dropped.pieces[Tomulo::Terrain::FirstUncutGemLoot + 9] = some(2, 4);
+                dropped.pieces[Tomulo::Terrain::FirstFourthPotionLoot + 7] = some(2, 3);
+                if (uniform(0.0f, 100.0f) < 15.0f) {
+                    dropped.pieces[Tomulo::Terrain::FirstBossBowLoot + 1] = 1;
+                }
+                if (uniform(0.0f, 100.0f) < 40.0f) {
+                    dropped.pieces[static_cast<size_t>(Tomulo::Terrain::lootOf(bossArmsDrop(Tomulo::Combat::Starforged)))] += 1;
+                }
+                if (uniform(0.0f, 100.0f) < 30.0f) {
+                    dropped.pieces[static_cast<size_t>(Tomulo::Terrain::lootOf(bossArmsDrop(uniform(0.0f, 1.0f) < 0.5f ? Tomulo::Combat::Stormstalker : Tomulo::Combat::Starfall)))] += 1;
+                }
+                dropped.pieces[Tomulo::Terrain::CoinLoot] = some(3500, 5500);
                 return dropped;
             }
             if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(chicken.species)) {

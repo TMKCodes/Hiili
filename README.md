@@ -388,6 +388,13 @@ tungstenite, mithril, gold and silver near the surface) and holds no lava. Each 
 (put there when someone first comes up) and a griffins' nest, three griffins circling over it at the island's height.
 An island holds itself up as the land's ground does: digging into one brings down only what is cut loose.
 
+The sky raid: on about one island in twelve the Majestic Owl roosts, a level 2000 boss twice the first one's level, a great
+horned owl of gold and bronze with wings 13 m across. It sleeps in the middle of a round clearing and wakes when someone
+steps in: it swoops down at its prey talons first (dodge aside, and strike it while it is down on the ground after), puffs
+up and screeches (get away), rakes with its talons, beats its wings to blow you toward the island's edge, turns its head
+right round with burning eyes (look away), and, enraged, soars high and crashes down. It calls griffins to help it. Bring
+friends: everyone who fought it gets the sky raid's reward.
+
 Aim at a bench or a stool and press E to sit down on it (a bench seats two, one on each half), or at a bed to lie
 down in it. You sit facing the side you came from. The server holds you there and everyone sees you sitting or lying;
 E, or a fresh press of a walking key or jump, gets you up beside it (a key you were already holding when you sat down

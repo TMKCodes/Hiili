@@ -9,7 +9,9 @@
 //   hiili_beastsheet OUT.png --monsters N   the chimeras standing, larger, a page of 30 of them
 //   hiili_beastsheet OUT.png --hybrid BODY HEAD TAIL WINGS   a hybrid's head poses (- for the body's own)
 //   hiili_beastsheet OUT.png --parts NAME   every part of it, as text
+//   hiili_beastsheet OUT.png --owl [YAW]    the Majestic Owl (Client/owllook.hpp) in its moves, from the side and from the front
 #include "Client/animallooks.hpp"
+#include "Client/owllook.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -238,6 +240,55 @@ int main(int argc, char** argv) {
         return 2;
     }
     const int total = Beasts::FirstSpecies + Beasts::Count;
+    // --owl: the sky raid's boss in its moves (columns), seen from the front and the side and from behind (rows).
+    if (argc > 2 && !std::strcmp(argv[2], "--owl")) {
+        struct Shown {
+            uint8_t state;
+            float t;
+            float moving;
+            const char* name;
+        };
+        const Shown moves[] = {{Net::BossState::Asleep, 1.0f, 0.0f, "asleep"},   {Net::BossState::Walking, 0.4f, 0.0f, "standing"}, {Net::BossState::Walking, 0.4f, 1.0f, "walking"},
+                               {Net::BossState::Roar, 0.5f, 0.0f, "hoot"},       {Net::BossState::Rear, 0.8f, 0.0f, "puffed"},     {Net::BossState::Scrape, 0.12f, 0.0f, "rising"},
+                               {Net::BossState::Charge, 0.5f, 0.0f, "swoop"},    {Net::BossState::Gaze, 0.55f, 0.0f, "gaze"},      {Net::BossState::Spread, 0.6f, 0.0f, "spread"},
+                               {Net::BossState::Dazed, 0.5f, 0.0f, "dazed"}};
+        // (--owl FROM COUNT: only those moves.)
+        const int all = static_cast<int>(sizeof(moves) / sizeof(moves[0])), rows = 3;
+        const int from = argc > 3 ? std::clamp(std::atoi(argv[3]), 0, all - 1) : 0;
+        const int columns = argc > 4 ? std::clamp(std::atoi(argv[4]), 1, all - from) : all - from;
+        constexpr int SS = 2, Cell = 420;
+        Image image(columns * Cell * SS, rows * Cell * SS, glm::vec3(0.55f, 0.7f, 0.85f));
+        const Texture grass;
+        const OwlLook::Look& body = OwlLook::look();
+        for (int column = 0; column < columns; column++) {
+            const Shown& move = moves[from + column];
+            float pose[OwlLook::PoseCount];
+            float rate = 0.0f, wingRate = 0.0f;
+            OwlLook::wantPose(move.state, move.t, 1.0f, move.moving, 1.2f, pose, rate, wingRate);
+            glm::mat4 bones[OwlLook::BoneCount];
+            OwlLook::bones(pose, 0.0f, bones);
+            for (int row = 0; row < rows; row++) {
+                const glm::vec3 target(-0.2f, 2.3f, 0.0f);
+                const glm::vec3 way = row == 0 ? glm::vec3(1.0f, 0.18f, 0.35f) : row == 1 ? glm::vec3(0.2f, 0.15f, 1.0f) : glm::vec3(-0.8f, 0.5f, -0.6f);
+                const glm::vec3 eye = target + glm::normalize(way) * (std::getenv("HIILI_OWL_FAR") != nullptr ? 34.0f : 15.0f);
+                const glm::mat4 view = glm::lookAt(eye, target, glm::vec3(0.0f, 1.0f, 0.0f));
+                const glm::mat4 proj = glm::perspective(glm::radians(30.0f), 1.0f, 0.05f, 400.0f);
+                const Camera camera{proj * view, column * Cell * SS, row * Cell * SS, Cell * SS, Cell * SS};
+                for (size_t i = 0; i < body.parts.size(); i++) {
+                    const OwlLook::Part& part = body.parts[i];
+                    const glm::vec3 size = OwlLook::partSize(part, i, pose);
+                    const glm::mat4 model = bones[part.bone] * glm::translate(glm::mat4(1.0f), OwlLook::partOffset(part, pose)) * OwlLook::rotY(part.tilt.y) * OwlLook::rotX(part.tilt.x)
+                                            * OwlLook::rotZ(part.tilt.z) * glm::scale(glm::mat4(1.0f), size);
+                    draw(image, camera, textureOf(part.texture), meshOf(part.shape), model);
+                }
+                const glm::mat4 plate = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -0.02f, 0.0f)) * glm::scale(glm::mat4(1.0f), glm::vec3(16.0f, 0.04f, 16.0f));
+                draw(image, camera, grass, meshOf(BeastShapes::Box), plate);
+            }
+            std::printf("%d: %s\n", from + column, move.name);
+        }
+        writePng(argv[1], image, SS);
+        return 0;
+    }
     // The numbers, and what must hold: at rest the pose leaves every head and neck part where the look has it, each head part
     // keeps its place on the skull, and on the ground no head goes under it.
     int bad = 0, far = 0;

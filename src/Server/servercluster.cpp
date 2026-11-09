@@ -256,7 +256,7 @@ namespace Tomulo {
         shown.position = chicken.position;
         shown.yaw = chicken.yaw;
         shown.person = chicken.person;
-        if (chicken.species == Net::Species::Krikkenkakkelkookel) {
+        if (Net::isBoss(chicken.species)) {
             shown.state = chicken.dead ? Net::BossState::Dead : chicken.move;
         } else {
             shown.state = chicken.dead ? Net::ChickenState::Dead : Tomulo::Chickens::flying(chicken) ? Net::ChickenState::Flying

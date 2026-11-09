@@ -16,6 +16,7 @@ namespace Tomulo {
                 case Net::Species::Horse:
                 case Net::Species::Unicorn: return 0.8f;
                 case Net::Species::Krikkenkakkelkookel: return 1.3f;
+                case Net::Species::MajesticOwl: return 1.4f;
                 case Net::Species::Sheep:
                 case Net::Species::Pig: return 0.3f;
                 case Net::Species::Crocodile: return 0.9f;
@@ -40,7 +41,7 @@ namespace Tomulo {
         template <class V>
         void advance(V& view, float dt, bool told) {
             const SpeciesLook& look = lookFor(view.species, view.head, view.tail, view.wings);
-            const Tomulo::Gait::Rig* rig = view.species == Net::Species::Krikkenkakkelkookel ? nullptr : &rigFor(view.species, view.head, view.tail, view.wings);
+            const Tomulo::Gait::Rig* rig = Net::isBoss(view.species) ? nullptr : &rigFor(view.species, view.head, view.tail, view.wings);
             const float running = told || view.speed > 1.5f * look.walkSpeed ? 1.0f : 0.0f;
             view.run += (running - view.run) * std::min(1.0f, dt * 3.0f);
             // Running and charging it steps a little slower than its feet would keep still for: at full pace the legs would blur. (A
@@ -85,6 +86,10 @@ namespace Tomulo {
     void ChickenView::createParts(View& view) {
         if (view.species == Net::Species::Krikkenkakkelkookel) {
             createBossParts(view);
+            return;
+        }
+        if (view.species == Net::Species::MajesticOwl) {
+            createOwlParts(view);
             return;
         }
         const SpeciesLook& look = lookFor(view.species, view.head, view.tail, view.wings);
@@ -379,7 +384,7 @@ namespace Tomulo {
                     calls.push_back({Call::Kind::Gust, view.species, entry.position, 0.88f + 0.26f * static_cast<float>((entry.id * 31u) % 10u) / 9.0f});
                 }
             }
-            if (view.species == Net::Species::Krikkenkakkelkookel) {
+            if (Net::isBoss(view.species)) {
                 // (Hurt: a grunt, at most every so often, as the blows rain on it.)
                 if (entry.health + 2 < view.health && view.hurtQuiet <= 0.0f && entry.state != Net::BossState::Dead) {
                     view.hurtQuiet = 0.45f;
@@ -389,7 +394,11 @@ namespace Tomulo {
                     const uint8_t from = view.state;
                     view.state = entry.state;
                     view.stateTime = 0.0f;
-                    bossStateChanged(view, from, entry.id);
+                    if (view.species == Net::Species::MajesticOwl) {
+                        owlStateChanged(view, from, entry.id);
+                    } else {
+                        bossStateChanged(view, from, entry.id);
+                    }
                 }
             }
             view.health = entry.health;
@@ -454,7 +463,7 @@ namespace Tomulo {
             if (view.callIn <= 0.0f) {
                 // The next call: cows are slower to speak than chickens (and the boss growls, or snores in its sleep);
                 // a horse now and then, a wolf howls seldom.
-                const bool cow = view.species == Net::Species::Cow || view.species == Net::Species::Krikkenkakkelkookel || view.species == Net::Species::Horse
+                const bool cow = view.species == Net::Species::Cow || Net::isBoss(view.species) || view.species == Net::Species::Horse
                                  || view.species == Net::Species::Unicorn || view.species == Net::Species::Sheep || view.species == Net::Species::Pig
                                  || view.species == Net::Species::Crocodile || view.species == Net::Species::Dolphin || view.species == Net::Species::Shark
                                  || view.species == Net::Species::Octopus || view.species == Net::Species::Crow;
@@ -476,6 +485,11 @@ namespace Tomulo {
                 // The boss falls slowly, and has a skeleton of its own.
                 view.lying += (lyingTarget - view.lying) * std::min(1.0f, dt * 2.5f);
                 placeBoss(view, dt);
+                continue;
+            }
+            if (view.species == Net::Species::MajesticOwl) {
+                view.lying += (lyingTarget - view.lying) * std::min(1.0f, dt * 2.5f);
+                placeOwl(view, dt);
                 continue;
             }
             view.lying += (lyingTarget - view.lying) * std::min(1.0f, dt * 10.0f);
@@ -500,14 +514,16 @@ namespace Tomulo {
             if (view.state == Net::ChickenState::Dead || (view.state == Net::ChickenState::Flying && !flying) || away > reach) {
                 continue;
             }
-            // (From the ray's origin.)
-            const glm::vec3 center(view.position + glm::dvec3(0.0, look.aimHeight * view.size, 0.0) - origin);
+            // (From the ray's origin. The owl has no look of the animals': its middle and girth are its own.)
+            const bool owl = view.species == Net::Species::MajesticOwl;
+            const float aimHeight = owl ? 2.2f : look.aimHeight * view.size, aimRadius = owl ? 1.7f : look.aimRadius * view.size;
+            const glm::vec3 center(view.position + glm::dvec3(0.0, aimHeight, 0.0) - origin);
             const float along = glm::dot(center, direction);
             if (!forgiving) {
                 if (along < 0.0f || along >= blockedAt + 0.5f || along >= bestScore) {
                     continue;
                 }
-                if (glm::length(direction * along - center) <= look.aimRadius * view.size) {
+                if (glm::length(direction * along - center) <= aimRadius) {
                     bestScore = along;
                     best = entry.first;
                 }
@@ -519,7 +535,7 @@ namespace Tomulo {
                 continue;
             }
             const float length = glm::length(center);
-            const bool onLine = along > 0.0f && glm::length(direction * along - center) <= std::max(look.aimRadius * view.size, Net::MeleeMinRadius);
+            const bool onLine = along > 0.0f && glm::length(direction * along - center) <= std::max(aimRadius, Net::MeleeMinRadius);
             const bool inCone = away <= Net::MeleeConeReach + bulkOf(view.species) && length > 1.0e-4f && glm::dot(center / length, direction) >= coneCos;
             glm::vec2 toward(static_cast<float>(view.position.x - from.x), static_cast<float>(view.position.z - from.z));
             const float flatAway = glm::length(toward);
@@ -537,7 +553,8 @@ namespace Tomulo {
         if (found == chickens.end() || found->second.state == Net::ChickenState::Dead) {
             return false;
         }
-        point = found->second.position + glm::dvec3(0.0, lookFor(found->second.species, found->second.head, found->second.tail, found->second.wings).aimHeight * found->second.size, 0.0);
+        point = found->second.position + glm::dvec3(0.0, found->second.species == Net::Species::MajesticOwl ? 2.2f
+                                                         : lookFor(found->second.species, found->second.head, found->second.tail, found->second.wings).aimHeight * found->second.size, 0.0);
         return true;
     }
 
@@ -592,7 +609,7 @@ namespace Tomulo {
         std::vector<Burning> found;
         for (const auto& entry : chickens) {
             const View& view = entry.second;
-            if (view.state == Net::ChickenState::Dead || view.state == Net::ChickenState::Flying || view.species == Net::Species::Krikkenkakkelkookel
+            if (view.state == Net::ChickenState::Dead || view.state == Net::ChickenState::Flying || Net::isBoss(view.species)
                 || Tomulo::Chickens::seaAnimal(view.species)) {
                 continue;
             }
@@ -632,7 +649,7 @@ namespace Tomulo {
         float bestDistance = range;
         for (const auto& entry : chickens) {
             const View& view = entry.second;
-            const bool fights = view.species == Net::Species::Cow || view.species == Net::Species::Wolf || view.species == Net::Species::Griffin || view.species == Net::Species::Scylla || view.species == Net::Species::Chimera || view.species == Net::Species::Manticore || view.species == Net::Species::Krikkenkakkelkookel
+            const bool fights = view.species == Net::Species::Cow || view.species == Net::Species::Wolf || view.species == Net::Species::Griffin || view.species == Net::Species::Scylla || view.species == Net::Species::Chimera || view.species == Net::Species::Manticore || Net::isBoss(view.species)
                                 || view.species == Net::Species::Crocodile || view.species == Net::Species::Shark || view.species == Net::Species::Whale
                                 || view.species == Net::Species::Octopus || view.species == Net::Species::Trader
                                 || (Tomulo::Beasts::of(view.species) != nullptr && Tomulo::Beasts::of(view.species)->temper != Tomulo::Beasts::Temper::Skittish);
@@ -720,18 +737,19 @@ namespace Tomulo {
         return taken;
     }
 
-    bool ChickenView::nearestBoss(const glm::dvec3& from, float range, float& health, uint8_t& state) const {
+    bool ChickenView::nearestBoss(const glm::dvec3& from, float range, float& health, uint8_t& state, uint8_t& species) const {
         float best = range;
         bool found = false;
         for (const auto& entry : chickens) {
             const View& view = entry.second;
             const float distance = glm::distance(view.position, from);
-            if (view.species != Net::Species::Krikkenkakkelkookel || view.state == Net::BossState::Dead || view.state == Net::BossState::Asleep || distance > best) {
+            if (!Net::isBoss(view.species) || view.state == Net::BossState::Dead || view.state == Net::BossState::Asleep || distance > best) {
                 continue;
             }
             best = distance;
             health = static_cast<float>(view.health) / 255.0f;
             state = view.state;
+            species = view.species;
             found = true;
         }
         return found;

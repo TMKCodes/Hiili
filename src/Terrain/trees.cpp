@@ -150,7 +150,7 @@ namespace Tomulo {
 
             namespace {
                 // An island's ground for a tree: its soil (0.7 m of it at least), the slope gentle (within 1.5 m 2 m off each
-                // way), 3 m in from its edge and 4 m off its nest and its chest.
+                // way), 3 m in from its edge, 4 m off its nest and its chest, and out of a roost's arena.
                 bool skyGroundOk(const SkyIsland& island, int32_t x, int32_t z, int32_t& surface) {
                     int32_t bottom = 0, rock = 0;
                     if (!island.spanAt(x, z, bottom, surface, rock) || surface - rock < 700) {
@@ -167,6 +167,13 @@ namespace Tomulo {
                         const int64_t dx = x - px, dz = z - pz;
                         return dx * dx + dz * dz > 4000LL * 4000LL;
                     };
+                    // (A roost's arena is a clearing, and 3 m round it.)
+                    if (island.roost) {
+                        const int64_t dx = x - island.xMm, dz = z - island.zMm, clear = island.arenaMm() + 3000;
+                        if (dx * dx + dz * dz < clear * clear) {
+                            return false;
+                        }
+                    }
                     return away(island.nestXMm, island.nestZMm) && away(island.chestXMm, island.chestZMm);
                 }
                 // The kind of an island's tree: pick 0 to 99, rare 0 to 999: aetherwood one in 25, a yew one in 14, else

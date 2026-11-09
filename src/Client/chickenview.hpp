@@ -137,9 +137,9 @@ namespace Tomulo {
                 float strength = 1.0f;
             };
             std::vector<Quake> takeQuakes();
-            // The nearest living boss within range of a point that is awake: its health (0 to 1) and what it does
-            // (Net::BossState). False if there is none.
-            bool nearestBoss(const glm::dvec3& from, float range, float& health, uint8_t& state) const;
+            // The nearest living boss within range of a point that is awake: its health (0 to 1), what it does
+            // (Net::BossState) and which it is. False if there is none.
+            bool nearestBoss(const glm::dvec3& from, float range, float& health, uint8_t& state, uint8_t& species) const;
             // The living animals standing in lava (the server burns them there, Chickens::Flock::burnInLava): where each is
             // drawn, and how tall and wide it is, for its flames.
             struct Burning {
@@ -226,5 +226,9 @@ namespace Tomulo {
             void createBossParts(View& view);
             void placeBoss(View& view, float deltaTime);
             void bossStateChanged(View& view, uint8_t from, uint32_t id);
+            // The Majestic Owl (owlview.cpp, its look owllook.hpp), the same way.
+            void createOwlParts(View& view);
+            void placeOwl(View& view, float deltaTime);
+            void owlStateChanged(View& view, uint8_t from, uint32_t id);
     };
 }

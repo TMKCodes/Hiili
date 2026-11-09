@@ -286,6 +286,10 @@ namespace Tomulo {
             if (Tomulo::Npc::person(species)) {
                 return 0.3f;
             }
+            // (The Majestic Owl standing, its wings folded: Game/owl.cpp.)
+            if (species == Tomulo::Npc::VillagerSpecies + 1) {
+                return 1.5f;
+            }
             return species < 21 ? radii[species] : 0.22f;
         }
         inline float bodyHeight(uint8_t species) {
@@ -296,6 +300,9 @@ namespace Tomulo {
             }
             if (Tomulo::Npc::person(species)) {
                 return 1.8f;
+            }
+            if (species == Tomulo::Npc::VillagerSpecies + 1) {
+                return 4.0f;
             }
             return species < 21 ? heights[species] : 0.65f;
         }
@@ -308,6 +315,9 @@ namespace Tomulo {
             }
             if (Tomulo::Npc::person(species)) {
                 return Tomulo::Npc::name(species);
+            }
+            if (species == Tomulo::Npc::VillagerSpecies + 1) {
+                return "the Majestic Owl";
             }
             return species < 21 ? names[species] : "animal";
         }
@@ -424,10 +434,12 @@ namespace Tomulo {
             float throwSpeed = 14.0f;
             float lift = 4.5f;
         };
-        // News of the boss for the players near: it woke, it is enraged, or a player killed it.
+        // News of a boss for the players near: it woke, it is enraged, it called its kind in (the owl's griffins), or a player
+        // killed it. species: which boss.
         struct Shout {
-            enum class Kind : uint8_t { Wake, Enrage, Slain };
+            enum class Kind : uint8_t { Wake, Enrage, Slain, Call };
             Kind kind = Kind::Wake;
+            uint8_t species = 4;
             uint32_t animal = 0;
             uint32_t player = 0;
             glm::dvec3 position = glm::dvec3(0.0);
@@ -828,6 +840,8 @@ namespace Tomulo {
                     std::vector<uint32_t> fighters;
                     glm::dvec3 at = glm::dvec3(0.0);
                     bool solo = false;
+                    // The sky raid's (the Majestic Owl's, key its arena's: Terrain::skyArena).
+                    bool sky = false;
                 };
                 std::vector<RaidCleared> takeRaidClears();
             private:
@@ -1183,6 +1197,22 @@ namespace Tomulo {
                 // Puts a sleeping boss in the lairs players have come near.
                 void visitLairs(const std::vector<Target>& players);
                 void stepBoss(Chicken& boss, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams);
+                // ---- The sky raid (owl.cpp): the Majestic Owl asleep on its roost (Terrain::SkyIsland::roost) when a player comes
+                // within OwlReach of its arena, on the island or near it in the air; its arena's raid (the fighters, how many are
+                // in it, the waves of griffins it called) by the arena's key. ----
+                static constexpr float OwlReach = 120.0f;
+                static constexpr float OwlRise = 140.0f;
+                std::map<uint64_t, Raid> skyRaids;
+                void visitRoosts(const std::vector<Target>& players);
+                void stepOwl(Chicken& owl, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams);
+                // Its griffins (at two thirds and one third of its health): count of them for its prey, nested over the arena.
+                void callGriffins(Chicken& owl, int count);
+                // A boss's raid (a dungeon's, or a sky arena's), nullptr for none.
+                Raid* bossRaid(const Chicken& boss);
+            public:
+                // In a boss's room or arena, margin meters past its walls (a doorway; the air round an arena) and on its level.
+                static bool inLair(const Tomulo::Terrain::Lair& lair, const glm::dvec3& at, float margin);
+            private:
                 // Where the boss can stand in its room (clear of the walls and the pillars), and the floor there.
                 bool bossFits(const Chicken& boss, const glm::dvec2& at) const;
                 float bossFloor(const Chicken& boss, const glm::dvec2& at) const;

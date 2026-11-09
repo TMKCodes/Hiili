@@ -1903,10 +1903,15 @@ namespace Tomulo {
                 if (island.topMm > SkyCeilingMm) {
                     return 0;
                 }
-                // The nest about a third of the way out one way, the chest the other way round.
+                // The Majestic Owl roosts on about three in ten of the meadows, forests and mesas of 56 m and more (about one
+                // island in twelve): open, fairly level tops with room for its arena.
+                island.roost = island.radiusMm >= 56000 && (island.kind == SkyMeadow || island.kind == SkyForest || island.kind == SkyMesa)
+                               && (h7 >> 20) % 1000u < 300u;
+                // The nest about a third of the way out one way, the chest the other way round (on a roost two thirds out,
+                // past its arena).
                 const int way = static_cast<int>(h3 >> 24) & 15;
                 const int other = (way + 6 + static_cast<int>((h4 >> 24) % 5u)) & 15;
-                const int64_t outward = island.radiusMm * 35 / 100;
+                const int64_t outward = island.radiusMm * (island.roost ? 64 : 35) / 100;
                 island.nestXMm = island.xMm + static_cast<int32_t>(outward * SkyWays[way][0] / 1000);
                 island.nestZMm = island.zMm + static_cast<int32_t>(outward * SkyWays[way][1] / 1000);
                 island.chestXMm = island.xMm + static_cast<int32_t>(outward * SkyWays[other][0] / 1000);
@@ -2121,6 +2126,41 @@ namespace Tomulo {
                 const double da = std::hypot(a.xMm * 0.001 - x, a.zMm * 0.001 - z), db = std::hypot(b.xMm * 0.001 - x, b.zMm * 0.001 - z);
                 return da < db || (da == db && a.key() < b.key());
             });
+        }
+        Lair skyArena(const SkyIsland& island) {
+            Lair lair;
+            lair.key = island.key() ^ SkyArenaKeyBit;
+            lair.sky = true;
+            lair.center = glm::dvec2(island.xMm * 0.001, island.zMm * 0.001);
+            const int32_t arena = island.arenaMm();
+            lair.half = glm::vec2(static_cast<float>(arena) * 0.001f);
+            // Its floor a meter under the lowest of its top in it (looked at every 4 m, and every eleven degrees round its rim,
+            // where the top falls away most), its height up to 30 m over the highest.
+            int32_t low = std::numeric_limits<int32_t>::max(), high = std::numeric_limits<int32_t>::min();
+            auto look = [&](int32_t dx, int32_t dz) {
+                int32_t bottom = 0, top = 0, rock = 0;
+                if (island.spanAt(island.xMm + dx, island.zMm + dz, bottom, top, rock)) {
+                    low = std::min(low, top);
+                    high = std::max(high, top);
+                }
+            };
+            for (int32_t dz = -arena; dz <= arena; dz += 4000) {
+                for (int32_t dx = -arena; dx <= arena; dx += 4000) {
+                    if (static_cast<int64_t>(dx) * dx + static_cast<int64_t>(dz) * dz <= static_cast<int64_t>(arena) * arena) {
+                        look(dx, dz);
+                    }
+                }
+            }
+            for (int k = 0; k < 32; k++) {
+                look(static_cast<int32_t>(arena * std::cos(k * 0.19634954)), static_cast<int32_t>(arena * std::sin(k * 0.19634954)));
+            }
+            if (low > high) {
+                low = high = island.baseMm;
+            }
+            low -= 1000;
+            lair.floor = static_cast<float>(low) * 0.001f;
+            lair.height = static_cast<float>(high - low) * 0.001f + 30.0f;
+            return lair;
         }
         bool skyIslandAt(double x, double z, uint32_t seed, SkyIsland& island) {
             const int32_t xMm = static_cast<int32_t>(std::lround(x * 1000.0)), zMm = static_cast<int32_t>(std::lround(z * 1000.0));

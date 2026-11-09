@@ -293,7 +293,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 178;
+        constexpr uint16_t ProtocolVersion = 179;
         // The Terms of Service a new login has to accept: raise this when they change enough to ask again. The server keeps which
         // one each account accepted, and when.
         constexpr uint16_t TermsVersion = 1;
@@ -1015,6 +1015,8 @@ namespace Tomulo {
         constexpr float OctopusGripDamage = 0.12f;
         // The first boss (Game/boss.cpp): far more health than any animal.
         constexpr float KrikkenHealth = 40.0f;
+        // The second (Game/owl.cpp): more yet, and at twice the level it takes about half of every blow (Skills::hitShare).
+        constexpr float OwlHealth = 50.0f;
         // The chimera (it lives in the dark, under the ground): tougher than a wolf, and its bite is worse.
         constexpr float ChimeraHealth = 3.0f;
         constexpr float ChimeraBiteDamage = 0.2f;
@@ -1084,9 +1086,14 @@ namespace Tomulo {
             // Then the people (Game/npc.hpp): a wandering trader (it fights back) and a villager (it runs).
             constexpr uint8_t Trader = Tomulo::Npc::TraderSpecies;
             constexpr uint8_t Villager = Tomulo::Npc::VillagerSpecies;
-            constexpr uint8_t Count = Villager + 1;
-            static_assert(Tomulo::Beasts::FirstSpecies == 21 && Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count + 2 < 256, "the beasts follow the griffin, the people the beasts");
+            // The second boss, the sky raid's (Game/owl.cpp): the Majestic Owl, a great horned owl of gold and bronze 4 m tall with
+            // wings 13 m across, on the roost islands (Terrain::SkyIsland::roost). After the people, so no number before it moved.
+            constexpr uint8_t MajesticOwl = Villager + 1;
+            constexpr uint8_t Count = MajesticOwl + 1;
+            static_assert(Tomulo::Beasts::FirstSpecies == 21 && Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count + 3 < 256, "the beasts follow the griffin, the people the beasts, the owl the people");
         }
+        // The bosses: they fight by moves (Net::BossState) and are a raid's.
+        inline bool isBoss(uint8_t species) { return species == Species::Krikkenkakkelkookel || species == Species::MajesticOwl; }
         inline int combatLevel(uint8_t species);
         // An animal's health as it was tuned before Hitpoints (baseHealth), and as it is: more by its level (Skills::combatScale
         // of its effective level), as the players' blows grew with theirs.
@@ -1096,6 +1103,7 @@ namespace Tomulo {
                 case Species::Duck: return DuckHealth;
                 case Species::Frog: return FrogHealth;
                 case Species::Krikkenkakkelkookel: return KrikkenHealth;
+                case Species::MajesticOwl: return OwlHealth;
                 case Species::Sheep: return SheepHealth;
                 case Species::Wolf: return WolfHealth;
                 case Species::Horse: return HorseHealth;
@@ -1148,6 +1156,8 @@ namespace Tomulo {
                 // The boss is far past any player (Skills::monsterDamageFactor softens its blows past 100, and boss.cpp's
                 // KrikkenStrikeShare): a fight for a group of the highest levels.
                 case Species::Krikkenkakkelkookel: return 1000;
+                // The sky raid's owl, twice that: a maxed player's blows land about half as much on it.
+                case Species::MajesticOwl: return 2000;
                 default: {
                     const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species);
                     return beast != nullptr ? beast->level : 1;

@@ -77,7 +77,10 @@ namespace Tomulo {
         // Thunder (Client/stormview.hpp): a bolt close by, that cracks first and then booms and rolls, and one far off, only a long
         // low roll.
         Thunder,
-        ThunderRoll
+        ThunderRoll,
+        // The Majestic Owl (Game/owl.cpp): its deep hoot, "hoo, hoo-hoo, hoooo", and the hoarse shriek of its screech.
+        Hoot,
+        Screech
     };
 
     // Playback for the game. start() opens a device; if there is none the calls do nothing

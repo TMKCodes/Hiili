@@ -200,6 +200,8 @@ namespace {
         std::vector<Tomulo::Net::ObjectAddMessage> added;
         Tomulo::Net::StorageMessage storage;
         bool storageSeen = false;
+        std::vector<std::string> chats;
+        int health = 255, lowestHealth = 255;
         auto step = [&](double seconds, const std::function<bool()>& done) {
             const auto start = Clock::now();
             auto last = start;
@@ -227,6 +229,11 @@ namespace {
                     } else if (event.type == Tomulo::NetClient::WorldEvent::Type::Storage) {
                         storage = event.storage;
                         storageSeen = true;
+                    } else if (event.type == Tomulo::NetClient::WorldEvent::Type::Chat) {
+                        chats.push_back(event.chat.name + ": " + event.chat.text);
+                    } else if (event.type == Tomulo::NetClient::WorldEvent::Type::Vitals) {
+                        health = event.vitals.health;
+                        lowestHealth = std::min(lowestHealth, health);
                     }
                 }
                 if (sendDue >= 0.05) {
@@ -339,6 +346,96 @@ namespace {
                 const glm::dvec3 at = net.ownServerTransform().position;
                 std::printf("  at %.0f m from the nest for 45 s: at most %d griffins within 200 m of it\n", std::hypot(at.x - nx, at.z - nz), most);
                 check(most <= 5, "no more than the nest's griffins come, 115 m off it");
+            }
+        }
+        std::printf("The Majestic Owl\n");
+        {
+            // The roost nearest the spawn, found as the server finds it.
+            Terrain::SkyIsland roost;
+            double best = 1.0e30;
+            for (int32_t cz = -12; cz <= 12; cz++) {
+                for (int32_t cx = -12; cx <= 12; cx++) {
+                    Terrain::SkyIsland island;
+                    if (Terrain::skyIslandOfCell(cx, cz, seed, island) && island.roost && std::hypot(island.xMm * 0.001, island.zMm * 0.001) < best) {
+                        best = std::hypot(island.xMm * 0.001, island.zMm * 0.001);
+                        roost = island;
+                    }
+                }
+            }
+            check(best < 1.0e29, "a roost island within 6 km of the spawn");
+            const Terrain::Lair arena = Terrain::skyArena(roost);
+            std::printf("  its arena: %.0f m round (%.0f, %.0f), floor %.1f m, %.0f m high\n", arena.half.x, arena.center.x, arena.center.y, arena.floor, arena.height);
+            say("/maxout");
+            say("/tp 0 2000 0");
+            step(1.0, [] { return false; });
+            say("/tp owl");
+            step(2.0, [] { return false; });
+            const glm::dvec3 at = net.ownServerTransform().position;
+            const double fromMiddle = std::hypot(at.x - arena.center.x, at.z - arena.center.y);
+            std::printf("  /tp owl put us %.1f m from its arena's middle, at y %.1f\n", fromMiddle, at.y);
+            check(fromMiddle > arena.half.x && fromMiddle < arena.half.x * 1.4 && at.y > arena.floor - 10.0f, "/tp owl puts us on the roost, just outside the arena");
+            auto owlOf = [&](Tomulo::Net::ChickenEntry& found) {
+                for (const Tomulo::Net::ChickenEntry& animal : net.getChickens()) {
+                    if (animal.species == Tomulo::Net::Species::MajesticOwl && std::hypot(animal.position.x - arena.center.x, animal.position.z - arena.center.y) < 150.0) {
+                        found = animal;
+                        return true;
+                    }
+                }
+                return false;
+            };
+            Tomulo::Net::ChickenEntry owl;
+            step(20.0, [&] { return owlOf(owl); });
+            check(owl.species == Tomulo::Net::Species::MajesticOwl, "the owl is there");
+            if (owl.species == Tomulo::Net::Species::MajesticOwl) {
+                std::printf("  the owl at %.1f %.1f %.1f, state %d, %.0f m from the middle\n", owl.position.x, owl.position.y, owl.position.z, owl.state,
+                            std::hypot(owl.position.x - arena.center.x, owl.position.z - arena.center.y));
+                check(owl.state == Tomulo::Net::BossState::Asleep, "asleep on its roost while nobody is in the arena");
+                // Into the arena: it wakes, and fights.
+                say("/tp " + std::to_string(arena.center.x + 7.0) + " " + std::to_string(owl.position.y + 1.5) + " " + std::to_string(arena.center.y));
+                lowestHealth = health;
+                std::vector<uint8_t> moves;
+                step(25.0, [&] {
+                    if (owlOf(owl) && (moves.empty() || moves.back() != owl.state)) {
+                        moves.push_back(owl.state);
+                    }
+                    return false;
+                });
+                std::string seen;
+                for (uint8_t move : moves) seen += std::to_string(move) + " ";
+                std::printf("  its moves over 25 s: %s\n", seen.c_str());
+                std::printf("  our health went down to %d of 255\n", lowestHealth);
+                check(moves.size() >= 4 && moves.front() != Tomulo::Net::BossState::Asleep, "it woke as we stepped in, and moved from move to move");
+                check(lowestHealth < 250, "its blows landed on us");
+                bool woke = false;
+                for (const std::string& line : chats) woke = woke || line.find("Majestic Owl: wakes") != std::string::npos;
+                check(woke, "the chat says it woke");
+                // Brought down to a sliver and finished with the sword: the sky raid's reward.
+                say("/maxout");
+                say("/bosshp 0.3");
+                bool dead = false;
+                step(45.0, [&] {
+                    if (!owlOf(owl)) return false;
+                    if (owl.state == Tomulo::Net::BossState::Dead) {
+                        dead = true;
+                        return true;
+                    }
+                    const glm::dvec3 me = net.ownServerTransform().position;
+                    if (glm::distance(me, owl.position) > 3.0) {
+                        say("/tp " + std::to_string(owl.position.x + 1.6) + " " + std::to_string(owl.position.y + 0.5) + " " + std::to_string(owl.position.z));
+                    }
+                    net.sendAttack(owl.id, Tomulo::Net::meleeWeapon(Tomulo::Combat::Sword, Tomulo::Combat::Starforged), 0);
+                    return false;
+                });
+                check(dead, "slain once down to a sliver");
+                step(3.0, [] { return false; });
+                bool slain = false, rewarded = false;
+                for (const std::string& line : chats) {
+                    slain = slain || line.find("Majestic Owl: has been slain") != std::string::npos;
+                    rewarded = rewarded || line.find("Sky raid cleared") != std::string::npos;
+                }
+                for (size_t i = chats.size() > 8 ? chats.size() - 8 : 0; i < chats.size(); i++) std::printf("    %s\n", chats[i].c_str());
+                check(slain, "the chat says who slew it");
+                check(rewarded, "the sky raid's reward came");
             }
         }
         net.disconnect();
@@ -478,6 +575,47 @@ int main(int argc, char** argv) {
         }
         std::printf("  %d islets' ground looked at (within 60 m of them, every 6 m): the nearest %.0f m under one\n", looked, nearest);
         check(looked > 20 && close == 0, "islets are more than 255 m over the ground near them");
+    }
+    // The Majestic Owl's roosts: about one island in twelve; a clearing for an arena, the nest and the chest out past it, the
+    // arena's floor on the island's top and its key no dungeon's.
+    {
+        int islands = 0, roosts = 0, treesIn = 0, spotsIn = 0, offTop = 0, looked = 0;
+        float steepest = 0.0f;
+        for (int cz = -98; cz < 98; cz++) {
+            for (int cx = -98; cx < 98; cx++) {
+                Terrain::SkyIsland island;
+                if (!Terrain::skyIslandOfCell(cx, cz, seed, island)) continue;
+                islands++;
+                if (!island.roost) continue;
+                roosts++;
+                if (looked >= 60) continue;
+                looked++;
+                const Terrain::Lair arena = Terrain::skyArena(island);
+                for (const Terrain::Trees::Tree& tree : Terrain::Trees::onIsland(island, seed)) {
+                    treesIn += std::hypot(tree.xMm * 0.001 - arena.center.x, tree.zMm * 0.001 - arena.center.y) < arena.half.x + 2.0 ? 1 : 0;
+                }
+                for (const glm::dvec2 spot : {glm::dvec2(island.nestXMm, island.nestZMm), glm::dvec2(island.chestXMm, island.chestZMm)}) {
+                    spotsIn += std::hypot(spot.x * 0.001 - arena.center.x, spot.y * 0.001 - arena.center.y) < arena.half.x + 2.0 ? 1 : 0;
+                }
+                // (Over the whole arena the island's top is there, no higher than floor + height.)
+                for (int k = 0; k < 64; k++) {
+                    const double a = 6.2831853 * k / 64.0, r = arena.half.x * (k % 4 + 1) / 4.0;
+                    int32_t bottom = 0, top = 0, rock = 0;
+                    const bool on = island.spanAt(static_cast<int32_t>((arena.center.x + std::cos(a) * r) * 1000.0), static_cast<int32_t>((arena.center.y + std::sin(a) * r) * 1000.0), bottom, top, rock);
+                    offTop += !on || top * 0.001f < arena.floor - 0.01f || top * 0.001f > arena.floor + arena.height ? 1 : 0;
+                }
+                steepest = std::max(steepest, arena.height - 30.0f);
+                // (Its key no cell's: bit 62 flipped puts its x far past any cell's.)
+                offTop += std::abs(static_cast<int64_t>(static_cast<int32_t>(arena.key >> 32))) < 100000 ? 1 : 0;
+            }
+        }
+        std::printf("  %d roosts of %d islands (%.1f %%); in %d of them: %d trees in an arena, %d nests or chests in one, %d points off its top; the most an arena's top rises %.1f m\n",
+                    roosts, islands, 100.0 * roosts / std::max(islands, 1), looked, treesIn, spotsIn, offTop, steepest);
+        check(roosts > islands / 20 && roosts < islands / 7, "about one island in twelve is a roost");
+        check(treesIn == 0, "no tree in an arena");
+        check(spotsIn == 0, "the nest and the chest out of the arena");
+        check(offTop == 0, "every arena lies on its island's top");
+        check(steepest < 25.0f, "an arena's top is fairly level (under 25 m from low to high)");
     }
 
     std::vector<Terrain::SkyIsland> near;

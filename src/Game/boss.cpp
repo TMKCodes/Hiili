@@ -62,10 +62,8 @@ namespace Tomulo {
                 const float delta = std::fmod(wanted - yaw + 540.0f, 360.0f) - 180.0f;
                 return yaw + std::clamp(delta, -step, step);
             }
-            // In the room (margin meters past its walls counts too: a doorway), on its level.
             bool inRoom(const Tomulo::Terrain::Lair& lair, const glm::dvec3& at, float margin) {
-                return std::fabs(at.x - lair.center.x) <= lair.half.x + margin && std::fabs(at.z - lair.center.y) <= lair.half.y + margin
-                       && at.y > lair.floor - 2.5f && at.y < lair.floor + lair.height + 1.0f;
+                return Flock::inLair(lair, at, margin);
             }
             // Whether a pillar stands between two points on the ground (the stare does not go through stone).
             bool pillarBetween(const Tomulo::Terrain::Lair& lair, const glm::dvec2& from, const glm::dvec2& to) {
@@ -95,9 +93,25 @@ namespace Tomulo {
             }
         }
 
+        bool Flock::inLair(const Tomulo::Terrain::Lair& lair, const glm::dvec3& at, float margin) {
+            // (A sky arena is round, its floor the lowest of the island's top in it: Terrain::skyArena.)
+            if (lair.sky) {
+                const double dx = at.x - lair.center.x, dz = at.z - lair.center.y;
+                const double reach = lair.half.x + margin;
+                return dx * dx + dz * dz <= reach * reach && at.y > lair.floor - 3.0f - margin * 0.5f && at.y < lair.floor + lair.height + 1.0f;
+            }
+            // In the room (margin meters past its walls counts too: a doorway), on its level.
+            return std::fabs(at.x - lair.center.x) <= lair.half.x + margin && std::fabs(at.z - lair.center.y) <= lair.half.y + margin
+                   && at.y > lair.floor - 2.5f && at.y < lair.floor + lair.height + 1.0f;
+        }
+
         bool Flock::bossFits(const Chicken& boss, const glm::dvec2& at) const {
             const float radius = bodyRadius(boss.species) * 0.85f;
             const Tomulo::Terrain::Lair& lair = boss.lair;
+            if (lair.sky) {
+                const glm::dvec2 from = at - lair.center;
+                return glm::dot(from, from) <= static_cast<double>(lair.half.x - radius) * (lair.half.x - radius);
+            }
             if (std::fabs(at.x - lair.center.x) > lair.half.x - radius || std::fabs(at.y - lair.center.y) > lair.half.y - radius) {
                 return false;
             }
@@ -111,6 +125,11 @@ namespace Tomulo {
         }
 
         float Flock::bossFloor(const Chicken& boss, const glm::dvec2& at) const {
+            if (boss.lair.sky) {
+                // The island's top as it is now (from over the arena's highest: dug or built on, it follows).
+                const float ground = terrain.groundHeight(at.x, at.y, boss.lair.floor + boss.lair.height);
+                return ground < boss.lair.floor - 6.0f ? boss.lair.floor : ground;
+            }
             const float floor = boss.lair.floor;
             const float ground = terrain.groundHeight(at.x, at.y, floor + 0.3f);
             // Dug a little or filled a little, it follows; over a deep hole or a heap it keeps to the floor.
@@ -145,8 +164,10 @@ namespace Tomulo {
             const glm::dvec2 here(boss.position.x, boss.position.z);
             const glm::vec2 ahead = facing(boss.yaw) * (behind ? -1.0f : 1.0f);
             for (const Target& player : players) {
-                if (!inRoom(boss.lair, player.position, 2.0f) || std::find(boss.struck.begin(), boss.struck.end(), player.id) != boss.struck.end()
-                    || player.position.y > boss.position.y + 3.2f || player.position.y < boss.position.y - 1.5f || (groundedOnly && !player.grounded)) {
+                // (The owl is taller, and strikes from the air or on uneven ground.)
+                const bool owl = boss.species == Net::Species::MajesticOwl;
+                if (!inRoom(boss.lair, player.position, owl ? 6.0f : 2.0f) || std::find(boss.struck.begin(), boss.struck.end(), player.id) != boss.struck.end()
+                    || player.position.y > boss.position.y + (owl ? 4.5f : 3.2f) || player.position.y < boss.position.y - (owl ? 3.0f : 1.5f) || (groundedOnly && !player.grounded)) {
                     continue;
                 }
                 const glm::vec2 to(glm::dvec2(player.position.x, player.position.z) - here);
@@ -156,9 +177,11 @@ namespace Tomulo {
                 }
                 boss.struck.push_back(player.id);
                 // (At level 1000 its blows are taken down to KrikkenStrikeShare: the hardest, 0.45, lands about 9 of a level 99
-                // player's 9.9 health unarmoured, so a maxed player in armour lives through one.)
+                // player's 9.9 health unarmoured, so a maxed player in armour lives through one. The owl's level 2000 makes each
+                // 18 % harder still (Skills::monsterDamageFactor): OwlStrikeShare keeps its hardest as hard as the first boss's.)
                 constexpr float KrikkenStrikeShare = 0.6f;
-                rams.push_back({boss.id, player.id, damage * KrikkenStrikeShare, boss.position, throwSpeed, lift});
+                constexpr float OwlStrikeShare = 0.51f;
+                rams.push_back({boss.id, player.id, damage * (boss.species == Net::Species::MajesticOwl ? OwlStrikeShare : KrikkenStrikeShare), boss.position, throwSpeed, lift});
             }
         }
 
@@ -860,7 +883,7 @@ namespace Tomulo {
                         boss.target = player.id;
                         boss.aggro = 4.0f;
                         bossBegin(boss, Net::BossState::Roar);
-                        shouts.push_back({Shout::Kind::Wake, boss.id, player.id, boss.position});
+                        shouts.push_back({Shout::Kind::Wake, boss.species, boss.id, player.id, boss.position});
                         return;
                     }
                 }
@@ -952,7 +975,7 @@ namespace Tomulo {
             if (!boss.enraged && boss.health < full * 0.5f && boss.move == Net::BossState::Walking) {
                 boss.enraged = true;
                 bossBegin(boss, Net::BossState::Roar);
-                shouts.push_back({Shout::Kind::Enrage, boss.id, 0, boss.position});
+                shouts.push_back({Shout::Kind::Enrage, boss.species, boss.id, 0, boss.position});
                 return;
             }
 
