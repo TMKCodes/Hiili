@@ -1015,8 +1015,12 @@ namespace Tomulo {
         constexpr float OctopusGripDamage = 0.12f;
         // The first boss (Game/boss.cpp): far more health than any animal.
         constexpr float KrikkenHealth = 40.0f;
-        // The second (Game/owl.cpp): more yet, and at twice the level it takes about half of every blow (Skills::hitShare).
-        constexpr float OwlHealth = 50.0f;
+        // The second (Game/owl.cpp): its toughness is in its health, not in its blows missing (its defenceLevel is OwlDefenceLevel):
+        // a maxed player's blows land about 0.42 of themselves on it (a starforged sword, with the fighting potions, about 220 of
+        // its hit points a blow; a Meteor about as much a cast), and it has about 98,000 hit points: about four minutes of a maxed
+        // player's blade never off it, twice the first boss's.
+        constexpr float OwlHealth = 300.0f;
+        constexpr int OwlDefenceLevel = 250;
         // The chimera (it lives in the dark, under the ground): tougher than a wolf, and its bite is worse.
         constexpr float ChimeraHealth = 3.0f;
         constexpr float ChimeraBiteDamage = 0.2f;
@@ -1163,6 +1167,12 @@ namespace Tomulo {
                     return beast != nullptr ? beast->level : 1;
                 }
             }
+        }
+        // The level a blow at an animal is aimed against (Skills::hitShare's defence): its combat level, but the owl's 250. At its
+        // own 2000 a maxed player's blows landed a twentieth of themselves (a Meteor 10 to 20 of its hit points): past a few
+        // hundred the share falls to nothing, and its health makes it the long fight instead (OwlHealth).
+        inline int defenceLevel(uint8_t species) {
+            return species == Species::MajesticOwl ? OwlDefenceLevel : combatLevel(species);
         }
         namespace ChickenState {
             constexpr uint8_t Walking = 0;

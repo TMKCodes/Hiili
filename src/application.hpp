@@ -283,6 +283,9 @@ namespace Tomulo {
                 float age = 0.0f;
                 // The side it flies off to: -1 or 1.
                 float side = 1.0f;
+                // How far it is drawn toward the camera from where it was struck: a big body (the bosses, a whale) would hide one
+                // at its middle.
+                float pull = 0.0f;
                 // The mark's pieces: their place (times the number's height, from its middle), size, turn (degrees) and spin
                 // (degrees a second, about the number's middle).
                 struct Piece {

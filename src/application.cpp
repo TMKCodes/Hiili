@@ -7200,6 +7200,11 @@ void Application::reconcile() {
         splat.amount = message.amount;
         splat.kind = message.kind;
         splat.side = (splatCount++ % 2 == 0) ? 1.0f : -1.0f;
+        if (chickenView != nullptr) {
+            const uint8_t species = chickenView->speciesSeen(message.target);
+            const float radius = species < Net::Species::Count ? Tomulo::Chickens::bodyRadius(species) : 0.0f;
+            splat.pull = radius > 0.6f ? radius + 0.5f : 0.0f;
+        }
         auto piece = [&](const std::string& colour, glm::vec2 at, glm::vec2 size, float angle, float orbit, int layer) {
             const std::string model = "primitive:hudcolor_" + colour;
             Tomulo::GameObject& object = scene->addObject("hit number", resolveModel(model), renderer->getAssets()->loadMaterial(PlayerMaterial));
@@ -7290,7 +7295,10 @@ void Application::reconcile() {
             const float pop = splat.age < 0.09f ? 0.3f + 0.95f * (splat.age / 0.09f) : splat.age < 0.18f ? 1.25f - 0.25f * ((splat.age - 0.09f) / 0.09f) : 1.0f;
             const float scale = pop * (t > 0.75f ? 1.0f - (t - 0.75f) / 0.25f : 1.0f);
             // Off to its side and up in an arc that tops out and falls back a little.
-            const glm::dvec3 center = splat.position + glm::dvec3(right * (splat.side * 0.55f * t) + up * (0.15f + 1.1f * t - 0.7f * t * t));
+            const glm::dvec3 toCamera = camera->getPosition() - splat.position;
+            const double away = glm::length(toCamera);
+            const glm::dvec3 pulled = away > 1.0e-3 ? toCamera / away * static_cast<double>(std::min(splat.pull, static_cast<float>(away) * 0.6f)) : glm::dvec3(0.0);
+            const glm::dvec3 center = splat.position + pulled + glm::dvec3(right * (splat.side * 0.55f * t) + up * (0.15f + 1.1f * t - 0.7f * t * t));
             // Bigger hits bigger (a tenfold hit by about a third), and a little bigger far off so it can still be read.
             const float distance = static_cast<float>(glm::distance(camera->getPosition(), center));
             const float weight = 1.0f + 0.3f * std::log10(1.0f + static_cast<float>(splat.amount) / 10.0f);

@@ -98,6 +98,8 @@ namespace Tomulo {
             bool alive(uint32_t id) const;
             // The species of a living animal we see (Net::Species), Net::Species::Count if there is none by that id.
             uint8_t speciesOf(uint32_t id) const;
+            // The same of one living or dead (a killing blow's splat is over a body that just fell).
+            uint8_t speciesSeen(uint32_t id) const;
             // The nearest living animal that fights (a cow, a wolf, the boss) within range of a point, Net::Species::Count
             // if there is none: who just rammed or bit us.
             uint8_t attackerNear(const glm::dvec3& position, float range) const;

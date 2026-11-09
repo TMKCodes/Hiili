@@ -4958,7 +4958,9 @@ namespace {
             return 0.0f;
         }
         const float before = std::max(animal.health, 0.0f);
-        const bool died = flock.hit(animal, damage * Combat::damageRoll(damageRandom) * Skills::hitShare(attack, Skills::effectiveLevel(Net::combatLevel(animal.species), 1)), by, arrow);
+        // (The owl's feathers soften an arrow, Flock::hit, not a spell: a spell's bolt is no arrow to them.)
+        const bool shot = arrow && !(animal.species == Net::Species::MajesticOwl && spell != 0);
+        const bool died = flock.hit(animal, damage * Combat::damageRoll(damageRandom) * Skills::hitShare(attack, Skills::effectiveLevel(Net::defenceLevel(animal.species), 1)), by, shot);
         if (killed != nullptr) {
             *killed = died;
         }

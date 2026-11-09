@@ -202,6 +202,7 @@ namespace {
         bool storageSeen = false;
         std::vector<std::string> chats;
         int health = 255, lowestHealth = 255;
+        std::vector<Tomulo::Net::HitSplatMessage> splats;
         auto step = [&](double seconds, const std::function<bool()>& done) {
             const auto start = Clock::now();
             auto last = start;
@@ -231,6 +232,8 @@ namespace {
                         storageSeen = true;
                     } else if (event.type == Tomulo::NetClient::WorldEvent::Type::Chat) {
                         chats.push_back(event.chat.name + ": " + event.chat.text);
+                    } else if (event.type == Tomulo::NetClient::WorldEvent::Type::HitSplat) {
+                        splats.push_back(event.splat);
                     } else if (event.type == Tomulo::NetClient::WorldEvent::Type::Vitals) {
                         health = event.vitals.health;
                         lowestHealth = std::min(lowestHealth, health);
@@ -431,6 +434,30 @@ namespace {
                 bool woke = false;
                 for (const std::string& line : chats) woke = woke || line.find("Majestic Owl: wakes") != std::string::npos;
                 check(woke, "the chat says it woke");
+                // What a maxed player's blade lands on it (a starforged sword, at its defence level, Net::defenceLevel): a hundred
+                // and more of its hit points a blow, not the tens it landed at level 2000.
+                say("/maxout");
+                splats.clear();
+                step(12.0, [&] {
+                    if (!owlOf(owl) || owl.state == Tomulo::Net::BossState::Dead) return false;
+                    const glm::dvec3 me = net.ownServerTransform().position;
+                    if (glm::distance(me, owl.position) > 3.0) {
+                        say("/tp " + std::to_string(owl.position.x + 1.6) + " " + std::to_string(owl.position.y + 0.5) + " " + std::to_string(owl.position.z));
+                    }
+                    net.sendAttack(owl.id, Tomulo::Net::meleeWeapon(Tomulo::Combat::Sword, Tomulo::Combat::Starforged), 0);
+                    return false;
+                });
+                int blows = 0, most = 0;
+                double sum = 0.0;
+                for (const Tomulo::Net::HitSplatMessage& splat : splats) {
+                    if (splat.target != owl.id) continue;
+                    blows++;
+                    sum += splat.amount;
+                    most = std::max(most, static_cast<int>(splat.amount));
+                }
+                std::printf("  %d sword blows landed on it in 12 s: %.0f of its hit points on average, %d at the most (it has %.0f)\n", blows, blows > 0 ? sum / blows : 0.0, most,
+                            Tomulo::Skills::hitpoints(Tomulo::Net::maxHealth(Tomulo::Net::Species::MajesticOwl)));
+                check(blows >= 3 && sum / std::max(blows, 1) > 50.0, "a maxed player's sword lands more than 50 of its hit points a blow on average");
                 // Brought down to a sliver and finished with the sword: the sky raid's reward.
                 say("/maxout");
                 say("/bosshp 0.3");

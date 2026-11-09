@@ -639,6 +639,11 @@ namespace Tomulo {
         return found != chickens.end() && found->second.state != Net::ChickenState::Dead;
     }
 
+    uint8_t ChickenView::speciesSeen(uint32_t id) const {
+        auto found = chickens.find(id);
+        return found != chickens.end() ? found->second.species : Net::Species::Count;
+    }
+
     uint8_t ChickenView::speciesOf(uint32_t id) const {
         auto found = chickens.find(id);
         return found != chickens.end() && found->second.state != Net::ChickenState::Dead ? found->second.species : Net::Species::Count;
