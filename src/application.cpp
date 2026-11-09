@@ -958,6 +958,19 @@ namespace Tomulo {
         Tomulo::Assets* assets = renderer->getAssets();
         std::vector<Tomulo::Vertex> vertices;
         std::vector<uint32_t> indices;
+        // What another body holds far off has "~" after its name (updateRigs, as the body's far parts have): the same item with
+        // fewer sides and sections, a model of its own. The names below read past the "~" (numbers end at it); these two are
+        // matched whole.
+        const bool far = name.size() > 1 && name.back() == '~';
+        const Tomulo::Primitives::FarItems farItems(far);
+        if (far && name == std::string(ShovelModel) + "~") {
+            Tomulo::Primitives::shovel(vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
+        if (far && name == std::string(LevellerModel) + "~") {
+            Tomulo::Primitives::leveller(vertices, indices);
+            return assets->createModel(name, vertices, indices);
+        }
         if (name.rfind(StatueIconPrefix, 0) == 0) {
             // "sculpt-item:<source>:<place>:<revision>": the sculpture in the unit cube around the origin, like a block in a slot.
             const char* rest = name.c_str() + std::strlen(StatueIconPrefix);
@@ -3523,7 +3536,7 @@ namespace Tomulo {
                 const int kind = (shieldCode & 3) - 1;
                 shield->visible = false;
                 if (kind >= 0 && visible && swimming01 < 0.5f && rig.lie < 0.5f) {
-                    const std::string model = "primitive:shield_" + std::to_string(kind);
+                    const std::string model = "primitive:shield_" + std::to_string(kind) + (rig.farMesh ? "~" : "");
                     if (shield->modelName != model) {
                         shield->modelName = model;
                         shield->model = resolveModel(model);
@@ -3575,10 +3588,12 @@ namespace Tomulo {
                     // (A staff says its gem + 1 there, and a fishing rod its tier where a bow does.)
                     const int staffGem = held != heldKinds.end() ? ((held->second >> 4) & 15) - 1 : 0;
                     const int rodTier = held != heldKinds.end() ? std::min((held->second >> 8) & 15, Tomulo::Fishing::RodTiers - 1) : 0;
-                    const std::string model = bucket ? bucketModel((bucketBits & 1) != 0, (bucketBits >> 1) & 3) : chisel ? ChiselModel : rod ? rodModel(rodTier)
+                    // (Far off, as the body's far parts, its far mesh: "~" after the name. A bucket has none.)
+                    const std::string model = (bucket ? bucketModel((bucketBits & 1) != 0, (bucketBits >> 1) & 3) : chisel ? ChiselModel : rod ? rodModel(rodTier)
                                               : bow ? BowModelPrefix + std::to_string(bowStep) + (bowTier > 0 ? "_" + std::to_string(bowTier) : std::string())
                                               : staff ? staffModel(staffGem)
-                                              : kind == Tomulo::Items::Kind::Sword ? weaponModel(weaponType, weaponMaterial) : shovel ? (kind == Tomulo::Items::Kind::Leveller ? LevellerModel : ShovelModel) : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel;
+                                              : kind == Tomulo::Items::Kind::Sword ? weaponModel(weaponType, weaponMaterial) : shovel ? (kind == Tomulo::Items::Kind::Leveller ? LevellerModel : ShovelModel) : kind == Tomulo::Items::Kind::Pickaxe ? PickaxeModel : AxeModel)
+                                              + (rig.farMesh && !bucket ? "~" : "");
                     if (tool->modelName != model) {
                         tool->modelName = model;
                         tool->model = resolveModel(model);

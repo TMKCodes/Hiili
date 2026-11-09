@@ -1178,6 +1178,286 @@ namespace Tomulo {
                                               {0.9f, 0.82f, 0.56f},  {0.58f, 0.3f, 0.22f},  {0.78f, 0.5f, 0.26f},  {0.48f, 0.82f, 0.68f}, {0.92f, 0.38f, 0.28f}};
             return woods[std::clamp(wood, 0, static_cast<int>(std::size(woods)) - 1)];
         }
+
+        // Building for a body far off (Primitives::FarItems).
+        bool farItems = false;
+        // Every other entry of a list (the first and the last always), for a far item; keep(i) keeps one more.
+        template <typename T, typename Keep>
+        std::vector<T> everyOtherOf(const std::vector<T>& list, Keep keep) {
+            std::vector<T> fewer;
+            for (size_t i = 0; i < list.size(); i++) {
+                if (i % 2 == 0 || i + 1 == list.size() || keep(i)) {
+                    fewer.push_back(list[i]);
+                }
+            }
+            return fewer;
+        }
+        // What the held items are made of beyond boxes: round tubes (handles, wraps, guards, faceted heads) and flat plates
+        // (blades, an axe's head, a spade), on one quadrant of the item atlas (a small square round uv, as addBox samples it)
+        // with a tint.
+        //
+        // One flat face p0..p3 (a triangle where two corners meet), counter clockwise round its normal unless out says
+        // otherwise, when it is turned to face that way. Nothing for a face with no area.
+        void addFace(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3 (&p)[4], const glm::vec2 (&uv)[4], glm::vec3 tint, const glm::vec3* out = nullptr) {
+            glm::vec3 normal = glm::cross(p[2] - p[0], p[3] - p[1]);
+            const float size = glm::length(normal);
+            if (size < 1.0e-10f) {
+                return;
+            }
+            normal /= size;
+            const bool flip = out != nullptr && glm::dot(normal, *out) < 0.0f;
+            if (flip) {
+                normal = -normal;
+            }
+            const uint32_t base = static_cast<uint32_t>(vertices.size());
+            for (int i = 0; i < 4; i++) {
+                vertices.push_back({p[i], tint, uv[i], normal});
+            }
+            if (flip) {
+                indices.insert(indices.end(), {base, base + 2, base + 1, base, base + 3, base + 2});
+            } else {
+                indices.insert(indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+            }
+        }
+        // A point of a tube's path: where, its half sizes across it (along the frame's first and second axes) and a shade.
+        struct TubeRing {
+            glm::vec3 at;
+            glm::vec2 radius;
+            float shade = 1.0f;
+        };
+        // How a tube is drawn. The first axis of each section is `up` made square to the path; square is the outline's exponent
+        // (2 round, higher toward a rounded box); turn starts the corners that far round (pi / sides puts a flat, not a
+        // corner, toward up). flat: each face its own normal, a faceted head; else smooth. loop: the path closes on itself.
+        struct TubeStyle {
+            int sides = 8;
+            glm::vec2 uv = WoodUV;
+            glm::vec3 tint = glm::vec3(1.0f);
+            float square = 2.0f;
+            float spread = 0.08f;
+            bool flat = false;
+            glm::vec3 up = glm::vec3(1.0f, 0.0f, 0.0f);
+            float turn = 0.0f;
+            bool loop = false;
+        };
+        void addTube(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, std::vector<TubeRing> rings, TubeStyle style) {
+            if (farItems) {
+                // Half the sides (an even number, four at least), and half the sections of a long one, keeping the ends and
+                // what closes them.
+                style.sides = std::max(4, (style.sides / 2 + 1) / 2 * 2);
+                if (rings.size() >= 6) {
+                    const auto closed = [&](size_t i) { return glm::length(rings[i].radius) < 1.0e-6f; };
+                    rings = everyOtherOf(rings, [&](size_t i) {
+                        return !style.loop && (closed(i) || (i > 0 && closed(i - 1)) || (i + 1 < rings.size() && closed(i + 1)));
+                    });
+                }
+            }
+            const int count = static_cast<int>(rings.size());
+            if (count < 2) {
+                return;
+            }
+            std::vector<glm::vec3> us, vs;
+            glm::vec3 tangent(0.0f, 1.0f, 0.0f), lastU = style.up;
+            for (int row = 0; row < count; row++) {
+                int before = row - 1, after = row + 1;
+                if (style.loop) {
+                    before = (row + count - 1) % count;
+                    after = (row + 1) % count;
+                } else {
+                    before = std::max(before, 0);
+                    after = std::min(after, count - 1);
+                }
+                const glm::vec3 way = rings[static_cast<size_t>(after)].at - rings[static_cast<size_t>(before)].at;
+                if (glm::length(way) > 1.0e-7f) {
+                    tangent = glm::normalize(way);
+                }
+                glm::vec3 u = style.up - tangent * glm::dot(style.up, tangent);
+                if (glm::length(u) < 1.0e-4f) {
+                    u = lastU - tangent * glm::dot(lastU, tangent);
+                }
+                u = glm::normalize(u);
+                lastU = u;
+                us.push_back(u);
+                vs.push_back(glm::cross(tangent, u));
+            }
+            if (style.loop) {
+                rings.push_back(rings.front());
+                us.push_back(us.front());
+                vs.push_back(vs.front());
+            }
+            const int rows = static_cast<int>(rings.size()), columns = style.sides + 1;
+            std::vector<glm::vec3> points, colours, middles;
+            std::vector<glm::vec2> uvs;
+            for (int row = 0; row < rows; row++) {
+                const TubeRing& ring = rings[static_cast<size_t>(row)];
+                middles.push_back(ring.at);
+                const float along = static_cast<float>(row) / static_cast<float>(rows - 1);
+                for (int column = 0; column < columns; column++) {
+                    const float round = static_cast<float>(column) / static_cast<float>(style.sides);
+                    const float angle = style.turn + 6.2831853f * round;
+                    points.push_back(ring.at + us[static_cast<size_t>(row)] * (ring.radius.x * bend(std::cos(angle), style.square)) +
+                                     vs[static_cast<size_t>(row)] * (ring.radius.y * bend(std::sin(angle), style.square)));
+                    colours.push_back(style.tint * ring.shade);
+                    uvs.push_back(style.uv + glm::vec2(std::fabs(round * 2.0f - 1.0f) * 2.0f - 1.0f, along * 2.0f - 1.0f) * style.spread);
+                }
+            }
+            if (!style.flat) {
+                addSheet(vertices, indices, points, colours, uvs, middles, rows, columns, true);
+                return;
+            }
+            // Round each section counter clockwise about the path, and on along it: each face is counter clockwise seen
+            // from outside, a flat end's too.
+            for (int row = 0; row + 1 < rows; row++) {
+                for (int column = 0; column < style.sides; column++) {
+                    const size_t a = static_cast<size_t>(row * columns + column), b = a + 1, d = a + static_cast<size_t>(columns), c = d + 1;
+                    const glm::vec3 quad[4] = {points[a], points[b], points[c], points[d]};
+                    const glm::vec2 texture[4] = {uvs[a], uvs[b], uvs[c], uvs[d]};
+                    addFace(vertices, indices, quad, texture, (colours[a] + colours[d]) * 0.5f);
+                }
+            }
+        }
+        // Closes a tube's end (its last ring, or its first): a dome `rise` times its radius high, or flat for 0.
+        void capTube(std::vector<TubeRing>& rings, bool atEnd, float rise, int steps = 2) {
+            const TubeRing edge = atEnd ? rings.back() : rings.front();
+            const glm::vec3 out = glm::normalize(edge.at - (atEnd ? rings[rings.size() - 2] : rings[1]).at);
+            std::vector<TubeRing> dome;
+            if (rise <= 0.0f) {
+                dome.push_back({edge.at, glm::vec2(0.0f), edge.shade});
+            } else {
+                const float reach = std::max(edge.radius.x, edge.radius.y) * rise;
+                for (int i = 1; i <= steps; i++) {
+                    const float angle = 1.5707963f * static_cast<float>(i) / static_cast<float>(steps);
+                    dome.push_back({edge.at + out * (reach * std::sin(angle)), edge.radius * (i == steps ? 0.0f : std::cos(angle)), edge.shade});
+                }
+            }
+            if (atEnd) {
+                rings.insert(rings.end(), dome.begin(), dome.end());
+            } else {
+                rings.insert(rings.begin(), dome.rbegin(), dome.rend());
+            }
+        }
+        // A tube closed at both ends (rises as capTube's).
+        void addClosedTube(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, std::vector<TubeRing> rings, const TubeStyle& style, float startRise, float endRise) {
+            capTube(rings, false, startRise);
+            capTube(rings, true, endRise);
+            addTube(vertices, indices, std::move(rings), style);
+        }
+        // A flat piece (a blade, an axe's head, a spade): rows of points at ss along it and rs across it (each 0 to 1), each
+        // place(s, r) = (x, y, the middle's z, half thickness), the faces that far out to both sides along z, and the rim round
+        // its sides. Flat shaded, so a bevel down to an edge shows as its own face; colour(s, r) tints a face by its middle.
+        template <typename Place, typename Colour>
+        void addPlate(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, std::vector<float> ss, std::vector<float> rs, Place place, glm::vec2 uv,
+                      float spread, Colour colour) {
+            if (farItems) {
+                const auto none = [](size_t) { return false; };
+                if (ss.size() >= 5) ss = everyOtherOf(ss, none);
+                if (rs.size() >= 5) rs = everyOtherOf(rs, none);
+            }
+            const int rows = static_cast<int>(ss.size()), columns = static_cast<int>(rs.size());
+            std::vector<glm::vec4> grid;
+            for (int i = 0; i < rows; i++) {
+                for (int j = 0; j < columns; j++) {
+                    grid.push_back(place(ss[static_cast<size_t>(i)], rs[static_cast<size_t>(j)]));
+                }
+            }
+            const auto at = [&](int i, int j) -> const glm::vec4& { return grid[static_cast<size_t>(i * columns + j)]; };
+            const auto side = [&](int i, int j, float sign) {
+                const glm::vec4& g = at(i, j);
+                return glm::vec3(g.x, g.y, g.z + g.w * sign);
+            };
+            const auto texture = [&](int i, int j) { return uv + glm::vec2(rs[static_cast<size_t>(j)] * 2.0f - 1.0f, ss[static_cast<size_t>(i)] * 2.0f - 1.0f) * spread; };
+            const glm::vec3 front(0.0f, 0.0f, 1.0f), back(0.0f, 0.0f, -1.0f);
+            for (int i = 0; i + 1 < rows; i++) {
+                for (int j = 0; j + 1 < columns; j++) {
+                    const glm::vec3 tint = colour((ss[static_cast<size_t>(i)] + ss[static_cast<size_t>(i + 1)]) * 0.5f, (rs[static_cast<size_t>(j)] + rs[static_cast<size_t>(j + 1)]) * 0.5f);
+                    const glm::vec2 t[4] = {texture(i, j), texture(i, j + 1), texture(i + 1, j + 1), texture(i + 1, j)};
+                    const glm::vec3 f[4] = {side(i, j, 1.0f), side(i, j + 1, 1.0f), side(i + 1, j + 1, 1.0f), side(i + 1, j, 1.0f)};
+                    const glm::vec3 b[4] = {side(i, j, -1.0f), side(i, j + 1, -1.0f), side(i + 1, j + 1, -1.0f), side(i + 1, j, -1.0f)};
+                    addFace(vertices, indices, f, t, tint, &front);
+                    addFace(vertices, indices, b, t, tint, &back);
+                }
+            }
+            // The rim from one point of the outline to the next, facing away from the points a step inside.
+            const auto rim = [&](int i0, int j0, int i1, int j1, int di, int dj) {
+                const glm::vec3 edge = (glm::vec3(at(i0, j0)) + glm::vec3(at(i1, j1))) * 0.5f;
+                const glm::vec3 inside = (glm::vec3(at(i0 + di, j0 + dj)) + glm::vec3(at(i1 + di, j1 + dj))) * 0.5f;
+                glm::vec3 out = edge - inside;
+                out.z = 0.0f;
+                const glm::vec3 p[4] = {side(i0, j0, 1.0f), side(i1, j1, 1.0f), side(i1, j1, -1.0f), side(i0, j0, -1.0f)};
+                const glm::vec2 t[4] = {texture(i0, j0), texture(i1, j1), texture(i1, j1), texture(i0, j0)};
+                addFace(vertices, indices, p, t, colour(ss[static_cast<size_t>(i0)], rs[static_cast<size_t>(j0)]), &out);
+            };
+            for (int i = 0; i + 1 < rows; i++) {
+                rim(i, 0, i + 1, 0, 0, 1);
+                rim(i, columns - 1, i + 1, columns - 1, 0, -1);
+            }
+            for (int j = 0; j + 1 < columns; j++) {
+                rim(0, j, 0, j + 1, 1, 0);
+                rim(rows - 1, j, rows - 1, j + 1, -1, 0);
+            }
+        }
+        // Turns the vertices from first on by turn, then moves them by shift.
+        void placeVertices(std::vector<Vertex>& vertices, size_t first, const glm::mat3& turn, const glm::vec3& shift) {
+            for (size_t i = first; i < vertices.size(); i++) {
+                vertices[i].pos = turn * vertices[i].pos + shift;
+                vertices[i].normal = turn * vertices[i].normal;
+            }
+        }
+        // A value from a table at x (xs rising), straight between its points.
+        float fromTable(std::initializer_list<float> xs, std::initializer_list<float> ys, float x) {
+            const float* px = xs.begin();
+            const float* py = ys.begin();
+            const size_t n = std::min(xs.size(), ys.size());
+            if (x <= px[0]) {
+                return py[0];
+            }
+            for (size_t i = 0; i + 1 < n; i++) {
+                if (x <= px[i + 1]) {
+                    return glm::mix(py[i], py[i + 1], (x - px[i]) / (px[i + 1] - px[i]));
+                }
+            }
+            return py[n - 1];
+        }
+        // A wooden handle up the y axis from bottom to top (radius along x and z: an axe's is oval), swelling to a knob at its
+        // foot, a little thinner toward the top, both ends rounded; bow bends it toward x (its middle that far out).
+        void addHandle(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, float bottom, float top, glm::vec2 radius, float knob = 1.2f, float bow = 0.0f,
+                       glm::vec3 tint = glm::vec3(1.0f), int sides = 8) {
+            std::vector<TubeRing> rings;
+            for (float f : {0.0f, 0.025f, 0.07f, 0.14f, 0.3f, 0.5f, 0.7f, 0.86f, 1.0f}) {
+                const float swell = f < 0.01f ? knob : f < 0.05f ? glm::mix(1.0f, knob, 0.8f) : f < 0.1f ? 0.96f : 1.0f - 0.07f * f;
+                rings.push_back({glm::vec3(bow * std::sin(3.14159265f * f), glm::mix(bottom, top, f), 0.0f), radius * swell, f < 0.05f ? 0.9f : 1.0f});
+            }
+            TubeStyle style;
+            style.sides = sides;
+            style.tint = tint;
+            addClosedTube(vertices, indices, std::move(rings), style, 0.45f, 0.5f);
+        }
+        // A grip wound with leather (the sleeve's cell, as the old boxes had it), up the y axis from base for length: bands
+        // with dark grooves between them, swelling in the middle by swell.
+        void addWrap(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 base, float length, glm::vec2 radius, int bands, glm::vec3 tint = glm::vec3(1.0f),
+                     float swell = 0.0f, int sides = 8) {
+            std::vector<TubeRing> rings;
+            for (int i = 0; i <= bands * 2; i++) {
+                const float f = static_cast<float>(i) / static_cast<float>(bands * 2);
+                const bool groove = i % 2 == 0;
+                const float size = (groove ? 0.9f : 1.0f) * (1.0f + swell * std::sin(3.14159265f * f));
+                rings.push_back({base + glm::vec3(0.0f, length * f, 0.0f), radius * size, groove ? 0.62f : 1.0f});
+            }
+            TubeStyle style;
+            style.sides = sides;
+            style.uv = SleeveUV;
+            style.tint = tint;
+            addClosedTube(vertices, indices, std::move(rings), style, 0.0f, 0.0f);
+        }
+        // A quadratic curve from a to c bent toward b, at f (0 to 1).
+        glm::vec3 curve(const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, float f) {
+            return a * ((1.0f - f) * (1.0f - f)) + b * (2.0f * f * (1.0f - f)) + c * (f * f);
+        }
+    }
+    Primitives::FarItems::FarItems(bool far) : was(farItems) {
+        farItems = far;
+    }
+    Primitives::FarItems::~FarItems() {
+        farItems = was;
     }
     void Primitives::hand(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
@@ -1205,24 +1485,69 @@ namespace Tomulo {
     void Primitives::shovel(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
-        // Wooden shaft with a T grip on top, a metal socket and a wide, slightly cupped blade.
-        addBox(vertices, indices, {0.0f, 0.03f, 0.0f}, {0.028f, 0.26f, 0.028f}, WoodUV);
-        addBox(vertices, indices, {0.0f, 0.17f, 0.0f}, {0.09f, 0.025f, 0.03f}, WoodUV);
-        addBox(vertices, indices, {0.0f, -0.11f, 0.0f}, {0.04f, 0.04f, 0.04f}, MetalUV);
-        addBox(vertices, indices, {0.0f, -0.17f, 0.006f}, {0.11f, 0.09f, 0.012f}, MetalUV);
-        addBox(vertices, indices, {0.0f, -0.225f, 0.004f}, {0.08f, 0.025f, 0.012f}, MetalUV);
-        for (float side : {-1.0f, 1.0f}) {
-            addBox(vertices, indices, {0.057f * side, -0.165f, -0.004f}, {0.012f, 0.08f, 0.02f}, MetalUV);
+        // A round wooden shaft with a T grip on top, a metal socket and a cupped spade rounding to a point, its top edge rolled
+        // over and a rib down its back.
+        addHandle(vertices, indices, -0.118f, 0.17f, glm::vec2(0.014f), 1.0f);
+        TubeStyle wood;
+        wood.up = glm::vec3(0.0f, 1.0f, 0.0f);
+        addClosedTube(vertices, indices, {{{-0.046f, 0.172f, 0.0f}, glm::vec2(0.0135f)}, {{-0.03f, 0.172f, 0.0f}, glm::vec2(0.0118f)}, {{0.0f, 0.172f, 0.0f}, glm::vec2(0.0128f)},
+                                          {{0.03f, 0.172f, 0.0f}, glm::vec2(0.0118f)}, {{0.046f, 0.172f, 0.0f}, glm::vec2(0.0135f)}},
+                      wood, 0.6f, 0.6f);
+        const float cup = 0.012f;
+        const auto middle = [cup](float x) { return 0.006f - cup * (x / 0.056f) * (x / 0.056f); };
+        TubeStyle metal;
+        metal.uv = MetalUV;
+        metal.flat = true;
+        metal.turn = 3.14159265f / 8.0f;
+        addClosedTube(vertices, indices, {{{0.0f, -0.142f, 0.002f}, {0.012f, 0.008f}}, {{0.0f, -0.124f, 0.0f}, glm::vec2(0.0195f)}, {{0.0f, -0.092f, 0.0f}, glm::vec2(0.017f)},
+                                          {{0.0f, -0.086f, 0.0f}, glm::vec2(0.0158f)}},
+                      metal, 0.0f, 0.0f);
+        addPlate(vertices, indices, {0.0f, 0.06f, 0.2f, 0.35f, 0.5f, 0.62f, 0.74f, 0.84f, 0.92f, 0.97f, 1.0f}, {0.0f, 0.1f, 0.25f, 0.4f, 0.5f, 0.6f, 0.75f, 0.9f, 1.0f},
+                 [&](float s, float r) {
+                     const float t = std::max(s - 0.45f, 0.0f) / 0.55f;
+                     const float half = std::max(0.056f * std::sqrt(std::max(1.0f - t * t, 0.0f)), 0.005f) * (s < 0.03f ? 0.97f : 1.0f);
+                     const float x = (r * 2.0f - 1.0f) * half;
+                     return glm::vec4(x, glm::mix(-0.122f, -0.238f, s), middle(x), std::min(0.0036f, (1.0f - s) * 0.04f + 0.0008f));
+                 },
+                 MetalUV, 0.1f, [](float s, float) { return glm::vec3(s > 0.9f ? 1.12f : 1.0f); });
+        metal.flat = false;
+        metal.sides = 6;
+        metal.up = glm::vec3(0.0f, 1.0f, 0.0f);
+        std::vector<TubeRing> roll;
+        for (int i = 0; i <= 6; i++) {
+            const float x = -0.056f + 0.112f * static_cast<float>(i) / 6.0f;
+            roll.push_back({{x, -0.122f, middle(x)}, glm::vec2(0.0055f)});
         }
+        addClosedTube(vertices, indices, std::move(roll), metal, 0.6f, 0.6f);
+        metal.up = glm::vec3(1.0f, 0.0f, 0.0f);
+        addClosedTube(vertices, indices, {{{0.0f, -0.124f, 0.0005f}, {0.008f, 0.0045f}}, {{0.0f, -0.16f, 0.0008f}, {0.0062f, 0.0038f}}, {{0.0f, -0.205f, 0.0018f}, {0.0025f, 0.002f}}},
+                      metal, 0.0f, 0.8f);
     }
     void Primitives::leveller(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
-        addBox(vertices, indices, {0.0f, 0.04f, 0.0f}, {0.028f, 0.30f, 0.028f}, WoodUV);
-        addBox(vertices, indices, {0.0f, -0.13f, 0.0f}, {0.30f, 0.035f, 0.05f}, WoodUV);
-        addBox(vertices, indices, {0.0f, -0.16f, 0.0f}, {0.32f, 0.03f, 0.014f}, MetalUV);
+        // A round handle with a knob on top, a board with rounded corners, a bevelled metal edge under it and two braces from
+        // the handle out to the board.
+        addHandle(vertices, indices, -0.115f, 0.178f, glm::vec2(0.0138f), 1.0f);
+        TubeStyle wood;
+        wood.sides = 10;
+        addClosedTube(vertices, indices, {{{0.0f, 0.168f, 0.0f}, glm::vec2(0.0145f)}, {{0.0f, 0.18f, 0.0f}, glm::vec2(0.019f)}, {{0.0f, 0.192f, 0.0f}, glm::vec2(0.0175f)}},
+                      wood, 0.0f, 0.6f);
+        wood.up = glm::vec3(0.0f, 1.0f, 0.0f);
+        wood.square = 4.0f;
+        wood.sides = 12;
+        addClosedTube(vertices, indices, {{{-0.15f, -0.13f, 0.0f}, {0.0175f, 0.025f}}, {{0.15f, -0.13f, 0.0f}, {0.0175f, 0.025f}}}, wood, 0.18f, 0.18f);
+        TubeStyle metal;
+        metal.uv = MetalUV;
+        metal.flat = true;
+        metal.up = glm::vec3(0.0f, 1.0f, 0.0f);
+        metal.square = 3.0f;
+        metal.turn = 3.14159265f / 8.0f;
+        addClosedTube(vertices, indices, {{{-0.16f, -0.16f, 0.0f}, {0.0155f, 0.0075f}}, {{0.16f, -0.16f, 0.0f}, {0.0155f, 0.0075f}}}, metal, 0.0f, 0.0f);
+        TubeStyle brace;
+        brace.sides = 6;
         for (float side : {-1.0f, 1.0f}) {
-            addBox(vertices, indices, {0.07f * side, -0.08f, 0.0f}, {0.012f, 0.09f, 0.012f}, WoodUV);
+            addClosedTube(vertices, indices, {{{0.0f, -0.035f, 0.0f}, glm::vec2(0.0068f), 0.9f}, {{side * 0.1f, -0.118f, 0.0f}, glm::vec2(0.0068f), 0.9f}}, brace, 0.0f, 0.0f);
         }
     }
     void Primitives::bucket(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int contents, bool iron) {
@@ -1528,30 +1853,62 @@ namespace Tomulo {
         // The gem on the plain metal texture, brighter than its colour (the metal is grey); the prongs and the collar gold.
         const glm::vec3 stone = glm::min(gemTint(gem) * 1.35f, glm::vec3(1.0f));
         const glm::vec3 gold = metalTint(2);
-        // A long wooden shaft with a leather wrap where the hand holds it and an iron foot.
-        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.03f, 0.6f, 0.03f}, WoodUV);
-        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.036f, 0.12f, 0.036f}, SleeveUV, nullptr, 0.1f, glm::vec3(0.75f, 0.5f, 0.32f));
-        addBox(vertices, indices, {0.0f, -0.3f, 0.0f}, {0.038f, 0.03f, 0.038f}, MetalUV, nullptr, 0.1f, metalTint(1) * 0.8f);
-        // A gold collar at the top, four prongs rising from it round the stone.
-        addBox(vertices, indices, {0.0f, 0.31f, 0.0f}, {0.05f, 0.03f, 0.05f}, MetalUV, nullptr, 0.1f, gold * 0.85f);
+        // A long wooden shaft, a little crooked and knotted, with a leather wrap where the hand holds it (model y 0) and an
+        // iron foot; longer than a sword or a bow.
+        std::vector<TubeRing> shaft;
+        for (int i = 0; i <= 14; i++) {
+            const float f = static_cast<float>(i) / 14.0f;
+            const float y = glm::mix(-0.372f, 0.604f, f);
+            const float knot = 1.0f + 0.12f * std::exp(-std::pow((f - 0.36f) * 22.0f, 2.0f)) + 0.1f * std::exp(-std::pow((f - 0.78f) * 22.0f, 2.0f));
+            shaft.push_back({{0.0035f * std::sin(f * 9.0f), y, 0.003f * std::sin(f * 6.0f + 1.0f)}, glm::vec2(glm::mix(0.0152f, 0.0138f, f) * knot)});
+        }
+        TubeStyle wood;
+        addClosedTube(vertices, indices, std::move(shaft), wood, 0.0f, 0.4f);
+        addWrap(vertices, indices, {0.0f, -0.062f, 0.0f}, 0.124f, glm::vec2(0.0178f), 6, glm::vec3(0.75f, 0.5f, 0.32f));
+        TubeStyle metal;
+        metal.uv = MetalUV;
+        metal.tint = metalTint(1) * 0.8f;
+        metal.sides = 10;
+        addClosedTube(vertices, indices, {{{0.0f, -0.36f, 0.0f}, glm::vec2(0.0168f)}, {{0.0f, -0.372f, 0.0f}, glm::vec2(0.0178f)}, {{0.0f, -0.388f, 0.0f}, glm::vec2(0.0158f)}},
+                      metal, 0.0f, 0.5f);
+        // A gold cup at the top, four prongs rising from its rim and curling in over the stone.
+        metal.tint = gold * 0.85f;
+        metal.sides = 12;
+        addClosedTube(vertices, indices, {{{0.0f, 0.592f, 0.0f}, glm::vec2(0.0145f)}, {{0.0f, 0.604f, 0.0f}, glm::vec2(0.019f)}, {{0.0f, 0.618f, 0.0f}, glm::vec2(0.028f)},
+                                          {{0.0f, 0.628f, 0.0f}, glm::vec2(0.031f)}, {{0.0f, 0.632f, 0.0f}, glm::vec2(0.026f)}},
+                      metal, 0.0f, 0.0f);
+        metal.tint = gold;
+        metal.sides = 6;
         for (int side = 0; side < 4; side++) {
-            const float x = side == 0 ? 0.034f : side == 1 ? -0.034f : 0.0f;
-            const float z = side == 2 ? 0.034f : side == 3 ? -0.034f : 0.0f;
-            addBox(vertices, indices, {x, 0.36f, z}, {0.012f, 0.08f, 0.012f}, MetalUV, nullptr, 0.1f, gold);
+            const float angle = 1.5707963f * static_cast<float>(side) + 0.785398f;
+            const glm::vec3 out(std::cos(angle), 0.0f, std::sin(angle));
+            std::vector<TubeRing> prong;
+            for (int i = 0; i <= 5; i++) {
+                const float f = static_cast<float>(i) / 5.0f;
+                const glm::vec3 at = curve(out * 0.026f + glm::vec3(0.0f, 0.626f, 0.0f), out * 0.056f + glm::vec3(0.0f, 0.69f, 0.0f), out * 0.02f + glm::vec3(0.0f, 0.714f, 0.0f), f);
+                prong.push_back({at, glm::vec2(glm::mix(0.0052f, 0.0028f, f))});
+            }
+            addClosedTube(vertices, indices, std::move(prong), metal, 0.0f, 0.8f);
         }
-        // The stone, cut as Primitives::gem's (a point below, the girdle, a table above), and a glint.
-        addBox(vertices, indices, {0.0f, 0.34f, 0.0f}, {0.03f, 0.02f, 0.03f}, MetalUV, nullptr, 0.06f, stone * 0.7f);
-        addBox(vertices, indices, {0.0f, 0.36f, 0.0f}, {0.055f, 0.025f, 0.055f}, MetalUV, nullptr, 0.06f, stone * 0.85f);
-        addBox(vertices, indices, {0.0f, 0.385f, 0.0f}, {0.07f, 0.03f, 0.07f}, MetalUV, nullptr, 0.06f, stone);
-        addBox(vertices, indices, {0.0f, 0.41f, 0.0f}, {0.055f, 0.025f, 0.055f}, MetalUV, nullptr, 0.06f, stone * 1.1f);
-        addBox(vertices, indices, {0.0f, 0.43f, 0.0f}, {0.034f, 0.018f, 0.034f}, MetalUV, nullptr, 0.06f, stone * 1.2f);
-        addBox(vertices, indices, {-0.016f, 0.41f, 0.03f}, {0.01f, 0.025f, 0.01f}, MetalUV, nullptr, 0.06f, glm::vec3(1.0f));
-        // Longer than a sword or a bow: the shaft drawn out above the wrap (the head with it) and a little below, the wrap
-        // where the hand holds it staying at model y 0.
-        for (Vertex& vertex : vertices) {
-            if (vertex.pos.y > 0.25f) vertex.pos.y += 0.3f;
-            else if (vertex.pos.y < -0.25f) vertex.pos.y -= 0.08f;
+        // The stone, cut as Primitives::gem's (a point below, the girdle, a crown up to the table), its facets a little
+        // lighter and darker by turns, and a glint.
+        TubeStyle cut;
+        cut.uv = MetalUV;
+        cut.tint = stone;
+        cut.sides = 8;
+        cut.flat = true;
+        cut.spread = 0.06f;
+        const size_t gemFirst = vertices.size();
+        addTube(vertices, indices, {{{0.0f, 0.634f, 0.0f}, glm::vec2(0.0f), 0.7f}, {{0.0f, 0.68f, 0.0f}, glm::vec2(0.037f), 0.85f}, {{0.0f, 0.688f, 0.0f}, glm::vec2(0.037f)},
+                                    {{0.0f, 0.712f, 0.0f}, glm::vec2(0.021f), 1.15f}, {{0.0f, 0.712f, 0.0f}, glm::vec2(0.0f), 1.2f}},
+                cut);
+        for (size_t i = gemFirst; i < vertices.size(); i += 4) {
+            const float shade = (i / 4) % 2 == 0 ? 1.08f : 0.9f;
+            for (size_t k = i; k < i + 4 && k < vertices.size(); k++) {
+                vertices[k].color = glm::min(vertices[k].color * shade, glm::vec3(1.25f));
+            }
         }
+        addBox(vertices, indices, {-0.012f, 0.698f, 0.024f}, {0.008f, 0.012f, 0.008f}, MetalUV, nullptr, 0.06f, glm::vec3(1.0f));
     }
     void Primitives::herb(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind) {
         vertices.clear();
@@ -1913,36 +2270,115 @@ namespace Tomulo {
         indices.clear();
         const glm::vec2 headUV = tier <= 0 ? WoodUV : MetalUV;
         const glm::vec3 tint = tier <= 0 ? glm::vec3(1.0f) : toolTierTint(tier);
-        addBox(vertices, indices, {0.0f, -0.03f, 0.0f}, {0.032f, 0.31f, 0.032f}, WoodUV);
-        addBox(vertices, indices, {0.0f, -0.15f, 0.0f}, {0.042f, 0.07f, 0.042f}, SleeveUV);
-        addBox(vertices, indices, {0.0f, 0.13f, 0.0f}, {0.05f, 0.09f, 0.05f}, headUV, nullptr, 0.1f, tint);
-        addBox(vertices, indices, {0.065f, 0.13f, 0.0f}, {0.08f, 0.14f, 0.022f}, headUV, nullptr, 0.1f, tint);
-        addBox(vertices, indices, {0.12f, 0.13f, 0.0f}, {0.03f, 0.18f, 0.018f}, headUV, nullptr, 0.1f, tint);
+        // An oval handle bent a little, a knob at its foot and a wrapped grip, and the head in one piece: a short poll behind,
+        // thick round the eye, thin at the neck and flaring to a bearded blade, bevelled down to its curved edge.
+        addHandle(vertices, indices, -0.19f, 0.178f, {0.0172f, 0.0136f}, 1.28f, -0.006f);
+        addWrap(vertices, indices, {-0.0015f, -0.184f, 0.0f}, 0.07f, {0.0205f, 0.0172f}, 4);
+        const auto place = [](float s, float r) {
+            const float edge = 0.126f + 0.014f * std::sin(3.14159265f * r);
+            const float x = glm::mix(-0.044f, edge, s);
+            const float top = fromTable({-0.044f, -0.03f, 0.022f, 0.042f, 0.072f, 0.1f, 0.14f}, {0.157f, 0.166f, 0.171f, 0.163f, 0.172f, 0.198f, 0.232f}, x);
+            const float bottom = fromTable({-0.044f, -0.03f, 0.022f, 0.042f, 0.072f, 0.1f, 0.14f}, {0.103f, 0.094f, 0.089f, 0.104f, 0.096f, 0.066f, 0.028f}, x);
+            float half = fromTable({-0.044f, -0.03f, 0.022f, 0.042f, 0.07f, 0.1f, 0.14f}, {0.015f, 0.021f, 0.021f, 0.009f, 0.0055f, 0.0035f, 0.002f}, x);
+            half = std::min(half, (1.0f - s) * 0.034f + 0.0003f) * (0.8f + 0.2f * std::sin(3.14159265f * r));
+            return glm::vec4(x, glm::mix(bottom, top, r), 0.0f, half);
+        };
+        addPlate(vertices, indices, {0.0f, 0.07f, 0.13f, 0.24f, 0.33f, 0.42f, 0.52f, 0.62f, 0.72f, 0.8f, 0.87f, 0.93f, 1.0f}, {0.0f, 0.16f, 0.33f, 0.5f, 0.67f, 0.84f, 1.0f},
+                 place, headUV, 0.1f, [&](float s, float) { return tint * (s > 0.87f ? 1.14f : s < 0.07f ? 0.85f : 1.0f); });
     }
     void Primitives::chisel(int tier, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
         const glm::vec2 headUV = tier <= 0 ? WoodUV : MetalUV;
         const glm::vec3 tint = tier <= 0 ? glm::vec3(1.0f) : toolTierTint(tier);
-        addBox(vertices, indices, {0.0f, 0.08f, 0.0f}, {0.05f, 0.2f, 0.05f}, WoodUV);
-        addBox(vertices, indices, {0.0f, 0.19f, 0.0f}, {0.058f, 0.025f, 0.058f}, headUV, nullptr, 0.1f, tint);
-        addBox(vertices, indices, {0.0f, -0.035f, 0.0f}, {0.056f, 0.03f, 0.056f}, headUV, nullptr, 0.1f, tint);
-        addBox(vertices, indices, {0.0f, -0.11f, 0.0f}, {0.03f, 0.13f, 0.02f}, headUV, nullptr, 0.1f, tint);
-        addBox(vertices, indices, {0.0f, -0.18f, 0.0f}, {0.05f, 0.02f, 0.012f}, headUV, nullptr, 0.1f, tint);
+        // A turned wooden handle, a cap on top to strike, a ferrule below, and the blade widening down to its edge.
+        TubeStyle wood;
+        wood.sides = 10;
+        addClosedTube(vertices, indices, {{{0.0f, -0.02f, 0.0f}, glm::vec2(0.021f)}, {{0.0f, 0.0f, 0.0f}, glm::vec2(0.0235f)}, {{0.0f, 0.06f, 0.0f}, glm::vec2(0.027f)},
+                                          {{0.0f, 0.12f, 0.0f}, glm::vec2(0.026f)}, {{0.0f, 0.165f, 0.0f}, glm::vec2(0.022f)}, {{0.0f, 0.18f, 0.0f}, glm::vec2(0.0205f)}},
+                      wood, 0.0f, 0.0f);
+        TubeStyle metal;
+        metal.uv = headUV;
+        metal.tint = tint;
+        metal.sides = 10;
+        addClosedTube(vertices, indices, {{{0.0f, 0.176f, 0.0f}, glm::vec2(0.0225f)}, {{0.0f, 0.19f, 0.0f}, glm::vec2(0.0245f)}, {{0.0f, 0.196f, 0.0f}, glm::vec2(0.021f)}},
+                      metal, 0.0f, 0.35f);
+        addClosedTube(vertices, indices, {{{0.0f, -0.05f, 0.0f}, glm::vec2(0.014f)}, {{0.0f, -0.043f, 0.0f}, glm::vec2(0.0245f)}, {{0.0f, -0.014f, 0.0f}, glm::vec2(0.0255f)},
+                                          {{0.0f, -0.008f, 0.0f}, glm::vec2(0.0225f)}},
+                      metal, 0.0f, 0.0f);
+        addPlate(vertices, indices, {0.0f, 0.25f, 0.5f, 0.7f, 0.84f, 0.93f, 1.0f}, {0.0f, 0.2f, 0.5f, 0.8f, 1.0f},
+                 [](float s, float r) {
+                     const float half = glm::mix(0.0085f, 0.025f, glm::smoothstep(0.2f, 0.95f, s));
+                     const float thick = std::min(0.0075f * (1.0f - 0.35f * s), (1.0f - s) * 0.07f + 0.0003f) * (0.72f + 0.28f * std::sin(3.14159265f * r));
+                     return glm::vec4((r * 2.0f - 1.0f) * half, glm::mix(-0.044f, -0.19f, s), 0.0f, thick);
+                 },
+                 headUV, 0.1f, [&](float s, float) { return tint * (s > 0.84f ? 1.14f : 1.0f); });
     }
     void Primitives::fishingRod(int wood, int metal, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
         const glm::vec3 rod = wood < 0 ? glm::vec3(1.0f) : woodTint(wood);
         const glm::vec3 fittings = metal < 0 ? glm::vec3(1.0f) : metalTint(metal);
-        // The cork handle, a metal reel on its side, then the rod narrowing in three steps to the tip, with line guides.
-        addBox(vertices, indices, {0.0f, -0.07f, 0.0f}, {0.03f, 0.14f, 0.03f}, SleeveUV);
-        addBox(vertices, indices, {0.026f, -0.05f, 0.0f}, {0.03f, 0.045f, 0.045f}, MetalUV, nullptr, 0.1f, fittings);
-        addBox(vertices, indices, {0.0f, 0.07f, 0.0f}, {0.018f, 0.14f, 0.018f}, WoodUV, nullptr, 0.1f, rod);
-        addBox(vertices, indices, {0.0f, 0.21f, 0.0f}, {0.013f, 0.14f, 0.013f}, WoodUV, nullptr, 0.1f, rod);
-        addBox(vertices, indices, {0.0f, 0.35f, 0.0f}, {0.009f, 0.14f, 0.009f}, WoodUV, nullptr, 0.1f, rod);
-        for (float y : {0.12f, 0.26f, 0.4f}) {
-            addBox(vertices, indices, {0.012f, y, 0.0f}, {0.012f, 0.012f, 0.012f}, MetalUV, nullptr, 0.1f, fittings);
+        // The handle (a rear grip, a narrow reel seat and a fore grip) with a metal butt cap, a reel on its side with line on
+        // its spool and a crank, then the rod tapering to its tip, with ring guides for the line.
+        TubeStyle grip;
+        grip.uv = SleeveUV;
+        grip.sides = 10;
+        addClosedTube(vertices, indices, {{{0.0f, -0.138f, 0.0f}, glm::vec2(0.0155f)}, {{0.0f, -0.128f, 0.0f}, glm::vec2(0.0172f)}, {{0.0f, -0.092f, 0.0f}, glm::vec2(0.0175f)},
+                                          {{0.0f, -0.078f, 0.0f}, glm::vec2(0.0152f), 0.85f}, {{0.0f, -0.03f, 0.0f}, glm::vec2(0.0152f), 0.85f}, {{0.0f, -0.02f, 0.0f}, glm::vec2(0.0172f)},
+                                          {{0.0f, -0.002f, 0.0f}, glm::vec2(0.0142f)}},
+                      grip, 0.0f, 0.0f);
+        TubeStyle brass;
+        brass.uv = MetalUV;
+        brass.tint = fittings;
+        brass.sides = 10;
+        addClosedTube(vertices, indices, {{{0.0f, -0.136f, 0.0f}, glm::vec2(0.016f)}, {{0.0f, -0.142f, 0.0f}, glm::vec2(0.0155f)}}, brass, 0.0f, 0.5f);
+        for (float y : {-0.08f, -0.03f, 0.0f}) {
+            addClosedTube(vertices, indices, {{{0.0f, y - 0.003f, 0.0f}, glm::vec2(y == 0.0f ? 0.0115f : 0.0168f)}, {{0.0f, y + 0.004f, 0.0f}, glm::vec2(y == 0.0f ? 0.0105f : 0.0168f)}}, brass, 0.0f, 0.0f);
+        }
+        // The reel: a spool turning about z, its flanges, and the crank on its +z side.
+        brass.up = glm::vec3(1.0f, 0.0f, 0.0f);
+        brass.sides = 12;
+        const glm::vec3 reel(0.031f, -0.054f, 0.0f);
+        addClosedTube(vertices, indices, {{reel + glm::vec3(0.0f, 0.0f, -0.0155f), glm::vec2(0.0195f)}, {reel + glm::vec3(0.0f, 0.0f, -0.0128f), glm::vec2(0.021f)},
+                                          {reel + glm::vec3(0.0f, 0.0f, -0.0112f), glm::vec2(0.0125f), 0.8f}, {reel + glm::vec3(0.0f, 0.0f, 0.0112f), glm::vec2(0.0125f), 0.8f},
+                                          {reel + glm::vec3(0.0f, 0.0f, 0.0128f), glm::vec2(0.021f)}, {reel + glm::vec3(0.0f, 0.0f, 0.0155f), glm::vec2(0.0195f)}},
+                      brass, 0.0f, 0.0f);
+        TubeStyle line;
+        line.uv = SleeveUV;
+        line.tint = glm::vec3(1.1f, 1.05f, 0.95f);
+        line.sides = 12;
+        addClosedTube(vertices, indices, {{reel + glm::vec3(0.0f, 0.0f, -0.0112f), glm::vec2(0.0165f)}, {reel + glm::vec3(0.0f, 0.0f, 0.0112f), glm::vec2(0.0165f)}}, line, 0.0f, 0.0f);
+        brass.sides = 6;
+        addClosedTube(vertices, indices, {{reel + glm::vec3(0.0f, 0.0f, 0.016f), glm::vec2(0.003f)}, {reel + glm::vec3(0.0f, -0.019f, 0.017f), glm::vec2(0.003f)}}, brass, 0.6f, 0.6f);
+        addClosedTube(vertices, indices, {{reel + glm::vec3(0.0f, -0.019f, 0.016f), glm::vec2(0.0042f)}, {reel + glm::vec3(0.0f, -0.019f, 0.027f), glm::vec2(0.0042f)}}, brass, 0.0f, 0.6f);
+        // The rod.
+        std::vector<TubeRing> blank;
+        for (int i = 0; i <= 6; i++) {
+            const float f = static_cast<float>(i) / 6.0f;
+            blank.push_back({{0.0f, 0.42f * f, 0.0f}, glm::vec2(glm::mix(0.0088f, 0.0028f, f))});
+        }
+        TubeStyle blankStyle;
+        blankStyle.tint = rod;
+        blankStyle.sides = 6;
+        addClosedTube(vertices, indices, std::move(blank), blankStyle, 0.0f, 0.8f);
+        // The guides: a little foot and a ring standing out from the rod, the line running up through it.
+        brass.sides = 4;
+        brass.up = glm::vec3(0.0f, 1.0f, 0.0f);
+        for (float y : {0.12f, 0.26f, 0.38f}) {
+            const float thick = glm::mix(0.0088f, 0.0028f, y / 0.42f);
+            const float ring = 0.0062f - 0.0025f * y / 0.42f;
+            const glm::vec3 middle(thick + ring + 0.0035f, y, 0.0f);
+            std::vector<TubeRing> loop;
+            for (int i = 0; i < 8; i++) {
+                const float angle = 6.2831853f * static_cast<float>(i) / 8.0f;
+                loop.push_back({middle + glm::vec3(std::cos(angle) * ring, 0.0f, std::sin(angle) * ring), glm::vec2(0.0014f)});
+            }
+            TubeStyle hoop = brass;
+            hoop.loop = true;
+            addTube(vertices, indices, std::move(loop), hoop);
+            brass.up = glm::vec3(0.0f, 1.0f, 0.0f);
+            addClosedTube(vertices, indices, {{{0.0f, y - 0.004f, 0.0f}, glm::vec2(0.0018f)}, {middle - glm::vec3(ring, 0.0f, 0.0f), glm::vec2(0.0016f)}}, brass, 0.0f, 0.0f);
         }
     }
     namespace {
@@ -2115,46 +2551,170 @@ namespace Tomulo {
         indices.clear();
         const glm::vec3 tint = metalTint(material);
         // Every blade's flat in the model's XY plane (the plane the hand swings it in), so it stands on edge and the edge leads
-        // the cut; a guard across it, along Z.
-        switch (type) {
-            case 1:
-                // A dagger: a short wrapped grip, a small guard and a short blade to a point.
-                addBox(vertices, indices, {0.0f, -0.06f, 0.0f}, {0.03f, 0.1f, 0.03f}, SleeveUV);
-                addBox(vertices, indices, {0.0f, -0.115f, 0.0f}, {0.042f, 0.03f, 0.042f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
-                addBox(vertices, indices, {0.0f, -0.005f, 0.0f}, {0.034f, 0.025f, 0.1f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
-                addBox(vertices, indices, {0.0f, 0.08f, 0.0f}, {0.05f, 0.15f, 0.018f}, MetalUV, nullptr, 0.1f, tint);
-                addBox(vertices, indices, {0.0f, 0.17f, 0.0f}, {0.028f, 0.035f, 0.014f}, MetalUV, nullptr, 0.1f, tint);
-                break;
-            case 2:
-                // A spear: a long wooden shaft through the hand, a collar and a leaf-shaped head.
-                addBox(vertices, indices, {0.0f, 0.06f, 0.0f}, {0.03f, 0.56f, 0.03f}, WoodUV);
-                addBox(vertices, indices, {0.0f, 0.345f, 0.0f}, {0.04f, 0.03f, 0.04f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
-                addBox(vertices, indices, {0.0f, 0.4f, 0.0f}, {0.055f, 0.08f, 0.018f}, MetalUV, nullptr, 0.1f, tint);
-                addBox(vertices, indices, {0.0f, 0.46f, 0.0f}, {0.034f, 0.05f, 0.016f}, MetalUV, nullptr, 0.1f, tint);
-                addBox(vertices, indices, {0.0f, 0.495f, 0.0f}, {0.016f, 0.025f, 0.012f}, MetalUV, nullptr, 0.1f, tint);
-                break;
-            case 3:
-                // A warhammer: a stout wooden handle with a metal butt, and a heavy block of a head across its top, the
-                // striking face toward +X and a spike behind it.
-                addBox(vertices, indices, {0.0f, 0.03f, 0.0f}, {0.036f, 0.4f, 0.036f}, WoodUV);
-                addBox(vertices, indices, {0.0f, -0.18f, 0.0f}, {0.046f, 0.03f, 0.046f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
-                addBox(vertices, indices, {0.02f, 0.25f, 0.0f}, {0.16f, 0.1f, 0.1f}, MetalUV, nullptr, 0.1f, tint);
-                addBox(vertices, indices, {0.11f, 0.25f, 0.0f}, {0.03f, 0.12f, 0.12f}, MetalUV, nullptr, 0.1f, tint * 0.85f);
-                addBox(vertices, indices, {-0.1f, 0.25f, 0.0f}, {0.08f, 0.035f, 0.035f}, MetalUV, nullptr, 0.1f, tint * 0.9f);
-                break;
-            default:
-                // A sword: a wrapped grip with a pommel, a cross guard, and the blade narrowing to a point.
-                addBox(vertices, indices, {0.0f, -0.08f, 0.0f}, {0.035f, 0.13f, 0.035f}, SleeveUV);
-                addBox(vertices, indices, {0.0f, -0.155f, 0.0f}, {0.05f, 0.035f, 0.05f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
-                addBox(vertices, indices, {0.0f, -0.005f, 0.0f}, {0.04f, 0.03f, 0.16f}, MetalUV, nullptr, 0.1f, tint * 0.8f);
-                addBox(vertices, indices, {0.0f, 0.15f, 0.0f}, {0.06f, 0.28f, 0.022f}, MetalUV, nullptr, 0.1f, tint);
-                addBox(vertices, indices, {0.0f, 0.31f, 0.0f}, {0.035f, 0.04f, 0.018f}, MetalUV, nullptr, 0.1f, tint);
-                // A longer blade: its upper part and the point drawn out, the grip and guard where they were (the hand
-                // holds it by the grip, model y -0.08).
-                for (Vertex& vertex : vertices) {
-                    if (vertex.pos.y > 0.2f) vertex.pos.y += 0.09f;
+        // the cut; a cross guard across it along X, out past its edges. Blades are plates bevelled to bright edges, the fittings
+        // (pommel, guard, socket) darker.
+        const glm::vec3 fittings = tint * 0.8f;
+        // A blade from base to tip along y: half its width at s (0 at the base, 1 at the point), its thickness across it by
+        // profile(a) (a: 0 in the middle, 1 at an edge, at the as given) times thick(s); edges brighter and dark where low
+        // (fuller below dark: a groove).
+        const auto blade = [&](float base, float tip, std::vector<float> ss, std::initializer_list<float> as, auto half, auto profile, auto thick, float edge, float fuller) {
+            std::vector<float> rs;
+            for (float a : as) {
+                rs.push_back(0.5f - a * 0.5f);
+            }
+            for (auto it = as.end(); it != as.begin();) {
+                --it;
+                if (*it > 0.0f) {
+                    rs.push_back(0.5f + *it * 0.5f);
                 }
+            }
+            std::sort(rs.begin(), rs.end());
+            addPlate(vertices, indices, ss, rs,
+                     [&](float s, float r) {
+                         const float a = std::fabs(r * 2.0f - 1.0f);
+                         return glm::vec4((r * 2.0f - 1.0f) * half(s), glm::mix(base, tip, s), 0.0f, thick(s) * profile(s, a));
+                     },
+                     MetalUV, 0.1f,
+                     [&](float s, float r) {
+                         const float a = std::fabs(r * 2.0f - 1.0f);
+                         return tint * (a > edge ? 1.14f : a < 0.15f && profile(s, a) < fuller ? 0.82f : 1.0f);
+                     });
+        };
+        TubeStyle metal;
+        metal.uv = MetalUV;
+        metal.tint = fittings;
+        TubeStyle wood;
+        switch (type) {
+            case 1: {
+                // A dagger: a ball pommel, a short wrapped grip, a small guard curving toward the blade, and a leaf-shaped
+                // blade with a ridge down its middle to the point.
+                metal.sides = 10;
+                std::vector<TubeRing> ball;
+                for (int i = 1; i < 6; i++) {
+                    const float angle = 3.14159265f * static_cast<float>(i) / 6.0f;
+                    ball.push_back({{0.0f, -0.117f - 0.018f * std::cos(angle), 0.0f}, glm::vec2(0.018f * std::sin(angle))});
+                }
+                addClosedTube(vertices, indices, std::move(ball), metal, 0.0f, 0.0f);
+                addWrap(vertices, indices, {0.0f, -0.108f, 0.0f}, 0.097f, {0.0148f, 0.0135f}, 5, glm::vec3(1.0f), 0.08f);
+                metal.flat = true;
+                metal.up = glm::vec3(0.0f, 1.0f, 0.0f);
+                metal.square = 2.4f;
+                metal.turn = 3.14159265f / 8.0f;
+                std::vector<TubeRing> guard;
+                for (int i = 0; i <= 6; i++) {
+                    const float x = -0.044f + 0.088f * static_cast<float>(i) / 6.0f;
+                    const float out = std::fabs(x) / 0.044f;
+                    guard.push_back({{x, -0.006f + 0.008f * out * out, 0.0f}, glm::vec2(0.0072f, 0.0095f) * (1.0f + 0.3f * std::exp(-out * out * 12.0f))});
+                }
+                addClosedTube(vertices, indices, std::move(guard), metal, 0.6f, 0.6f);
+                blade(0.002f, 0.19f, {0.0f, 0.1f, 0.22f, 0.36f, 0.5f, 0.64f, 0.77f, 0.88f, 0.95f, 1.0f}, {1.0f, 0.62f, 0.0f},
+                      [](float s) { return 0.0235f * (1.0f + 0.12f * std::sin(3.14159265f * std::min(s / 0.4f, 1.0f))) * (s < 0.25f ? 1.0f : std::pow(1.0f - (s - 0.25f) / 0.75f, 0.8f)); },
+                      [](float, float a) { return a <= 0.62f ? glm::mix(1.0f, 0.5f, a / 0.62f) : glm::mix(0.5f, 0.07f, (a - 0.62f) / 0.38f); },
+                      [](float s) { return 0.0068f * (1.0f - 0.4f * s); }, 0.62f, 0.0f);
                 break;
+            }
+            case 2: {
+                // A spear: a long round shaft through the hand with a wrap where it is held and a metal cap at its foot, a
+                // socket narrowing up to a leaf-shaped head with a raised rib down its middle.
+                metal.sides = 10;
+                addClosedTube(vertices, indices, {{{0.0f, -0.2f, 0.0f}, glm::vec2(0.0158f)}, {{0.0f, -0.214f, 0.0f}, glm::vec2(0.0168f)}, {{0.0f, -0.219f, 0.0f}, glm::vec2(0.0145f)}},
+                              metal, 0.0f, 0.5f);
+                wood.sides = 8;
+                addClosedTube(vertices, indices, {{{0.0f, -0.204f, 0.0f}, glm::vec2(0.0146f)}, {{0.0f, 0.06f, 0.0f}, glm::vec2(0.0142f)}, {{0.0f, 0.336f, 0.0f}, glm::vec2(0.0134f)}},
+                              wood, 0.0f, 0.0f);
+                addWrap(vertices, indices, {0.0f, -0.095f, 0.0f}, 0.07f, glm::vec2(0.0168f), 4);
+                metal.flat = true;
+                metal.sides = 8;
+                metal.turn = 3.14159265f / 8.0f;
+                addClosedTube(vertices, indices, {{{0.0f, 0.322f, 0.0f}, glm::vec2(0.0165f)}, {{0.0f, 0.33f, 0.0f}, glm::vec2(0.0178f)}, {{0.0f, 0.336f, 0.0f}, glm::vec2(0.0158f)},
+                                                  {{0.0f, 0.372f, 0.0f}, glm::vec2(0.0105f)}, {{0.0f, 0.378f, 0.0f}, glm::vec2(0.009f)}},
+                              metal, 0.0f, 0.0f);
+                blade(0.362f, 0.5075f, {0.0f, 0.1f, 0.25f, 0.4f, 0.55f, 0.7f, 0.85f, 0.94f, 1.0f}, {1.0f, 0.5f, 0.15f, 0.0f},
+                      [](float s) { return fromTable({0.0f, 0.1f, 0.25f, 0.4f, 0.55f, 0.7f, 0.85f, 1.0f}, {0.0095f, 0.022f, 0.029f, 0.0285f, 0.024f, 0.017f, 0.009f, 0.0f}, s); },
+                      [](float, float a) { return a <= 0.15f ? 1.0f : a <= 0.5f ? glm::mix(0.72f, 0.42f, (a - 0.15f) / 0.35f) : glm::mix(0.42f, 0.07f, (a - 0.5f) / 0.5f); },
+                      [](float s) { return 0.0085f * (1.0f - 0.5f * s); }, 0.5f, 0.0f);
+                break;
+            }
+            case 3: {
+                // A warhammer: a stout round handle with a wrapped grip and a metal butt, metal straps down from the head, and
+                // a heavy octagonal head across its top: the striking face flared toward +X, a spike curving down behind it
+                // and a short one on top.
+                metal.sides = 8;
+                metal.flat = true;
+                metal.turn = 3.14159265f / 8.0f;
+                addClosedTube(vertices, indices, {{{0.0f, -0.165f, 0.0f}, glm::vec2(0.019f)}, {{0.0f, -0.172f, 0.0f}, glm::vec2(0.0225f)}, {{0.0f, -0.186f, 0.0f}, glm::vec2(0.0215f)}},
+                              metal, 0.0f, 0.45f);
+                wood.sides = 10;
+                addClosedTube(vertices, indices, {{{0.0f, -0.17f, 0.0f}, glm::vec2(0.018f)}, {{0.0f, 0.04f, 0.0f}, glm::vec2(0.0172f)}, {{0.0f, 0.255f, 0.0f}, glm::vec2(0.016f)}},
+                              wood, 0.0f, 0.0f);
+                addWrap(vertices, indices, {0.0f, -0.163f, 0.0f}, 0.105f, glm::vec2(0.0208f), 6);
+                addClosedTube(vertices, indices, {{{0.0f, 0.196f, 0.0f}, glm::vec2(0.0205f)}, {{0.0f, 0.21f, 0.0f}, glm::vec2(0.0225f)}}, metal, 0.0f, 0.0f);
+                TubeStyle strap = metal;
+                strap.sides = 4;
+                strap.turn = 3.14159265f / 4.0f;
+                strap.square = 2.0f;
+                for (float side : {-1.0f, 1.0f}) {
+                    addClosedTube(vertices, indices, {{{0.0f, 0.13f, side * 0.0162f}, {0.0105f, 0.004f}}, {{0.0f, 0.205f, side * 0.0162f}, {0.0105f, 0.004f}}}, strap, 0.0f, 0.0f);
+                }
+                const float y = 0.25f;
+                metal.tint = tint;
+                metal.up = glm::vec3(0.0f, 1.0f, 0.0f);
+                addClosedTube(vertices, indices, {{{-0.044f, y, 0.0f}, glm::vec2(0.041f), 0.85f}, {{-0.038f, y, 0.0f}, glm::vec2(0.048f)}, {{0.068f, y, 0.0f}, glm::vec2(0.048f)},
+                                                  {{0.078f, y, 0.0f}, glm::vec2(0.042f), 0.85f}, {{0.09f, y, 0.0f}, glm::vec2(0.046f)}, {{0.116f, y, 0.0f}, glm::vec2(0.061f)},
+                                                  {{0.123f, y, 0.0f}, glm::vec2(0.061f)}, {{0.128f, y, 0.0f}, glm::vec2(0.054f), 1.1f}},
+                              metal, 0.0f, 0.0f);
+                TubeStyle spike = metal;
+                spike.sides = 4;
+                spike.turn = 0.0f;
+                spike.tint = tint * 0.9f;
+                std::vector<TubeRing> back;
+                for (int i = 0; i <= 5; i++) {
+                    const float f = static_cast<float>(i) / 5.0f;
+                    back.push_back({curve({-0.03f, y, 0.0f}, {-0.09f, y + 0.004f, 0.0f}, {-0.138f, y - 0.03f, 0.0f}, f), glm::vec2(0.026f, 0.021f) * (1.0f - f)});
+                }
+                capTube(back, false, 0.0f);
+                addTube(vertices, indices, std::move(back), spike);
+                spike.up = glm::vec3(1.0f, 0.0f, 0.0f);
+                spike.turn = 3.14159265f / 4.0f;
+                addClosedTube(vertices, indices, {{{0.0f, y + 0.035f, 0.0f}, glm::vec2(0.019f)}, {{0.0f, y + 0.083f, 0.0f}, glm::vec2(0.0f)}}, spike, 0.0f, 0.0f);
+                break;
+            }
+            default: {
+                // A sword: a wheel pommel, a wrapped grip swelling in the middle, a cross guard whose arms curve toward the
+                // blade, and the blade: a fuller down its middle, flat bevels out to the edges, narrowing to the point.
+                metal.sides = 12;
+                metal.up = glm::vec3(1.0f, 0.0f, 0.0f);
+                const glm::vec3 pommel(0.0f, -0.156f, 0.0f);
+                addClosedTube(vertices, indices, {{pommel + glm::vec3(0.0f, 0.0f, -0.0095f), glm::vec2(0.0155f)}, {pommel + glm::vec3(0.0f, 0.0f, -0.0078f), glm::vec2(0.0215f)},
+                                                  {pommel + glm::vec3(0.0f, 0.0f, -0.004f), glm::vec2(0.024f)}, {pommel + glm::vec3(0.0f, 0.0f, 0.004f), glm::vec2(0.024f)},
+                                                  {pommel + glm::vec3(0.0f, 0.0f, 0.0078f), glm::vec2(0.0215f)}, {pommel + glm::vec3(0.0f, 0.0f, 0.0095f), glm::vec2(0.0155f)}},
+                              metal, 0.0f, 0.0f);
+                addWrap(vertices, indices, {0.0f, -0.141f, 0.0f}, 0.126f, {0.0166f, 0.0146f}, 6, glm::vec3(1.0f), 0.08f);
+                metal.flat = true;
+                metal.sides = 8;
+                metal.up = glm::vec3(0.0f, 1.0f, 0.0f);
+                metal.square = 2.4f;
+                metal.turn = 3.14159265f / 8.0f;
+                std::vector<TubeRing> guard;
+                for (int i = 0; i <= 8; i++) {
+                    const float x = -0.078f + 0.156f * static_cast<float>(i) / 8.0f;
+                    const float out = std::fabs(x) / 0.078f;
+                    guard.push_back({{x, -0.006f + 0.013f * std::pow(out, 2.2f), 0.0f}, glm::vec2(0.0092f, 0.0115f) * (1.0f + 0.4f * std::exp(-out * out * 14.0f))});
+                }
+                addClosedTube(vertices, indices, std::move(guard), metal, 0.7f, 0.7f);
+                blade(0.004f, 0.422f, {0.0f, 0.03f, 0.12f, 0.25f, 0.4f, 0.55f, 0.66f, 0.76f, 0.84f, 0.9f, 0.95f, 1.0f}, {1.0f, 0.72f, 0.34f, 0.14f, 0.0f},
+                      [](float s) {
+                          if (s <= 0.8f) return glm::mix(0.0295f, 0.0225f, s / 0.8f);
+                          const float t = (s - 0.8f) / 0.2f;
+                          return 0.0225f * std::pow(1.0f - t, 0.85f) * (1.0f + 0.6f * t);
+                      },
+                      [](float s, float a) {
+                          const float floor = s < 0.02f ? 1.0f : glm::mix(0.55f, 1.0f, glm::smoothstep(0.55f, 0.72f, s));
+                          return a <= 0.14f ? floor : a <= 0.34f ? 1.0f : a <= 0.72f ? glm::mix(1.0f, 0.55f, (a - 0.34f) / 0.38f) : glm::mix(0.55f, 0.06f, (a - 0.72f) / 0.28f);
+                      },
+                      [](float s) { return 0.0078f * (1.0f - 0.45f * s); }, 0.72f, 0.9f);
+                break;
+            }
         }
     }
     namespace {
@@ -2197,13 +2757,40 @@ namespace Tomulo {
             const glm::vec3 along = glm::normalize(tip - nock);
             const float length = glm::length(tip - nock);
             const glm::vec3 stone = arrowTipTint(tier);
-            addRod(vertices, indices, nock, tip - along * (length * 0.07f), glm::vec2(thickness), WoodUV, glm::vec3(0.95f, 0.8f, 0.6f));
-            addRod(vertices, indices, tip - along * (length * 0.1f), tip, glm::vec2(thickness * 2.4f, thickness * 1.2f), MetalUV, stone);
             const glm::vec3 side = std::fabs(along.z) < 0.9f ? glm::normalize(glm::cross(along, glm::vec3(0.0f, 0.0f, 1.0f))) : glm::vec3(1.0f, 0.0f, 0.0f);
             const glm::vec3 other = glm::cross(along, side);
-            for (const glm::vec3& out : {side, other}) {
-                addRod(vertices, indices, nock + along * (length * 0.03f) + out * 0.0001f, nock + along * (length * 0.2f), glm::vec2(thickness * 0.3f, thickness * 3.6f),
-                       SleeveUV, glm::vec3(1.25f));
+            // A round shaft, a dark nock at the back, a flat head bevelled to its edges and point, three feathers.
+            TubeStyle wood;
+            wood.sides = 6;
+            wood.tint = glm::vec3(0.95f, 0.8f, 0.6f);
+            wood.up = side;
+            addClosedTube(vertices, indices, {{nock + along * (length * 0.01f), glm::vec2(thickness * 0.5f)}, {tip - along * (length * 0.07f), glm::vec2(thickness * 0.5f)}}, wood, 0.0f, 0.0f);
+            wood.tint = glm::vec3(0.5f, 0.38f, 0.28f);
+            addClosedTube(vertices, indices, {{nock, glm::vec2(thickness * 0.62f)}, {nock + along * (length * 0.025f), glm::vec2(thickness * 0.62f)}}, wood, 0.0f, 0.0f);
+            TubeStyle head;
+            head.uv = MetalUV;
+            head.tint = stone;
+            head.sides = 4;
+            head.flat = true;
+            head.up = side;
+            addClosedTube(vertices, indices, {{tip - along * (length * 0.105f), glm::vec2(thickness * 0.7f, thickness * 0.55f)}, {tip - along * (length * 0.07f), glm::vec2(thickness * 1.35f, thickness * 0.5f)},
+                                              {tip, glm::vec2(0.0f)}},
+                          head, 0.0f, 0.0f);
+            // Each feather a thin vane seen from both sides, rising from the shaft toward the back.
+            for (int i = 0; i < 3; i++) {
+                const float angle = 2.0943951f * static_cast<float>(i) + 0.5235988f;
+                const glm::vec3 out = side * std::cos(angle) + other * std::sin(angle);
+                const glm::vec3 across = glm::cross(along, out) * (thickness * 0.08f);
+                const glm::vec3 root = out * (thickness * 0.4f);
+                const glm::vec3 front = nock + along * (length * 0.21f) + root, back = nock + along * (length * 0.035f) + root;
+                const glm::vec3 high = out * (thickness * 2.6f);
+                const glm::vec3 vane[4] = {front, back, back + high, nock + along * (length * 0.1f) + root + high};
+                const glm::vec2 uv[4] = {SleeveUV + glm::vec2(-0.08f, -0.08f), SleeveUV + glm::vec2(0.08f, -0.08f), SleeveUV + glm::vec2(0.08f, 0.08f), SleeveUV + glm::vec2(-0.08f, 0.08f)};
+                for (float sign : {1.0f, -1.0f}) {
+                    const glm::vec3 face[4] = {vane[0] + across * sign, vane[1] + across * sign, vane[2] + across * sign, vane[3] + across * sign};
+                    const glm::vec3 facing = across * sign;
+                    addFace(vertices, indices, face, uv, glm::vec3(1.25f), &facing);
+                }
             }
         }
     }
@@ -2213,30 +2800,39 @@ namespace Tomulo {
         draw = std::clamp(draw, 0.0f, 1.0f);
         // The limbs' colour by the wood.
         const glm::vec3 limb = woodTint(wood);
-        // A leather-wrapped grip, and above and below it a limb bending back toward the archer, the more the further drawn.
-        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.032f, 0.075f, 0.03f}, SleeveUV, nullptr, 0.1f, glm::vec3(0.75f, 0.5f, 0.32f));
+        // A leather-wrapped grip, and above and below it a round limb thinning and bending back toward the archer, the more
+        // the further drawn, its tip turned a little forward again, with a dark horn nock where the string is tied.
+        addWrap(vertices, indices, {0.0f, -0.04f, 0.0f}, 0.08f, {0.0172f, 0.0158f}, 4, glm::vec3(0.75f, 0.5f, 0.32f), 0.06f);
         const float half = 0.26f * (1.0f - 0.07f * draw);
         const float bend = 0.035f + 0.055f * draw;
-        constexpr int Segments = 6;
+        constexpr int Segments = 10;
         glm::vec3 tips[2];
+        TubeStyle limbStyle;
+        limbStyle.tint = limb;
         for (int side = -1; side <= 1; side += 2) {
-            glm::vec3 last(0.0f, 0.03f * side, 0.0f);
-            for (int i = 1; i <= Segments; i++) {
+            std::vector<TubeRing> rings;
+            for (int i = 0; i <= Segments; i++) {
                 const float f = static_cast<float>(i) / Segments;
-                const glm::vec3 point(-bend * f * f, side * (0.03f + (half - 0.03f) * f), 0.0f);
-                const float thick = 0.026f - 0.012f * f;
-                addRod(vertices, indices, last, point, glm::vec2(thick, 0.02f), WoodUV, limb);
-                last = point;
+                const float recurve = 0.012f * glm::smoothstep(0.8f, 1.0f, f);
+                const glm::vec3 point(-bend * f * f + recurve, side * (0.025f + (half - 0.025f) * f), 0.0f);
+                rings.push_back({point, glm::vec2(0.0135f - 0.0062f * f, 0.0112f - 0.0035f * f), 1.0f - 0.1f * f});
             }
-            tips[side < 0 ? 0 : 1] = last;
-            // A dark tip where the string is tied.
-            addBox(vertices, indices, last, glm::vec3(0.018f), WoodUV, nullptr, 0.1f, limb * 0.53f);
+            tips[side < 0 ? 0 : 1] = rings.back().at;
+            const glm::vec3 way = glm::normalize(rings.back().at - rings[rings.size() - 2].at);
+            addClosedTube(vertices, indices, std::move(rings), limbStyle, 0.0f, 0.5f);
+            TubeStyle horn = limbStyle;
+            horn.tint = limb * 0.53f;
+            addClosedTube(vertices, indices, {{tips[side < 0 ? 0 : 1] - way * 0.016f, glm::vec2(0.0082f)}, {tips[side < 0 ? 0 : 1] + way * 0.003f, glm::vec2(0.0088f)}}, horn, 0.0f, 0.8f);
         }
         // The string, straight between the tips, or pulled back to the nock.
         const glm::vec3 nock(-bend - 0.2f * draw, 0.0f, 0.0f);
-        const glm::vec3 cord(1.1f, 1.05f, 0.95f);
-        addRod(vertices, indices, tips[0], nock, glm::vec2(0.005f), SleeveUV, cord);
-        addRod(vertices, indices, nock, tips[1], glm::vec2(0.005f), SleeveUV, cord);
+        TubeStyle cord;
+        cord.uv = SleeveUV;
+        cord.tint = glm::vec3(1.1f, 1.05f, 0.95f);
+        cord.sides = 4;
+        cord.up = glm::vec3(0.0f, 0.0f, 1.0f);
+        addClosedTube(vertices, indices, {{tips[0], glm::vec2(0.0026f)}, {nock, glm::vec2(0.0026f)}}, cord, 0.0f, 0.0f);
+        addClosedTube(vertices, indices, {{nock, glm::vec2(0.0026f)}, {tips[1], glm::vec2(0.0026f)}}, cord, 0.0f, 0.0f);
         if (draw > 0.0f) {
             // The arrow on the string, resting on the grip's side.
             addArrow(vertices, indices, nock + glm::vec3(0.37f, 0.0f, 0.018f), nock + glm::vec3(0.0f, 0.0f, 0.018f), 0.009f);
@@ -2261,39 +2857,105 @@ namespace Tomulo {
         const bool iron = kind == 1;
         const glm::vec3 metal(0.74f, 0.76f, 0.8f);
         const glm::vec3 dark = metal * 0.62f;
-        // A heater shape from rows that narrow toward the point at the bottom: wooden planks (alternating shades) or an iron
-        // plate, a rim round it, a boss in the middle, and the grip behind.
-        constexpr int Rows = 8;
-        const float top = 0.31f, bottom = -0.31f, face = 0.035f;
-        for (int row = 0; row < Rows; row++) {
-            const float y0 = bottom + (top - bottom) * row / Rows;
-            const float y1 = bottom + (top - bottom) * (row + 1) / Rows;
-            const float middle = (row + 0.5f) / Rows;
-            // Full width over the upper part, narrowing below.
-            const float width = 0.5f * (middle > 0.45f ? 1.0f : 0.35f + 0.65f * std::sqrt(middle / 0.45f));
-            if (iron) {
-                addBox(vertices, indices, {face, (y0 + y1) * 0.5f, 0.0f}, {0.025f, y1 - y0 + 0.002f, width}, MetalUV, nullptr, 0.1f, metal);
-            } else {
-                constexpr int Planks = 5;
-                for (int plank = 0; plank < Planks; plank++) {
-                    const float z0 = -width * 0.5f + width * plank / Planks;
-                    addBox(vertices, indices, {face, (y0 + y1) * 0.5f, z0 + width / Planks * 0.5f}, {0.025f, y1 - y0 + 0.002f, width / Planks - 0.003f}, WoodUV,
-                           nullptr, 0.1f, glm::vec3(plank % 2 == 0 ? 0.92f : 0.78f) * glm::vec3(1.0f, 0.86f, 0.7f));
-                }
-            }
-            // The rim at the sides.
-            for (int side = -1; side <= 1; side += 2) {
-                addBox(vertices, indices, {face + 0.004f, (y0 + y1) * 0.5f, side * width * 0.5f}, {0.032f, y1 - y0 + 0.002f, 0.022f}, MetalUV, nullptr, 0.1f, dark);
-            }
-        }
-        addBox(vertices, indices, {face + 0.004f, top, 0.0f}, {0.032f, 0.022f, 0.52f}, MetalUV, nullptr, 0.1f, dark);
-        // The boss, and an iron shield's cross.
-        addBox(vertices, indices, {face + 0.022f, 0.04f, 0.0f}, {0.04f, 0.1f, 0.1f}, MetalUV, nullptr, 0.1f, iron ? dark : metal);
+        // A heater shape, full width over its upper part and its sides curving in to the point at the bottom, its face bulging
+        // forward in the middle: wooden planks (alternating shades, grooves between them) or one iron plate, a rounded metal
+        // rim round it, a domed boss in the middle, rivets or an iron shield's cross, and the grip behind. Built with the face
+        // toward +z, across along x, then turned to face +X.
+        const float top = 0.31f, bottom = -0.31f, wide = 0.25f, thick = 0.0125f;
+        const auto halfWidth = [=](float y) {
+            if (y >= -0.04f) return wide;
+            const float t = std::min((-0.04f - y) / (-0.04f - bottom), 1.0f);
+            return wide * std::pow(std::max(1.0f - std::pow(t, 1.9f), 0.0f), 0.62f);
+        };
+        const auto bulge = [=](float x) { return 0.035f + 0.02f * (1.0f - (x / wide) * (x / wide)); };
+        const std::vector<float> rows = {0.0f, 0.18f, 0.37f, 0.56f, 0.65f, 0.73f, 0.8f, 0.86f, 0.91f, 0.95f, 0.98f, 1.0f};
+        const size_t first = vertices.size();
         if (iron) {
-            addBox(vertices, indices, {face + 0.016f, 0.04f, 0.0f}, {0.012f, 0.5f, 0.035f}, MetalUV, nullptr, 0.1f, dark * 1.2f);
-            addBox(vertices, indices, {face + 0.016f, 0.12f, 0.0f}, {0.012f, 0.035f, 0.44f}, MetalUV, nullptr, 0.1f, dark * 1.2f);
+            addPlate(vertices, indices, rows, {0.0f, 0.12f, 0.25f, 0.38f, 0.5f, 0.62f, 0.75f, 0.88f, 1.0f},
+                     [&](float s, float r) {
+                         const float y = glm::mix(top, bottom, s), x = (r * 2.0f - 1.0f) * halfWidth(y);
+                         return glm::vec4(x, y, bulge(x), thick);
+                     },
+                     MetalUV, 0.1f, [&](float, float) { return metal; });
+        } else {
+            constexpr int Planks = 5;
+            for (int plank = 0; plank < Planks; plank++) {
+                const float x0 = -wide + 2.0f * wide * static_cast<float>(plank) / Planks, x1 = x0 + 2.0f * wide / Planks;
+                const glm::vec3 shade = glm::vec3(plank % 2 == 0 ? 0.92f : 0.8f) * glm::vec3(1.0f, 0.86f, 0.7f);
+                addPlate(vertices, indices, rows, {0.0f, 0.14f, 0.5f, 0.86f, 1.0f},
+                         [&](float s, float r) {
+                             const float y = glm::mix(top, bottom, s), limit = halfWidth(y);
+                             const float free = glm::mix(x0, x1, r), x = std::clamp(free, -limit, limit);
+                             // Thinner at its sides (the groove to the next plank), but not where the outline cuts it.
+                             return glm::vec4(x, y, bulge(x), thick * ((r < 0.01f || r > 0.99f) && x == free ? 0.72f : 1.0f));
+                         },
+                         WoodUV, 0.1f, [&](float, float) { return shade; });
+            }
         }
-        addBox(vertices, indices, {0.0f, 0.0f, 0.0f}, {0.03f, 0.03f, 0.12f}, SleeveUV, nullptr, 0.1f, glm::vec3(0.55f, 0.36f, 0.22f));
+        // The rim: round the outline, along the face's bulge.
+        std::vector<TubeRing> rim;
+        const auto onRim = [&](float x, float y) { rim.push_back({{x, y, bulge(x)}, {0.017f, 0.0115f}}); };
+        for (float x : {-0.2f, -0.12f, -0.04f, 0.04f, 0.12f, 0.2f}) onRim(x, top);
+        for (size_t i = 0; i + 1 < rows.size(); i++) onRim(halfWidth(glm::mix(top, bottom, rows[i])), glm::mix(top, bottom, rows[i]));
+        onRim(0.0f, bottom);
+        for (size_t i = rows.size() - 1; i-- > 0;) onRim(-halfWidth(glm::mix(top, bottom, rows[i])), glm::mix(top, bottom, rows[i]));
+        TubeStyle band;
+        band.uv = MetalUV;
+        band.tint = dark;
+        band.up = glm::vec3(0.0f, 0.0f, 1.0f);
+        band.loop = true;
+        addTube(vertices, indices, std::move(rim), band);
+        // The boss, and an iron shield's cross or a wooden one's rivets.
+        const float front = bulge(0.0f) + thick;
+        TubeStyle dome;
+        dome.uv = MetalUV;
+        dome.tint = iron ? dark : metal;
+        dome.sides = 14;
+        dome.up = glm::vec3(1.0f, 0.0f, 0.0f);
+        addClosedTube(vertices, indices, {{{0.0f, 0.04f, front - 0.008f}, glm::vec2(0.058f)}, {{0.0f, 0.04f, front + 0.001f}, glm::vec2(0.06f)}, {{0.0f, 0.04f, front + 0.006f}, glm::vec2(0.055f)},
+                                          {{0.0f, 0.04f, front + 0.016f}, glm::vec2(0.042f)}, {{0.0f, 0.04f, front + 0.024f}, glm::vec2(0.024f)}, {{0.0f, 0.04f, front + 0.027f}, glm::vec2(0.0f)}},
+                      dome, 0.0f, 0.0f);
+        dome.sides = 6;
+        const auto rivet = [&](float x, float y) {
+            const float z = bulge(x) + thick;
+            addClosedTube(vertices, indices, {{{x, y, z - 0.003f}, glm::vec2(0.0075f)}, {{x, y, z + 0.002f}, glm::vec2(0.0065f)}, {{x, y, z + 0.0045f}, glm::vec2(0.0f)}}, dome, 0.0f, 0.0f);
+        };
+        if (iron) {
+            TubeStyle strip;
+            strip.uv = MetalUV;
+            strip.tint = dark * 1.2f;
+            strip.square = 4.0f;
+            strip.sides = 8;
+            strip.up = glm::vec3(0.0f, 0.0f, 1.0f);
+            std::vector<TubeRing> across;
+            for (int i = 0; i <= 8; i++) {
+                const float x = -0.232f + 0.464f * static_cast<float>(i) / 8.0f;
+                across.push_back({{x, 0.12f, bulge(x) + thick}, {0.005f, 0.018f}});
+            }
+            addClosedTube(vertices, indices, std::move(across), strip, 0.0f, 0.0f);
+            addClosedTube(vertices, indices, {{{0.0f, 0.292f, front}, {0.005f, 0.018f}}, {{0.0f, -0.255f, front}, {0.005f, 0.018f}}}, strip, 0.0f, 0.0f);
+            for (const glm::vec2& at : {glm::vec2(-0.215f, 0.12f), glm::vec2(0.215f, 0.12f), glm::vec2(0.0f, 0.275f), glm::vec2(0.0f, -0.235f)}) rivet(at.x, at.y);
+        } else {
+            for (const glm::vec2& at : {glm::vec2(-0.2f, 0.27f), glm::vec2(0.2f, 0.27f), glm::vec2(-0.215f, 0.05f), glm::vec2(0.215f, 0.05f), glm::vec2(-0.13f, -0.17f), glm::vec2(0.13f, -0.17f)}) {
+                rivet(at.x, at.y);
+            }
+        }
+        // Face toward +X: x across goes to -z, the face's z to x (a turn about y).
+        placeVertices(vertices, first, glm::mat3(glm::vec3(0.0f, 0.0f, -1.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(1.0f, 0.0f, 0.0f)), glm::vec3(0.0f));
+        // The grip behind, on two brackets to the back of the face.
+        TubeStyle grip;
+        grip.uv = SleeveUV;
+        grip.tint = glm::vec3(0.55f, 0.36f, 0.22f);
+        grip.up = glm::vec3(0.0f, 1.0f, 0.0f);
+        addClosedTube(vertices, indices, {{{0.0f, 0.0f, -0.062f}, glm::vec2(0.0145f)}, {{0.0f, 0.0f, 0.062f}, glm::vec2(0.0145f)}}, grip, 0.4f, 0.4f);
+        TubeStyle bracket;
+        bracket.uv = MetalUV;
+        bracket.tint = dark;
+        bracket.sides = 6;
+        bracket.up = glm::vec3(0.0f, 1.0f, 0.0f);
+        for (float z : {-0.054f, 0.054f}) {
+            addClosedTube(vertices, indices, {{{0.0f, 0.0f, z}, glm::vec2(0.0085f)}, {{bulge(z) - thick + 0.003f, 0.0f, z}, glm::vec2(0.0085f)}}, bracket, 0.0f, 0.0f);
+        }
         if (icon) {
             // Facing the viewer (+Z), the size of the other pictures.
             for (Vertex& vertex : vertices) {
@@ -2650,15 +3312,34 @@ namespace Tomulo {
         indices.clear();
         const glm::vec2 headUV = tier <= 0 ? WoodUV : MetalUV;
         const glm::vec3 tint = tier <= 0 ? glm::vec3(1.0f) : toolTierTint(tier);
-        // Wooden handle with a grip, a curved metal head: a center block and two pointed arms
-        // drooping towards their tips.
-        addBox(vertices, indices, {0.0f, -0.03f, 0.0f}, {0.032f, 0.31f, 0.032f}, WoodUV);
-        addBox(vertices, indices, {0.0f, -0.15f, 0.0f}, {0.042f, 0.07f, 0.042f}, SleeveUV);
-        addBox(vertices, indices, {0.0f, 0.14f, 0.0f}, {0.06f, 0.05f, 0.05f}, headUV, nullptr, 0.1f, tint);
+        // A round wooden handle with a knob at its foot and a wrapped grip, and a faceted head: the eye, a rounded block round
+        // the handle's top, and two arms curving out of it, drooping and narrowing to their points.
+        addHandle(vertices, indices, -0.19f, 0.166f, {0.0165f, 0.0148f});
+        addWrap(vertices, indices, {0.0f, -0.184f, 0.0f}, 0.07f, {0.0198f, 0.018f}, 4);
+        TubeStyle metal;
+        metal.uv = headUV;
+        metal.tint = tint;
+        metal.flat = true;
+        metal.square = 3.0f;
+        metal.up = glm::vec3(1.0f, 0.0f, 0.0f);
+        metal.turn = 3.14159265f / 8.0f;
+        addClosedTube(vertices, indices, {{{0.0f, 0.114f, 0.0f}, {0.027f, 0.022f}, 0.85f}, {{0.0f, 0.118f, 0.0f}, {0.031f, 0.026f}}, {{0.0f, 0.165f, 0.0f}, {0.031f, 0.026f}},
+                                          {{0.0f, 0.17f, 0.0f}, {0.027f, 0.022f}, 1.1f}},
+                      metal, 0.0f, 0.0f);
+        metal.up = glm::vec3(0.0f, 1.0f, 0.0f);
+        metal.square = 2.6f;
+        metal.turn = 0.0f;
         for (float side : {-1.0f, 1.0f}) {
-            addBox(vertices, indices, {0.075f * side, 0.142f, 0.0f}, {0.09f, 0.036f, 0.036f}, headUV, nullptr, 0.1f, tint);
-            addBox(vertices, indices, {0.135f * side, 0.125f, 0.0f}, {0.045f, 0.026f, 0.026f}, headUV, nullptr, 0.1f, tint);
-            addBox(vertices, indices, {0.162f * side, 0.108f, 0.0f}, {0.02f, 0.018f, 0.018f}, headUV, nullptr, 0.1f, tint);
+            std::vector<TubeRing> arm;
+            constexpr int Steps = 8;
+            for (int i = 0; i <= Steps; i++) {
+                const float f = static_cast<float>(i) / Steps;
+                const glm::vec3 at = curve({0.0f, 0.142f, 0.0f}, {side * 0.1f, 0.157f, 0.0f}, {side * 0.174f, 0.097f, 0.0f}, f);
+                const float narrow = i == Steps ? 0.0f : 1.0f - 0.8f * std::pow(f, 1.7f);
+                arm.push_back({at, glm::vec2(0.02f, 0.0175f) * narrow, 1.0f - 0.12f * f});
+            }
+            capTube(arm, false, 0.0f);
+            addTube(vertices, indices, std::move(arm), metal);
         }
     }
     void Primitives::craftingTable(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {

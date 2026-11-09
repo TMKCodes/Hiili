@@ -102,6 +102,17 @@ namespace Tomulo {
             // Hotbar item models, about 0.36 units tall, centered at the origin. UVs expect the
             // item atlas textures/items.png (see tools/generate_build_textures.py): skin, wood, metal
             // and sleeve quadrants.
+            // While one made with true lives, what a hand holds (the tools, the arms, the staff, the bow, the rod and the shield)
+            // is built for a body far off (Application::updateRigs, "~" after the model's name as the body's far parts have):
+            // about half the sides round and the sections along, the same shapes.
+            struct FarItems {
+                explicit FarItems(bool far);
+                ~FarItems();
+                FarItems(const FarItems&) = delete;
+                FarItems& operator=(const FarItems&) = delete;
+                private:
+                    bool was;
+            };
             static void hand(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void hammer(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void shovel(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);

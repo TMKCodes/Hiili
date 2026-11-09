@@ -2,7 +2,9 @@
 // and no game, into a PNG to look at: a software rasterizer with the game's joints (Application::updateRigs), its back face
 // culling and its atlas. Also checks the meshes: triangle counts, normals that point out, and how the parts fit.
 //
-//   hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|fists|strikes|riding|rolls|elbows]     run from the build directory (textures/player_base.png)
+//   hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|fists|items|strikes|riding|rolls|elbows]     run from the build directory (textures/player_base.png)
+//   hiili_playersheet OUT.png items [NAME|far] [X Y Z ZOOM]     what a hand holds (textures/items.png): only those named so, bigger, or
+//                                                               all as a body far off holds them; looking at X Y Z, ZOOM times nearer
 #include "Renderer/primitives.hpp"
 #include "Client/ankle.hpp"
 #include "Client/strikes.hpp"
@@ -480,7 +482,7 @@ namespace {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|fists|strikes|riding|rolls|elbows]\n");
+        std::fprintf(stderr, "usage: hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|fists|items|strikes|riding|rolls|elbows]\n");
         return 2;
     }
     const std::string what = argc > 2 ? argv[2] : "bodies";
@@ -707,6 +709,85 @@ int main(int argc, char** argv) {
             const Camera camera = lookAt(eyes[panel], glm::vec3(0.0f, 0.02f, 0.0f), 32.0f, panel * cell, cell, cell, cell);
             draw(image, camera, atlas, fistMesh, glm::mat4(1.0f));
             draw(image, camera, atlas, armMesh, glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.6f, 0.0f)));
+        }
+        writePng(argv[1], image, SS);
+    } else if (what == "items") {
+        // What a hand holds, close up on the item atlas: each item from its face (three quarters) above and along its edge
+        // below, framed to its size, with its triangle count printed.
+        struct Item {
+            const char* name;
+            Mesh mesh;
+            size_t farTriangles = 0;
+        };
+        std::vector<Item> list;
+        // An optional third argument keeps only the items whose names hold it, drawn bigger; "far" draws them all as a body
+        // far off holds them.
+        const bool drawFar = argc > 3 && std::strcmp(argv[3], "far") == 0;
+        const std::string only = argc > 3 && !drawFar ? argv[3] : "";
+        const Primitives::FarItems farPage(drawFar);
+        const auto add = [&](const char* name, auto build) {
+            if (!only.empty() && std::string(name).find(only) == std::string::npos) {
+                return;
+            }
+            Item item{name, {}};
+            build(item.mesh.vertices, item.mesh.indices);
+            {
+                // Its far mesh (what a body past 40 m holds), only counted.
+                const Primitives::FarItems far(true);
+                Mesh fewer;
+                build(fewer.vertices, fewer.indices);
+                item.farTriangles = fewer.indices.size() / 3;
+            }
+            list.push_back(std::move(item));
+        };
+        add("pickaxe wood", [](auto& v, auto& i) { Primitives::pickaxe(0, v, i); });
+        add("pickaxe stone", [](auto& v, auto& i) { Primitives::pickaxe(1, v, i); });
+        add("pickaxe iron", [](auto& v, auto& i) { Primitives::pickaxe(3, v, i); });
+        add("axe stone", [](auto& v, auto& i) { Primitives::axe(1, v, i); });
+        add("axe gold", [](auto& v, auto& i) { Primitives::axe(4, v, i); });
+        add("chisel", [](auto& v, auto& i) { Primitives::chisel(3, v, i); });
+        add("shovel", [](auto& v, auto& i) { Primitives::shovel(v, i); });
+        add("leveller", [](auto& v, auto& i) { Primitives::leveller(v, i); });
+        add("fishing rod", [](auto& v, auto& i) { Primitives::fishingRod(0, 1, v, i); });
+        add("sword", [](auto& v, auto& i) { Primitives::weapon(0, 1, v, i); });
+        add("dagger", [](auto& v, auto& i) { Primitives::weapon(1, 0, v, i); });
+        add("spear", [](auto& v, auto& i) { Primitives::weapon(2, 1, v, i); });
+        add("warhammer", [](auto& v, auto& i) { Primitives::weapon(3, 4, v, i); });
+        add("stone sword", [](auto& v, auto& i) { Primitives::weapon(0, 9, v, i); });
+        add("staff", [](auto& v, auto& i) { Primitives::staff(3, v, i); });
+        add("bow", [](auto& v, auto& i) { Primitives::bow(0.0f, 0, v, i); });
+        add("bow drawn", [](auto& v, auto& i) { Primitives::bow(1.0f, 7, v, i); });
+        add("shield wood", [](auto& v, auto& i) { Primitives::shield(0, false, v, i); });
+        add("shield iron", [](auto& v, auto& i) { Primitives::shield(1, false, v, i); });
+        add("torch", [](auto& v, auto& i) { Primitives::torch(v, i); });
+        const int across = std::min<int>(5, static_cast<int>(list.size())), cellW = (only.empty() ? 300 : 520) * SS, cellH = cellW;
+        const int rows = (static_cast<int>(list.size()) + across - 1) / across;
+        Image image(cellW * across, cellH * 2 * rows, background);
+        for (size_t n = 0; n < list.size(); n++) {
+            const Mesh& mesh = list[n].mesh;
+            glm::vec3 low(1e9f), high(-1e9f);
+            for (const Vertex& vertex : mesh.vertices) {
+                low = glm::min(low, vertex.pos);
+                high = glm::max(high, vertex.pos);
+            }
+            const glm::vec3 middle = (low + high) * 0.5f;
+            const float radius = glm::length(high - low) * 0.5f;
+            std::printf("  %-14s %6zu triangles (far %4zu)  %.2f x %.2f x %.2f\n", list[n].name, mesh.indices.size() / 3, list[n].farTriangles, high.x - low.x,
+                        high.y - low.y, high.z - low.z);
+            const int x = static_cast<int>(n % across) * cellW, y = static_cast<int>(n / across) * cellH * 2;
+            // The shield's face is toward +X, the rest lie in XY: look at the face first.
+            const bool shieldFace = std::strncmp(list[n].name, "shield", 6) == 0;
+            const glm::vec3 face = shieldFace ? glm::normalize(glm::vec3(1.0f, 0.25f, 0.45f)) : glm::normalize(glm::vec3(0.4f, 0.3f, 1.0f));
+            const glm::vec3 edgeOn = shieldFace ? glm::normalize(glm::vec3(-0.35f, 0.2f, 1.0f)) : glm::normalize(glm::vec3(1.0f, 0.35f, 0.3f));
+            // A fourth argument zooms in (x y z of the point to look at, then how many times nearer).
+            glm::vec3 target = middle;
+            float distance = radius / std::tan(glm::radians(16.0f)) * 1.05f;
+            if (argc > 7) {
+                target = glm::vec3(std::stof(argv[4]), std::stof(argv[5]), std::stof(argv[6]));
+                distance /= std::stof(argv[7]);
+            }
+            draw(image, lookAt(target + face * distance, target, 32.0f, x, y, cellW, cellH), *itemsAtlas, mesh, glm::mat4(1.0f));
+            draw(image, lookAt(target + edgeOn * distance, target, 32.0f, x, y + cellH, cellW, cellH), *itemsAtlas, mesh, glm::mat4(1.0f));
         }
         writePng(argv[1], image, SS);
     } else if (what == "strikes") {
