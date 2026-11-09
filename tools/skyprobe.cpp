@@ -485,6 +485,45 @@ namespace {
                 for (size_t i = chats.size() > 8 ? chats.size() - 8 : 0; i < chats.size(); i++) std::printf("    %s\n", chats[i].c_str());
                 check(slain, "the chat says who slew it");
                 check(rewarded, "the sky raid's reward came");
+                // The reward waits in the owl's raid chest at its arena's edge: the best gear, bars, gems, potions, coins.
+                const Tomulo::Net::ObjectAddMessage* raidChest = nullptr;
+                for (const Tomulo::Net::ObjectAddMessage& object : added) {
+                    if (object.asset == "raid_chest" && std::hypot(object.position.x - arena.center.x, object.position.z - arena.center.y) < arena.half.x + 1.0) {
+                        raidChest = &object;
+                    }
+                }
+                check(raidChest != nullptr, "the owl's raid chest stands at its arena's edge");
+                if (raidChest != nullptr) {
+                    const Tomulo::Net::ObjectAddMessage found = *raidChest;
+                    std::printf("  its raid chest at %.1f %.1f %.1f, %.1f m from the arena's middle\n", found.position.x, found.position.y, found.position.z,
+                                std::hypot(found.position.x - arena.center.x, found.position.z - arena.center.y));
+                    say("/tp " + std::to_string(found.position.x + 1.5) + " " + std::to_string(found.position.y + 1.0) + " " + std::to_string(found.position.z));
+                    storageSeen = false;
+                    net.sendStorage(Tomulo::Net::StorageRequestMessage::Open, found.id);
+                    step(5.0, [&] { return storageSeen; });
+                    int kinds = 0;
+                    bool gear = false;
+                    std::string what;
+                    for (int kind = 0; kind < Tomulo::Terrain::LootKinds; kind++) {
+                        const uint32_t count = storage.contents.loot[static_cast<size_t>(kind)];
+                        if (count == 0) continue;
+                        kinds++;
+                        what += (what.empty() ? "" : ", ") + std::to_string(count) + " " + Tomulo::Terrain::lootName(kind);
+                        const Tomulo::Terrain::ItemKind item = Tomulo::Terrain::lootItem(kind);
+                        for (int piece = 0; piece < Tomulo::Terrain::ArmourPieces; piece++) {
+                            for (int set : {Tomulo::Combat::Starforged, Tomulo::Combat::Stormstalker, Tomulo::Combat::Starfall}) {
+                                gear = gear || item == Tomulo::Combat::armourItem(set, piece);
+                            }
+                        }
+                        for (int type = 0; type < Tomulo::Combat::WeaponTypes; type++) {
+                            gear = gear || item == Tomulo::Combat::weaponItem(type, Tomulo::Combat::Starforged);
+                        }
+                    }
+                    std::printf("  in it for us: %s\n", what.c_str());
+                    check(storageSeen && kinds >= 7, "seven kinds of loot or more in it");
+                    check(gear, "with a piece of starforged, stormstalker or starfall in it");
+                    net.sendStorage(Tomulo::Net::StorageRequestMessage::Close, found.id);
+                }
             }
         }
         net.disconnect();

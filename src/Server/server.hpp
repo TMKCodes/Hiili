@@ -1437,6 +1437,8 @@ namespace Tomulo {
             // Each lair's raid chest (Building::RaidChestAsset, by the lair's key), and what each player has waiting in one
             // (by the chest's id and the player's name; not saved: a restart loses what was not taken).
             std::unordered_map<uint64_t, uint32_t> raidRewardChest;
+            // The Majestic Owl slain: its raid chest at its arena's edge, found or put there (the rewards wait in it).
+            void skyRaidChest(const Tomulo::Chickens::Flock::RaidCleared& cleared);
         // Which dungeon's entrance room each player (by id) was last told of (0: none), and since when it stood outside all.
         std::unordered_map<uint32_t, uint64_t> dungeonToldAt;
             std::map<std::pair<uint32_t, std::string>, Terrain::Inventory> raidRewards;

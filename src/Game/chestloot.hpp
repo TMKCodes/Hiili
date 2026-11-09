@@ -94,5 +94,63 @@ namespace Tomulo {
             contents.loot[static_cast<size_t>(loot)] += static_cast<uint32_t>(count);
             return loot;
         }
+
+        // The sky raid's reward (the Majestic Owl's, for each who fought it): the best there is, none of the chests' common
+        // run. Always one piece of the best gear, of the warrior's (a starforged weapon or piece of armour), the archer's
+        // (stormstalker) or the mage's (starfall), one each as often; astralite bars (5 to 9); obsidian or sunstone cut gems
+        // (2 to 4); two of the best potions (the elixir of life, Warlord's draught, super healing, super battle brew: 3 to 5
+        // each); meat that heals the most (10 to 16); diamond, obsidian or sunstone arrows (60 to 120); and 6,000 to 10,000
+        // coins. And by chance: a second piece of the best gear (35 %), a gold ring or necklace set with amethyst, obsidian
+        // or sunstone (25 %), the obsidian or sunstone staff (20 %), the wyrmbone bow (15 %) and the Krikken talon bow (10 %).
+        inline void owlPrize(Terrain::Inventory& contents, std::mt19937& random) {
+            auto pick = [&](int low, int high) { return std::uniform_int_distribution<int>(low, high)(random); };
+            auto chance = [&](float percent) { return std::uniform_real_distribution<float>(0.0f, 100.0f)(random) < percent; };
+            auto add = [&](int loot, int count) {
+                if (loot >= 0 && loot < Terrain::LootKinds) {
+                    contents.loot[static_cast<size_t>(loot)] += static_cast<uint32_t>(count);
+                }
+            };
+            auto gear = [&]() {
+                const int line = pick(0, 2);
+                if (line == 0) {
+                    // (A weapon half the time, a piece of armour the other.)
+                    add(Terrain::lootOf(pick(0, 1) == 0 ? Combat::weaponItem(pick(0, Combat::WeaponTypes - 1), Combat::Starforged)
+                                                       : Combat::armourItem(Combat::Starforged, pick(0, Terrain::ArmourPieces - 1))), 1);
+                } else {
+                    add(Terrain::lootOf(Combat::armourItem(line == 1 ? Combat::Stormstalker : Combat::Starfall, pick(0, Terrain::ArmourPieces - 1))), 1);
+                }
+            };
+            gear();
+            add(Terrain::FirstBarLoot + 5, pick(5, 9));
+            add(Terrain::FirstGemLoot + pick(8, 9), pick(2, 4));
+            static const int potions[] = {Herblore::ElixirOfLife, Herblore::WarlordsDraught, Herblore::SuperHealingPotion, Herblore::SuperBattleBrew};
+            const int first = pick(0, 3);
+            const int second = (first + pick(1, 3)) % 4;
+            add(Herblore::potionLoot(potions[first]), pick(3, 5));
+            add(Herblore::potionLoot(potions[second]), pick(3, 5));
+            // (The meats that heal the most but the Krikken drumstick: dread steak, worldspine fillet, Behemoroth marrow and
+            // Thundertusk steak, 192 to 240 each.)
+            static const int meats[] = {11, 12, 22, 23};
+            add(Terrain::cookedMeatLoot(meats[pick(0, 3)]), pick(10, 16));
+            add(Terrain::lootOf(Combat::arrowItem(pick(7, 9))), pick(60, 120));
+            add(Terrain::CoinLoot, pick(6000, 10000));
+            if (chance(35.0f)) {
+                gear();
+            }
+            if (chance(25.0f)) {
+                // (Jewellery's numbering, Jewellery::loot: the four plain pieces, then each piece with each gem; gold is metal 1.)
+                const int piece = 1 * 2 + pick(0, 1);
+                add(Terrain::FirstJewelleryLoot + 4 + piece * Terrain::GemKinds + pick(7, 9), 1);
+            }
+            if (chance(20.0f)) {
+                add(Terrain::FirstStaffLoot + pick(8, 9), 1);
+            }
+            if (chance(15.0f)) {
+                add(Terrain::FirstBossBowLoot, 1);
+            }
+            if (chance(10.0f)) {
+                add(Terrain::FirstBossBowLoot + 1, 1);
+            }
+        }
     }
 }

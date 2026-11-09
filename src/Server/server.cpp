@@ -8651,6 +8651,9 @@ namespace {
         }
         // The boss slain: each who fought it gets the raid's reward, every run (raids may be farmed).
         for (const Tomulo::Chickens::Flock::RaidCleared& cleared : flock.takeRaidClears()) {
+            if (cleared.sky) {
+                skyRaidChest(cleared);
+            }
             for (uint32_t id : cleared.fighters) {
                 auto found = players.find(id);
                 if (found == players.end()) continue;
@@ -8658,13 +8661,12 @@ namespace {
                 questCleared(player, cleared.key);
                 Terrain::Inventory reward;
                 // (A solo dungeon's mini-boss: a lesser reward, three rolls of somewhat poorer loot and one good prize for a lone
-                // player: ChestLoot::soloPrize. The sky raid's owl: the richest, seven rolls favouring the best and a sure prize.)
+                // player: ChestLoot::soloPrize. The sky raid's owl: the best there is, ChestLoot::owlPrize.)
                 if (cleared.solo) {
                     ChestLoot::roll(reward, 3, 0.55f, random);
                     ChestLoot::soloPrize(reward, random);
                 } else if (cleared.sky) {
-                    ChestLoot::roll(reward, 7, 0.85f, random);
-                    ChestLoot::soloPrize(reward, random);
+                    ChestLoot::owlPrize(reward, random);
                 } else {
                     ChestLoot::roll(reward, 5, 0.75f, random);
                 }
@@ -8678,7 +8680,7 @@ namespace {
                         waiting.loot[static_cast<size_t>(kind)] += reward.loot[static_cast<size_t>(kind)];
                     }
                     if (player.openChest == chestOf->second) sendChest(chestOf->second);
-                    tellPlayer(player, what + " Your reward waits in the " + (cleared.solo ? "solo" : "raid") + " chest by the lair's far wall (E to open it).");
+                    tellPlayer(player, what + " Your reward waits in the " + (cleared.solo ? "solo" : "raid") + (cleared.sky ? " chest at the edge of its arena (E to open it)." : " chest by the lair's far wall (E to open it)."));
                     std::cout << "[server] raid reward for " << player.name << " put in the raid chest" << std::endl;
                     continue;
                 }
@@ -8693,6 +8695,53 @@ namespace {
                 tellPlayer(player, what + " The chest gives you: " + (got.empty() ? std::string("nothing (your bag is full)") : got) + ".");
                 std::cout << "[server] raid reward for " << player.name << ": " << got << std::endl;
             }
+        }
+    }
+
+    void Server::skyRaidChest(const Tomulo::Chickens::Flock::RaidCleared& cleared) {
+        // The owl's raid chest (as a dungeon raid's in its lair, Building::RaidChestAsset): at its arena's edge on the side away
+        // from the nest, its front to the middle. Found again where it stands (after a restart the server knows it no more), else
+        // put there; everyone who fought takes their own reward out of it (raidRewards). None fits: the rewards go into the bags.
+        static const std::string DungeonOwner = "dungeon";
+        const Building::Asset* asset = Building::findAsset(Building::RaidChestAsset);
+        Terrain::SkyIsland island;
+        const int32_t cellX = static_cast<int32_t>(std::floor(cleared.at.x / Terrain::SkyCellSize)), cellZ = static_cast<int32_t>(std::floor(cleared.at.z / Terrain::SkyCellSize));
+        if (asset == nullptr || !Terrain::skyIslandOfCell(cellX, cellZ, terrain.getSeed(), island) || !island.roost) {
+            return;
+        }
+        const Terrain::Lair arena = Terrain::skyArena(island);
+        glm::dvec2 away(arena.center.x - island.nestXMm * 0.001, arena.center.y - island.nestZMm * 0.001);
+        away = glm::length(away) > 0.1 ? glm::normalize(away) : glm::dvec2(1.0, 0.0);
+        const glm::dvec2 spot = arena.center + away * static_cast<double>(arena.half.x - 2.5f);
+        auto known = raidRewardChest.find(cleared.key);
+        if (known != raidRewardChest.end() && world.find(known->second) != nullptr) {
+            return;
+        }
+        std::vector<const Building::PlacedObject*> standing;
+        for (int az = Terrain::areaAlongZ(spot.y - 3.0f); az <= Terrain::areaAlongZ(spot.y + 3.0f); az++) {
+            for (int ax = Terrain::areaAlongX(spot.x - 3.0f); ax <= Terrain::areaAlongX(spot.x + 3.0f); ax++) {
+                world.objectsIn(Terrain::areaKey(ax, az), standing);
+                for (const Building::PlacedObject* object : standing) {
+                    if (object->owner == DungeonOwner && object->asset == Building::RaidChestAsset && glm::distance(glm::dvec2(object->position.x, object->position.z), spot) < 3.0) {
+                        raidRewardChest[cleared.key] = object->id;
+                        return;
+                    }
+                }
+            }
+        }
+        const float ground = terrain.groundHeight(spot.x, spot.y, arena.floor + arena.height);
+        if (ground < arena.floor - 6.0f) {
+            return;
+        }
+        // (Its front to the arena's middle: at yaw 0 it faces +z, at 180 -z, as the lair's chest at its far wall.)
+        const float yaw = static_cast<float>(glm::degrees(std::atan2(-away.x, -away.y)));
+        Building::PlacedObject added;
+        if (world.place(scene, Building::RaidChestAsset, glm::dvec3(spot.x, ground + asset->size.y * 0.5f + 0.02f, spot.y), glm::vec3(0.0f, yaw, 0.0f), DungeonOwner, &added)
+            == Building::Result::Ok) {
+            raidRewardChest[cleared.key] = added.id;
+            terrainDirty = true;
+            sendAt(added.position, Net::encode(objectAddMessage(added)));
+            std::cout << "[server] the sky raid's chest put at " << spot.x << ", " << ground << ", " << spot.y << std::endl;
         }
     }
 
