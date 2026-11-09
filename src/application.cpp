@@ -2162,13 +2162,32 @@ namespace Tomulo {
                         Tomulo::Audio::playUi(Tomulo::Sfx::Eat, 0.6f);
                     } else if (event.vitals.event == 8) {
                         const Tomulo::GameObject* self = ownPlayerObject();
-                        const uint8_t attacker = chickenView != nullptr && self != nullptr ? chickenView->attackerNear(self->transform.position, 3.0f) : Tomulo::Net::Species::Count;
+                        // (The blow is told a tick late and the animals are drawn a little behind the server, a diving griffin or a
+                        // charging beast most: so look a few metres round us. Nobody found is "something", not a cow.)
+                        const uint8_t attacker = chickenView != nullptr && self != nullptr ? chickenView->attackerNear(self->transform.position, 6.0f) : Tomulo::Net::Species::Count;
                         const Tomulo::Beasts::Beast* beastAttacker = Tomulo::Beasts::of(attacker);
-                        const bool vowel = beastAttacker != nullptr && std::string("aeiouAEIOU").find(beastAttacker->name[0]) != std::string::npos;
-                        showMessage(beastAttacker != nullptr ? std::string(beastAttacker->chimera ? "The " : vowel ? "An " : "A ") + beastAttacker->name + " struck you!"
-                                    : std::string(attacker == Tomulo::Net::Species::Griffin ? "A griffin clawed you!" : attacker == Tomulo::Net::Species::Scylla ? "Scylla bit you!" : attacker == Tomulo::Net::Species::Manticore ? "A manticore stung you!" : attacker == Tomulo::Net::Species::Chimera ? "A chimera mauled you!" : attacker == Tomulo::Net::Species::Wolf ? "A wolf bit you!" : attacker == Tomulo::Net::Species::Crocodile ? "A crocodile bit you!"
-                                    : attacker == Tomulo::Net::Species::Shark ? "A shark bit you!" : attacker == Tomulo::Net::Species::Whale ? "A whale's tail struck you!"
-                                    : attacker == Tomulo::Net::Species::Octopus ? "An octopus grabbed you!" : attacker == Tomulo::Net::Species::Krikkenkakkelkookel ? "Krikkenkakkelkookel struck you!" : "A cow rammed you!"), 1.5);
+                        std::string struck;
+                        if (beastAttacker != nullptr) {
+                            const bool vowel = std::string("aeiouAEIOU").find(beastAttacker->name[0]) != std::string::npos;
+                            struck = std::string(beastAttacker->chimera ? "The " : vowel ? "An " : "A ") + beastAttacker->name + " struck you!";
+                        } else {
+                            switch (attacker) {
+                                case Tomulo::Net::Species::Cow: struck = "A cow rammed you!"; break;
+                                case Tomulo::Net::Species::Wolf: struck = "A wolf bit you!"; break;
+                                case Tomulo::Net::Species::Crocodile: struck = "A crocodile bit you!"; break;
+                                case Tomulo::Net::Species::Shark: struck = "A shark bit you!"; break;
+                                case Tomulo::Net::Species::Whale: struck = "A whale's tail struck you!"; break;
+                                case Tomulo::Net::Species::Octopus: struck = "An octopus grabbed you!"; break;
+                                case Tomulo::Net::Species::Chimera: struck = "A chimera mauled you!"; break;
+                                case Tomulo::Net::Species::Manticore: struck = "A manticore stung you!"; break;
+                                case Tomulo::Net::Species::Scylla: struck = "Scylla bit you!"; break;
+                                case Tomulo::Net::Species::Griffin: struck = "A griffin clawed you!"; break;
+                                case Tomulo::Net::Species::Krikkenkakkelkookel: struck = "Krikkenkakkelkookel struck you!"; break;
+                                case Tomulo::Net::Species::Trader: struck = "A trader stabbed you!"; break;
+                                default: struck = "Something struck you!"; break;
+                            }
+                        }
+                        showMessage(struck, 1.5);
                         Tomulo::Audio::playUi(Tomulo::Sfx::Ram, 1.0f);
                         shakeAge = 0.0;
                         shakeStrength = 1.8f;
