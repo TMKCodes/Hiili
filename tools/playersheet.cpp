@@ -2,7 +2,7 @@
 // and no game, into a PNG to look at: a software rasterizer with the game's joints (Application::updateRigs), its back face
 // culling and its atlas. Also checks the meshes: triangle counts, normals that point out, and how the parts fit.
 //
-//   hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|strikes|riding|rolls|elbows]     run from the build directory (textures/player_base.png)
+//   hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|fists|strikes|riding|rolls|elbows]     run from the build directory (textures/player_base.png)
 #include "Renderer/primitives.hpp"
 #include "Client/ankle.hpp"
 #include "Client/strikes.hpp"
@@ -422,9 +422,11 @@ namespace {
         Mesh arm;
         Primitives::firstPersonArm(makeLook(0, 1, 0, 0, 0, 0), arm.vertices, arm.indices);
         checkMesh("first person arm", arm);
-        Mesh fist;
-        Primitives::firstPersonFist(makeLook(0, 1, 0, 0, 0, 0), fist.vertices, fist.indices);
+        Mesh fist, leftFist;
+        Primitives::firstPersonFist(makeLook(0, 1, 0, 0, 0, 0), false, fist.vertices, fist.indices);
         checkMesh("first person fist", fist);
+        Primitives::firstPersonFist(makeLook(0, 1, 0, 0, 0, 0), true, leftFist.vertices, leftFist.indices);
+        checkMesh("first person left fist", leftFist);
         // The armour must lie outside the body it covers, for both bodies: no vertex of the body beyond its shell on either
         // side, over the stretch each plate covers (in each part's own coordinates).
         for (int body = 0; body < 2; body++) {
@@ -478,7 +480,7 @@ namespace {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|strikes|riding|rolls|elbows]\n");
+        std::fprintf(stderr, "usage: hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|fists|strikes|riding|rolls|elbows]\n");
         return 2;
     }
     const std::string what = argc > 2 ? argv[2] : "bodies";
@@ -559,9 +561,10 @@ int main(int argc, char** argv) {
         const int panels = 6, across = 3;
         Image image(width * across, height * (panels / across), background);
         const float armScale = 0.34f;
-        Mesh armMesh, fistMesh;
+        Mesh armMesh, fistMesh, leftFistMesh;
         Primitives::firstPersonArm(makeLook(0, 2, 0, 0, 6, 0), armMesh.vertices, armMesh.indices);
-        Primitives::firstPersonFist(makeLook(0, 2, 0, 0, 6, 0), fistMesh.vertices, fistMesh.indices);
+        Primitives::firstPersonFist(makeLook(0, 2, 0, 0, 6, 0), false, fistMesh.vertices, fistMesh.indices);
+        Primitives::firstPersonFist(makeLook(0, 2, 0, 0, 6, 0), true, leftFistMesh.vertices, leftFistMesh.indices);
         for (int panel = 0; panel < panels; panel++) {
             const glm::mat4 view = glm::lookAt(glm::vec3(0.0f), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
             const glm::mat4 proj = glm::perspective(glm::radians(70.0f), static_cast<float>(width) / static_cast<float>(height), 0.01f, 50.0f);
@@ -571,22 +574,27 @@ int main(int argc, char** argv) {
                 const glm::vec3 armZ = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), armY));
                 return glm::mat3(glm::cross(armY, armZ), armY, armZ);
             };
-            const auto placeArm = [&](glm::vec3 hand, glm::vec3 reach, glm::vec3 handle) {
+            const auto placeArm = [&](glm::vec3 hand, glm::vec3 reach, glm::vec3 handle, bool left = false) {
                 const glm::mat3 axes = armAxes(reach);
-                glm::mat4 model(axes);
-                model[3] = glm::vec4(hand - reach * (0.64f * armScale), 1.0f);
-                draw(image, camera, atlas, armMesh, glm::scale(model, glm::vec3(armScale)));
                 if (glm::dot(handle, axes[0]) < 0.0f) {
                     handle = -handle;
                 }
-                const glm::vec3 x = glm::normalize(handle);
-                const glm::vec3 y = glm::normalize(axes[1] - x * glm::dot(axes[1], x));
-                glm::mat4 fistModel(glm::mat3(x, y, glm::cross(x, y)));
-                fistModel[3] = glm::vec4(hand - reach * (0.04f * armScale), 1.0f);
-                draw(image, camera, atlas, fistMesh, glm::scale(fistModel, glm::vec3(armScale)));
+                const glm::mat3 fistAxes = Primitives::fistTurn(handle, axes[1]);
+                const glm::vec3 y = fistAxes[1];
+                const glm::vec3 at = hand - reach * (0.04f * armScale);
+                glm::mat4 fistModel(fistAxes);
+                fistModel[3] = glm::vec4(at, 1.0f);
+                draw(image, camera, atlas, left ? leftFistMesh : fistMesh, glm::scale(fistModel, glm::vec3(armScale)));
+                // The forearm reaches to the fist's wrist, as in Application::updateHands.
+                const glm::vec3 shoulder = hand - reach * (0.64f * armScale);
+                const glm::vec3 wrist = at + y * (0.17f * armScale);
+                const glm::vec3 toWrist = glm::normalize(wrist - shoulder);
+                glm::mat4 model(armAxes(toWrist));
+                model[3] = glm::vec4(wrist - toWrist * (0.43f * armScale), 1.0f);
+                draw(image, camera, atlas, armMesh, glm::scale(model, glm::vec3(armScale)));
             };
             const glm::vec3 leftReach = glm::normalize(glm::vec3(0.6f, 0.3f, 0.5f));
-            placeArm(glm::vec3(0.35f, -0.19f, -0.205f), leftReach, armAxes(leftReach)[0]);
+            placeArm(glm::vec3(0.35f, -0.19f, -0.205f), leftReach, Primitives::emptyFistHandle(armAxes(leftReach)[0], leftReach), true);
             const glm::vec3 reach = glm::normalize(glm::vec3(0.62f, 0.26f, -0.55f));
             const glm::vec3 hand(0.36f, -0.17f, 0.19f);
             const glm::vec3 restUp = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) - reach * reach.y);
@@ -595,7 +603,7 @@ int main(int argc, char** argv) {
             const int type = panel < 4 ? panel : 0;
             const glm::vec3 handleAxis = type == 2 ? glm::normalize(glm::vec3(1.0f, 0.2f, -0.08f)) : lean;
             if (panel == 5) {
-                placeArm(hand, reach, armAxes(reach)[0]);
+                placeArm(hand, reach, Primitives::emptyFistHandle(armAxes(reach)[0], reach));
                 continue;
             }
             placeArm(hand, reach, handleAxis);
@@ -611,6 +619,82 @@ int main(int argc, char** argv) {
                 Primitives::weapon(type, 1, weapon.vertices, weapon.indices);
                 draw(image, camera, *itemsAtlas, weapon, glm::scale(model, glm::vec3(scale)));
             }
+        }
+        writePng(argv[1], image, SS);
+    } else if (what == "fists") {
+        // The first person hands close up: top row from the eye, zoomed in on the right hand empty, holding a sword, and the
+        // left hand; bottom row the fist alone from the back of the hand, the side and the knuckles, and on its arm.
+        const int cell = 360 * SS;
+        Image image(cell * 4, cell * 2, background);
+        const float armScale = 0.34f;
+        Mesh armMesh, fistMesh, leftFistMesh;
+        Primitives::firstPersonArm(makeLook(0, 2, 0, 0, 6, 0), armMesh.vertices, armMesh.indices);
+        Primitives::firstPersonFist(makeLook(0, 2, 0, 0, 6, 0), false, fistMesh.vertices, fistMesh.indices);
+        Primitives::firstPersonFist(makeLook(0, 2, 0, 0, 6, 0), true, leftFistMesh.vertices, leftFistMesh.indices);
+        const auto armAxes = [](const glm::vec3& reach) {
+            const glm::vec3 armY = -reach;
+            const glm::vec3 armZ = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), armY));
+            return glm::mat3(glm::cross(armY, armZ), armY, armZ);
+        };
+        const auto placeArm = [&](const Camera& camera, glm::vec3 hand, glm::vec3 reach, glm::vec3 handle, bool left = false) {
+            const glm::mat3 axes = armAxes(reach);
+            if (glm::dot(handle, axes[0]) < 0.0f) {
+                handle = -handle;
+            }
+            const glm::mat3 fistAxes = Primitives::fistTurn(handle, axes[1]);
+            const glm::vec3 y = fistAxes[1];
+            const glm::vec3 at = hand - reach * (0.04f * armScale);
+            glm::mat4 fistModel(fistAxes);
+            fistModel[3] = glm::vec4(at, 1.0f);
+            draw(image, camera, atlas, left ? leftFistMesh : fistMesh, glm::scale(fistModel, glm::vec3(armScale)));
+            // The forearm reaches to the fist's wrist, as in Application::updateHands.
+            const glm::vec3 shoulder = hand - reach * (0.64f * armScale);
+            const glm::vec3 wrist = at + y * (0.17f * armScale);
+            const glm::vec3 toWrist = glm::normalize(wrist - shoulder);
+            glm::mat4 model(armAxes(toWrist));
+            model[3] = glm::vec4(wrist - toWrist * (0.43f * armScale), 1.0f);
+            draw(image, camera, atlas, armMesh, glm::scale(model, glm::vec3(armScale)));
+        };
+        const glm::vec3 reach = glm::normalize(glm::vec3(0.62f, 0.26f, -0.55f));
+        const glm::vec3 hand(0.36f, -0.17f, 0.19f);
+        const glm::vec3 leftReach = glm::normalize(glm::vec3(0.6f, 0.3f, 0.5f));
+        const glm::vec3 leftHand(0.35f, -0.19f, -0.205f);
+        const glm::vec3 restUp = glm::normalize(glm::vec3(0.0f, 1.0f, 0.0f) - reach * reach.y);
+        const glm::vec3 lean = glm::normalize(restUp * std::cos(glm::radians(52.0f)) + reach * std::sin(glm::radians(52.0f)));
+        for (int panel = 0; panel < 3; panel++) {
+            const glm::vec3 target = panel == 2 ? leftHand + glm::vec3(0.0f, 0.01f, 0.02f) : hand + glm::vec3(0.0f, 0.02f, -0.02f);
+            const Camera camera = lookAt(glm::vec3(0.0f), target, 22.0f, panel * cell, 0, cell, cell);
+            if (panel == 2) {
+                placeArm(camera, leftHand, leftReach, Primitives::emptyFistHandle(armAxes(leftReach)[0], leftReach), true);
+                continue;
+            }
+            placeArm(camera, hand, reach, panel == 0 ? Primitives::emptyFistHandle(armAxes(reach)[0], reach) : lean);
+            if (panel == 1 && itemsAtlas != nullptr) {
+                const glm::vec3 fist = hand - reach * (0.04f * armScale);
+                const glm::vec3 ahead(0.8f, -0.1f, -0.8f);
+                const glm::vec3 x = glm::normalize(ahead - lean * glm::dot(ahead, lean));
+                const glm::mat3 pose(x, lean, glm::cross(x, lean));
+                const float scale = 2.4f * armScale * 0.66f;
+                glm::mat4 model(pose);
+                model[3] = glm::vec4(fist - pose * glm::vec3(0.0f, Strikes::weaponGrip(0), 0.0f) * scale, 1.0f);
+                Mesh weapon;
+                Primitives::weapon(0, 1, weapon.vertices, weapon.indices);
+                draw(image, camera, *itemsAtlas, weapon, glm::scale(model, glm::vec3(scale)));
+            }
+        }
+        // Both hands as the whole view shows them.
+        {
+            const Camera camera = lookAt(glm::vec3(0.0f), glm::vec3(1.0f, -0.32f, 0.0f), 78.0f, 3 * cell, 0, cell, cell);
+            placeArm(camera, hand, reach, Primitives::emptyFistHandle(armAxes(reach)[0], reach));
+            placeArm(camera, leftHand, leftReach, Primitives::emptyFistHandle(armAxes(leftReach)[0], leftReach), true);
+        }
+        // The fist on its own in its own frame (x along the handle, the wrist toward +y), on the end of its arm (the shoulder
+        // 0.6 up +y), seen from four sides.
+        const glm::vec3 eyes[4] = {{0.0f, 0.1f, 0.6f}, {0.0f, 0.1f, -0.6f}, {0.6f, 0.15f, 0.1f}, {0.25f, -0.55f, 0.2f}};
+        for (int panel = 0; panel < 4; panel++) {
+            const Camera camera = lookAt(eyes[panel], glm::vec3(0.0f, 0.02f, 0.0f), 32.0f, panel * cell, cell, cell, cell);
+            draw(image, camera, atlas, fistMesh, glm::mat4(1.0f));
+            draw(image, camera, atlas, armMesh, glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.6f, 0.0f)));
         }
         writePng(argv[1], image, SS);
     } else if (what == "strikes") {

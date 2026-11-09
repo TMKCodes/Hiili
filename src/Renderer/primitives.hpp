@@ -3,6 +3,9 @@
 #include <string>
 #include <vector>
 #include <cstdint>
+#include <cmath>
+
+#include <glm/glm.hpp>
 
 #include "Game/appearance.hpp"
 #include "vertexbuffer.hpp"
@@ -61,11 +64,31 @@ namespace Tomulo {
             // How far to the side of the middle a body's shoulder joints are: what turns an arm, for whoever places the parts.
             static float playerShoulder(const Tomulo::Appearance::Look& look);
             // The arm seen in first person: the player's arm (origin at the shoulder, hanging down), mostly sleeve, which runs on far
-            // past the shoulder so its end never shows, and the wrist at 0.5.
+            // past the shoulder so its end never shows, the cuff ending at 0.46 and the wrist below it.
             static void firstPersonArm(const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Its closed fist, an object of its own so it can turn round what it holds at the wrist: the origin where a handle goes
-            // through it, along x (the thumb's side +x), the fingers toward -y and the wrist 0.1 toward +y.
-            static void firstPersonFist(const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // through it, along x (the thumb's side +x), the fingers toward -y and the wrist 0.17 toward +y. The right hand has the
+            // back of the hand toward +z; the left one (left) is its mirror, the back toward -z.
+            static void firstPersonFist(const Tomulo::Appearance::Look& look, bool left, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // The handle lies across the fist's palm on a slant, as in a real hand: from the base of the index finger (+x) toward
+            // the heel of the hand, FistDiagonal off square to the hand (radians), the little finger curled further back than the
+            // index. The handle in the mesh runs along (cos, -sin, 0).
+            static constexpr float FistDiagonal = 0.52f;
+            // How the fist turns for a handle along `handle` (its thumb side), the hand as close to toward `wrist` (the forearm,
+            // toward the elbow) as the slant lets it: the columns are the mesh's x, y and z. A handle leaning FistDiagonal toward
+            // the fingers leaves the hand straight on the forearm.
+            static glm::mat3 fistTurn(const glm::vec3& handle, const glm::vec3& wrist) {
+                const glm::vec3 h = glm::normalize(handle);
+                const glm::vec3 square = glm::normalize(wrist - h * glm::dot(wrist, h));
+                const float c = std::cos(FistDiagonal), s = std::sin(FistDiagonal);
+                const glm::vec3 x = h * c + square * s, y = square * c - h * s;
+                return glm::mat3(x, y, glm::cross(x, y));
+            }
+            // The handle an empty fist holds as if round one, so its hand stays straight on the forearm: square to it (across,
+            // the thumb's side) leaned toward the fingers by the slant.
+            static glm::vec3 emptyFistHandle(const glm::vec3& across, const glm::vec3& toFingers) {
+                return across * std::cos(FistDiagonal) + toFingers * std::sin(FistDiagonal);
+            }
             // Unit sphere seen from the inside (the sky): UVs are equirectangular for textures/sky.png
             // (u = azimuth from +X towards +Z, v from the zenith down), no normals so it is unlit.
             static void skyDome(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);

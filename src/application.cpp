@@ -993,14 +993,17 @@ namespace Tomulo {
             Tomulo::Primitives::humanoid(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
-        const std::string handFistPrefix = "primitive:fp_fist#";
-        if (name.compare(0, handFistPrefix.size(), handFistPrefix) == 0) {
-            Tomulo::Appearance::Look look = Tomulo::Appearance::unpack(static_cast<uint32_t>(std::strtoul(name.c_str() + handFistPrefix.size(), nullptr, 16)));
-            if (!Tomulo::Appearance::valid(look)) {
-                look = Tomulo::Appearance::defaultLook(0);
+        // The right fist and the left (its mirror).
+        for (const bool left : {false, true}) {
+            const std::string handFistPrefix = left ? "primitive:fp_lfist#" : "primitive:fp_fist#";
+            if (name.compare(0, handFistPrefix.size(), handFistPrefix) == 0) {
+                Tomulo::Appearance::Look look = Tomulo::Appearance::unpack(static_cast<uint32_t>(std::strtoul(name.c_str() + handFistPrefix.size(), nullptr, 16)));
+                if (!Tomulo::Appearance::valid(look)) {
+                    look = Tomulo::Appearance::defaultLook(0);
+                }
+                Tomulo::Primitives::firstPersonFist(look, left, vertices, indices);
+                return assets->createModel(name, vertices, indices);
             }
-            Tomulo::Primitives::firstPersonFist(look, vertices, indices);
-            return assets->createModel(name, vertices, indices);
         }
         const std::string handArmPrefix = "primitive:fp_arm#";
         if (name.compare(0, handArmPrefix.size(), handArmPrefix) == 0) {
@@ -12139,6 +12142,7 @@ void Application::reconcile() {
         }
         const std::string armModel = "primitive:fp_arm#" + lookCode;
         const std::string fistModel = "primitive:fp_fist#" + lookCode;
+        const std::string leftFistModel = "primitive:fp_lfist#" + lookCode;
         if (arm->modelName != armModel) {
             arm->modelName = armModel;
             arm->model = resolveModel(armModel);
@@ -12156,10 +12160,15 @@ void Application::reconcile() {
         // Where a handle goes through the closed fist (0.6 of the 0.64 down the arm, among the fingers), not in front of its
         // knuckles. The fist is put there at the end, turned at the wrist round what it holds.
         const glm::vec3 fist = hand - along * (0.04f * armScale);
-        auto placeFist = [&](Tomulo::GameObject* part, const glm::vec3& at, glm::vec3 handleAlong, const glm::vec3& wristToFingers, const glm::vec3& thumbSide, float lockSign = 0.0f) {
-            if (part->modelName != fistModel) {
-                part->modelName = fistModel;
-                part->model = resolveModel(fistModel);
+        // The fist turns about the grip, and its wrist with it (0.17 of the arm toward the fist's +y), so the forearm reaches to
+        // it there: turned about its shoulder, which slides along it to keep its length. With the handle square to the forearm
+        // that is just where it was. (anchor: the shoulder the field of view spreads that side from.)
+        constexpr float FistWrist = 0.17f;
+        auto placeFist = [&](Tomulo::GameObject* part, Tomulo::GameObject* forearm, const glm::vec3& anchor, const glm::vec3& at, glm::vec3 handleAlong, const glm::vec3& wristToFingers, const glm::vec3& thumbSide, float lockSign = 0.0f) {
+            const std::string& wanted = part == leftFistPart ? leftFistModel : fistModel;
+            if (part->modelName != wanted) {
+                part->modelName = wanted;
+                part->model = resolveModel(wanted);
             }
             if (part->materialName != PlayerMaterial) {
                 part->materialName = PlayerMaterial;
@@ -12170,11 +12179,20 @@ void Application::reconcile() {
             if (lockSign != 0.0f ? lockSign < 0.0f : glm::dot(handleAlong, thumbSide) < 0.0f) {
                 handleAlong = -handleAlong;
             }
-            const glm::vec3 x = glm::normalize(handleAlong);
-            const glm::vec3 y = glm::normalize(wristToFingers - x * glm::dot(wristToFingers, x));
-            part->transform = Tomulo::Transform(view * onArm(at), eulerYXZ(view * glm::mat3(x, y, glm::cross(x, y))), glm::vec3(armScale * wide));
+            // (The handle lies on a slant across the palm, so the hand bends at the wrist only by what the slant does not take.)
+            const glm::mat3 fistAxes = Tomulo::Primitives::fistTurn(handleAlong, wristToFingers);
+            const glm::vec3 y = fistAxes[1];
+            auto spreadFrom = [&](const glm::vec3& p) { return spread(anchor) + (p - anchor) * wide; };
+            part->transform = Tomulo::Transform(view * spreadFrom(at), eulerYXZ(view * fistAxes), glm::vec3(armScale * wide));
             part->snap();
             part->visible = true;
+            const glm::vec3 wrist = at + y * (FistWrist * armScale);
+            const glm::vec3 reachTo = glm::normalize(wrist - anchor);
+            const glm::vec3 armY = -reachTo;
+            const glm::vec3 armZ = glm::normalize(glm::cross(glm::vec3(0.0f, 1.0f, 0.0f), armY));
+            const glm::vec3 from = wrist - reachTo * ((0.6f - FistWrist) * armScale);
+            forearm->transform = Tomulo::Transform(view * spreadFrom(from), eulerYXZ(view * glm::mat3(glm::cross(armY, armZ), armY, armZ)), glm::vec3(armScale * wide));
+            forearm->snap();
         };
         // A handle gripped in the fist runs across it, square to the forearm, rising from the thumb side; the wrist tips
         // it forward by `lean` degrees (toward the forearm's own line). At rest (the swing turns it with the arm).
@@ -12210,7 +12228,7 @@ void Application::reconcile() {
             leftArm->visible = true;
             const glm::vec3 leftFist = leftHand - leftReach * (0.04f * armScale);
             // (Its shield's grip runs along the model's z.)
-            glm::vec3 leftAlong = glm::cross(leftY, leftZ);
+            glm::vec3 leftAlong = Tomulo::Primitives::emptyFistHandle(glm::cross(leftY, leftZ), leftReach);
             if (shielded) {
                 const std::string model = "primitive:shield_" + std::to_string(shieldKind);
                 if (raised->modelName != model) {
@@ -12240,7 +12258,7 @@ void Application::reconcile() {
                 raised->visible = true;
                 leftAlong = glm::mix(leftAlong, shieldAxes[2], r);
             }
-            placeFist(leftFistPart, leftFist, leftAlong, leftY, glm::cross(leftY, leftZ));
+            placeFist(leftFistPart, leftArm, leftShoulder, leftFist, leftAlong, leftY, glm::cross(leftY, leftZ));
         }
 
         std::string model, material;
@@ -12371,12 +12389,12 @@ void Application::reconcile() {
         }
         // The fist round what it holds: a bucket by its bail (the model's x), the others by their handles (its y). Anything else
         // rests in it, the fist as the arm holds it.
-        glm::vec3 fistAlong = armAxes[0];
+        glm::vec3 fistAlong = Tomulo::Primitives::emptyFistHandle(armAxes[0], along);
         if (tool || bow || kind == Tomulo::Items::Kind::Chisel || kind == Tomulo::Items::Kind::FishingRod || kind == Tomulo::Items::Kind::Staff) {
             fistAlong = itemTurn * (bucket ? glm::vec3(1.0f, 0.0f, 0.0f) : glm::vec3(0.0f, 1.0f, 0.0f));
         }
         const float bailSide = bucket ? (glm::dot(turn * rotation(-60.0f, glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(1.0f, 0.0f, 0.0f), armAxes[0]) < 0.0f ? -1.0f : 1.0f) : 0.0f;
-        placeFist(rightFistPart, fist, fistAlong, armAxes[1], armAxes[0], bailSide);
+        placeFist(rightFistPart, arm, shoulder + lift, fist, fistAlong, armAxes[1], armAxes[0], bailSide);
         if (!model.empty()) {
             if (item->modelName != model) {
                 item->modelName = model;

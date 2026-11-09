@@ -826,6 +826,56 @@ namespace Tomulo {
             }
         }
     }
+    namespace {
+        // A cross section of a part whose sections turn as it goes (a finger bending at its joints): its middle, the two axes
+        // of its plane and the half sizes along them.
+        struct Section {
+            glm::vec3 center, u, v;
+            float ru, rv;
+        };
+        // A closed part through these sections, each vertex coloured by colour(point, out from the section's middle) so the
+        // creases and what the light would not reach can be darker than the rest.
+        template <typename Colour>
+        void addSections(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const std::vector<Section>& sections, int sides, float square, glm::vec2 uv, Colour colour) {
+            const int rows = static_cast<int>(sections.size()), columns = sides + 1;
+            std::vector<glm::vec3> points, colours, middles;
+            std::vector<glm::vec2> uvs;
+            for (int row = 0; row < rows; row++) {
+                const Section& section = sections[static_cast<size_t>(row)];
+                middles.push_back(section.center);
+                const float along = rows > 1 ? static_cast<float>(row) / static_cast<float>(rows - 1) : 0.0f;
+                for (int column = 0; column < columns; column++) {
+                    const float round = static_cast<float>(column) / static_cast<float>(sides);
+                    const float angle = 6.2831853f * round;
+                    const glm::vec3 out = section.u * bend(std::cos(angle), square) + section.v * bend(std::sin(angle), square);
+                    const glm::vec3 point = section.center + section.u * (section.ru * bend(std::cos(angle), square)) + section.v * (section.rv * bend(std::sin(angle), square));
+                    points.push_back(point);
+                    colours.push_back(colour(point, out));
+                    uvs.push_back(uv + glm::vec2(std::fabs(round * 2.0f - 1.0f) * 2.0f - 1.0f, along * 2.0f - 1.0f) * 0.06f);
+                }
+            }
+            addSheet(vertices, indices, points, colours, uvs, middles, rows, columns, true);
+        }
+        // A rounded rod from a to b, ra thick at a and rb at b (flat times that across `across`), its ends half balls: a bone of a
+        // finger, which overlaps the next one at the joint and so shows a knuckle there however far it bends.
+        template <typename Colour>
+        void addCapsule(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, glm::vec3 a, glm::vec3 b, float ra, float rb, glm::vec3 across, float flat, int sides, glm::vec2 uv, Colour colour) {
+            const glm::vec3 t = glm::normalize(b - a);
+            const glm::vec3 u = glm::normalize(across - t * glm::dot(across, t));
+            const glm::vec3 v = glm::cross(t, u);
+            std::vector<Section> sections;
+            const float angles[5] = {1.5707963f, 1.25f, 0.9f, 0.5f, 0.0f};
+            for (int i = 0; i < 5; i++) {
+                const float r = ra * std::cos(angles[i]) * (i == 0 ? 0.0f : 1.0f);
+                sections.push_back({a - t * (ra * std::sin(angles[i])), u, v, r, r * flat});
+            }
+            for (int i = 4; i >= 0; i--) {
+                const float r = rb * std::cos(angles[i]) * (i == 0 ? 0.0f : 1.0f);
+                sections.push_back({b + t * (rb * std::sin(angles[i])), u, v, r, r * flat});
+            }
+            addSections(vertices, indices, sections, sides, 2.0f, uv, colour);
+        }
+    }
     void Primitives::firstPersonArm(const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
@@ -843,63 +893,114 @@ namespace Tomulo {
             addLoft(vertices, indices, rings, style);
         };
         // The sleeve reaches far back past the shoulder (to +1.6): the view only ever shows the forearm, and its far end
-        // must stay off the edge of the screen in every pose and field of view.
-        loft({{{0.0f, 1.6f, 0.0f}, 0.08f, 0.08f}, {{0.0f, -0.2f, 0.0f}, 0.08f, 0.08f}, {{0.0f, -0.4f, 0.0f}, 0.072f, 0.072f}, {{0.0f, -0.49f, 0.0f}, 0.066f, 0.066f}}, 14, ClothCell, sleeveTint);
-        loft({{{0.0f, -0.46f, 0.0f}, 0.076f, 0.076f, 0.9f}, {{0.0f, -0.51f, 0.0f}, 0.076f, 0.076f}, {{0.0f, -0.515f, 0.0f}, 0.05f, 0.05f, 0.6f}}, 14, ClothCell, sleeveTint * 0.8f);
-        // The wrist, into the fist (Primitives::firstPersonFist), which turns about it. A ball of it, for whichever way that is.
-        std::vector<Ring> wrist = {{{0.0f, -0.49f, 0.0f}, 0.052f, 0.046f}};
-        addJointEnd(wrist, glm::vec3(0.0f, -0.53f, 0.0f), 0.052f, 0.048f, -1.0f, true);
-        loft(wrist, 10, skin, skinTint);
+        // must stay off the edge of the screen in every pose and field of view. It narrows toward the wrist and ends in a
+        // turned back cuff, rounded at its edges, a hand's length short of the fist (0.6), so the whole hand shows.
+        loft({{{0.0f, 1.6f, 0.0f}, 0.082f, 0.082f},
+              {{0.0f, -0.12f, 0.0f}, 0.082f, 0.082f},
+              {{0.0f, -0.3f, 0.0f}, 0.076f, 0.075f},
+              {{0.0f, -0.39f, 0.0f}, 0.068f, 0.066f},
+              {{0.0f, -0.42f, 0.0f}, 0.064f, 0.062f, 0.9f}}, 16, ClothCell, sleeveTint);
+        loft({{{0.0f, -0.392f, 0.0f}, 0.064f, 0.062f, 0.72f},
+              {{0.0f, -0.398f, 0.0f}, 0.073f, 0.071f, 0.86f},
+              {{0.0f, -0.41f, 0.0f}, 0.077f, 0.075f},
+              {{0.0f, -0.445f, 0.0f}, 0.076f, 0.074f},
+              {{0.0f, -0.457f, 0.0f}, 0.071f, 0.069f, 0.86f},
+              {{0.0f, -0.462f, 0.0f}, 0.06f, 0.058f, 0.62f},
+              {{0.0f, -0.462f, 0.0f}, 0.0f, 0.0f, 0.5f}}, 16, ClothCell, sleeveTint * 0.84f);
+        // The wrist, out of the cuff and into the fist (Primitives::firstPersonFist), which turns about the grip: a ball at its
+        // end, for whichever way that is.
+        std::vector<Ring> wrist = {{{0.0f, -0.42f, 0.0f}, 0.05f, 0.04f, 0.8f}, {{0.0f, -0.47f, 0.0f}, 0.052f, 0.04f}};
+        addJointEnd(wrist, glm::vec3(0.0f, -0.495f, 0.0f), 0.052f, 0.04f, -1.0f, true);
+        loft(wrist, 12, skin, skinTint);
     }
-    void Primitives::firstPersonFist(const Tomulo::Appearance::Look& look, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    void Primitives::firstPersonFist(const Tomulo::Appearance::Look& look, bool left, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
         const glm::vec2 skin(0.375f, 0.125f);
         const glm::vec3 skinTint = Tomulo::Appearance::skinColor(look.skin);
-        auto loft = [&](const std::vector<Ring>& rings, int sides, const glm::vec3& tint, float square = 2.2f) {
-            LoftStyle style{};
-            style.sides = sides;
-            style.uv = skin;
-            style.tint = tint;
-            style.square = square;
-            addLoft(vertices, indices, rings, style);
+        // Laid out as the right hand: the handle along x through the origin (the index finger and thumb toward +x), the wrist
+        // toward +y, the back of the hand toward +z and the fingers curled round the handle on -z. The left hand is its mirror.
+        // Where the light would not reach, in the curl of the fingers and against the handle, it is darker.
+        const auto shade = [&](const glm::vec3& point) {
+            const float fromHandle = std::sqrt(point.y * point.y + point.z * point.z);
+            return skinTint * (0.62f + 0.38f * glm::smoothstep(0.024f, 0.062f, fromHandle));
         };
-        // A little wider than the wrist, so a gripped handle passes through it with the fingers round it. The handle runs along
-        // X, so the fingers lie one above another across the end, curling round it.
-        // (Closed at the wrist end too: turned about a handle the open end faces the eye, a hole in the hand.)
-        loft({{{0.0f, 0.125f, 0.0f}, 0.0f, 0.0f, 0.9f},
-              {{0.0f, 0.118f, 0.0f}, 0.036f, 0.033f, 0.9f},
-              {{0.0f, 0.105f, 0.0f}, 0.05f, 0.046f, 0.9f},
-              {{0.0f, 0.06f, 0.0f}, 0.082f, 0.07f},
-              {{0.0f, 0.0f, 0.0f}, 0.088f, 0.078f},
-              {{0.0f, -0.035f, 0.0f}, 0.078f, 0.066f, 0.92f},
-              {{0.0f, -0.045f, 0.0f}, 0.0f, 0.0f, 0.86f}}, 12, skinTint, 2.8f);
-        for (int finger = 0; finger < 4; finger++) {
-            const float x = (static_cast<float>(finger) - 1.5f) * 0.0425f;
-            LoftStyle roll{};
-            roll.sides = 8;
-            roll.uv = skin;
-            roll.tint = skinTint;
-            roll.a = glm::vec3(1.0f, 0.0f, 0.0f);
-            roll.b = glm::vec3(0.0f, 1.0f, 0.0f);
-            addLoft(vertices, indices, {{{x, -0.012f, -0.082f}, 0.0f, 0.0f, 0.86f},
-                                        {{x, -0.012f, -0.074f}, 0.021f, 0.034f, 0.92f},
-                                        {{x, -0.012f, 0.0f}, 0.0225f, 0.043f},
-                                        {{x, -0.012f, 0.074f}, 0.021f, 0.034f, 0.92f},
-                                        {{x, -0.012f, 0.082f}, 0.0f, 0.0f, 0.86f}}, roll);
+        const auto plain = [&](const glm::vec3& point, const glm::vec3&) { return shade(point); };
+        // The back of the hand and the palm, from the wrist to the knuckles: domed across the back, the heel of the hand wider
+        // than the wrist, the wrist bent back a little so the knuckles stand over the handle.
+        {
+            struct Palm { float y, z, rx, rz, shade; };
+            const Palm rings[] = {
+                {0.192f, 0.010f, 0.0f, 0.0f, 0.8f},
+                {0.188f, 0.010f, 0.044f, 0.030f, 0.82f},
+                {0.172f, 0.010f, 0.058f, 0.039f, 0.9f},
+                {0.135f, 0.016f, 0.066f, 0.044f, 1.0f},
+                {0.085f, 0.028f, 0.081f, 0.047f, 1.0f},
+                {0.035f, 0.040f, 0.089f, 0.045f, 1.0f},
+                {0.000f, 0.048f, 0.088f, 0.037f, 1.0f},
+                {-0.018f, 0.052f, 0.080f, 0.027f, 0.96f},
+                {-0.027f, 0.054f, 0.060f, 0.015f, 0.92f},
+                {-0.030f, 0.054f, 0.0f, 0.0f, 0.9f},
+            };
+            std::vector<Section> sections;
+            for (const Palm& ring : rings) {
+                sections.push_back({glm::vec3(0.0f, ring.y, ring.z), glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f), ring.rx, ring.rz});
+            }
+            addSections(vertices, indices, sections, 20, 2.6f, skin, plain);
         }
-        // The thumb, over the fingers on the top of the fist.
-        LoftStyle thumb{};
-        thumb.sides = 8;
-        thumb.uv = skin;
-        thumb.tint = skinTint * 0.98f;
-        thumb.a = glm::vec3(1.0f, 0.0f, 0.0f);
-        thumb.b = glm::vec3(0.0f, 1.0f, 0.0f);
-        addLoft(vertices, indices, {{{0.082f, 0.035f, -0.052f}, 0.0f, 0.0f, 0.9f},
-                                    {{0.084f, 0.028f, -0.046f}, 0.018f, 0.022f},
-                                    {{0.089f, 0.01f, 0.014f}, 0.019f, 0.023f},
-                                    {{0.087f, -0.002f, 0.052f}, 0.015f, 0.018f, 0.94f},
-                                    {{0.085f, -0.006f, 0.06f}, 0.0f, 0.0f, 0.88f}}, thumb);
+        // The fingers, index (+x) to little: three bones each, from the knuckle over the front of the handle, back along its
+        // far side, the tip tucked in toward the palm. The middle finger's knuckle stands furthest forward, the little finger's
+        // furthest back, and its bones are shorter. Each finger is darker on the sides it shares with the next.
+        struct Finger { float x, r, forward, size; };
+        const Finger fingers[4] = {{0.064f, 0.0235f, 0.0f, 1.0f}, {0.0215f, 0.0245f, 0.006f, 1.04f}, {-0.0215f, 0.0235f, 0.003f, 0.98f}, {-0.0615f, 0.021f, -0.008f, 0.86f}};
+        for (int index = 0; index < 4; index++) {
+            const Finger& finger = fingers[index];
+            const auto between = [&, index](const glm::vec3& point, const glm::vec3& out) {
+                const float side = out.x * (index == 0 ? (out.x < 0.0f ? 1.0f : 0.0f) : index == 3 ? (out.x > 0.0f ? 1.0f : 0.0f) : 1.0f);
+                return shade(point) * (1.0f - 0.22f * std::fabs(side));
+            };
+            const float s = finger.size;
+            const glm::vec3 knuckle(finger.x, -0.034f - finger.forward, 0.06f);
+            const glm::vec3 middle(finger.x, -0.07f * s - finger.forward, -0.04f * s);
+            const glm::vec3 last(finger.x, -0.005f * s - finger.forward * 0.5f, -0.05f * s);
+            const glm::vec3 tip(finger.x, 0.024f * s, -0.026f * s);
+            const glm::vec3 across(1.0f, 0.0f, 0.0f);
+            addCapsule(vertices, indices, knuckle, middle, finger.r, finger.r * 0.96f, across, 0.84f, 12, skin, between);
+            addCapsule(vertices, indices, middle, last, finger.r * 0.96f, finger.r * 0.9f, across, 0.8f, 12, skin, between);
+            addCapsule(vertices, indices, last, tip, finger.r * 0.88f, finger.r * 0.76f, across, 0.78f, 10, skin, between);
+        }
+        // The thumb: the ball of it from the heel of the hand, then over the top of the fist and across the index finger, its
+        // tip on the front of it.
+        {
+            const glm::vec3 base(0.044f, 0.13f, 0.008f), joint(0.088f, 0.05f, -0.016f), knuckle(0.096f, 0.006f, -0.058f), tip(0.078f, -0.032f, -0.076f);
+            const glm::vec3 across(0.0f, 0.0f, 1.0f);
+            addCapsule(vertices, indices, base, joint, 0.044f, 0.026f, glm::vec3(1.0f, 0.0f, 0.0f), 0.78f, 14, skin, plain);
+            addCapsule(vertices, indices, joint, knuckle, 0.024f, 0.021f, across, 0.9f, 12, skin, plain);
+            addCapsule(vertices, indices, knuckle, tip, 0.0205f, 0.0165f, across, 0.86f, 12, skin, plain);
+        }
+        // Inside the curl, where a handle goes (and within it): the fist still looks closed with nothing in it.
+        addCapsule(vertices, indices, glm::vec3(-0.07f, 0.0f, 0.0f), glm::vec3(0.075f, 0.0f, 0.0f), 0.024f, 0.024f, glm::vec3(0.0f, 1.0f, 0.0f), 1.0f, 10, skin, plain);
+        // Built round a handle square to the hand, then slanted (FistDiagonal): the grip and the fingers moved along y by how far
+        // toward the index finger they are, the palm less and less toward the wrist, which stays where it was.
+        const float slant = std::tan(FistDiagonal);
+        for (Vertex& vertex : vertices) {
+            const glm::vec3 p = vertex.pos;
+            const float w = 1.0f - glm::smoothstep(0.03f, 0.15f, p.y);
+            const float dw = p.y > 0.03f && p.y < 0.15f ? -6.0f * (p.y - 0.03f) * (0.15f - p.y) / (0.12f * 0.12f * 0.12f) : 0.0f;
+            vertex.pos.y = p.y - p.x * slant * w;
+            // (A normal goes by the inverse transpose of the shear's derivative.)
+            const glm::mat3 shear(glm::vec3(1.0f, -slant * w, 0.0f), glm::vec3(0.0f, 1.0f - p.x * slant * dw, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+            vertex.normal = glm::normalize(glm::transpose(glm::inverse(shear)) * vertex.normal);
+        }
+        if (left) {
+            for (Vertex& vertex : vertices) {
+                vertex.pos.z = -vertex.pos.z;
+                vertex.normal.z = -vertex.normal.z;
+            }
+            for (size_t i = 0; i + 2 < indices.size(); i += 3) {
+                std::swap(indices[i + 1], indices[i + 2]);
+            }
+        }
     }
     void Primitives::flatQuad(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         glm::vec3 white(1.0f);
