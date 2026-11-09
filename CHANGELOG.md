@@ -25,6 +25,11 @@ Network protocol 179: old clients cannot connect to a new server, nor new client
 - Admins: `/tp owl [max radius]` onto the nearest roost, just outside the arena; `/bosshp <percent>` sets the nearest boss's health (either boss), to try a fight's later stages and its end.
 - `hiili_beastsheet OUT.png --owl [FROM COUNT]` draws it in its moves with no window. `hiili_skyprobe` checks that about one island in twelve is a roost, that no tree, nest or chest is in an arena and that every arena lies on its island's top; with `--server` it goes to the owl with `/tp owl`, finds it asleep, steps into the arena, sees it wake and fight (a maxed player in starforged armour went from 255 to about 104 to 139 of its health in 25 s, three runs), and brings it down to a sliver with `/bosshp` and finishes it with a sword: the chat says who slew it and the sky raid's reward comes. Not seen in a client window: the owl's model, its animations and its sounds in the game.
 
+### Teleports
+- Admins: `/tp village` goes into the village nearest where you stand (`/town` is still the one nearest the spawn), `/tp solo-raid1` and `/tp raid1` to the entrance of the nearest solo dungeon and of the nearest group raid (`/tp krikken` still goes into its lair), and `/tp raid2` onto the nearest roost of the Majestic Owl (as `/tp owl`). Each takes a max radius after it, and `/help` lists them.
+- The teleports to something on the land (the village spell and the map-point spell, `/town`, `/unicorn`, `/tp` to a volcano, a wanderer, a unicorn glade, a village or a dungeon) find the land's ground from 60 m over the generated ground: from the top of the world, as before, one under a sky island would have put you on the island. `/tp x z` still takes the topmost ground there.
+- `hiili_skyprobe --server` tries all four from over the spawn: each says where it went, and the first three put you on the land, `/tp raid2` up on a roost.
+
 ### Flying
 - A flying mount climbs as high as its rider likes: the 250 m over the ground below is gone, and only the top of the world (about 6075 m) stops it. At 6 m/s that is about 17 minutes from the lakes. No protocol change: an old client stops climbing at 250 m and the server sets it right, and a new client on an old server is held at 250 m.
 

@@ -348,6 +348,28 @@ namespace {
                 check(most <= 5, "no more than the nest's griffins come, 115 m off it");
             }
         }
+        std::printf("The places /tp goes to\n");
+        {
+            // From over the spawn: each says where it went, and puts us on the ground there (not on an island over it).
+            const char* places[] = {"village", "solo-raid1", "raid1", "raid2"};
+            for (const char* place : places) {
+                say("/tp 0 2000 0");
+                step(1.0, [] { return false; });
+                const size_t before = chats.size();
+                say(std::string("/tp ") + place);
+                step(2.5, [] { return false; });
+                std::string reply;
+                for (size_t i = before; i < chats.size(); i++) {
+                    if (chats[i].find("Teleported") != std::string::npos || chats[i].find("No ") != std::string::npos) reply = chats[i];
+                }
+                const glm::dvec3 at = net.ownServerTransform().position;
+                const float land = static_cast<float>(Terrain::generatedSurface(static_cast<int32_t>(at.x * 1000.0), static_cast<int32_t>(at.z * 1000.0), seed)) * 0.001f;
+                std::printf("  /tp %s: at %.0f %.1f %.0f (the land there %.1f): %s\n", place, at.x, at.y, at.z, land, reply.c_str());
+                const bool sky = std::string(place) == "raid2";
+                check(reply.find("Teleported") != std::string::npos && std::hypot(at.x, at.z) > 50.0, (std::string("/tp ") + place + " goes somewhere").c_str());
+                check(sky ? at.y > land + 250.0f : std::fabs(at.y - land) < 30.0f, (std::string("/tp ") + place + (sky ? " lands up on the roost" : " lands on the land")).c_str());
+            }
+        }
         std::printf("The Majestic Owl\n");
         {
             // The roost nearest the spawn, found as the server finds it.

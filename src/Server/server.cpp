@@ -55,6 +55,13 @@ namespace Tomulo {
     static std::atomic<bool> stopRequested{false};
     // Defined with the trade helpers. A strike that names a tool the player does not carry lands as a fist.
     static uint8_t ownedWeapon(const Terrain::Inventory& inventory, uint8_t weapon);
+    // The land's ground at (x, z), for a teleport to something on the land (a village, a dungeon's entrance, a volcano, a point
+    // of the map): looked for from 60 m over the generated ground, so a sky island over it (Terrain::SkyIsland, 260 m and more
+    // over the highest ground near) is not taken for it.
+    static float landHeight(const Terrain::Field& terrain, double x, double z) {
+        const float from = static_cast<float>(Terrain::generatedSurface(static_cast<int32_t>(std::lround(x * 1000.0)), static_cast<int32_t>(std::lround(z * 1000.0)), terrain.getSeed())) * 0.001f + 60.0f;
+        return terrain.groundHeight(x, z, from);
+    }
 
     // peer->data holds the player id (0 = connected but no Hello yet).
     static uint32_t peerPlayer(ENetPeer* peer) {
@@ -4215,7 +4222,6 @@ namespace {
             sorceryNotice(player, "You cannot teleport so soon after being struck");
             return false;
         }
-        const float top = Terrain::OriginY + static_cast<float>(Terrain::SizeY) * Terrain::VoxelSize - 2.0f;
         const std::vector<Tomulo::World::Box> colliders = currentColliders();
         // Somewhere the body fits, at feet or a little above (a slope, a step).
         auto standAt = [&](glm::dvec3& feet) {
@@ -4243,7 +4249,7 @@ namespace {
             const double edge = Tomulo::World::PlayerAreaHalfSize;
             const double x = std::clamp(site.x, -edge, edge);
             const double z = std::clamp(site.z, -edge, edge);
-            to = glm::dvec3(x, terrain.groundHeight(x, z, top), z);
+            to = glm::dvec3(x, landHeight(terrain, x, z), z);
             standAt(to);
         } else if (cast.kind == Sorcery::GoToPoint) {
             // Map teleport: to the point picked on the map, within the spell's reach, onto the ground there (never under it:
@@ -4279,7 +4285,7 @@ namespace {
                 for (int step = 0; step < (ring == 0.0f ? 1 : 8) && !found; step++) {
                     const double angle = step * 0.7853981633974483;
                     const double px = x + std::cos(angle) * ring, pz = z + std::sin(angle) * ring;
-                    glm::dvec3 feet(px, terrain.groundHeight(px, pz, top), pz);
+                    glm::dvec3 feet(px, landHeight(terrain, px, pz), pz);
                     if (terrain.waterTopAt(px, static_cast<float>(feet.y) + 0.2f, pz) > -1.0e8f || terrain.waterLevelAt(px, pz) > feet.y + 0.2) {
                         wet = true;
                         continue;
@@ -10996,6 +11002,7 @@ namespace {
             tellPlayer(player, "/tp beasts lists the animals and monsters /tp knows");
             tellPlayer(player, "/tp volcano [max radius] goes to the crater rim of the nearest volcano (ash fields)");
             tellPlayer(player, "/tp wanderer [max radius] goes to the nearest wanderer (one walks every 3 km square of land)");
+            tellPlayer(player, "/tp village [max radius] goes into the nearest village; /tp solo-raid1, /tp raid1 to the entrance of the nearest solo dungeon or group raid; /tp raid2 onto the nearest owl roost (the sky raid)");
             tellPlayer(player, "/regen [radius] puts the ground around you back to generated terrain, caves too, and drains poured water");
             tellPlayer(player, "/unicorn [max radius] teleports to the nearest unicorn glade");
             tellPlayer(player, "/town [max radius] teleports to the village nearest the spawn");
@@ -11259,7 +11266,7 @@ namespace {
                 // The north rim: the crater is 11% of the foot's radius and 60 m more across; stand a little outside it.
                 const double rx = std::clamp(volcano.x, -edge, edge);
                 const double rz = std::clamp(volcano.z - (volcano.radius * 0.11 + 75.0), -edge, edge);
-                to = glm::dvec3(rx, terrain.groundHeight(rx, rz, top), rz);
+                to = glm::dvec3(rx, landHeight(terrain, rx, rz), rz);
                 teleport(player, *body, to);
                 std::ostringstream out;
                 out << std::fixed << std::setprecision(1) << "Teleported to the rim of the volcano at x " << volcano.x << ", z " << volcano.z << " ("
@@ -11294,7 +11301,7 @@ namespace {
                         return;
                     }
                     const double sx = std::clamp(spot.x + 3.0, -edge, edge), sz = std::clamp(spot.z, -edge, edge);
-                    to = glm::dvec3(sx, terrain.groundHeight(sx, sz, top), sz);
+                    to = glm::dvec3(sx, landHeight(terrain, sx, sz), sz);
                     teleport(player, *body, to);
                     std::ostringstream out;
                     out << std::fixed << std::setprecision(1) << "Teleported to the wanderer (square "
@@ -11304,9 +11311,84 @@ namespace {
                     tellPlayer(player, out.str());
                     return;
                 }
+                // /tp village: into the village nearest where the admin stands (its plot, Terrain::townSite; /town is the one nearest
+                // the spawn), looked for ring by ring of village cells until no nearer one can be left.
+                if (wanted == "village" || wanted == "town") {
+                    const glm::dvec3 at = body->transform.position;
+                    const double cell = Tomulo::Terrain::TownCellSize;
+                    const int cellX = static_cast<int>(std::floor(at.x / cell)), cellZ = static_cast<int>(std::floor(at.z / cell));
+                    const int span = static_cast<int>(std::ceil(maxRadius / cell)) + 1;
+                    Tomulo::Terrain::TownSite site;
+                    bool found = false;
+                    double best2 = static_cast<double>(maxRadius) * maxRadius;
+                    for (int ring = 0; ring <= span; ring++) {
+                        // (A cell this many rings out is at least ring - 1 cells away.)
+                        if (ring > 1 && (ring - 1) * cell * (ring - 1) * cell > best2) {
+                            break;
+                        }
+                        for (int cz = cellZ - ring; cz <= cellZ + ring; cz++) {
+                            for (int cx = cellX - ring; cx <= cellX + ring; cx++) {
+                                Tomulo::Terrain::TownSite candidate;
+                                if (std::max(std::abs(cx - cellX), std::abs(cz - cellZ)) != ring || !Tomulo::Terrain::townSite(cx, cz, terrain.getSeed(), candidate)) {
+                                    continue;
+                                }
+                                const double distance2 = (candidate.x - at.x) * (candidate.x - at.x) + (candidate.z - at.z) * (candidate.z - at.z);
+                                if (distance2 <= best2) {
+                                    best2 = distance2;
+                                    site = candidate;
+                                    found = true;
+                                }
+                            }
+                        }
+                    }
+                    if (!found) {
+                        tellPlayer(player, "No village within " + std::to_string(static_cast<int>(maxRadius)) + " m");
+                        return;
+                    }
+                    const double vx = std::clamp(site.x, -edge, edge), vz = std::clamp(site.z, -edge, edge);
+                    to = glm::dvec3(vx, landHeight(terrain, vx, vz), vz);
+                    teleport(player, *body, to);
+                    std::ostringstream out;
+                    out << std::fixed << std::setprecision(1) << "Teleported to the nearest village, " << static_cast<int>(std::sqrt(best2)) << " m off, at x " << to.x << ", y " << to.y
+                        << ", z " << to.z;
+                    std::cout << "[server] admin " << player.name << ": " << out.str() << std::endl;
+                    tellPlayer(player, out.str());
+                    return;
+                }
+                // /tp solo-raid1 and /tp raid1: to the entrance of the nearest solo dungeon (its mini-boss for one player) or of the
+                // nearest group raid (its gatekeepers and Krikkenkakkelkookel: /tp krikken goes into its lair).
+                if (wanted == "soloraid1" || wanted == "raid1") {
+                    const bool solo = wanted == "soloraid1";
+                    const glm::dvec3 at = body->transform.position;
+                    Terrain::Lair lair;
+                    if (!terrain.nearestLair(at.x, at.z, maxRadius, lair, solo ? 1 : 2)) {
+                        tellPlayer(player, std::string("No ") + (solo ? "solo dungeon" : "raid dungeon") + " within " + std::to_string(static_cast<int>(maxRadius)) + " m");
+                        return;
+                    }
+                    // (Its key is its cell, packed: Field::lairOfCell.)
+                    const int32_t cellX = static_cast<int32_t>(static_cast<uint32_t>(lair.key >> 32)), cellZ = static_cast<int32_t>(static_cast<uint32_t>(lair.key));
+                    double ex = lair.center.x, ez = lair.center.y;
+                    if (!terrain.dungeonEntrance(cellX, cellZ, ex, ez)) {
+                        ex = lair.center.x;
+                        ez = lair.center.y;
+                    }
+                    ex = std::clamp(ex, -edge, edge);
+                    ez = std::clamp(ez, -edge, edge);
+                    if (!terrain.tilesReady(ex, ez, 4.0f)) {
+                        terrain.prepareTiles(ex, ez, 4.0f, true);
+                    }
+                    to = glm::dvec3(ex, landHeight(terrain, ex, ez), ez);
+                    teleport(player, *body, to);
+                    std::ostringstream out;
+                    out << std::fixed << std::setprecision(1) << "Teleported to the entrance of the nearest " << (solo ? "solo dungeon" : "raid dungeon (Krikkenkakkelkookel, level 1000)")
+                        << ", " << static_cast<int>(glm::distance(glm::dvec2(at.x, at.z), glm::dvec2(ex, ez))) << " m off, at x " << to.x << ", y " << to.y << ", z " << to.z;
+                    std::cout << "[server] admin " << player.name << ": " << out.str() << std::endl;
+                    tellPlayer(player, out.str());
+                    return;
+                }
                 // The Majestic Owl ("owl"): onto the nearest roost island (Terrain::SkyIsland::roost), on its top just outside the
                 // arena (stepping in wakes it), looked for ring by ring of sky cells out to the radius.
-                if (wanted == "owl" || wanted == "majesticowl") {
+                if (wanted == "owl" || wanted == "majesticowl" || wanted == "raid2") {
                     const glm::dvec3 at = body->transform.position;
                     const int32_t cellX = static_cast<int32_t>(std::floor(at.x / Terrain::SkyCellSize)), cellZ = static_cast<int32_t>(std::floor(at.z / Terrain::SkyCellSize));
                     const int rings = static_cast<int>(std::min(400.0, maxRadius / Terrain::SkyCellSize + 1.0));
@@ -11449,7 +11531,7 @@ namespace {
                                                           : flock.beastHome(kind, at, maxRadius, home)) {
                             if (kind == Net::Species::Unicorn) {
                                 const double hx = std::clamp(spot.x, -edge, edge), hz = std::clamp(spot.y, -edge, edge);
-                                home = glm::dvec3(hx, terrain.groundHeight(hx, hz, top), hz);
+                                home = glm::dvec3(hx, landHeight(terrain, hx, hz), hz);
                             }
                             to = glm::dvec3(std::clamp(home.x, -edge, edge), home.y, std::clamp(home.z, -edge, edge));
                             const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(kind);
@@ -11733,10 +11815,9 @@ namespace {
                 return;
             }
             const double edge = Tomulo::World::PlayerAreaHalfSize;
-            const float top = Terrain::OriginY + static_cast<float>(Terrain::SizeY) * Terrain::VoxelSize - 2.0f;
             const double x = std::clamp(found.x, -edge, edge);
             const double z = std::clamp(found.y, -edge, edge);
-            const glm::dvec3 to(x, terrain.groundHeight(x, z, top), z);
+            const glm::dvec3 to(x, landHeight(terrain, x, z), z);
             teleport(player, *body, to);
             std::ostringstream out;
             out << std::fixed << std::setprecision(1) << "Teleported to the nearest unicorn glade at x " << to.x << ", y " << to.y << ", z " << to.z;
@@ -11793,10 +11874,9 @@ namespace {
                 return;
             }
             const double edge = Tomulo::World::PlayerAreaHalfSize;
-            const float top = Terrain::OriginY + static_cast<float>(Terrain::SizeY) * Terrain::VoxelSize - 2.0f;
             const double x = std::clamp(site.x, -edge, edge);
             const double z = std::clamp(site.z, -edge, edge);
-            const glm::dvec3 to(x, terrain.groundHeight(x, z, top), z);
+            const glm::dvec3 to(x, landHeight(terrain, x, z), z);
             teleport(player, *body, to);
             std::ostringstream out;
             out << std::fixed << std::setprecision(1) << "Teleported to the first village at x " << to.x << ", y " << to.y << ", z " << to.z;
