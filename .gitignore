@@ -5,6 +5,7 @@ shaders/*.spv
 .claude/
 
 # Build output and binaries
+build/
 build-server/
 build-debug/
 build-prof/
