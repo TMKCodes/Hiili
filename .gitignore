@@ -12,6 +12,7 @@ build-friends-client/
 build-hints/
 build-hints-client/
 build-protect/
+graphify-out/
 *.exe
 *.a
 *.o

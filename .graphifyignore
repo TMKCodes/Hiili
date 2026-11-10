@@ -1,0 +1,34 @@
+build/*
+loc.sh
+shaders/*.spv
+.env.cmake
+
+# Build output and binaries
+build-server/
+build-debug/
+build-prof/
+build-friends/
+build-friends-client/
+build-hints/
+build-hints-client/
+build-protect/
+graphify-out/
+*.exe
+*.a
+*.o
+# World saves (server and offline client)
+world.txt
+world.terrain
+*.terrain
+*.terrain.regions/
+*.before-regions
+*.mapcache/
+*.tmp
+*__pycache__
+# Packaging (package-windows-client.ps1) and the Linux server's data (hiili-server-linux.sh)
+build-dist/
+build-dist-linux/
+dist/
+server-data/
+hiili-inventory-*.txt
+external/
