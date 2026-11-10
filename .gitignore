@@ -2,6 +2,7 @@ build/*
 loc.sh
 shaders/*.spv
 .env.cmake
+.claude/
 
 # Build output and binaries
 build-server/
