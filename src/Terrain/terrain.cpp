@@ -3026,6 +3026,10 @@ namespace Tomulo {
             brickLocks.reset();
             markedSet.clear();
             markedColumns.clear();
+            lavaHeldUntil.clear();
+            for (std::vector<ColumnIndex>& due : lavaDue) {
+                due.clear();
+            }
             waterQueue.clear();
             waterQueued.clear();
             waterAsleep.clear();
@@ -4088,11 +4092,12 @@ namespace Tomulo {
         float Field::lakeLevel() const {
             return static_cast<float>(lakeLevelMm) * 0.001f;
         }
-        void Field::waterSquares(int tileX, int tileZ, std::vector<glm::dvec3>& squares) const {
+        void Field::waterSquares(int tileX, int tileZ, std::vector<glm::dvec3>& squares, float reach) const {
             squares.clear();
             const Tile& tile = tileAt(tileX, tileZ);
+            const int32_t reachMm = static_cast<int32_t>(std::lround(reach * 1000.0f));
             // Quick out: a tile whose lowest ground is well above the water has none.
-            if (tile.minSurface >= lakeLevelMm + 1500) {
+            if (tile.minSurface >= lakeLevelMm + reachMm + 1200) {
                 return;
             }
             for (int sz = 0; sz < ChunkVoxels / 4; sz++) {
@@ -4105,8 +4110,8 @@ namespace Tomulo {
                         for (int dx = 0; dx < 4 && !wet; dx++) {
                             const Column& column = tile.columns[static_cast<size_t>(sz * 4 + dz) * ChunkVoxels + static_cast<size_t>(sx * 4 + dx)];
                             // (A frozen lake is ice up to its top: never under the sheet, even when the lake rises.)
-                            // (Over ground at most LakeSheetReachMm above the level.)
-                            wet = column.surface < levelMm + LakeSheetReachMm && column.iceMm == 0;
+                            // (Over ground at most reach above the level.)
+                            wet = column.surface < levelMm + reachMm && column.iceMm == 0;
                         }
                     }
                     if (wet) {
@@ -6135,7 +6140,28 @@ namespace Tomulo {
                 top = below;
             }
             voxel = read(x, top, z);
-            return OriginY + (static_cast<float>(top) + static_cast<float>(voxel.fill) / static_cast<float>(FullFill)) * VoxelSize;
+            // (The top of the fill; part full voxels stacked rest on each other: surfaceUnits.)
+            return OriginY + static_cast<float>(surfaceUnits(x, top, z)) / static_cast<float>(FullFill) * VoxelSize;
+        }
+        int Field::surfaceUnits(int x, int top, int z) const {
+            const Voxel topVoxel = read(x, top, z);
+            const int whole = top * FullFill + topVoxel.fill;
+            if (topVoxel.fill >= FullFill) {
+                return whole;
+            }
+            // Down through the part full voxels under it, their fills together, to the full voxel (or the empty one) they
+            // rest on; no further than a few voxels (digging leaves no deeper stacks).
+            int sum = topVoxel.fill;
+            int base = top;
+            for (int y = top - 1; y >= 0 && top - y <= 6; y--) {
+                const Voxel under = read(x, y, z);
+                if (under.fill == 0 || under.fill >= FullFill || under.material == Water) {
+                    break;
+                }
+                sum += under.fill;
+                base = y;
+            }
+            return std::min(whole, base * FullFill + sum);
         }
         float Field::columnSupport(int x, int z) const {
             int top = -1;
@@ -6193,7 +6219,7 @@ namespace Tomulo {
             // (Under the lakes' level first: only then is its own lake looked up, which may stand lower.)
             return column.surface < lakeLevelMm && column.iceMm == 0 && column.surface < lakeLevelMm - lakeDropMm(x, z);
         }
-        bool Field::lakeSheetOver(int x, int z) const {
+        bool Field::lakeSheetOver(int x, int z, float reach) const {
             if (!columnInside(x, z)) {
                 return false;
             }
@@ -6205,22 +6231,27 @@ namespace Tomulo {
             if (holds(x, z)) {
                 return true;
             }
-            // And the one cell of shore beside that, where the ground is just over the level (not a bank dug under it,
-            // which shows its own water): the sheet runs on under the bank to where the ground rises out of it, instead
-            // of ending short of the waterline.
+            // And the cells of shore beside that, where the ground is just over the level (not a bank dug under it, which
+            // shows its own water): the sheet runs on under the bank to where the ground rises out of it, instead of ending
+            // short of the waterline. The flats the generator lays at the lakes' level are at it to the millimeter: their
+            // ground, from a voxel's fill, comes out a hair under it (not a bank), and the ground as drawn dips a centimeter
+            // or two under the level here and there over them, which was a dry pit in the water wherever the sheet stopped.
+            // Round the corner too: the ground as drawn at a corner is about the middle of the four columns round it, and
+            // one of them deep is enough to pull it under the level.
             const float ground = columnSupport(x, z);
-            if (isLakeColumn(x, z) || ground < level || ground > level + static_cast<float>(LakeSheetReachMm) * 0.001f) {
+            if (isLakeColumn(x, z) || ground < level - 0.01f || ground > level + reach) {
                 return false;
             }
-            static const int sides[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-            for (const auto& side : sides) {
-                if (holds(x + side[0], z + side[1])) {
-                    return true;
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    if ((dx != 0 || dz != 0) && holds(x + dx, z + dz)) {
+                        return true;
+                    }
                 }
             }
             return false;
         }
-        float Field::lakeShoreDepth(int i, int j, float level) const {
+        float Field::lakeShoreDepth(int i, int j, float level, bool drawn) const {
             constexpr float Deep = 0.5f;
             const int32_t levelMm = static_cast<int32_t>(std::lround(level * 1000.0f));
             const int y = std::clamp(static_cast<int>(std::floor((level - OriginY) / VoxelSize)), 0, SizeY - 1);
@@ -6247,8 +6278,9 @@ namespace Tomulo {
             }
             const float depth = level - 0.25f * ground;
             // By the waterline, where the sheet fades out, the ground exactly as drawn (dearer, and off by tens of cm where
-            // the ground was dug steep): the fade lies where the ground comes out of the water.
-            if (depth > -0.15f && depth < 0.2f && columnInside(i, j) && columnInside(i - 1, j - 1)) {
+            // the ground was dug steep): the fade lies where the ground comes out of the water. (Not asked for under the
+            // coarse ground of the far rings, which is not that ground: TerrainView::buildWaterColumn.)
+            if (drawn && depth > -0.15f && depth < 0.2f && columnInside(i, j) && columnInside(i - 1, j - 1)) {
                 return std::clamp(level - cornerGround(i, j), -0.2f, Deep);
             }
             return std::clamp(depth, -0.2f, Deep);
@@ -6509,7 +6541,12 @@ namespace Tomulo {
                             const int nz = z + offsets[k][1];
                             // (Someone else's parcel is closed too: worked out here once a step, not every sub-step.)
                             if (columnInside(nx, nz) && mayMoveInto(x, z, nx, nz)) {
-                                const bool lakeSide = lakeAt(columnOf(nx, nz));
+                                // (A lake column with a space under its bed is the lake's over its bed: a channel dug beside it
+                                // with its floor over that space's roof meets the lake there, not the bed. Taken for ground
+                                // all the way up, the lake never ran into a channel dug out of it wherever a cave lay under
+                                // the lake's edge, within 12 m of its bed.)
+                                const ColumnIndex nextColumn = columnOf(nx, nz);
+                                const bool lakeSide = lakeAt(nextColumn) || (isLakeColumn(nx, nz) && roofOf(nextColumn) >= 0 && ground >= roofOf(nextColumn));
                                 const int top = lakeSide ? std::max(surface, lakeUnitsOf(columnOf(nx, nz))) : std::max(surface, ground + 1);
                                 // (A lake's water is over its bed only: a cave under the bed beside this is no way to it.)
                                 const int bottom = lakeSide ? std::max(ground, heightUnits(columnSupport(nx, nz))) : ground;
@@ -6853,16 +6890,24 @@ namespace Tomulo {
             for (int y = bottom; y <= top; y++) {
                 const Voxel voxel = read(nx, y, nz);
                 const bool ground = voxel.fill > 0 && voxel.material != Water;
-                // (A part-filled voxel with ground on it, as digging leaves them stacked: what is over its fill is inside the
-                // ground, drawn as ground. Water let in there would lie under the ground in a slit, the column dry and
-                // drawn under the water around it.)
+                // (A part-filled voxel with ground on it, as digging leaves them stacked: the fills rest on each other
+                // (surfaceUnits), and what is under their top together is inside the ground, drawn as ground. Water let in
+                // there would lie under the ground in a slit, the column dry and drawn under the water around it. Slivers
+                // whose fills together fit in this voxel (gravel slumped onto the soil of a dug bank) are open over that.)
+                int fill = ground ? static_cast<int>(voxel.fill) : 0;
                 if (ground && voxel.fill < FullFill && y + 1 < SizeY) {
-                    const Voxel over = read(nx, y + 1, nz);
-                    if (over.fill > 0 && over.material != Water) {
+                    for (int over = y + 1; over < SizeY && over - y <= 6 && fill < FullFill; over++) {
+                        const Voxel stacked = read(nx, over, nz);
+                        if (stacked.fill == 0 || stacked.material == Water) {
+                            break;
+                        }
+                        fill += stacked.fill;
+                    }
+                    if (fill >= FullFill) {
                         continue;
                     }
                 }
-                const int solidTop = y * PerVoxel + (ground ? static_cast<int>(voxel.fill) * WaterFine : 0);
+                const int solidTop = y * PerVoxel + fill * WaterFine;
                 // The open part of this voxel (over its ground, up to its top: none if it is full), against the height the
                 // water stands in.
                 if (solidTop < std::min(surface, (y + 1) * PerVoxel) && (y + 1) * PerVoxel > floor) {
@@ -7399,9 +7444,21 @@ namespace Tomulo {
         size_t Field::pendingColumns() const {
             return markedColumns.size();
         }
+        void Field::holdLava(ColumnIndex column, uint32_t passes) {
+            const uint32_t until = slumpPass + passes;
+            uint32_t& held = lavaHeldUntil[column];
+            if (held < until) {
+                held = until;
+                lavaDue[until % lavaDue.size()].push_back(column);
+            }
+        }
         void Field::forgetMarkedColumns() {
             markedColumns.clear();
             markedSet.clear();
+            lavaHeldUntil.clear();
+            for (std::vector<ColumnIndex>& due : lavaDue) {
+                due.clear();
+            }
         }
         bool Field::skyVoxels(int x, int z, int& bottom, int& top) const {
             const Tile& tile = tileAt(x / ChunkVoxels, z / ChunkVoxels);
@@ -7782,6 +7839,15 @@ namespace Tomulo {
                     crumble(piece);
                 }
             }
+            // The columns whose lava may move on from this pass.
+            slumpPass++;
+            {
+                std::vector<ColumnIndex>& due = lavaDue[slumpPass % lavaDue.size()];
+                for (ColumnIndex column : due) {
+                    markColumn(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX));
+                }
+                due.clear();
+            }
             for (size_t n = 0; n < budget && !markedColumns.empty(); n++) {
                 ColumnIndex c = markedColumns.front();
                 markedColumns.pop_front();
@@ -7799,8 +7865,25 @@ namespace Tomulo {
                     VoxelIndex ti = index(x, top, z);
                     Voxel voxel = readIndex(ti);
                     int repose = reposeUnits(voxel.material);
-                    if (repose > 0) {
-                        int height = top * FullFill + voxel.fill;
+                    // Lava held in this column (it came in this pass, or onto bare ground lately) does not move on yet; the
+                    // column is looked at again on the pass it may (lavaDue).
+                    bool held = false;
+                    if (voxel.material == Lava) {
+                        const auto hold = lavaHeldUntil.find(c);
+                        if (hold != lavaHeldUntil.end()) {
+                            if (hold->second > slumpPass) {
+                                held = true;
+                            } else {
+                                lavaHeldUntil.erase(hold);
+                            }
+                        }
+                    }
+                    if (repose > 0 && !held) {
+                        // (The height of a column's surface in units of fill, part full voxels stacked resting on each other:
+                        // surfaceUnits. Counted a whole voxel each, a sliver of lava on the part full soil it was poured on
+                        // stood up to half a meter taller than it was, its neighbour handed it back, and the two passed it to
+                        // and fro for ever.)
+                        int height = surfaceUnits(x, top, z);
                         // Lowest neighbor column.
                         static const int offsets[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
                         int bestX = -1, bestZ = -1, bestTop = -1, bestHeight = height;
@@ -7811,7 +7894,7 @@ namespace Tomulo {
                                 continue;
                             }
                             int nTop = topVoxel(nx, nz);
-                            int nHeight = nTop < 0 ? 0 : nTop * FullFill + read(nx, nTop, nz).fill;
+                            int nHeight = nTop < 0 ? 0 : surfaceUnits(nx, nTop, nz);
                             if (nHeight < bestHeight) {
                                 bestHeight = nHeight;
                                 bestX = nx;
@@ -7821,7 +7904,14 @@ namespace Tomulo {
                         }
                         int excess = height - bestHeight - repose;
                         if (bestX >= 0 && excess > 0) {
+                            // Half the difference at once, which brings loose soil to rest in a pass or two; lava only an
+                            // eighth and no more than LavaOozeUnits, so it is seen oozing out over seconds.
                             int amount = std::min<int>(voxel.fill, std::max(1, (excess + 1) / 2));
+                            if (voxel.material == Lava) {
+                                amount = std::min<int>(voxel.fill, std::max(1, std::min((excess + 7) / 8, LavaOozeUnits)));
+                            }
+                            // (Onto ground with no lava on it: the front of a flow.)
+                            const bool front = bestTop < 0 || readIndex(index(bestX, bestTop, bestZ)).material != Lava;
                             int remaining = amount;
                             if (bestTop >= 0) {
                                 VoxelIndex ni = index(bestX, bestTop, bestZ);
@@ -7849,6 +7939,10 @@ namespace Tomulo {
                                 moved = true;
                                 movedToX = bestX;
                                 movedToZ = bestZ;
+                                if (voxel.material == Lava) {
+                                    holdLava(c, 1);
+                                    holdLava(columnIndex(bestX, bestZ), front ? LavaFrontPasses : 1);
+                                }
                             }
                         }
                     }
@@ -9460,7 +9554,9 @@ namespace Tomulo {
                         const float inwardLength = glm::length(inward);
                         inward = inwardLength > 1.0e-4f ? inward / inwardLength : glm::vec3(0.0f, -1.0f, 0.0f);
                         // What the ground is made of: the first solid voxel in from the point (the coarse surface can lie a
-                        // little off the real one, either way), else the most solid corner's.
+                        // little off the real one, either way), else the most solid corner's. Lava of any thickness on the
+                        // way in is lava: a pool poured out lies a few centimeters deep on the ground, and the first solid
+                        // voxel was the soil under it, so the pool went out in the far rings.
                         int hitX = 0, hitY = 0, hitZ = 0;
                         uint8_t material = Air;
                         for (float t = -0.5f * static_cast<float>(s); t <= static_cast<float>(s) + 1.0f && material == Air; t += 0.5f) {
@@ -9468,7 +9564,7 @@ namespace Tomulo {
                             const int px = lo[0] + static_cast<int>(std::floor(p.x + 0.5f)), py = lo[1] + static_cast<int>(std::floor(p.y + 0.5f)),
                                       pz = lo[2] + static_cast<int>(std::floor(p.z + 0.5f));
                             const Voxel voxel = voxelAt(px, py, pz);
-                            if (voxel.fill > Iso && voxel.material != Air) {
+                            if ((voxel.fill > Iso && voxel.material != Air) || (voxel.fill > 0 && voxel.material == Lava)) {
                                 material = voxel.material;
                                 hitX = px;
                                 hitY = py;
@@ -9931,7 +10027,11 @@ namespace Tomulo {
                     if (next.lake || !next.runs) {
                         return false;
                     }
-                } else if (!own.runs) {
+                } else if (!own.runs && !(own.hasWater && next.hasWater)) {
+                    // (Thinner than FlowRunMin, it falls only onto water that has landed under it: a fall pouring off a
+                    // brink is that thin there, the water leaving as fast as it comes, and it was drawn as a stream that
+                    // stopped at the brink over a pool far down, no fall between. A film left on a ledge over a dry drop
+                    // stays and hangs no fall; over water, Field::flow runs it off.)
                     return false;
                 }
                 // (Nothing falls out of water full up to its roof, or into it: under water, it is all one.)
@@ -10075,9 +10175,18 @@ namespace Tomulo {
                         }
                     }
                     const uint32_t v00 = base, v10 = base + 1, v01 = base + 2, v11 = base + 3;
-                    // Both sides count: water is seen from above and from under the surface.
-                    for (uint32_t k : {v01, v11, v10, v01, v10, v00, v01, v10, v11, v01, v00, v10}) {
-                        indices.push_back(k);
+                    // Split along the diagonal whose ends are nearer each other in height: a stream running down a slope
+                    // across the grid has two corners high and two low, and split the other way every quad of it stood up
+                    // in a ridge or sank in a trough, teeth all the way down. Both sides count: water is seen from above and
+                    // from under the surface.
+                    if (std::fabs(heights[0][0] - heights[1][1]) < std::fabs(heights[0][1] - heights[1][0])) {
+                        for (uint32_t k : {v00, v01, v11, v00, v11, v10, v00, v11, v01, v00, v10, v11}) {
+                            indices.push_back(k);
+                        }
+                    } else {
+                        for (uint32_t k : {v01, v11, v10, v01, v10, v00, v01, v10, v11, v01, v00, v10}) {
+                            indices.push_back(k);
+                        }
                     }
                     // Against a bank (a dry neighbour whose ground stands over the water) the surface goes on half a column
                     // into it at the same height: the ground, drawn smooth, cuts the shore there along its own curve instead

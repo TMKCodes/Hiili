@@ -674,9 +674,20 @@ namespace Tomulo {
     // The water of one column: a flat sheet at the water level over the 2 m squares that have lake under them, cell by
     // cell where Field::lakeSheetOver says (not over a bank dug down under the level: its own water is drawn there). The
     // ground hides it where it is higher. Its vertex colour (green above 1) tells shader.frag to draw water.
+    // Under the coarse ground of the far rings (stepOf over 1) the sheet is laid over more of the shore (a meter up from the
+    // level) and does not fade out at the waterline: that ground is the hills averaged over 1 or 2 m cells, which lies tens
+    // of centimeters off the fine ground on a shore, so a fade laid by the fine ground left the water faded out where the
+    // coarse ground dipped under the level (dry pits in the far water) and the sheet stopped short of where it came out of
+    // the water, in teeth along the far shore. Cut by the coarse ground alone, the far shore is wherever that ground meets
+    // the level, one line.
     void TerrainView::buildWaterColumn(const Tomulo::Terrain::Field& field, TileIndex column, TreeColumn& entry) {
+        const int columnX = static_cast<int>(column % Tomulo::Terrain::ChunksX);
+        const int columnZ = static_cast<int>(column / Tomulo::Terrain::ChunksX);
+        entry.lakeStep = stepOf(columnX, columnZ);
+        const bool coarse = entry.lakeStep > 1;
+        const float reach = coarse ? 1.0f : static_cast<float>(Tomulo::Terrain::LakeSheetReachMm) * 0.001f;
         std::vector<glm::dvec3> squares;
-        field.waterSquares(static_cast<int>(column % Tomulo::Terrain::ChunksX), static_cast<int>(column / Tomulo::Terrain::ChunksX), squares);
+        field.waterSquares(columnX, columnZ, squares, reach);
         if (squares.empty()) {
             return;
         }
@@ -702,7 +713,7 @@ namespace Tomulo {
             const size_t at = static_cast<size_t>((j - spanZ) * Span + (i - spanX));
             if (depthLevels[at] != level) {
                 depthLevels[at] = level;
-                depths[at] = field.lakeShoreDepth(i, j, level);
+                depths[at] = field.lakeShoreDepth(i, j, level, !coarse);
             }
             return depths[at];
         };
@@ -726,15 +737,17 @@ namespace Tomulo {
                     // all. Green 2.2 + that depth (2.0 to 2.45, still water's mark): shader.frag fades the sheet out over
                     // its last 2.5 cm as poured water does, so it ends softly on a beach as flat as its level instead of
                     // in the teeth of where the ground's triangles cross it.
+                    // (Under the coarse ground: whole wherever that ground lets it be seen, see above; it still waves no more
+                    // than the lake is deep there, so it does not stand out of that ground in stripes.)
                     const float depth = shoreDepth(cellX + a, cellZ + b, y);
                     const float waves = std::clamp(depth / 0.5f, 0.0f, 1.0f);
-                    const glm::vec3 colour(0.2f * (1.0f - waves), marker.y + 0.2f + std::min(depth, 0.25f), marker.z);
+                    const glm::vec3 colour(0.2f * (1.0f - waves), marker.y + 0.2f + (coarse ? 0.25f : std::min(depth, 0.25f)), marker.z);
                     waterVertices.push_back({{squareX - 1.0f + 2.0f * u, y, squareZ - 1.0f + 2.0f * v}, colour, {u, v}, up});
                 }
             }
             for (int b = 0; b < Cells; b++) {
                 for (int a = 0; a < Cells; a++) {
-                    if (!field.lakeSheetOver(cellX + a, cellZ + b)) {
+                    if (!field.lakeSheetOver(cellX + a, cellZ + b, reach)) {
                         continue;
                     }
                     const uint32_t v00 = base + static_cast<uint32_t>(b * (Cells + 1) + a);
@@ -1410,10 +1423,39 @@ namespace Tomulo {
             if (!indices.empty()) {
                 std::vector<Tomulo::Vertex> vertices(mesh.size());
                 // (Built around the chunk's corner already: Terrain::MeshVertex.)
+                // (The lava inside the chunk's own box only: the mesh reaches a cell past it, and a pool lying on a chunk's
+                // seam, as the spawn's meadow does, was lit by both chunks, twice as bright.)
+                constexpr float ChunkMeters = static_cast<float>(Tomulo::Terrain::ChunkVoxels) * Tomulo::Terrain::VoxelSize;
+                auto lavaVertex = [&](const Tomulo::Terrain::MeshVertex& vertex) {
+                    return vertex.uv.x < -0.5f && vertex.uv.y > 2048.0f && vertex.position.x >= 0.0f && vertex.position.x < ChunkMeters
+                           && vertex.position.y >= 0.0f && vertex.position.y < ChunkMeters && vertex.position.z >= 0.0f && vertex.position.z < ChunkMeters;
+                };
+                glm::vec3 lavaSum(0.0f);
+                size_t lavaCount = 0;
                 for (size_t i = 0; i < mesh.size(); i++) {
                     vertices[i] = Tomulo::Vertex{mesh[i].position, mesh[i].color, mesh[i].uv, mesh[i].normal};
+                    if (lavaVertex(mesh[i])) {
+                        lavaSum += mesh[i].position;
+                        lavaCount++;
+                    }
                 }
                 out->model = models->makeModel(vertices, indices, out->upload);
+                // The chunk's lava glows: a light in the middle of it, a little over its surface, reaching as far as the lava
+                // spreads and some way past it (a pool's rim, a cave's walls). Only where there is a pool's worth: a few
+                // vertices are a vein in a wall or a trickle, which lights nothing much. Only in the full ring of detail:
+                // the coarse rings begin 80 m from the detail centre, past where the renderer gathers lights (48 m past
+                // their reach), and the coarse meshes of two chunks over each other both lay a surface along their seam.
+                if (lavaCount >= 4 && (detail & 15) == 1) {
+                    const glm::vec3 middle = lavaSum / static_cast<float>(lavaCount);
+                    float spread = 0.0f;
+                    for (const Tomulo::Terrain::MeshVertex& vertex : mesh) {
+                        if (lavaVertex(vertex)) {
+                            spread = std::max(spread, glm::length(glm::vec2(vertex.position.x - middle.x, vertex.position.z - middle.z)));
+                        }
+                    }
+                    out->lavaAt = middle + glm::vec3(0.0f, 0.6f, 0.0f);
+                    out->lavaRadius = std::clamp(3.5f + 1.1f * spread, 4.0f, 16.0f);
+                }
             }
             out->ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
         }, stamp, urgent);
@@ -1462,6 +1504,10 @@ namespace Tomulo {
         }
         object->model = entry.model;
         object->visible = entry.model != nullptr;
+        // Its lava lights the ground round it (the renderer gathers the lights of the objects near the camera, flickering).
+        object->lightRadius = made.lavaRadius;
+        object->lightOffset = made.lavaAt;
+        object->lightColor = glm::vec3(1.0f, 0.38f, 0.08f) * 1.3f;
         replaceMesh(*object, old, detailOnly);
         // (Built on this thread: not again when only the detail changed, which the ring moving does to hundreds at once.
         // Changed water meanwhile is marked and built in rebuild.)
@@ -1770,9 +1816,15 @@ namespace Tomulo {
                     if (found->second.grassDetail >= 0 && found->second.grassDetail != bladesOf(columnX, columnZ)) {
                         plantGrass(field, next.id, false);
                     }
-                // (One whose trees were not asked for yet gets them at the detail of when they are: treeQueue.)
-                } else if ((found->second.planted || planting.count(next.id) != 0) && found->second.detail != stepOf(columnX, columnZ)) {
-                    plantTrees(field, next.id, false, true);
+                } else {
+                    // Its lake's sheet is laid for the ground it is under: coarse or fine (buildWaterColumn).
+                    if (found->second.lakeStep != 0 && (found->second.lakeStep > 1) != (stepOf(columnX, columnZ) > 1)) {
+                        rebuildLake(field, next.id, found->second);
+                    }
+                    // (One whose trees were not asked for yet gets them at the detail of when they are: treeQueue.)
+                    if ((found->second.planted || planting.count(next.id) != 0) && found->second.detail != stepOf(columnX, columnZ)) {
+                        plantTrees(field, next.id, false, true);
+                    }
                 }
             } else {
                 auto found = loaded.find(next.id);

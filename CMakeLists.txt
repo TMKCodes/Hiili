@@ -207,6 +207,10 @@ target_link_libraries(hiili_peopleprobe HiiliShared)
 add_executable(hiili_waterprobe tools/waterprobe.cpp)
 target_link_libraries(hiili_waterprobe HiiliShared)
 
+# Lava probe: lava poured out oozes into a low pool, keeps its units, and is marked for the shader and lit. See tools/lavaprobe.cpp.
+add_executable(hiili_lavaprobe tools/lavaprobe.cpp)
+target_link_libraries(hiili_lavaprobe HiiliShared)
+
 # Fire probe: a bot on a real server lights fires, watches them spread and puts them out. See tools/fireprobe.cpp.
 add_executable(hiili_fireprobe tools/fireprobe.cpp)
 target_link_libraries(hiili_fireprobe HiiliShared)

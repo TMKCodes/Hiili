@@ -828,18 +828,51 @@ void main() {
             float flick = 0.84 + 0.16 * sin(ubo.water.x * 13.0 + fragWorld.y * 9.0);
             emission = vec3(1.15, 0.95 * fragColor.g, 0.85 * fragColor.b) * flick * (fragOverlay > 0.5 ? 0.22 : 1.0);
         }
-        // Lava (ground with u below 0, see Terrain::buildChunkMesh): plates of dark crust drifting slowly over a melt that
-        // glows by itself, brightest in the cracks between them. It blends out over the edge of a pool.
+        // Lava (ground with u below 0, see Terrain::groundUv): a melt that runs. The whole pattern moves downhill along the
+        // surface (the ground's normal leans that way), faster the steeper, and drifts slowly on a level pool; on it plates
+        // of dark crust, broken up the more it runs, with the melt glowing between them, white hot in the cracks along
+        // their edges; the melt's heat wanders in it and pulses, and here and there a bubble swells bright and bursts. The
+        // melt is glassy (the sun or the moon glints on it); none of the ground's texture (sand's grains) is on it, and
+        // it is lit by its own glow, not by the day. It blends out over the edge of a pool, where the ground's own look
+        // comes back.
         float lava = fragTexCoord.y > 2048.0 ? clamp(-fragTexCoord.x, 0.0, 1.0) : 0.0;
         if (lava > 0.0) {
             float t = ubo.water.x;
-            vec2 p = fragWorld.xz + vec2(fragWorld.y * 0.7, -fragWorld.y * 0.4);
-            float churn = noise2(p * 1.1 + vec2(t * 0.06, t * 0.04)) * 0.65 + noise2(p * 2.9 - vec2(t * 0.09, -t * 0.07)) * 0.35;
-            float crust = smoothstep(0.5, 0.7, churn);
-            vec3 melt = mix(vec3(0.95, 0.18, 0.02), vec3(1.25, 0.72, 0.18), smoothstep(0.25, 0.5, churn) * (1.0 - crust));
-            float pulse = 0.88 + 0.12 * sin(t * 1.7 + churn * 9.0);
-            albedo.rgb *= mix(1.0, 0.35, crust);
-            emission += melt * (1.0 - 0.85 * crust) * pulse * 1.5 * lava;
+            vec3 n = normalize(fragNormal);
+            float slope = length(n.xz) / max(n.y, 0.05);
+            vec2 downhill = slope > 1.0e-3 ? normalize(n.xz) : vec2(0.6, 0.8);
+            // (Slow: 1 to 16 cm a second, about as fast as the flow's front creeps, Terrain::LavaFrontPasses. At 3 to 48 it
+            // looked like running water.)
+            float run = 0.01 + 0.1 * min(slope, 1.5);
+            vec2 p = fragWorld.xz + vec2(fragWorld.y * 0.7, -fragWorld.y * 0.4) - downhill * (t * run);
+            // The plates (two sizes of them) drift with the melt; the finer churn of the heat moves a little faster, and
+            // across them, so the melt is seen running under the crust.
+            float plates = noise2(p * 0.9) * 0.6 + noise2(p * 2.4 + vec2(7.1, 3.3) - downhill * (t * run * 0.3)) * 0.4;
+            float breakUp = min(slope, 1.0);
+            float crust = smoothstep(0.44 - 0.1 * breakUp, 0.6, plates);
+            float crack = (1.0 - smoothstep(0.0, 0.06, abs(plates - 0.5))) * (1.0 - 0.6 * breakUp);
+            float heat = noise2(p * 3.5 - downhill * (t * run * 0.6) + vec2(0.0, t * 0.05)) * 0.55
+                       + noise2(p * 8.0 - downhill * (t * run * 1.3) + vec2(t * 0.06, 0.0)) * 0.45;
+            float pulse = 0.9 + 0.1 * sin(t * 0.6 + plates * 12.0);
+            float seed = hash31(vec3(floor(p * 1.6), 7.0));
+            float bubble = pow(max(sin(t * (1.2 + seed) * 0.7 + seed * 40.0), 0.0), 16.0) * step(0.78, seed) * (1.0 - crust);
+            vec3 cool = vec3(0.5, 0.05, 0.0);
+            vec3 hot = vec3(1.0, 0.42, 0.05);
+            vec3 white = vec3(1.4, 1.05, 0.6);
+            vec3 melt = mix(cool, hot, smoothstep(0.3, 0.7, heat));
+            melt = mix(melt, white, smoothstep(0.72, 0.95, heat) * 0.5 + bubble);
+            vec3 crustColor = vec3(0.1, 0.07, 0.06);
+            // The glint of the light on the glassy melt, not on the crust.
+            vec3 toCamera = normalize(ubo.camera.xyz - fragWorld);
+            float glint = pow(max(dot(reflect(-lightDirection, n), toCamera), 0.0), 36.0) * smoothstep(0.0, 0.15, lightDirection.y) * source;
+            vec3 surface = mix(melt * 0.25, crustColor, crust);
+            albedo.rgb = mix(albedo.rgb, surface, lava);
+            vec3 glow = melt * (1.0 - crust) * pulse * 1.7
+                      + white * crack * 0.9
+                      // (The crust is thin: the melt under it shows through a little, and lights it from below.)
+                      + melt * crust * 0.12
+                      + vec3(1.0, 0.8, 0.5) * glint * (1.0 - crust) * 0.35;
+            emission += glow * lava;
         }
         // A shiny hybrid: its coat takes on colours that run over it as it moves and turns, brightest at its edges, with
         // glints that twinkle here and there; it glows a little by itself, so it is seen at night too.

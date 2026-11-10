@@ -175,9 +175,12 @@ namespace Tomulo {
             struct TreeColumn {
                 uint32_t objectId = 0;
                 Tomulo::Model* model = nullptr;
-                // The sheet of water over the lakes in the column (a mesh of 2 m squares), if there is any.
+                // The sheet of water over the lakes in the column (a mesh of 2 m squares), if there is any, and the step
+                // (stepOf) of the ground it was built under (0: not built yet): under the coarse ground of the far rings it
+                // is laid wider and does not fade at the shore (buildWaterColumn), and is built again when the ring moves.
                 uint32_t waterObjectId = 0;
                 Tomulo::Model* waterModel = nullptr;
+                int lakeStep = 0;
                 // Its blades of grass, if there are any, and which it asked for last (bladesOf; -1: none yet).
                 uint32_t grassObjectId = 0;
                 Tomulo::Model* grassModel = nullptr;
@@ -247,6 +250,11 @@ namespace Tomulo {
             struct Made {
                 Tomulo::Model* model = nullptr;
                 Tomulo::Model::PendingUpload upload;
+                // A chunk's lava (the ground vertices Terrain::groundUv marks so): the middle of it, from the chunk's corner,
+                // and how far the glow of it reaches (0: none). The chunk's object lights its surroundings from there
+                // (GameObject::lightRadius), orange, as a torch does.
+                glm::vec3 lavaAt = glm::vec3(0.0f);
+                float lavaRadius = 0.0f;
                 double ms = 0.0;
                 Made() = default;
                 Made(const Made&) = delete;

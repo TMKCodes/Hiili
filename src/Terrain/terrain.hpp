@@ -229,8 +229,16 @@ namespace Tomulo {
         constexpr int SandReposeUnits = 160;
         constexpr int GravelReposeUnits = 214;
         constexpr int SnowReposeUnits = 190;
-        // Lava is thick but runs: about 9 degrees, so a pour spreads out into a low pool instead of standing up as a pile.
-        constexpr int LavaReposeUnits = 40;
+        // Lava is thick but runs: it comes to rest at about 3 degrees (soil at 34), so a pour spreads out into a low, nearly
+        // level pool instead of standing up as a pile of sand, and it oozes: a column sheds no more than LavaOozeUnits of its
+        // excess over a neighbour a slump pass (an eighth of it, soil half of it at once), 20 passes a second, so a bucket
+        // poured out takes a few seconds to spread as far as it goes, seen creeping. (A quarter and 10 units ran it out in
+        // about a second, too fast for lava.)
+        constexpr int LavaReposeUnits = 14;
+        constexpr int LavaOozeUnits = 4;
+        // Lava that comes onto ground with no lava on it waits there this many slump passes (a second) before it runs on,
+        // so the front of a flow creeps half a meter a second, down a slope too (lava moves at most a column a pass).
+        constexpr uint32_t LavaFrontPasses = 20;
         // Lava burns: a player (or an animal, by its own health) standing in it loses this much health a second (all of it in
         // four seconds).
         constexpr float LavaBurnPerSecond = 0.25f;
@@ -1202,17 +1210,18 @@ namespace Tomulo {
                 void setLakeRegions(const std::vector<LakeRegion>& lakes);
                 // Goes up each time a drained lake's level or extent changes (what hangs on the water follows it).
                 uint32_t lakesStamp() const { return lakeStamp; }
-                // Is the column under the lake's sheet: a lake column whose ground is under the lake's level, or the one
-                // cell of shore beside one (ground at most LakeSheetReachMm over the level; a bank dug under it shows its
-                // own water). The sheet is drawn over these columns only, and poured water at the lake's level on them is
-                // left to it.
-                bool lakeSheetOver(int x, int z) const;
+                // Is the column under the lake's sheet: a lake column whose ground is under the lake's level, or a cell of
+                // shore beside one, round the corner too (ground at most reach meters over the level, LakeSheetReachMm by
+                // default; a bank dug under it shows its own water). The sheet is drawn over these columns only, and poured
+                // water at the lake's level on them is left to it.
+                bool lakeSheetOver(int x, int z, float reach = static_cast<float>(LakeSheetReachMm) * 0.001f) const;
                 // How deep the lake (its surface at level) is over the ground at the corner (i, j) of the grid (the corner at
                 // the minimum of column (i, j)), meters, from -0.2 to 0.5: the ground there as about the middle of the four
-                // columns round it (Field::columnSupport). Out in the lake (generated ground well under the level, nothing
-                // changed there) 0.5 without looking. The lake's sheet waves by it, fully from 0.5 m, and fades out where
-                // it thins to nothing (TerrainView::buildWaterColumn); poured water meeting the sheet waves as it does there.
-                float lakeShoreDepth(int i, int j, float level) const;
+                // columns round it (Field::columnSupport), and by the waterline the ground exactly as drawn (drawn; dearer).
+                // Out in the lake (generated ground well under the level, nothing changed there) 0.5 without looking. The
+                // lake's sheet waves by it, fully from 0.5 m, and fades out where it thins to nothing
+                // (TerrainView::buildWaterColumn); poured water meeting the sheet waves as it does there.
+                float lakeShoreDepth(int i, int j, float level, bool drawn = true) const;
                 // Has the 32 x 32 column tile any poured water?
                 bool tileHasWater(int tileX, int tileZ) const;
                 // Sets the water (a client applying what the server sent).
@@ -1245,8 +1254,9 @@ namespace Tomulo {
                 void setLakeLevel(float meters);
                 float lakeLevel() const;
                 // The 2 m squares (their middles, x and z in meters; y the level of their lake) of a tile of 16 x 16 m that
-                // have water over them or next to them (the water sheet is drawn there; the ground hides what is above it).
-                void waterSquares(int tileX, int tileZ, std::vector<glm::dvec3>& squares) const;
+                // have water over them or next to them (the water sheet is drawn there; the ground hides what is above it):
+                // some column's generated ground under the level plus reach (meters; lakeSheetOver's).
+                void waterSquares(int tileX, int tileZ, std::vector<glm::dvec3>& squares, float reach = static_cast<float>(LakeSheetReachMm) * 0.001f) const;
                 // The entrance of the dungeon nearest to (x, z), in meters; false if none is within about 800 m.
                 bool nearestDungeon(double x, double z, double& entranceX, double& entranceZ) const;
                 // The entrance of the dungeon of the cell (cellX, cellZ) of DungeonCellSize; false if it has none.
@@ -1836,6 +1846,14 @@ namespace Tomulo {
             private:
                 // The highest solid voxel of a column under the voxel below (the whole column: SizeY), -1 for none.
                 int topVoxel(int x, int z, int below = SizeY) const;
+                // The height of a column's surface in units of fill (FullFill a voxel) from the bottom of the grid, its top voxel
+                // at top: the top of its fill over a full voxel; part full voxels stacked (a sliver of gravel slumped onto the
+                // part full soil of a dug bank, lava poured onto part full soil, which cannot go into the soil's voxel as more
+                // soil would) rest on each other, so the surface is their fills together over the full voxel under them (near
+                // where the ground is drawn: the density's crossing). Counted a whole voxel each, a sliver on a part full voxel
+                // stood up to half a meter over the ground as drawn: a bank to the water beside it, and to slumping a column that
+                // handed the sliver to its neighbour and took it back for ever. supportAt, slump and openSide measure by this.
+                int surfaceUnits(int x, int top, int z) const;
                 // The voxels of a sky island over a column (its lowest and highest, partly full ones counted), false for none.
                 bool skyVoxels(int x, int z, int& bottom, int& top) const;
                 // drawnGround of what is drawn under the voxel below (-1: under the island over the point, if any).
@@ -1868,6 +1886,14 @@ namespace Tomulo {
                 void crumble(const std::vector<VoxelIndex>& piece);
                 // Voxels that came down a step this pass: not moved again until the next one.
                 std::unordered_set<VoxelIndex> droppedThisPass;
+                // Lava that moved into a column stays in it to the next pass, and lava that came onto bare ground (the
+                // front of a flow) LavaFrontPasses: the pass from which the column's lava may move on, and the columns
+                // to look at again on that pass (a ring of passes). (Marked again in the pass it moved in, it ran down a
+                // slope as far as the pass's budget reached: tens of meters a tick.)
+                uint32_t slumpPass = 0;
+                std::unordered_map<ColumnIndex, uint32_t> lavaHeldUntil;
+                std::array<std::vector<ColumnIndex>, LavaFrontPasses + 1> lavaDue;
+                void holdLava(ColumnIndex column, uint32_t passes);
                 void change(VoxelIndex index, Voxel voxel, Edit& edit);
         };
 
