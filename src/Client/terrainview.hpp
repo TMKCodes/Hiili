@@ -97,6 +97,8 @@ namespace Tomulo {
             // Moves the falling trees.
             void update(float deltaTime);
             Stats takeSecondStats();
+            // The tiles the mesh threads copied from the game's field and made themselves since the last call (stats).
+            void takeWorkerTileStats(uint64_t& copied, uint64_t& made);
             // Forgets all statistics (after the first full build, so they show the edits only).
             void resetStats();
             // The lakes rose or fell: their sheets are built again at the new level (a few a frame, nearest first).

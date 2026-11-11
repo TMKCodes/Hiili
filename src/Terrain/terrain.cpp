@@ -1968,7 +1968,10 @@ namespace Tomulo {
                 return count;
             }
             // The islands of the cells last asked, per thread (direct mapped): a tile's 1024 columns, the next tiles of a cell
-            // and the server's looks round each player ask the same few.
+            // and the server's looks round each player ask the same few. A server with a thousand players spread over the
+            // world asks the 9 cells round each of them every second (the roosts, the griffins' nests), some nine thousand
+            // cells: in 2048 slots nearly every one was made again, which took most of the flock's time; it sets more
+            // (setSkyCacheSlots, before its threads start; a thread's table is made, this big, when it first asks).
             struct SkyCacheEntry {
                 int32_t cellX = 0;
                 int32_t cellZ = 0;
@@ -1978,7 +1981,15 @@ namespace Tomulo {
                 uint8_t count = 0;
                 SkyIsland islands[SkyMostPerCell];
             };
-            constexpr size_t SkyCacheSlots = 2048;
+            constexpr size_t SkyCacheSlotsDefault = 2048;
+            std::atomic<size_t> skyCacheSlotsWanted{SkyCacheSlotsDefault};
+        }
+        void setSkyCacheSlots(size_t slots) {
+            size_t rounded = 1;
+            while (rounded < slots) {
+                rounded <<= 1;
+            }
+            skyCacheSlotsWanted.store(rounded, std::memory_order_relaxed);
         }
         bool SkyIsland::spanAt(int32_t x, int32_t z, int32_t& bottom, int32_t& top, int32_t& rock) const {
             const int64_t dx = static_cast<int64_t>(x) - xMm;
@@ -2070,10 +2081,12 @@ namespace Tomulo {
         }
         int skyIslandsOfCell(int32_t cellX, int32_t cellZ, uint32_t seed, const SkyIsland*& islands) {
             thread_local std::unique_ptr<SkyCacheEntry[]> cache;
+            thread_local size_t slots = 0;
             if (!cache) {
-                cache = std::make_unique<SkyCacheEntry[]>(SkyCacheSlots);
+                slots = skyCacheSlotsWanted.load(std::memory_order_relaxed);
+                cache = std::make_unique<SkyCacheEntry[]>(slots);
             }
-            SkyCacheEntry& entry = cache[(static_cast<uint32_t>(cellX) * 73856093u ^ static_cast<uint32_t>(cellZ) * 19349663u) & (SkyCacheSlots - 1)];
+            SkyCacheEntry& entry = cache[(static_cast<uint32_t>(cellX) * 73856093u ^ static_cast<uint32_t>(cellZ) * 19349663u) & (slots - 1)];
             if (!entry.made || entry.cellX != cellX || entry.cellZ != cellZ || entry.seed != seed) {
                 entry.cellX = cellX;
                 entry.cellZ = cellZ;
@@ -3481,17 +3494,27 @@ namespace Tomulo {
                     return *mine.tile;
                 }
             }
-            // Made here, outside the lock (the other threads go on reading), with the dungeons laid out for every thread
-            // (most often the preparing threads have them already: a tile made where it was read laid them out again).
-            tilesMadeOnRead.fetch_add(1, std::memory_order_relaxed);
-            auto made = std::make_unique<Tile>();
-            buildTile(*made, tileX, tileZ, seed, [&](uint64_t key, int32_t cellX, int32_t cellZ) -> const Dungeon* {
-                auto found = mine.dungeons.find(key);
-                if (found == mine.dungeons.end()) {
-                    found = mine.dungeons.emplace(key, sharedDungeon(key, cellX, cellZ)).first;
-                }
-                return found->second.get();
-            });
+            // Copied from the source field when it has the tile (a client's mesh threads, from the game's field, which made
+            // it ahead); else made here, outside the lock (the other threads go on reading), with the dungeons laid out for
+            // every thread (most often the preparing threads have them already: a tile made where it was read laid them out
+            // again).
+            std::unique_ptr<Tile> made;
+            if (tileSource != nullptr && tileSource->seed == seed) {
+                made = tileSource->cloneTile(key);
+            }
+            if (made) {
+                tilesCopied.fetch_add(1, std::memory_order_relaxed);
+            } else {
+                tilesMadeOnRead.fetch_add(1, std::memory_order_relaxed);
+                made = std::make_unique<Tile>();
+                buildTile(*made, tileX, tileZ, seed, [&](uint64_t key, int32_t cellX, int32_t cellZ) -> const Dungeon* {
+                    auto found = mine.dungeons.find(key);
+                    if (found == mine.dungeons.end()) {
+                        found = mine.dungeons.emplace(key, sharedDungeon(key, cellX, cellZ)).first;
+                    }
+                    return found->second.get();
+                });
+            }
             std::unique_lock<std::shared_mutex> lock(tileMutex);
             // Keep maxTiles of them at most (32 KB each); not while other threads may hold one.
             if (!parallel && tiles.size() >= hardTiles()) {
@@ -3759,6 +3782,33 @@ namespace Tomulo {
         }
         size_t Field::takeTilesMadeOnRead() {
             return tilesMadeOnRead.exchange(0, std::memory_order_relaxed);
+        }
+        size_t Field::takeTilesCopied() {
+            return tilesCopied.exchange(0, std::memory_order_relaxed);
+        }
+        std::unique_ptr<Field::Tile> Field::cloneTile(TileIndex key) const {
+            // (Under the lock all through the copy: the tile is dropped only under the writers' lock. Not through the thread's
+            // Local or the index: this field is another thread's, and the copy is of what it has, not a read of it.)
+            std::shared_lock<std::shared_mutex> lock(tileMutex);
+            auto found = tiles.find(key);
+            if (found == tiles.end()) {
+                return nullptr;
+            }
+            const Tile& from = *found->second;
+            auto copy = std::make_unique<Tile>();
+            copy->columns = from.columns;
+            copy->minSurface = from.minSurface;
+            copy->maxSurface = from.maxSurface;
+            copy->shapes = from.shapes;
+            copy->shapeMinY = from.shapeMinY;
+            copy->shapeMaxY = from.shapeMaxY;
+            copy->sky = from.sky;
+            copy->skyBottomLow = from.skyBottomLow;
+            copy->skyBottomHigh = from.skyBottomHigh;
+            copy->skyTopLow = from.skyTopLow;
+            copy->skyTopHigh = from.skyTopHigh;
+            copy->skyFull = from.skyFull;
+            return copy;
         }
         size_t Field::takePreparedTiles() {
             if (!preparer) {

@@ -149,9 +149,15 @@ namespace Tomulo {
             std::thread saveThread;
             // The players' movement, spread over these threads each tick (step).
             std::unique_ptr<Workers> movers;
-            // The boxes players collide with (World::collectColliders), made again only when the placed objects change
-            // (PlacedObjects::getRevision): going through every object each tick was a good part of a busy tick.
-            std::vector<Tomulo::World::Box> colliderCache;
+            // Every box of the collider grid below in one list (the flock's obstacles, where a teleport or an arrow lands),
+            // kept up to date with the grid an object at a time. Made again from every object of the world whenever one
+            // changed (a loot chest, several times a second with many players about), it was a pass over tens of
+            // thousands of objects each time. colliderRevision is the world's revision it was last asked at (the flock
+            // keeps a copy of its own, made again when that changes).
+            std::vector<Tomulo::World::Box> colliderFlat;
+            // Whose box each one of colliderFlat is: an object's boxes are taken out by moving the last ones into their
+            // places, and the places of the object moved are set right (ColliderPlaces).
+            std::vector<uint32_t> colliderFlatOwner;
             uint64_t colliderRevision = ~0ull;
             const std::vector<Tomulo::World::Box>& currentColliders();
             // The same boxes by where a player may stand when one matters to its step (World::stepBody looks at a box only
@@ -168,8 +174,12 @@ namespace Tomulo {
                 Tomulo::World::Box box;
             };
             std::unordered_map<int64_t, std::vector<ColliderEntry>> colliderCells;
-            // The squares each scene object's boxes are in.
-            std::unordered_map<uint32_t, std::vector<int64_t>> colliderCellsOf;
+            // The squares each scene object's boxes are in, and the boxes' places in colliderFlat.
+            struct ColliderPlaces {
+                std::vector<int64_t> cells;
+                std::vector<uint32_t> flat;
+            };
+            std::unordered_map<uint32_t, ColliderPlaces> colliderCellsOf;
             bool colliderGridMade = false;
             void updateColliderGrid();
             void addColliderObject(const Tomulo::GameObject& object);

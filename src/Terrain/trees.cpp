@@ -369,6 +369,10 @@ namespace Tomulo {
 
             std::vector<Tree> inRect(const Field& field, int32_t minXMm, int32_t minZMm, int32_t maxXMm, int32_t maxZMm) {
                 std::vector<Tree> trees;
+                inRect(field, minXMm, minZMm, maxXMm, maxZMm, trees);
+                return trees;
+            }
+            void inRect(const Field& field, int32_t minXMm, int32_t minZMm, int32_t maxXMm, int32_t maxZMm, std::vector<Tree>& trees) {
                 for (int32_t iz = floorDiv(minZMm, CellMm); iz <= floorDiv(maxZMm - 1, CellMm); iz++) {
                     for (int32_t ix = floorDiv(minXMm, CellMm); ix <= floorDiv(maxXMm - 1, CellMm); ix++) {
                         Tree tree;
@@ -424,7 +428,6 @@ namespace Tomulo {
                         }
                     }
                 }
-                return trees;
             }
 
             bool supported(const Field& field, const Tree& tree) {
@@ -586,11 +589,17 @@ namespace Tomulo {
             }
 
             std::vector<Tree> around(const Field& field, double x, double z, float radius) {
+                std::vector<Tree> trees;
+                around(field, x, z, radius, trees);
+                return trees;
+            }
+            void around(const Field& field, double x, double z, float radius, std::vector<Tree>& out) {
+                out.clear();
                 int32_t minX = static_cast<int32_t>(std::floor((x - radius) * 1000.0));
                 int32_t maxX = static_cast<int32_t>(std::ceil((x + radius) * 1000.0));
                 int32_t minZ = static_cast<int32_t>(std::floor((z - radius) * 1000.0));
                 int32_t maxZ = static_cast<int32_t>(std::ceil((z + radius) * 1000.0));
-                return inRect(field, minX, minZ, maxX, maxZ);
+                inRect(field, minX, minZ, maxX, maxZ, out);
             }
 
             std::vector<Tree> onIsland(const SkyIsland& island, uint32_t seed) {

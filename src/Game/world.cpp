@@ -270,10 +270,13 @@ namespace Tomulo {
             constexpr float BodyRows = 6.0f;
             constexpr float BoxEpsilon = 1e-5f;
 
-            // What the body collides with in one step: the terrain and the boxes near the player.
+            // What the body collides with in one step: the terrain and the boxes near the player. (The boxes are the
+            // caller's: a buffer of the calling thread's, kept between its steps, where they are gathered for one step. A
+            // server steps a thousand players a tick on a few threads, and a vector made and freed for each was heap work
+            // for nothing.)
             struct Obstacles {
                 const Tomulo::Terrain::Field& terrain;
-                std::vector<Box> boxes;
+                const std::vector<Box>& boxes;
                 // The terrain does not change during a step, and its tests sample the same few voxels many times.
                 mutable Tomulo::Terrain::DensityMemo densities;
             };
@@ -431,16 +434,18 @@ namespace Tomulo {
             return bodyFree(world, feet, 0.0f) ? feet : nearestFree(world, feet);
         }
         bool onGround(const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes, const glm::dvec3& feet, float reach) {
-            Obstacles world{terrain, {}};
+            thread_local std::vector<Box> groundBoxes;
+            groundBoxes.clear();
+            Obstacles world{terrain, groundBoxes};
             if (boxes != nullptr) {
                 for (const Box& box : *boxes) {
                     float near = glm::length(glm::vec2(box.half.x, box.half.z)) + PlayerRadius + 0.5f;
                     if (std::fabs(box.center.x - feet.x) <= near && std::fabs(box.center.z - feet.z) <= near) {
-                        world.boxes.push_back(box);
+                        groundBoxes.push_back(box);
                     }
                 }
             }
-            addClutter(terrain, feet.x, feet.z, 2.0f, world.boxes);
+            addClutter(terrain, feet.x, feet.z, 2.0f, groundBoxes);
             return !feetFree(world, feet - glm::dvec3(0.0, reach, 0.0));
         }
 
@@ -460,7 +465,8 @@ namespace Tomulo {
         }
 
         float buriedDistance(const Tomulo::Terrain::Field& terrain, const glm::dvec3& feet) {
-            Obstacles world{terrain, {}};
+            static const std::vector<Box> noBoxes;
+            Obstacles world{terrain, noBoxes};
             if (bodyFree(world, feet, 0.0f)) {
                 return 0.0f;
             }
@@ -543,7 +549,8 @@ namespace Tomulo {
             // Players are solid to each other: one that ended up inside another is pushed out sideways (the other one, in
             // its own step, does the same, so two that walk into each other share it). Where the push would put the body
             // into the ground or a box, it stays.
-            const Obstacles world{*terrain, {}};
+            static const std::vector<Box> noBoxes;
+            const Obstacles world{*terrain, noBoxes};
             if (animals != nullptr) {
                 for (const Body& animal : *animals) {
                     // Only when the bodies overlap in height too (jumping over a chicken clears it).
@@ -712,24 +719,28 @@ namespace Tomulo {
             }
             // Only boxes within reach of this step matter: the body's radius, the box's own size
             // and a margin for the push-out search.
-            Obstacles world{*terrain, {}};
+            thread_local std::vector<Box> stepBoxes;
+            thread_local std::vector<Tomulo::Terrain::Trees::Tree> stepTrees;
+            stepBoxes.clear();
+            Obstacles world{*terrain, stepBoxes};
             if (boxes != nullptr) {
                 for (const Box& box : *boxes) {
                     float reach = glm::length(glm::vec2(box.half.x, box.half.z)) + PlayerRadius * 1.5f + 3.5f;
                     if (std::fabs(box.center.x - start.x) <= reach && std::fabs(box.center.z - start.z) <= reach) {
-                        world.boxes.push_back(box);
+                        stepBoxes.push_back(box);
                     }
                 }
             }
             // Tree trunks are boxes too (the same trees on the server and every client).
-            for (const Tomulo::Terrain::Trees::Tree& tree : Tomulo::Terrain::Trees::around(*terrain, start.x, start.z, 3.5f)) {
+            Tomulo::Terrain::Trees::around(*terrain, start.x, start.z, 3.5f, stepTrees);
+            for (const Tomulo::Terrain::Trees::Tree& tree : stepTrees) {
                 float half = Tomulo::Terrain::Trees::trunkWidth(tree.kind) * 0.5f * std::max(tree.scale, 0.5f);
                 float height = static_cast<float>(tree.trunkMm) * 0.001f;
-                world.boxes.push_back({glm::dvec3(tree.xMm * 0.001, tree.baseMm * 0.001 + height * 0.5, tree.zMm * 0.001),
-                                       glm::vec3(half, height * 0.5f, half), glm::mat3(1.0f)});
+                stepBoxes.push_back({glm::dvec3(tree.xMm * 0.001, tree.baseMm * 0.001 + height * 0.5, tree.zMm * 0.001),
+                                     glm::vec3(half, height * 0.5f, half), glm::mat3(1.0f)});
             }
             // So are the bigger things lying about: hay bales, logs, stumps and boulders (Terrain::Clutter, also from the seed).
-            addClutter(*terrain, start.x, start.z, 3.5f, world.boxes);
+            addClutter(*terrain, start.x, start.z, 3.5f, stepBoxes);
             // Crouch is stateless: key held, or the standing box does not fit (can't stand up under a low ceiling).
             // Same on client and server so prediction matches. Sprint is forward only and not while crouched or swimming.
             const bool wantCrouch = (input.buttons & PlayerInput::Crouch) != 0 || rolling || sliding;
@@ -908,22 +919,26 @@ namespace Tomulo {
                 return false;
             }
             // What is there, as stepBody gathers it.
-            Obstacles world{terrain, {}};
+            thread_local std::vector<Box> claimBoxes;
+            thread_local std::vector<Tomulo::Terrain::Trees::Tree> claimTrees;
+            claimBoxes.clear();
+            Obstacles world{terrain, claimBoxes};
             if (boxes != nullptr) {
                 for (const Box& box : *boxes) {
                     const float within = glm::length(glm::vec2(box.half.x, box.half.z)) + PlayerRadius * 1.5f + 3.5f;
                     if (std::fabs(box.center.x - start.x) <= within && std::fabs(box.center.z - start.z) <= within) {
-                        world.boxes.push_back(box);
+                        claimBoxes.push_back(box);
                     }
                 }
             }
-            for (const Tomulo::Terrain::Trees::Tree& tree : Tomulo::Terrain::Trees::around(terrain, start.x, start.z, 3.5f)) {
+            Tomulo::Terrain::Trees::around(terrain, start.x, start.z, 3.5f, claimTrees);
+            for (const Tomulo::Terrain::Trees::Tree& tree : claimTrees) {
                 const float half = Tomulo::Terrain::Trees::trunkWidth(tree.kind) * 0.5f * std::max(tree.scale, 0.5f);
                 const float height = static_cast<float>(tree.trunkMm) * 0.001f;
-                world.boxes.push_back({glm::dvec3(tree.xMm * 0.001, tree.baseMm * 0.001 + height * 0.5, tree.zMm * 0.001),
-                                       glm::vec3(half, height * 0.5f, half), glm::mat3(1.0f)});
+                claimBoxes.push_back({glm::dvec3(tree.xMm * 0.001, tree.baseMm * 0.001 + height * 0.5, tree.zMm * 0.001),
+                                      glm::vec3(half, height * 0.5f, half), glm::mat3(1.0f)});
             }
-            addClutter(terrain, start.x, start.z, 3.5f, world.boxes);
+            addClutter(terrain, start.x, start.z, 3.5f, claimBoxes);
             const float bodyHeight = claimedCrouched ? CrouchHeight : PlayerHeight;
             // The body fits where it says it is, standing on something, with room to have stepped up there.
             if (!bodyFree(world, claimed, 0.0f, bodyHeight) || feetFree(world, claimed - glm::dvec3(0.0, GroundProbe, 0.0))) {

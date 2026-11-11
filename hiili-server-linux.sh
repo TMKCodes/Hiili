@@ -68,8 +68,24 @@ if [ "$skip_build" -eq 0 ]; then
         exit 1
     fi
     echo "== Building HiiliServer in $build"
-    cmake -S "$root" -B "$build" -DHIILI_BUILD_CLIENT=OFF -DCMAKE_BUILD_TYPE=Release
-    cmake --build "$build" --target HiiliServer -j "$(nproc 2> /dev/null || echo 4)"
+    # Built for this machine's processor with link-time optimisation (HIILI_NATIVE, HIILI_LTO in CMakeLists.txt): it runs
+    # here and nowhere else. HIILI_PORTABLE=1 in the environment leaves both out (a build to copy to another machine), and
+    # a tuned build that fails is made again without them.
+    jobs="$(nproc 2> /dev/null || echo 4)"
+    if [ "${HIILI_PORTABLE:-0}" = "1" ]; then
+        tuned=(-DHIILI_NATIVE=OFF -DHIILI_LTO=OFF)
+    else
+        tuned=(-DHIILI_NATIVE=ON -DHIILI_LTO=ON)
+    fi
+    if ! { cmake -S "$root" -B "$build" -DHIILI_BUILD_CLIENT=OFF -DCMAKE_BUILD_TYPE=Release "${tuned[@]}" \
+           && cmake --build "$build" --target HiiliServer -j "$jobs"; }; then
+        if [ "${HIILI_PORTABLE:-0}" = "1" ]; then
+            exit 1
+        fi
+        echo "== The native, link-time optimised build failed: building without those" >&2
+        cmake -S "$root" -B "$build" -DHIILI_BUILD_CLIENT=OFF -DCMAKE_BUILD_TYPE=Release -DHIILI_NATIVE=OFF -DHIILI_LTO=OFF
+        cmake --build "$build" --target HiiliServer -j "$jobs"
+    fi
 fi
 
 server="$build/HiiliServer"

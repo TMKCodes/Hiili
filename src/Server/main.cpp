@@ -75,7 +75,7 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             if (config.threads < 0 || config.threads > 255) throw std::invalid_argument("--threads must be 0-255");
         } else if (arg == "--bots" && hasValue) {
             config.bots = std::stoi(argv[++i]);
-            if (config.bots < 0 || config.bots > 8) throw std::invalid_argument("--bots must be 0-8");
+            if (config.bots < 0) throw std::invalid_argument("--bots must be 0 or more");
         } else if (arg == "--duration" && hasValue) {
             config.duration = std::stod(argv[++i]);
         } else if (arg == "--world" && hasValue) {
@@ -187,6 +187,9 @@ int main(int argc, char* argv[]) {
         // The terminal it ran in closed.
         std::signal(SIGHUP, onSignal);
 #endif
+        // The sky islands' cells each thread remembers: the flock asks the 9 round every player each second (the owls'
+        // roosts, the griffins' nests), tens of thousands with players all over the world (Terrain::setSkyCacheSlots).
+        Tomulo::Terrain::setSkyCacheSlots(32768);
         // (An exception out of run saves in ~Server.)
         Tomulo::Server server(config);
         server.run();

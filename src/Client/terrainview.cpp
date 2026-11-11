@@ -1930,6 +1930,9 @@ namespace Tomulo {
         return total > 0 ? static_cast<float>(done) / static_cast<float>(total) : 0.0f;
     }
 
+    void TerrainView::takeWorkerTileStats(uint64_t& copied, uint64_t& made) {
+        workers->takeTileStats(copied, made);
+    }
     TerrainView::Stats TerrainView::takeSecondStats() {
         Stats result = second;
         total.add(second);

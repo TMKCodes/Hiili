@@ -2315,20 +2315,21 @@ namespace {
         }
     }
     const std::vector<Tomulo::World::Box>& Server::currentColliders() {
-        if (world.getRevision() != colliderRevision) {
-            PartTimer timer(*this, PartColliders);
-            colliderCache = Tomulo::World::collectColliders(scene);
-            colliderRevision = world.getRevision();
-        }
-        return colliderCache;
+        // (Up to date with what changed since the tick's start: a handler that placed something and asks at once.)
+        updateColliderGrid();
+        colliderRevision = world.getRevision();
+        return colliderFlat;
     }
     void Server::addColliderObject(const Tomulo::GameObject& object) {
         std::vector<Tomulo::World::Box> boxes;
         if (!Tomulo::World::objectColliders(object, boxes)) {
             return;
         }
-        std::vector<int64_t>& cells = colliderCellsOf[object.id];
+        ColliderPlaces& places = colliderCellsOf[object.id];
         for (const Tomulo::World::Box& box : boxes) {
+            places.flat.push_back(static_cast<uint32_t>(colliderFlat.size()));
+            colliderFlat.push_back(box);
+            colliderFlatOwner.push_back(object.id);
             // As far as World::stepBody looks for a box, and the slack.
             const float reach = glm::length(glm::vec2(box.half.x, box.half.z)) + Tomulo::World::PlayerRadius * 1.5f + 3.5f + ColliderSlack;
             const int x0 = static_cast<int>(std::floor((box.center.x - reach) / ColliderCell));
@@ -2339,8 +2340,8 @@ namespace {
                 for (int cx = x0; cx <= x1; cx++) {
                     const int64_t key = colliderKey(cx, cz);
                     colliderCells[key].push_back({object.id, box});
-                    if (std::find(cells.begin(), cells.end(), key) == cells.end()) {
-                        cells.push_back(key);
+                    if (std::find(places.cells.begin(), places.cells.end(), key) == places.cells.end()) {
+                        places.cells.push_back(key);
                     }
                 }
             }
@@ -2351,7 +2352,7 @@ namespace {
         if (found == colliderCellsOf.end()) {
             return;
         }
-        for (int64_t key : found->second) {
+        for (int64_t key : found->second.cells) {
             auto cell = colliderCells.find(key);
             if (cell == colliderCells.end()) {
                 continue;
@@ -2362,7 +2363,29 @@ namespace {
                 colliderCells.erase(cell);
             }
         }
+        // Its boxes out of the flat list, the highest place first: the last box moves into each hole, and the place of the
+        // object it belongs to is set right. (The last is never this object's own: its higher places went before.)
+        std::vector<uint32_t> places = std::move(found->second.flat);
         colliderCellsOf.erase(found);
+        std::sort(places.begin(), places.end(), std::greater<uint32_t>());
+        for (uint32_t place : places) {
+            const uint32_t last = static_cast<uint32_t>(colliderFlat.size() - 1);
+            if (place != last) {
+                colliderFlat[place] = colliderFlat[last];
+                colliderFlatOwner[place] = colliderFlatOwner[last];
+                auto moved = colliderCellsOf.find(colliderFlatOwner[last]);
+                if (moved != colliderCellsOf.end()) {
+                    for (uint32_t& theirs : moved->second.flat) {
+                        if (theirs == last) {
+                            theirs = place;
+                            break;
+                        }
+                    }
+                }
+            }
+            colliderFlat.pop_back();
+            colliderFlatOwner.pop_back();
+        }
     }
     void Server::updateColliderGrid() {
         std::vector<uint32_t> changed;
@@ -2372,6 +2395,8 @@ namespace {
             PartTimer timer(*this, PartColliders);
             colliderCells.clear();
             colliderCellsOf.clear();
+            colliderFlat.clear();
+            colliderFlatOwner.clear();
             for (const Tomulo::GameObject* object : scene.getObjects()) {
                 if (object != nullptr) {
                     addColliderObject(*object);
@@ -2530,8 +2555,11 @@ namespace {
                 playerGrid[cellKey(cx, cz)].emplace_back(other.first, body->transform.position);
             }
         }
-        auto othersOf = [&](uint32_t id, const glm::dvec3& position) {
-            std::vector<glm::dvec3> others;
+        // (Into a buffer of the calling thread's, kept between calls: the walkers run on several threads at once, and a
+        // vector made and freed for each of a thousand players a tick was heap work for nothing.)
+        auto othersOf = [&](uint32_t id, const glm::dvec3& position) -> const std::vector<glm::dvec3>& {
+            thread_local std::vector<glm::dvec3> others;
+            others.clear();
             const auto [cx, cz] = cellOf(position);
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
@@ -2652,7 +2680,7 @@ namespace {
                 movesIdle++;
                 return;
             }
-            std::vector<Tomulo::World::Box> boxes;
+            thread_local std::vector<Tomulo::World::Box> boxes;
             nearColliders(before, boxes);
             const double now = steadySeconds();
             if (queued.hasClaim && alone && now >= player.distrustUntil && player.verticalSpeed == 0.0f && queued.claim.verticalSpeed == 0.0f) {
@@ -2724,8 +2752,8 @@ namespace {
                                           | Tomulo::PlayerInput::Right | Tomulo::PlayerInput::Jump;
                 if (player.riding) {
                     // On horseback the movement keys ride the animal (Space jumps it, Shift gallops); E gets off (handleSeat).
-                    const std::vector<glm::dvec3> others = othersOf(player.id, object->transform.position);
-                    std::vector<Tomulo::World::Box> boxes;
+                    const std::vector<glm::dvec3>& others = othersOf(player.id, object->transform.position);
+                    thread_local std::vector<Tomulo::World::Box> boxes;
                     nearColliders(object->transform.position, boxes);
                     Tomulo::World::ride(object->transform, player.verticalSpeed, input, deltaTime, mountKind(player), &terrain, &boxes, &others, &player.push, &animals,
                                     Tomulo::Chickens::mountFlies(player.mount.species, player.mount.tag.wings));
@@ -2754,7 +2782,7 @@ namespace {
                         standUp(player, *object);
                     }
                     if (player.seat == 0) {
-                        const std::vector<glm::dvec3> others = othersOf(player.id, object->transform.position);
+                        const std::vector<glm::dvec3>& others = othersOf(player.id, object->transform.position);
                         // Swiftness and leaping potions, and a frost spell's chill (the client predicts the same from what it was told).
                         const float chill = player.potionOn(Herblore::Chilled) ? Sorcery::chillFactor(player.potionLevels[Herblore::Chilled]) : 1.0f;
                         Tomulo::World::setWalkBoost(chill * (player.potionOn(Herblore::SwiftnessPotion) ? Herblore::swiftFactor(player.potionLevels[Herblore::SwiftnessPotion]) : 1.0f),
@@ -2799,12 +2827,9 @@ namespace {
                 continue;
             }
             if (player.bot) {
-                const std::vector<glm::dvec3> nearby = othersOf(player.id, object->transform.position);
-                std::vector<Tomulo::World::Box> boxes;
-                nearColliders(object->transform.position, boxes);
-                std::vector<Tomulo::World::Body> nearAnimals;
-                animalsNear(object->transform.position, nearAnimals);
-                Tomulo::World::applyInput(*object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &boxes, &nearby, &player.push, &nearAnimals, &player.crouched);
+                // (A server's own bot walks about on its own, World::demoInput: stepped with the walkers, on the movers. One by
+                // one on the tick they were, and --bots was capped at 8.)
+                walkers.emplace_back(&player, object);
                 continue;
             }
             // On a seat the body stays where it is held, unless the seat is gone or a strike throws the player off.
@@ -2826,8 +2851,20 @@ namespace {
         std::vector<double> walkTimes(walkers.size());
         auto walk = [&](size_t i) {
             const auto from = std::chrono::steady_clock::now();
-            checkBuried(*walkers[i].first, *walkers[i].second);
-            applyInputs(*walkers[i].first, *walkers[i].second);
+            Player& player = *walkers[i].first;
+            Tomulo::GameObject& object = *walkers[i].second;
+            if (player.bot) {
+                const std::vector<glm::dvec3>& nearby = othersOf(player.id, object.transform.position);
+                thread_local std::vector<Tomulo::World::Box> boxes;
+                nearColliders(object.transform.position, boxes);
+                thread_local std::vector<Tomulo::World::Body> nearAnimals;
+                animalsNear(object.transform.position, nearAnimals);
+                Tomulo::World::applyInput(object, player.verticalSpeed, Tomulo::World::demoInput(time, player.id), deltaTime, &terrain, &boxes, &nearby, &player.push, &nearAnimals,
+                                          &player.crouched);
+            } else {
+                checkBuried(player, object);
+                applyInputs(player, object);
+            }
             walkTimes[i] = std::chrono::duration<double>(std::chrono::steady_clock::now() - from).count();
         };
         lapMove(0);
@@ -2981,7 +3018,8 @@ namespace {
             // objects change several times a second with many players about, a loot chest each time, and going through
             // every box and the whole scene each time was a good part of the tick).
             if (simulation.getTick() % 20 == 0) {
-                flock.setObstacles(currentColliders(), colliderRevision);
+                const std::vector<Tomulo::World::Box>& obstacles = currentColliders();
+                flock.setObstacles(obstacles, colliderRevision);
                 lap(1);
                 flock.setLights(scene, world.getRevision());
                 lap(2);
@@ -4222,7 +4260,7 @@ namespace {
             sorceryNotice(player, "You cannot teleport so soon after being struck");
             return false;
         }
-        const std::vector<Tomulo::World::Box> colliders = currentColliders();
+        const std::vector<Tomulo::World::Box>& colliders = currentColliders();
         // Somewhere the body fits, at feet or a little above (a slope, a step).
         auto standAt = [&](glm::dvec3& feet) {
             for (float up : {0.0f, 0.3f, 0.7f, 1.2f, 2.0f}) {
@@ -4591,8 +4629,8 @@ namespace {
             return;
         }
         const double now = steadySeconds();
-        std::vector<Tomulo::World::Box> boxes;
-        bool boxesCollected = false;
+        // (The world's boxes, asked for once an arrow flies: a list of every box there is, not copied.)
+        const std::vector<Tomulo::World::Box>* boxes = nullptr;
         for (auto it = arrows.begin(); it != arrows.end();) {
             FlyingArrow& arrow = *it;
             if (arrow.stuck) {
@@ -4621,9 +4659,8 @@ namespace {
                 }
                 continue;
             }
-            if (!boxesCollected) {
-                boxes = currentColliders();
-                boxesCollected = true;
+            if (boxes == nullptr) {
+                boxes = &currentColliders();
             }
             const glm::dvec3 from = arrow.position;
             glm::dvec3 to = from;
@@ -4666,7 +4703,7 @@ namespace {
                     nearest = distance / length;
                     what = 1;
                 }
-                if (Tomulo::World::raycastBoxes(boxes, from, direction, length, distance) && distance / length < nearest) {
+                if (Tomulo::World::raycastBoxes(*boxes, from, direction, length, distance) && distance / length < nearest) {
                     nearest = distance / length;
                     what = 1;
                 }
@@ -7736,7 +7773,7 @@ namespace {
             // Beside the bed, then off either end; a little higher too, for a slope.
             const glm::dvec3 candidates[4] = {middle + glm::dvec3(axes[0] * outX), middle - glm::dvec3(axes[0] * outX), middle + glm::dvec3(axes[2] * outZ),
                                               middle - glm::dvec3(axes[2] * outZ)};
-            const std::vector<Tomulo::World::Box> colliders = currentColliders();
+            const std::vector<Tomulo::World::Box>& colliders = currentColliders();
             for (const glm::dvec3& spot : candidates) {
                 for (float up : {0.0f, 0.3f}) {
                     const glm::dvec3 at = spot + glm::dvec3(0.0, up, 0.0);
@@ -7819,7 +7856,7 @@ namespace {
     void Server::stepOffBoat(Player& player, Tomulo::GameObject& body, const glm::dvec3& here, float surface, float yawDegrees) {
         // Onto dry ground near the boat (the nearest that fits), else into shallow water to wade ashore, else into the water
         // beside it.
-        const std::vector<Tomulo::World::Box> colliders = currentColliders();
+        const std::vector<Tomulo::World::Box>& colliders = currentColliders();
         glm::dvec3 spot = here;
         bool ashore = false;
         for (float wade : {0.12f, 0.6f}) {
@@ -7964,7 +8001,7 @@ namespace {
         }
         const float yaw = body.transform.rotation.y;
         flock.releaseMount(player.mount, at, yaw);
-        const std::vector<Tomulo::World::Box> colliders = currentColliders();
+        const std::vector<Tomulo::World::Box>& colliders = currentColliders();
         const glm::vec3 ahead = Tomulo::World::boatAhead(yaw);
         const glm::vec3 left(-ahead.z, 0.0f, ahead.x);
         const float out = Tomulo::Chickens::bodyRadius(player.mount.species) + Tomulo::World::PlayerRadius + 0.15f;
@@ -7995,7 +8032,7 @@ namespace {
         const Building::Asset* asset = piece != nullptr ? Building::findAsset(piece->asset) : nullptr;
         player.seat = 0;
         player.seatPose = Building::SeatPose::None;
-        const std::vector<Tomulo::World::Box> colliders = currentColliders();
+        const std::vector<Tomulo::World::Box>& colliders = currentColliders();
         // Where the hips were, on the floor under them.
         glm::dvec3 base = body.transform.position + glm::dvec3(0.0f, Building::HipHeight, 0.0f);
         glm::dvec3 spot = base;
@@ -8527,7 +8564,8 @@ namespace {
             }
             // All down: the beasts already down there (the raid fills before it is furnished) step off it onto open floor.
             const auto from = std::chrono::steady_clock::now();
-            flock.setObstacles(currentColliders(), colliderRevision);
+            const std::vector<Tomulo::World::Box>& obstacles = currentColliders();
+            flock.setObstacles(obstacles, colliderRevision);
             flock.resettleRaid(job.key);
             std::cout << "[server] dungeon furnished (" << raidChests[job.key].size() << " chests, " << job.placed << " pieces): spots looked at in "
                       << static_cast<int>(job.lookedMs) << " ms, put down in " << static_cast<int>(job.putMs) << ", the beasts' obstacles "

@@ -1499,10 +1499,24 @@ namespace Tomulo {
             // on the GPU gets more time. Not when walking over a chunk's border, which brings some 30-100 chunks into view.
             bool arriving = terrainView->waitingChunks() > terrainView->loadedChunks();
             // The tiles a little past the edge of view are made ahead on another thread: which chunks there have a surface
-            // (TerrainView's scan) starts from them, and a tile takes most of a millisecond to make.
+            // (TerrainView's scan) starts from them, and a tile takes most of a millisecond to make. (Asked for when the
+            // camera comes into another tile, the reach changes or every few seconds, as the server does for its players:
+            // not each frame, which looked up every tile of the view each time.)
             terrain.takePreparedTiles();
-            terrain.prepareTiles(camera->getPosition().x, camera->getPosition().z,
-                                 static_cast<float>(terrainView->getViewChunks() + 3) * Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize);
+            {
+                constexpr double TileMeters = static_cast<double>(Tomulo::Terrain::ChunkVoxels) * Tomulo::Terrain::VoxelSize;
+                constexpr double PrepareAgainSeconds = 2.0;
+                const glm::dvec3 at = camera->getPosition();
+                const float reach = static_cast<float>(terrainView->getViewChunks() + 3) * Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize;
+                const int64_t tile = (static_cast<int64_t>(std::floor(at.x / TileMeters)) << 32) ^ static_cast<uint32_t>(static_cast<int32_t>(std::floor(at.z / TileMeters)));
+                const double now = glfwGetTime();
+                if (tile != preparedTile || reach != preparedReach || now - preparedAt >= PrepareAgainSeconds) {
+                    preparedTile = tile;
+                    preparedReach = reach;
+                    preparedAt = now;
+                    terrain.prepareTiles(at.x, at.z, reach);
+                }
+            }
             terrainView->rebuild(terrain, camera->getPosition(), arriving ? 60.0 : Tomulo::TerrainView::FrameBudgetMs);
             terrainView->update(static_cast<float>(std::min(frameSeconds, 0.1)));
             terrain.setTreeClock(glfwGetTime());
@@ -1560,15 +1574,22 @@ namespace Tomulo {
             if (skyIslandView != nullptr) {
                 skyIslandView->update(terrain.getSeed(), eye, renderer->getLightDirection(), static_cast<float>(terrainView->getViewChunks()), *renderer);
             }
-            bool roofed = false;
             {
                 // Is there ground over the camera? Then it is dark (the light comes in through holes only).
                 // Any ground straight up within 40 m (also when the camera itself is in the ground, close to a ceiling:
-                // a raycast from there would see the sky).
-                for (float t = 0.0f; t <= 40.0f && !roofed; t += 0.25f) {
-                    roofed = terrain.sample(eye + glm::dvec3(0.0, t, 0.0)) >= 0.5f;
+                // a raycast from there would see the sky). Every other frame, with the voxels' densities remembered
+                // between the samples (each is a quarter voxel over the one before: the same corners again): the answer
+                // eases in over a second or two, and reading 160 samples of 8 voxels each every frame was a good part of a
+                // frame's terrain reads.
+                if ((roofProbeFrame++ & 1u) == 0u) {
+                    Tomulo::Terrain::DensityMemo densities;
+                    bool roofed = false;
+                    for (float t = 0.0f; t <= 40.0f && !roofed; t += 0.25f) {
+                        roofed = terrain.sample(eye + glm::dvec3(0.0, t, 0.0), densities) >= 0.5f;
+                    }
+                    cameraRoofed = roofed;
                 }
-                const float target = roofed ? 1.0f : 0.0f;
+                const float target = cameraRoofed ? 1.0f : 0.0f;
                 // Like eyes getting used to the dark (slowly, about 2 s) and to the light (about 1 s).
                 const float step = static_cast<float>(std::min(frameSeconds, 0.1)) * (target > undergroundAmount ? 0.45f : 0.9f);
                 undergroundAmount += std::clamp(target - undergroundAmount, -step, step);
@@ -11613,6 +11634,14 @@ void Application::reconcile() {
         }
         line << ", placed objects " << placed.getObjects().size();
         const Tomulo::TerrainView::Stats mesh = terrainView->takeSecondStats();
+        {
+            // (The mesh threads' tiles: copied from the game's field, or made again by them.)
+            uint64_t copied = 0, made = 0;
+            terrainView->takeWorkerTileStats(copied, made);
+            if (copied > 0 || made > 0) {
+                line << ", worker tiles copied " << copied << " made " << made;
+            }
+        }
         line << ", terrain: remesh " << mesh.rebuilds;
         if (mesh.rebuilds > 0) {
             line << " (" << mesh.chunks << " chunks, avg " << mesh.msSum / mesh.rebuilds << " ms = mesh " << mesh.meshMsSum / mesh.rebuilds << " + upload "

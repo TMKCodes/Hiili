@@ -919,6 +919,9 @@ namespace Tomulo {
         // The island of a sky cell (cells counted from the world's origin, x / SkyCellSize), false when it has none. Kept per
         // thread: making one looks at the ground under it (about a hundred columns).
         bool skyIslandOfCell(int32_t cellX, int32_t cellZ, uint32_t seed, SkyIsland& island);
+        // How many cells' islands each thread remembers (a power of two; 2048 unless set, about 500 bytes each): a server
+        // asks the cells round every player each second, so it sets tens of thousands before its threads start.
+        void setSkyCacheSlots(size_t slots);
         // All of a cell's: its island first, then its islets (none of them reach over another's columns). The count, 0 when
         // it has none; the pointer is good until this thread asks for this many cells again.
         int skyIslandsOfCell(int32_t cellX, int32_t cellZ, uint32_t seed, const SkyIsland*& islands);
@@ -1366,6 +1369,14 @@ namespace Tomulo {
                 size_t tilesWaiting() const;
                 size_t takeTilesMadeOnRead();
                 mutable std::atomic<size_t> tilesMadeOnRead{0};
+                // A field another field's tiles are copied from before one is made where it is read: a client's mesh
+                // threads each have a field of their own (Client/terrainworkers.cpp), and made again every tile the game's
+                // field had already made ahead. The source outlives this field's reads, has the same seed, and is read
+                // under its tile lock (its thread may go on changing it). Null (the default): none.
+                void setTileSource(const Field* source) { tileSource = source; }
+                // How many tiles were copied from the source since the last call (stats).
+                size_t takeTilesCopied();
+                mutable std::atomic<size_t> tilesCopied{0};
                 // Counts up whenever tiles are dropped: a tile found made stays made till it changes. (Read on the field's
                 // thread, or in a parallel phase, when none are dropped.)
                 uint64_t tilesDropped() const { return tileEpoch; }
@@ -1647,6 +1658,9 @@ namespace Tomulo {
                 mutable std::deque<std::unique_ptr<TileIndexTable>> retiredTileIndexes;
                 // A tile just put in tiles, in the index too; all of tiles in a new index (both under tileMutex).
                 void indexTile(TileIndex key, const Tile* tile) const;
+                // A copy of one of this field's tiles, null when it has not got it (setTileSource).
+                std::unique_ptr<Tile> cloneTile(TileIndex key) const;
+                const Field* tileSource = nullptr;
                 void reindexTiles() const;
                 const Tile* indexedTile(TileIndex key) const;
                 size_t maxTiles = 4096;

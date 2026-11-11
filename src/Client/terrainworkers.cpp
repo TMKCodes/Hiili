@@ -43,6 +43,7 @@ namespace Tomulo {
         Job job;
         job.stamp = stamp;
         job.seed = field.getSeed();
+        job.source = &field;
         job.burnt = field.sharedBurnt();
         job.run = std::move(run);
         for (Tomulo::Terrain::ChunkIndex chunk : chunks) {
@@ -80,6 +81,11 @@ namespace Tomulo {
         return outstanding;
     }
 
+    void TerrainWorkers::takeTileStats(uint64_t& copied, uint64_t& made) {
+        copied = tilesCopied.exchange(0, std::memory_order_relaxed);
+        made = tilesMade.exchange(0, std::memory_order_relaxed);
+    }
+
     void TerrainWorkers::work() {
 #ifdef _WIN32
         // The frame comes first: this is what is left of the machine.
@@ -107,7 +113,12 @@ namespace Tomulo {
             for (const auto& edit : job.edits) {
                 field.setEdits(edit.first, *edit.second);
             }
+            // (The game's field has the tiles round the camera made ahead: copied from there, not made again here.)
+            field.setTileSource(job.source);
             job.run(field);
+            field.setTileSource(nullptr);
+            tilesCopied.fetch_add(field.takeTilesCopied(), std::memory_order_relaxed);
+            tilesMade.fetch_add(field.takeTilesMadeOnRead(), std::memory_order_relaxed);
             std::lock_guard<std::mutex> lock(mutex);
             done.push_back(job.stamp);
         }

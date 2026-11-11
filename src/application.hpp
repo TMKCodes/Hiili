@@ -123,6 +123,16 @@ namespace Tomulo {
             float cloudDrift() const;
             // Smoothed 0..1: how far under a roof the camera is (for the lighting).
             float undergroundAmount = 0.0f;
+            // Whether there is ground straight over the camera, looked for every other frame (run), and the frames counted
+            // for that.
+            bool cameraRoofed = false;
+            uint32_t roofProbeFrame = 0;
+            // The tile the camera was in, how far round it tiles were asked for and when (run: the tiles ahead of the
+            // view are asked for again only when the camera comes into another tile, the reach changes, or a while has
+            // passed; asking every frame looked up every tile of the view each time).
+            int64_t preparedTile = std::numeric_limits<int64_t>::min();
+            float preparedReach = 0.0f;
+            double preparedAt = -1.0e9;
             // How hard it rains now (eased towards what the server says), and the lake level the sheets were built at.
             float rain = 0.0f;
             float rainTarget = 0.0f;

@@ -26,6 +26,30 @@ endif()
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     add_compile_options(-g1)
 endif()
+# The same floating point results from a client and a server however each was built: the server steps a player with the
+# code the client predicted it with (Net::MoveClaim), so a fused multiply-add on one side only would put them apart. No
+# errno from the math functions either (sqrt and floor are inlined then; the values are the same).
+if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-ffp-contract=off> $<$<COMPILE_LANGUAGE:CXX>:-fno-math-errno>)
+endif()
+# For a build that runs only where it is built (the server hiili-server-linux.sh builds and starts in place): the
+# processor's own instructions, and link-time optimisation, which inlines across the files (the terrain's reads into the
+# movement, say). Not for a client package: a native build does not run on another processor.
+option(HIILI_NATIVE "Compile for this machine's processor (-march=native): only for a build that runs where it is built" OFF)
+option(HIILI_LTO "Link-time optimisation (a slower link)" OFF)
+if (HIILI_NATIVE AND CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options($<$<COMPILE_LANGUAGE:C>:-march=native> $<$<COMPILE_LANGUAGE:CXX>:-march=native>)
+endif()
+if (HIILI_LTO)
+    include(CheckIPOSupported)
+    check_ipo_supported(RESULT HIILI_LTO_OK OUTPUT HIILI_LTO_WHY LANGUAGES C CXX)
+    if (HIILI_LTO_OK)
+        set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ON)
+    else()
+        message(WARNING "Link-time optimisation is not available here: ${HIILI_LTO_WHY}")
+    endif()
+endif()
+message(STATUS "Native build: ${HIILI_NATIVE}, LTO: ${HIILI_LTO}")
 # A vector of doubles (a position in the world) turns into floats only where the code says so: far out in the world,
 # floats lose millimeters (see Scene/transform.hpp).
 add_compile_definitions(GLM_FORCE_EXPLICIT_CTOR)

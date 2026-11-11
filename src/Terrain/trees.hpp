@@ -73,10 +73,14 @@ namespace Tomulo {
             // build area around the spawn point (75 m), on steep slopes, on bare rock or above the tree line.
             // Trees whose trunk stands in the rectangle [min, max) (world millimeters).
             std::vector<Tree> inRect(const Field& field, int32_t minXMm, int32_t minZMm, int32_t maxXMm, int32_t maxZMm);
+            // The same, added to out (a caller's buffer kept between calls: a player's every step asks).
+            void inRect(const Field& field, int32_t minXMm, int32_t minZMm, int32_t maxXMm, int32_t maxZMm, std::vector<Tree>& out);
             // How thick the woods are at a point (world millimeters): the chance, per mille, that a cell there has a tree.
             int32_t woodsChance(uint32_t seed, int32_t xMm, int32_t zMm);
             // Trees whose trunk is within radius meters of a point.
             std::vector<Tree> around(const Field& field, double x, double z, float radius);
+            // The same, into out (emptied first).
+            void around(const Field& field, double x, double z, float radius, std::vector<Tree>& out);
             // A sky island's own trees (Terrain::SkyIsland): a cell of 8 m whose spot lies on one's soil, gently sloped, a few
             // meters in from its edge and off its nest and its chest, has one there with a chance of 1 in 3, besides the
             // land's under it (inRect has both). A third of the rare ones are aetherwood, and yews come more often than

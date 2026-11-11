@@ -1,5 +1,6 @@
 #pragma once
 
+#include <atomic>
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
@@ -15,7 +16,9 @@ namespace Tomulo {
     // Threads that work out what the client draws from the terrain (chunk meshes, the grass of a column), so a frame
     // never waits for it: a chunk's mesh takes several milliseconds, and walking over a chunk's border brings dozens into
     // view. Each thread has a field of its own from the same seed. The generated ground depends on the seed alone; the
-    // edits the work reads are copied from the game's field when it is handed in. Client only.
+    // edits the work reads are copied from the game's field when it is handed in, and the tiles the work needs are copied
+    // from the game's field too, which made them ahead (Field::setTileSource): each thread made every tile of the view
+    // again itself before, a third of a second of it after a teleport. Client only.
     class TerrainWorkers {
         public:
             // threads: at least one.
@@ -36,10 +39,14 @@ namespace Tomulo {
             // Work handed in and not taken back yet.
             size_t pending() const;
             int threads() const;
+            // For the stats: the tiles the threads copied from the game's field and made themselves since the last call.
+            void takeTileStats(uint64_t& copied, uint64_t& made);
         private:
             struct Job {
                 uint64_t stamp = 0;
                 uint32_t seed = 0;
+                // The field the work was handed in from (it outlives the work: the game's).
+                const Tomulo::Terrain::Field* source = nullptr;
                 std::shared_ptr<const Tomulo::Terrain::Field::BurntMap> burnt;
                 std::vector<std::pair<Tomulo::Terrain::ChunkIndex, std::shared_ptr<const std::vector<Tomulo::Terrain::Voxel>>>> edits;
                 std::function<void(const Tomulo::Terrain::Field&)> run;
@@ -53,6 +60,8 @@ namespace Tomulo {
             bool stopping = false;
             std::vector<std::thread> pool;
             std::vector<Tomulo::Terrain::Voxel> copy;
+            std::atomic<uint64_t> tilesCopied{0};
+            std::atomic<uint64_t> tilesMade{0};
             void work();
     };
 }
