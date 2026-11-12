@@ -196,6 +196,12 @@ add_executable(HiiliServer ${SERVER_SOURCES}
   ${PROJECT_SOURCE_DIR}/src/Wallet/hash.cpp
   ${PROJECT_SOURCE_DIR}/src/Wallet/coding.cpp
   ${PROJECT_SOURCE_DIR}/src/Wallet/parcelpay.cpp)
+# MinGW PE/COFF has a low section limit. The Server sources (especially server.cpp)
+# generate enormous numbers of template instantiations and hit it, producing
+# "undefined reference to std::__relocate_a_..." + "relocation truncated to fit: IMAGE_REL_AMD64_ADDR32NB".
+if (CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND WIN32)
+  target_compile_options(HiiliServer PRIVATE -Wa,-mbig-obj)
+endif()
 target_include_directories(HiiliServer PRIVATE
   ${PROJECT_SOURCE_DIR}/external/blake3
   ${PROJECT_SOURCE_DIR}/external/secp256k1/include)

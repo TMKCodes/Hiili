@@ -54,7 +54,8 @@ if (-not $SkipBuild) {
         Where-Object { $_.Path -and $_.Path.StartsWith($buildDir, [StringComparison]::OrdinalIgnoreCase) } |
         ForEach-Object { Stop-Process -Id $_.Id -Force; $_.WaitForExit(5000) | Out-Null }
 
-    & cmake -S $root -B $buildDir -G 'MinGW Makefiles'
+    # Release always: the VS Code CMake extension shares build\ and leaves Debug in its cache otherwise.
+    & cmake -S $root -B $buildDir -G 'MinGW Makefiles' -DCMAKE_BUILD_TYPE=Release
     if ($LASTEXITCODE -ne 0) { throw "cmake configure failed with exit code $LASTEXITCODE" }
     & cmake --build $buildDir --target hiili_loadtest -j $Jobs
     if ($LASTEXITCODE -ne 0) { throw "cmake build failed with exit code $LASTEXITCODE" }

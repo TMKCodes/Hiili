@@ -27,6 +27,9 @@ param(
     [string]$Bind = '0.0.0.0',
     [int]$Port = 7777,
     [int]$Jobs = [Environment]::ProcessorCount,
+    # Always passed to cmake: the VS Code CMake extension shares build\ and leaves Debug in its cache otherwise.
+    [ValidateSet('Release', 'RelWithDebInfo', 'Debug')]
+    [string]$Config = 'Release',
     # Extra arguments for HiiliServer.exe, e.g. '--stats','--bots','2'.
     [string[]]$ServerArgs = @(),
     # Extra arguments for Hiili.exe, e.g. '--stats' or '--sim-latency','100'.
@@ -95,7 +98,7 @@ if (-not $SkipBuild) {
     Invoke-Checked $glslc @((Join-Path $root 'shaders\grass.frag'), '-o', (Join-Path $buildDir 'shaders\grass.frag.spv'))
 
     Write-Host '== Configuring' -ForegroundColor Cyan
-    Invoke-Checked 'cmake' @('-S', $root, '-B', $buildDir, '-G', 'MinGW Makefiles')
+    Invoke-Checked 'cmake' @('-S', $root, '-B', $buildDir, '-G', 'MinGW Makefiles', "-DCMAKE_BUILD_TYPE=$Config")
 
     Write-Host '== Building Hiili and HiiliServer' -ForegroundColor Cyan
     Invoke-Checked 'cmake' @('--build', $buildDir, '-j', "$Jobs")
