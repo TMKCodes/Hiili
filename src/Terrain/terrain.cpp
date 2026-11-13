@@ -1972,13 +1972,20 @@ namespace Tomulo {
             // world asks the 9 cells round each of them every second (the roosts, the griffins' nests), some nine thousand
             // cells: in 2048 slots nearly every one was made again, which took most of the flock's time; it sets more
             // (setSkyCacheSlots, before its threads start; a thread's table is made, this big, when it first asks).
+            // Four ways a set (players all over the world ask cells at random: direct mapped, an eighth of them took one
+            // another's slots and were made again, some 40 us each with an island), the keys of a set in one cache line
+            // and the islands apart. A full set's next one goes in turn.
+            constexpr int SkyCacheWays = 4;
+            struct SkyCacheSet {
+                int32_t cellX[SkyCacheWays] = {};
+                int32_t cellZ[SkyCacheWays] = {};
+                uint32_t seed[SkyCacheWays] = {};
+                // Each way's islands, SkyCacheEmpty when it holds none yet.
+                uint8_t count[SkyCacheWays] = {};
+                uint8_t next = 0;
+            };
+            constexpr uint8_t SkyCacheEmpty = 0xFF;
             struct SkyCacheEntry {
-                int32_t cellX = 0;
-                int32_t cellZ = 0;
-                uint32_t seed = 0;
-                // false empty; then how many it has.
-                bool made = false;
-                uint8_t count = 0;
                 SkyIsland islands[SkyMostPerCell];
             };
             constexpr size_t SkyCacheSlotsDefault = 2048;
@@ -2080,22 +2087,40 @@ namespace Tomulo {
             return true;
         }
         int skyIslandsOfCell(int32_t cellX, int32_t cellZ, uint32_t seed, const SkyIsland*& islands) {
-            thread_local std::unique_ptr<SkyCacheEntry[]> cache;
-            thread_local size_t slots = 0;
-            if (!cache) {
-                slots = skyCacheSlotsWanted.load(std::memory_order_relaxed);
-                cache = std::make_unique<SkyCacheEntry[]>(slots);
+            thread_local std::unique_ptr<SkyCacheSet[]> sets;
+            thread_local std::unique_ptr<SkyCacheEntry[]> entries;
+            thread_local int setBits = 0;
+            if (!sets) {
+                const size_t wanted = skyCacheSlotsWanted.load(std::memory_order_relaxed) / SkyCacheWays;
+                while ((size_t(1) << setBits) < wanted) {
+                    setBits++;
+                }
+                sets = std::make_unique<SkyCacheSet[]>(size_t(1) << setBits);
+                for (size_t i = 0; i < (size_t(1) << setBits); i++) {
+                    std::fill(std::begin(sets[i].count), std::end(sets[i].count), SkyCacheEmpty);
+                }
+                entries = std::make_unique<SkyCacheEntry[]>((size_t(1) << setBits) * SkyCacheWays);
             }
-            SkyCacheEntry& entry = cache[(static_cast<uint32_t>(cellX) * 73856093u ^ static_cast<uint32_t>(cellZ) * 19349663u) & (slots - 1)];
-            if (!entry.made || entry.cellX != cellX || entry.cellZ != cellZ || entry.seed != seed) {
-                entry.cellX = cellX;
-                entry.cellZ = cellZ;
-                entry.seed = seed;
-                entry.made = true;
-                entry.count = static_cast<uint8_t>(makeSkyCell(cellX, cellZ, seed, entry.islands));
+            // (The top bits of the cell times the golden ratio: the low bits of cellX * a ^ cellZ * b put a third of the
+            // cells round a thousand players into slots another of them had, and they made each other again every second.)
+            const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(cellX)) << 32) | static_cast<uint32_t>(cellZ);
+            const size_t index = setBits == 0 ? 0 : static_cast<size_t>((key * 0x9E3779B97F4A7C15ull) >> (64 - setBits));
+            SkyCacheSet& set = sets[index];
+            for (int way = 0; way < SkyCacheWays; way++) {
+                if (set.count[way] != SkyCacheEmpty && set.cellX[way] == cellX && set.cellZ[way] == cellZ && set.seed[way] == seed) {
+                    islands = entries[index * SkyCacheWays + way].islands;
+                    return set.count[way];
+                }
             }
+            const int way = set.next;
+            set.next = static_cast<uint8_t>((set.next + 1) % SkyCacheWays);
+            SkyCacheEntry& entry = entries[index * SkyCacheWays + way];
+            set.cellX[way] = cellX;
+            set.cellZ[way] = cellZ;
+            set.seed[way] = seed;
+            set.count[way] = static_cast<uint8_t>(makeSkyCell(cellX, cellZ, seed, entry.islands));
             islands = entry.islands;
-            return entry.count;
+            return set.count[way];
         }
         bool skyIslandOfCell(int32_t cellX, int32_t cellZ, uint32_t seed, SkyIsland& island) {
             const SkyIsland* islands = nullptr;
@@ -4820,6 +4845,32 @@ namespace Tomulo {
                 }
                 return memo.values[slot];
             });
+        }
+        bool Field::solidOver(const glm::dvec3& from, float reach, float step) const {
+            // Over the highest voxel that can have ground in the four columns round the point there is only air (as
+            // groundHeight): the points from there up are not sampled. Those under it share their voxels from one to the
+            // next (memo).
+            const double u = (from.x - OriginX) / VoxelSize - 0.5;
+            const double w = (from.z - OriginZ) / VoxelSize - 0.5;
+            const int x0 = static_cast<int>(std::floor(u));
+            const int z0 = static_cast<int>(std::floor(w));
+            int ceiling = 1;
+            for (int dz = 0; dz <= 1; dz++) {
+                for (int dx = 0; dx <= 1; dx++) {
+                    ceiling = std::max(ceiling, topBound(std::clamp<int>(x0 + dx, 0, static_cast<int>(SizeX) - 1), std::clamp<int>(z0 + dz, 0, static_cast<int>(SizeZ) - 1)) + 3);
+                }
+            }
+            DensityMemo memo;
+            for (float t = 0.0f; t <= reach; t += step) {
+                const glm::dvec3 at = from + glm::dvec3(0.0, t, 0.0);
+                if (static_cast<int>(std::floor((at.y - OriginY) / VoxelSize - 0.5)) > ceiling) {
+                    return false;
+                }
+                if (sample(at, memo) >= 0.5f) {
+                    return true;
+                }
+            }
+            return false;
         }
         glm::vec3 Field::normal(const glm::dvec3& position) const {
             const double h = 0.25;

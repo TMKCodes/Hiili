@@ -1489,6 +1489,9 @@ namespace Tomulo {
                 // The same, remembering the voxels' densities in memo: for many samples close together while the terrain
                 // stays as it is (one body's collision tests in a tick read the same few voxels over and over).
                 float sample(const glm::dvec3& position, DensityMemo& memo) const;
+                // Is there ground (sample at least 0.5) straight up from a point, at the point or any step further as far as
+                // reach? The answer of sampling each of those points, without the ones in the open air over the land.
+                bool solidOver(const glm::dvec3& from, float reach, float step) const;
                 // Surface normal (pointing out of the ground) at a position near the surface.
                 glm::vec3 normal(const glm::dvec3& position) const;
                 // Height of the ground under (x, z), searching down from about fromY + 1 m. If that

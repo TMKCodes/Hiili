@@ -1563,12 +1563,8 @@ namespace Tomulo {
         }
 
         bool Flock::inDark(const glm::dvec3& at) const {
-            for (float t = 0.0f; t <= 40.0f; t += 0.5f) {
-                if (terrain.sample(at + glm::dvec3(0.0, t, 0.0)) >= 0.5f) {
-                    return true;
-                }
-            }
-            return false;
+            // (Under the open sky, one look at the land's top there: 81 samples a time were most of a place's spawn turn.)
+            return terrain.solidOver(at, 40.0f, 0.5f);
         }
 
         bool Flock::inDeep(const glm::dvec3& at) const {
