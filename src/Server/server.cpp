@@ -428,6 +428,8 @@ namespace {
             std::cout << "[server] saving at the end failed: " << e.what() << std::endl;
         }
         stopLogins();
+        // (The accounts are written on a thread of their own: the last changes go in before the program ends.)
+        accounts.flush();
         for (auto& net : netHosts) {
             enet_host_destroy(net->host);
         }

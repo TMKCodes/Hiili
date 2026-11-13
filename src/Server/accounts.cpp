@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <ctime>
 #include <fstream>
+#include <iostream>
 #include <random>
 #include <sstream>
 
@@ -208,7 +209,7 @@ namespace Tomulo {
             return false;
         }
         found->second.admin = admin;
-        save(error);
+        save(found->second, error);
         return true;
     }
     bool Accounts::setBanned(const std::string& name, bool banned, std::string& error) {
@@ -218,7 +219,7 @@ namespace Tomulo {
             return false;
         }
         found->second.banned = banned;
-        save(error);
+        save(found->second, error);
         return true;
     }
     int64_t Accounts::mutedUntil(const std::string& name, int64_t now, std::string* why) const {
@@ -244,7 +245,7 @@ namespace Tomulo {
         }
         account.mutedUntil = until;
         account.muteWhy = until == 0 ? std::string() : why;
-        save(error);
+        save(account, error);
         return true;
     }
     std::vector<std::pair<std::string, int64_t>> Accounts::muted(int64_t now) const {
@@ -291,7 +292,7 @@ namespace Tomulo {
             return false;
         }
         found->second.email = address;
-        save(error);
+        save(found->second, error);
         return true;
     }
     std::string Accounts::randomPassword() {
@@ -325,7 +326,7 @@ namespace Tomulo {
         found->second.hash = hash;
         found->second.failures = 0;
         found->second.lockedUntil = 0.0;
-        save(error);
+        save(found->second, error);
         return true;
     }
     std::vector<std::string> Accounts::admins() const {
@@ -388,7 +389,7 @@ namespace Tomulo {
         } else {
             names.erase(at);
         }
-        save(error);
+        save(found->second, error);
         return ListChange::Changed;
     }
 
@@ -441,7 +442,7 @@ namespace Tomulo {
         }
         found->second.terms = version;
         found->second.termsAt = when;
-        save(error);
+        save(found->second, error);
         return true;
     }
     bool Accounts::setBirth(const std::string& name, uint32_t date, bool overwrite, std::string& error) {
@@ -454,7 +455,7 @@ namespace Tomulo {
             return false;
         }
         found->second.birth = date;
-        save(error);
+        save(found->second, error);
         return true;
     }
 
@@ -501,6 +502,12 @@ namespace Tomulo {
                 return false;
             }
             accounts[key(account.name)] = account;
+        }
+        // (The lines made now, at the start, so even the first write after it only puts them together.)
+        const int64_t now = static_cast<int64_t>(std::time(nullptr));
+        for (const auto& entry : accounts) {
+            entry.second.line = format(entry.second, now);
+            entry.second.lineUntil = entry.second.mutedUntil > now ? entry.second.mutedUntil : INT64_MAX;
         }
         return true;
     }
@@ -584,8 +591,9 @@ namespace Tomulo {
             account.failures = known->second.failures;
             account.lockedUntil = known->second.lockedUntil;
         }
-        accounts[key(account.name)] = account;
-        return save(error);
+        Account& kept = accounts[key(account.name)];
+        kept = account;
+        return save(kept, error);
     }
     std::vector<std::string> Accounts::names() const {
         std::lock_guard<std::mutex> lock(mutex);
@@ -596,26 +604,73 @@ namespace Tomulo {
         return list;
     }
 
-    bool Accounts::save(std::string& error) const {
+    bool Accounts::save(const Account& changed, std::string& error) const {
+        changed.lineUntil = -1;
         if (path.empty()) {
             return true;
         }
-        std::string temporary = path + ".tmp";
+        changes++;
+        if (!writer.joinable()) {
+            writer = std::thread(&Accounts::writeLoop, this);
+        }
+        wake.notify_one();
+        if (!writeError.empty()) {
+            error = writeError;
+            return false;
+        }
+        return true;
+    }
+    void Accounts::writeLoop() const {
+        std::unique_lock<std::mutex> lock(mutex);
+        // (One buffer kept from write to write: a new one, hundreds of kB, was most of the time under the lock.)
+        std::string text;
+        while (true) {
+            wake.wait(lock, [&] { return stopping || changes != savedChanges; });
+            if (changes == savedChanges) {
+                return;
+            }
+            // The file's text made under the lock (the accounts' lines kept: a fraction of a ms for thousands), written without it.
+            const uint64_t upTo = changes;
+            const std::string target = path;
+            text.assign(
+                "# Hiili accounts. One per line: account <name> <salt> <password hash> <created> [admin] [banned] [born=YYYYMMDD]\n"
+                "# Passwords are not stored. Delete a line to let that name be registered again.\n"
+                "# admin: runs the server (/help in the game's chat). banned: cannot log in. muted=SECONDS (or forever): cannot chat until then,\n"
+                "# mutewhy=TEXT says why (%20 for a space). Edit only while the server is stopped.\n"
+                "# friend=NAME and blocked=NAME (one flag for each name): the player's friends and the players they blocked.\n");
+            text.reserve(text.size() + accounts.size() * 160);
+            const int64_t now = static_cast<int64_t>(std::time(nullptr));
+            for (const auto& entry : accounts) {
+                // (Each account's line kept from the last write while it has not changed and no mute in it has ended.)
+                const Account& account = entry.second;
+                if (now >= account.lineUntil) {
+                    account.line = format(account, now);
+                    account.lineUntil = account.mutedUntil > now ? account.mutedUntil : INT64_MAX;
+                }
+                text += account.line;
+                text += '\n';
+            }
+            lock.unlock();
+            std::string error;
+            const bool ok = target.empty() || writeFile(target, text, error);
+            lock.lock();
+            if (!ok && writeError != error) {
+                std::cerr << "[accounts] saving failed: " << error << " (kept in memory; tried again with the next change)" << std::endl;
+            }
+            writeError = ok ? std::string() : error;
+            savedChanges = upTo;
+            written.notify_all();
+        }
+    }
+    bool Accounts::writeFile(const std::string& path, const std::string& text, std::string& error) {
+        const std::string temporary = path + ".tmp";
         {
             std::ofstream file(temporary, std::ios::trunc);
             if (!file) {
                 error = "cannot write " + temporary;
                 return false;
             }
-            file << "# Hiili accounts. One per line: account <name> <salt> <password hash> <created> [admin] [banned] [born=YYYYMMDD]\n"
-                 << "# Passwords are not stored. Delete a line to let that name be registered again.\n"
-                 << "# admin: runs the server (/help in the game's chat). banned: cannot log in. muted=SECONDS (or forever): cannot chat until then,\n"
-                 << "# mutewhy=TEXT says why (%20 for a space). Edit only while the server is stopped.\n"
-                 << "# friend=NAME and blocked=NAME (one flag for each name): the player's friends and the players they blocked.\n";
-            const int64_t now = static_cast<int64_t>(std::time(nullptr));
-            for (const auto& entry : accounts) {
-                file << format(entry.second, now) << "\n";
-            }
+            file.write(text.data(), static_cast<std::streamsize>(text.size()));
             file.flush();
             if (!file) {
                 error = "failed writing " + temporary;
@@ -634,6 +689,21 @@ namespace Tomulo {
         }
 #endif
         return true;
+    }
+    void Accounts::flush() {
+        std::unique_lock<std::mutex> lock(mutex);
+        const uint64_t upTo = changes;
+        written.wait(lock, [&] { return savedChanges >= upTo || !writer.joinable(); });
+    }
+    Accounts::~Accounts() {
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            stopping = true;
+        }
+        wake.notify_all();
+        if (writer.joinable()) {
+            writer.join();
+        }
     }
 
     Accounts::Result Accounts::login(const std::string& name, const std::string& password, bool createIfMissing, uint32_t birth, std::string& canonical,
@@ -684,9 +754,10 @@ namespace Tomulo {
                 // Someone else's server registered the name meanwhile (a cluster): not this one's to take.
                 return Result::BadPassword;
             }
-            accounts[key(name)] = account;
+            Account& kept = accounts[key(name)];
+            kept = account;
             // (Kept for this run even if saving fails; the caller prints the error.)
-            save(error);
+            save(kept, error);
             canonical = name;
             return Result::Registered;
         }

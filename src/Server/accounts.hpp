@@ -1,10 +1,12 @@
 #pragma once
 
 #include <climits>
+#include <condition_variable>
 #include <cstdint>
 #include <map>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -50,6 +52,13 @@ namespace Tomulo {
 
             // path empty = keep the accounts in memory only.
             explicit Accounts(const std::string& path = std::string());
+            // Writes what has changed and not been written yet.
+            ~Accounts();
+            Accounts(const Accounts&) = delete;
+            Accounts& operator=(const Accounts&) = delete;
+            // The file is written on a thread of its own, soon after a change (several made meanwhile go in one write): a
+            // change does not wait for the disk. flush waits until every change made so far is in the file.
+            void flush();
             // Where the file is (before load).
             void setPath(const std::string& newPath);
             // Reads the file (a missing file is fine). False and an error text if it is broken.
@@ -145,11 +154,29 @@ namespace Tomulo {
                 // Friends and blocked players, as registered (listed).
                 std::vector<std::string> friends;
                 std::vector<std::string> blocked;
+                // The account's line of the file as last written (format), good while the time is under lineUntil (-1: changed
+                // since; a mute in it, its end), so a write formats only the accounts that changed.
+                mutable std::string line;
+                mutable int64_t lineUntil = -1;
             };
             std::string path;
             std::map<std::string, Account> accounts;
             mutable std::mutex mutex;
-            bool save(std::string& error) const;
+            // Asks the writer to write the file, changed being the account that changed (called with mutex held). False, with the error, if the last write failed.
+            // (Every change wrote the whole file there and then, flushed to the disk: one per new account on the server's
+            // tick, and one on a login thread under the lock the tick asks; with thousands of accounts, a crowd joining
+            // stalled the tick for seconds.)
+            bool save(const Account& changed, std::string& error) const;
+            // The writer: the changes asked for and those in the file, the error of the last write (empty: it went well).
+            void writeLoop() const;
+            static bool writeFile(const std::string& path, const std::string& text, std::string& error);
+            mutable std::thread writer;
+            mutable std::condition_variable wake;
+            mutable std::condition_variable written;
+            mutable uint64_t changes = 0;
+            mutable uint64_t savedChanges = 0;
+            mutable bool stopping = false;
+            mutable std::string writeError;
             // An account's line of the file.
             static std::string format(const Account& account, int64_t now);
             // One line of the file (false: it is not an account; error says why).
