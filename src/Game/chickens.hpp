@@ -296,6 +296,9 @@ namespace Tomulo {
             if (species == Tomulo::Npc::VillagerSpecies + 2) {
                 return 0.14f;
             }
+            if (species == Tomulo::Npc::VillagerSpecies + 3) {
+                return 0.15f;
+            }
             return species < 21 ? radii[species] : 0.22f;
         }
         inline float bodyHeight(uint8_t species) {
@@ -312,6 +315,9 @@ namespace Tomulo {
             }
             if (species == Tomulo::Npc::VillagerSpecies + 2) {
                 return 0.48f;
+            }
+            if (species == Tomulo::Npc::VillagerSpecies + 3) {
+                return 0.12f;
             }
             return species < 21 ? heights[species] : 0.65f;
         }
@@ -331,12 +337,31 @@ namespace Tomulo {
             if (species == Tomulo::Npc::VillagerSpecies + 2) {
                 return "owl";
             }
+            if (species == Tomulo::Npc::VillagerSpecies + 3) {
+                return "koi";
+            }
             return species < 21 ? names[species] : "animal";
         }
         // The birds (Net::Species::Crow and Eagle): they fly.
         inline bool bird(uint8_t species) { return species == 15 || species == 16 || species == Tomulo::Npc::VillagerSpecies + 2; }
         // The owl (Net::Species::Owl): a bird of the night that perches in the trees.
         inline bool owl(uint8_t species) { return species == Tomulo::Npc::VillagerSpecies + 2; }
+        // The koi (Net::Species::Koi): a fish put back in a pond; it swims just under the top of the water (KoiDraft below it).
+        inline bool koi(uint8_t species) { return species == Tomulo::Npc::VillagerSpecies + 3; }
+        constexpr float KoiDraft = 0.3f;
+        // The kinds of koi, as the fish-keepers know them: kohaku, sanke, showa, ogon, utsuri, asagi, tancho, benigoi, chagoi
+        // and bekko. Each koi's kind and size come from its pet number (kept in the world file), in the byte the snapshot
+        // calls its growth: the size in the high four bits (6 to 15 of 15, so 0.64 to 1 of full), the kind in the low four.
+        constexpr int KoiKinds = 10;
+        inline const char* koiKindName(int kind) {
+            static const char* names[KoiKinds] = {"Kohaku", "Sanke", "Showa", "Ogon", "Utsuri", "Asagi", "Tancho", "Benigoi", "Chagoi", "Bekko"};
+            return names[kind < 0 || kind >= KoiKinds ? 0 : kind];
+        }
+        inline uint8_t koiByte(uint64_t pet) {
+            const uint32_t h = static_cast<uint32_t>((pet * 2654435761u) >> 7);
+            const uint32_t kind = h % KoiKinds, level = 6 + (h / KoiKinds) % 10;
+            return static_cast<uint8_t>(level * 16 + kind);
+        }
         // A bird in the air: no blade reaches it there (only an arrow), and nobody bumps into it.
         inline bool flying(const Chicken& chicken) { return bird(chicken.species) && chicken.flight != Flight::Grounded && !chicken.dead; }
         // How close (meters, to the middle of its body) an arrow must pass to strike it: a flying bird's spread wings
@@ -536,6 +561,7 @@ namespace Tomulo {
                 static constexpr float WhaleSwimSpeed = 0.9f;
                 static constexpr float OctopusCrawlSpeed = 0.27f;
                 static constexpr float DuckSwimSpeed = 0.45f;
+                static constexpr float KoiSwimSpeed = 0.3f;
                 static constexpr float DuckFleeSpeed = 2.6f;
                 static constexpr float FrogHopSpeed = 1.1f;
                 static constexpr float FrogFleeSpeed = 2.2f;

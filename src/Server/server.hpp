@@ -1370,6 +1370,8 @@ namespace Tomulo {
             Net::CookMessage cookMessage(const Player& player, uint8_t state) const;
             // Casts the fishing rod's float, or reels in (a fish in the bag if it was biting).
             void handleFish(Player& player, const Net::FishMessage& request);
+            // A koi in hand put back in the water at point: it becomes a pet that swims there (Net::Species::Koi).
+            void releaseKoi(Player& player, const glm::dvec3& point);
             // Tells everyone the cells and behaviours of a table's or statue's block (object id) as they are now.
             void broadcastSculpt(const Building::PlacedObject& object);
             // Gets the player off its seat onto a free spot beside it (where it came from first). Nothing if it is on none.

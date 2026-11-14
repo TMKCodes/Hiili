@@ -135,7 +135,7 @@ namespace Tomulo {
         if (!renaming) {
             int owned = 0;
             for (const auto& entry : world.getPets()) {
-                owned += entry.second.tag.owner == player.name ? 1 : 0;
+                owned += entry.second.tag.owner == player.name && entry.second.species != Net::Species::Koi ? 1 : 0;
             }
             if (owned >= Breeding::MaxPetsPerOwner) {
                 petChat(player, "You have " + std::to_string(owned) + " tagged animals already, the most anyone may have");
@@ -164,6 +164,45 @@ namespace Tomulo {
         }
         petChat(player, renaming ? "Your " + species + " is called " + name + " now" : "You tag the " + species + ": " + name + " is yours, and stays (/follow leads it, /stay leaves it)");
         std::cout << "[server] " << player.name << (renaming ? " renamed a " : " tagged a ") << species << " " << name << std::endl;
+    }
+
+    void Server::releaseKoi(Player& player, const glm::dvec3& point) {
+        const Tomulo::GameObject* self = scene.findById(player.id);
+        const Terrain::ItemKind koiItem = Terrain::lootItem(Terrain::KoiLoot);
+        float surface = 0.0f;
+        if (self == nullptr || player.inventory.items(koiItem) < 1) {
+            return;
+        }
+        const glm::vec2 flat(point.x - self->transform.position.x, point.z - self->transform.position.z);
+        if (glm::length(flat) > Fishing::CastReach + 2.0f || !Fishing::waterAt(terrain, point, surface)
+            || surface - terrain.drawnGround(point.x, point.z) < Fishing::KoiDepth) {
+            tellPlayer(player, "A koi needs water at least " + std::to_string(static_cast<int>(Fishing::KoiDepth * 100.0f)) + " cm deep: a lake, a pond or a river");
+            return;
+        }
+        int mine = 0;
+        for (const auto& entry : world.getPets()) {
+            mine += entry.second.species == Net::Species::Koi && entry.second.tag.owner == player.name ? 1 : 0;
+        }
+        if (mine >= Fishing::MaxKoi) {
+            tellPlayer(player, "You have " + std::to_string(mine) + " koi in the water already, the most anyone may have");
+            return;
+        }
+        // Tagged as a pet of its own (nothing hurts it, the flock keeps it, the world file saves it), called "koi", where it went in.
+        Breeding::Pet pet;
+        pet.species = Net::Species::Koi;
+        pet.tag.pet = flock.newPetNumber();
+        pet.tag.name = "koi";
+        pet.tag.owner = player.name;
+        pet.tag.home = glm::dvec2(point.x, point.z);
+        pet.position = glm::dvec3(point.x, surface - 0.04f - Tomulo::Chickens::KoiDraft, point.z);
+        pet.yaw = self->transform.rotation.y + 180.0f;
+        flock.addPet(pet);
+        player.inventory.loot[static_cast<size_t>(Terrain::KoiLoot)] -= 1;
+        world.setInventory(player.name, player.inventory);
+        sendInventory(player);
+        syncPets();
+        tellPlayer(player, "The koi slips into the water and swims off");
+        std::cout << "[server] " << player.name << " let a koi go in the water" << std::endl;
     }
 
     void Server::adminBreed(Player& player, const std::vector<std::string>& args) {
@@ -392,6 +431,10 @@ namespace Tomulo {
             std::map<std::string, int> owned;
             for (const auto& entry : world.getPets()) {
                 const Breeding::Tag& tag = entry.second.tag;
+                if (entry.second.species == Net::Species::Koi) {
+                    // (A pond's koi are no pen: they do not count against the animals one may keep.)
+                    continue;
+                }
                 if (!Breeding::unowned(tag)) {
                     owned[tag.owner]++;
                 } else if (auto mother = world.getPets().find(tag.mother); mother != world.getPets().end() && !mother->second.tag.owner.empty()) {

@@ -293,7 +293,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 180;
+        constexpr uint16_t ProtocolVersion = 181;
         // The Terms of Service a new login has to accept: raise this when they change enough to ask again. The server keeps which
         // one each account accepted, and when.
         constexpr uint16_t TermsVersion = 1;
@@ -1016,6 +1016,8 @@ namespace Tomulo {
         constexpr float EagleHealth = 0.6f;
         // An owl one or two.
         constexpr float OwlBirdHealth = 0.3f;
+        // A koi in a pond (tagged, so nothing hurts it).
+        constexpr float KoiHealth = 0.1f;
         // What a cow's ram, and a wolf's bite, takes of the player's health (0 to 1).
         constexpr float CowRamDamage = 0.2f;
         constexpr float WolfBiteDamage = 0.12f;
@@ -1108,7 +1110,12 @@ namespace Tomulo {
             // The third bird, after the crow and the eagle: an owl (a tawny one, half a meter tall), out only at night, alone, gliding
             // low over the woods and perching in the trees, where it sits out the day (Game/chickens.cpp's birds).
             constexpr uint8_t Owl = MajesticOwl + 1;
-            constexpr uint8_t Count = Owl + 1;
+            // A koi: a fish a player caught and put back in a pond (Game/fishing.hpp's Koi, Server::releaseKoi). It swims just under
+            // the water's top, is always a tagged pet of the one who let it go (saved in the world file, nothing can hurt it) and
+            // takes no tag of its own and does not breed (Breeding::levelFor is 0).
+            constexpr uint8_t Koi = Owl + 1;
+            constexpr uint8_t Count = Koi + 1;
+            static_assert(Koi == Tomulo::Npc::VillagerSpecies + 3, "Chickens::koi counts the same");
             static_assert(Tomulo::Beasts::FirstSpecies == 21 && Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count + 4 < 256, "the beasts follow the griffin, the people the beasts, the owls the people");
         }
         // The bosses: they fight by moves (Net::BossState) and are a raid's.
@@ -1136,6 +1143,7 @@ namespace Tomulo {
                 case Species::Crow: return CrowHealth;
                 case Species::Eagle: return EagleHealth;
                 case Species::Owl: return OwlBirdHealth;
+                case Species::Koi: return KoiHealth;
                 case Species::Chimera: return ChimeraHealth;
                 case Species::Manticore: return ManticoreHealth;
                 case Species::Scylla: return ScyllaHealth;
@@ -1488,6 +1496,8 @@ namespace Tomulo {
             // a Reel while one is hooked lets it go (the line snapped, or it shook the hook).
             static constexpr uint8_t Hooked = 4;
             static constexpr uint8_t Land = 5;
+            // Client: put the koi in hand (kind Koi) back into the water at point; the server makes it a pet there (Server::releaseKoi).
+            static constexpr uint8_t Release = 6;
             // Why a Missed: reeled in before the bite, after the fish let go, no room in the bag, or nothing was cast.
             static constexpr uint8_t TooEarly = 0;
             static constexpr uint8_t TooLate = 1;

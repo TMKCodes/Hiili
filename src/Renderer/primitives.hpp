@@ -130,7 +130,7 @@ namespace Tomulo {
             // roach, 1 a golden carp, 2 a green pike. A lily pad lies flat round the origin (a flower on it, or not). Reeds
             // stand up from the origin (variant: which clump).
             // Kinds 0 to 9 are the fish of Game/fishing.hpp (roach, carp, pike, perch, bream, trout, eel, catfish, golden
-            // carp, sturgeon); 10 is an old boot and 11 a pearl in a mussel shell (things the rod catches).
+            // carp, sturgeon); 10 is an old boot and 11 a pearl in a mussel shell (things the rod catches), and 12 the koi.
             static void fish(int kind, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // More life by the water: a dragonfly (variant: its colour, facing +X) and a glowing firefly.
             static void dragonfly(int variant, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);

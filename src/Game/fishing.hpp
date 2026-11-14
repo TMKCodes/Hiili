@@ -31,10 +31,16 @@ namespace Tomulo {
         // carp and pearls, the legendary sturgeon of the deepest water, and now and then an old boot.
         enum Rarity : int { Common = 0, Uncommon = 1, Rare = 2, Legendary = 3, Junk = 4 };
         constexpr int Roach = 0, Carp = 1, Pike = 2, Perch = 3, Bream = 4, Trout = 5, Eel = 6, Catfish = 7, GoldenCarp = 8,
-                      Sturgeon = 9, OldBoot = 10, Pearl = 11;
-        constexpr int CatchKinds = 12;
+                      Sturgeon = 9, OldBoot = 10, Pearl = 11, Koi = 12;
+        constexpr int CatchKinds = 13;
         // Is it a fish (one that swims in Client/waterlife, drawn by Primitives::fish)?
-        inline bool isFish(int kind) { return kind >= 0 && kind < OldBoot; }
+        inline bool isFish(int kind) { return (kind >= 0 && kind < OldBoot) || kind == Koi; }
+        // The loot a catch is (Terrain::lootName): the roach to the pearl run from FirstFishLoot, the koi is KoiLoot.
+        inline int lootOf(int kind) { return kind == Koi ? Tomulo::Terrain::KoiLoot : Tomulo::Terrain::FirstFishLoot + kind; }
+        // A koi put back in the water (a click with one in hand): it keeps there as a pet of the one who put it in (Server::releaseKoi),
+        // in water this deep (meters) at least and within CastReach, and nobody has more than MaxKoi.
+        constexpr float KoiDepth = 0.35f;
+        constexpr int MaxKoi = 40;
         Rarity rarityOf(int kind);
         const char* rarityName(Rarity rarity);
         // The rods, as the bows go (Combat::bowItem): the plain rod of any wood (tier 0, Terrain::FishingRodLoot), then one of

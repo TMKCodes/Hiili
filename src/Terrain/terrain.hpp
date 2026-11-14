@@ -421,7 +421,10 @@ namespace Tomulo {
         constexpr int DyeShades = 16;
         constexpr int FirstDyeVialLoot = FirstRodLoot + RodKinds;
         constexpr int FirstDyedWoolLoot = FirstDyeVialLoot + DyeShades;
-        constexpr int LootKinds = FirstDyedWoolLoot + DyeShades;
+        // Then the koi (462; Game/fishing.hpp's Koi, a catch that is no part of the fish numbered from FirstFishLoot): a live fish
+        // caught with the rod, put back in the water with a click, where it stays as a pet that swims (Chickens::Species::Koi).
+        constexpr int KoiLoot = FirstDyedWoolLoot + DyeShades;
+        constexpr int LootKinds = KoiLoot + 1;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;

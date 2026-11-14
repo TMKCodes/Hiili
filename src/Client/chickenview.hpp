@@ -72,6 +72,8 @@ namespace Tomulo {
                 bool shiny = false;
                 // One of the people: who it is.
                 Tomulo::Npc::Person person;
+                // A koi's kind (Chickens::koiKindName).
+                int coat = 0;
             };
             std::vector<Living> living() const;
             // The people as they are this frame, dead ones too (lying: 0 standing to 1 down), to draw.

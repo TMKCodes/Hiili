@@ -437,6 +437,10 @@ namespace Tomulo {
                 return dyeNames[static_cast<size_t>(Tomulo::Terrain::DyeShades + 1 + shade)].c_str();
             }
         }
+        if (Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind)) == Tomulo::Terrain::KoiLoot && Tomulo::Terrain::isLoot(static_cast<Tomulo::Terrain::ItemKind>(kind))) {
+            static const std::string koi = std::string(FishModelPrefix) + std::to_string(Tomulo::Fishing::Koi);
+            return koi.c_str();
+        }
         const int caught = Tomulo::Terrain::lootOf(static_cast<Tomulo::Terrain::ItemKind>(kind)) - Tomulo::Terrain::FirstFishLoot;
         if (caught >= 0 && caught < Tomulo::Terrain::FishKinds) {
             static std::vector<std::string> names;
@@ -2332,6 +2336,10 @@ namespace Tomulo {
                 name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
             }
             if (const Net::PetTagMessage* pet = animal.pet && net != nullptr ? net->petName(animal.id) : nullptr; pet != nullptr && !pet->name.empty()) {
+                if (Tomulo::Chickens::koi(animal.species)) {
+                    // A koi is a fish of its kind, "Kohaku koi", never young (its size is its own).
+                    name = std::string(Tomulo::Chickens::koiKindName(animal.coat)) + " koi  Lv " + std::to_string(Net::combatLevel(animal.species));
+                } else
                 name = pet->name + " (" + (animal.size < 1.0f ? "young " : "") + Tomulo::Breeding::kindName(animal.species, animal.head, animal.tail, animal.wings, animal.shiny) + ")  Lv "
                        + std::to_string(Net::combatLevel(animal.species));
             }
@@ -2470,6 +2478,10 @@ namespace Tomulo {
                 if (hurt) {
                     playSound(Tomulo::Sfx::Hit, call.position, false, 0.7f, call.voice);
                 }
+                continue;
+            }
+            if (Tomulo::Chickens::koi(call.species)) {
+                // A koi makes no sound.
                 continue;
             }
             if (call.species == Tomulo::Net::Species::Duck) {
@@ -5244,6 +5256,30 @@ void Application::reconcile() {
 
     void Application::useItem(const glm::dvec3& origin, const glm::vec3& direction, bool secondary) {
         const Tomulo::Items::Item& item = heldItem();
+        if (selectedKind() == Tomulo::Terrain::lootItem(Tomulo::Terrain::KoiLoot) && hotbar.getSelectedIndex() < barCells.size() && barCells[hotbar.getSelectedIndex()].count > 0) {
+            // A koi in hand: a click on the water puts it back in, where it swims on as a pet (Server::releaseKoi).
+            const double now = glfwGetTime();
+            const Tomulo::GameObject* self = ownPlayerObject();
+            if (net == nullptr || self == nullptr || now < fishReadyTime) {
+                return;
+            }
+            fishReadyTime = now + 0.5;
+            Tomulo::Building::RayHit water;
+            float surface = 0.0f;
+            if (!toolRaycast(origin, direction, Tomulo::Building::MaxReach, water, true) || !Tomulo::Fishing::waterAt(terrain, water.point, surface)
+                || surface - terrain.drawnGround(water.point.x, water.point.z) < Tomulo::Fishing::KoiDepth
+                || glm::length(glm::dvec2(water.point.x - self->transform.position.x, water.point.z - self->transform.position.z)) > Tomulo::Fishing::CastReach) {
+                showMessage("Click on water at least " + std::to_string(static_cast<int>(Tomulo::Fishing::KoiDepth * 100.0f)) + " cm deep to let the koi go", 2.5);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+                return;
+            }
+            water.point.y = surface;
+            net->sendFish(Tomulo::Net::FishMessage::Release, water.point, static_cast<uint8_t>(Tomulo::Fishing::Koi));
+            digEffects->burst(water.point, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 12, 0.6f);
+            Tomulo::Audio::play(Tomulo::Sfx::Splash, water.point, 0.7f, 1.3f);
+            swingAge = 0.0;
+            return;
+        }
         if (item.kind == Tomulo::Items::Kind::FishingRod) {
             if (!secondary) {
                 castOrReel(origin, direction);
@@ -14795,7 +14831,7 @@ void Application::reconcile() {
             if (fishState == 3) {
                 // On the hook: the fight starts with the line half tight.
                 fishState = 4;
-                fightKind = std::clamp<int>(message.kind, 0, Tomulo::Terrain::FishKinds - 1);
+                fightKind = std::clamp<int>(message.kind, 0, Tomulo::Fishing::CatchKinds - 1);
                 fightTension = 0.45f;
                 fightProgress = 0.1f;
                 fightRun = false;
@@ -14808,9 +14844,9 @@ void Application::reconcile() {
             return;
         }
         if (message.action == FishMessage::Caught) {
-            const int kind = std::clamp<int>(message.kind, 0, Tomulo::Terrain::FishKinds - 1);
+            const int kind = std::clamp<int>(message.kind, 0, Tomulo::Fishing::CatchKinds - 1);
             const Tomulo::Fishing::Rarity rarity = Tomulo::Fishing::rarityOf(kind);
-            const std::string name = Tomulo::Terrain::lootName(Tomulo::Terrain::FirstFishLoot + kind);
+            const std::string name = Tomulo::Terrain::lootName(Tomulo::Fishing::lootOf(kind));
             if (rarity == Tomulo::Fishing::Junk) {
                 showMessage("You reeled in an " + name + ". Junk!", 3.0);
             } else if (rarity == Tomulo::Fishing::Common) {

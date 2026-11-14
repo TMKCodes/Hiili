@@ -1,6 +1,7 @@
 #include "chickens.hpp"
 #include "Game/combat.hpp"
 #include "Game/cooking.hpp"
+#include "Game/fishing.hpp"
 #include "Game/raidpath.hpp"
 
 #include <algorithm>
@@ -1536,6 +1537,14 @@ namespace Tomulo {
             if (chicken.species == Net::Species::Duck) {
                 return swimmable(x, z, height);
             }
+            if (koi(chicken.species)) {
+                // Deep enough, and then just under the top, its back at the water.
+                if (!swimmable(x, z, height) || terrain.waterLevelAt(x, z) - terrain.drawnGround(x, z) < Tomulo::Fishing::KoiDepth * 0.7f) {
+                    return false;
+                }
+                height -= KoiDraft;
+                return true;
+            }
             bool can = false;
             if (chicken.species == Net::Species::Frog) {
                 can = frogSpot(x, z, chicken.position.y, height);
@@ -2396,6 +2405,7 @@ namespace Tomulo {
                 case Net::Species::Whale: walkSpeed = WhaleSwimSpeed; break;
                 case Net::Species::Scylla: walkSpeed = ScyllaSwimSpeed; break;
                 case Net::Species::Octopus: walkSpeed = OctopusCrawlSpeed; break;
+                case Net::Species::Koi: walkSpeed = KoiSwimSpeed; break;
                 default: break;
             }
             if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(chicken.species)) {
@@ -2563,7 +2573,7 @@ namespace Tomulo {
                         const double ground = bossFloor(chicken, glm::dvec2(chicken.position.x, chicken.position.z));
                         chicken.position.y = std::max(ground, chicken.position.y - 9.0 * dt);
                     }
-                } else if (tagged(chicken) && !bird(chicken.species) && !seaAnimal(chicken.species)
+                } else if (tagged(chicken) && !bird(chicken.species) && !seaAnimal(chicken.species) && !koi(chicken.species)
                            && [&] {
                                   // A tagged one that was in the air (a griffin, or a winged mount let go in flight, or still up where
                                   // it was when its owner logged out) comes down first, then walks like any pet.
@@ -2620,12 +2630,12 @@ namespace Tomulo {
                 // depth: one that moved got its height where it went (move); one that stays is looked at once every
                 // WaterKeepSeconds (the water rises and falls slowly; the sea animals' look at the bottom each tick was the
                 // most of their time). (floorClock: the bird's, which a swimmer does not use.)
-                const bool swimmer = chicken.species == Net::Species::Duck || seaAnimal(chicken.species);
+                const bool swimmer = chicken.species == Net::Species::Duck || koi(chicken.species) || seaAnimal(chicken.species);
                 if (swimmer && before == glm::dvec2(chicken.position.x, chicken.position.z) && (chicken.floorClock -= dt) <= 0.0f) {
                     chicken.floorClock = WaterKeepSeconds;
                     float height = 0.0f;
-                    if (chicken.species == Net::Species::Duck ? swimmable(chicken.position.x, chicken.position.z, height)
-                                                              : seaSpot(chicken.species, chicken.position.x, chicken.position.z, height)) {
+                    if (chicken.species == Net::Species::Duck || koi(chicken.species) ? canBe(chicken, chicken.position.x, chicken.position.z, height)
+                                                                                      : seaSpot(chicken.species, chicken.position.x, chicken.position.z, height)) {
                         chicken.position.y = height;
                     }
                 }

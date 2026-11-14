@@ -45,6 +45,7 @@ namespace Tomulo {
                 {Legendary, 0.25f, 1.5f, 1.0f, 1.0f, {1.35f, 0.55f, 5.5f}},  // sturgeon
                 {Junk, 5.0f, 0.0f, 1.0f, 1.0f, {0.2f, 0.0f, 1.6f}},          // old boot
                 {Rare, 0.6f, 0.0f, 1.0f, 1.0f, {0.3f, 0.0f, 2.0f}},          // pearl
+                {Rare, 0.5f, 0.0f, 1.0f, 1.0f, {0.8f, 0.5f, 4.0f}},          // koi
             };
         }
 

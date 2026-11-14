@@ -7378,12 +7378,16 @@ namespace {
             send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
             return;
         }
+        if (request.action == Net::FishMessage::Release) {
+            releaseKoi(player, request.point);
+            return;
+        }
         if (request.action != Net::FishMessage::Reel && request.action != Net::FishMessage::Land) {
             return;
         }
         reply.action = Net::FishMessage::Missed;
         reply.kind = Net::FishMessage::NoCast;
-        const Terrain::ItemKind fish = Terrain::lootItem(Terrain::FirstFishLoot + player.fishKind);
+        const Terrain::ItemKind fish = Terrain::lootItem(Fishing::lootOf(player.fishKind));
         if (player.fishing && !player.hooked && request.action == Net::FishMessage::Reel) {
             if (now < player.biteAt) {
                 reply.kind = Net::FishMessage::TooEarly;
@@ -7409,7 +7413,7 @@ namespace {
             } else if (player.inventory.roomFor(fish) < 1) {
                 reply.kind = Net::FishMessage::BagFull;
             } else {
-                player.inventory.loot[static_cast<size_t>(Terrain::FirstFishLoot + player.fishKind)] += 1;
+                player.inventory.loot[static_cast<size_t>(Fishing::lootOf(player.fishKind))] += 1;
                 world.setInventory(player.name, player.inventory);
                 sendInventory(player);
                 grantXp(player, Skills::Fishing, Skills::fishingXpFor(static_cast<int>(Fishing::rarityOf(player.fishKind))));
@@ -7418,7 +7422,7 @@ namespace {
                 }
                 reply.action = Net::FishMessage::Caught;
                 reply.kind = static_cast<uint8_t>(player.fishKind);
-                std::cout << "[server] " << player.name << " caught a " << Terrain::lootName(Terrain::FirstFishLoot + player.fishKind) << " ("
+                std::cout << "[server] " << player.name << " caught a " << Terrain::lootName(Fishing::lootOf(player.fishKind)) << " ("
                           << Fishing::rarityName(Fishing::rarityOf(player.fishKind)) << ")" << std::endl;
             }
         }

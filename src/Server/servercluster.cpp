@@ -247,6 +247,10 @@ namespace Tomulo {
         // (A young one or a hybrid stays so when let go again, Flock::release.)
         shown.pet = Tomulo::Chickens::tagged(chicken);
         shown.growth = static_cast<uint8_t>(std::lround(Tomulo::Breeding::growth(chicken.tag, flock.time()) * 255.0f));
+        if (Tomulo::Chickens::koi(chicken.species)) {
+            // (A koi does not grow: the byte is its kind and its size, koiByte.)
+            shown.growth = Tomulo::Chickens::koiByte(chicken.tag.pet);
+        }
         shown.head = chicken.tag.head;
         shown.tail = chicken.tag.tail;
         shown.wings = chicken.tag.wings;

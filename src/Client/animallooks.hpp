@@ -1,4 +1,5 @@
 #pragma once
+#include <cstring>
 // The animals' looks: the parts each is made of (standing facing +X), its details, its saddle, a hybrid's make-up, and the
 // rig (gait.hpp) worked out from them. No scene, so tools/beastsheet.cpp can draw them with no window; ChickenView places them.
 #include <algorithm>
@@ -403,6 +404,64 @@ namespace Tomulo {
             {{0.05f, 0.475f, 0.06f}, {0.035f, 0.06f, 0.03f}, "textures/owl_tuft.png", true, 0},
             {{0.085f, 0.2f, 0.00f}, {0.07f, 0.2f, 0.16f}, "textures/owl_breast.png", false, 0}
         };
+        // A koi, a fish put back in a pond: it swims just under the top of the water, its back at it (Chickens::KoiDraft), white with
+        // orange and red patches, the tail wagging as it goes (leg 1). Half a metre long, facing +X.
+        // A koi's parts take their pictures from its kind (view.coat, 0 to 9: partTexture): the body's, the two patches on its
+        // back, the head's, the spot on the head and the fins' and tail's.
+        const char* KoiBase = "koi:base";
+        const char* KoiPatchA = "koi:a";
+        const char* KoiPatchB = "koi:b";
+        const char* KoiHead = "koi:head";
+        const char* KoiSpot = "koi:spot";
+        const char* KoiFin = "koi:fin";
+        const Part KoiParts[] = {
+            {{0.00f, 0.07f, 0.00f}, {0.40f, 0.12f, 0.16f}, KoiBase, false, 0},
+            {{0.07f, 0.13f, 0.00f}, {0.16f, 0.03f, 0.12f}, KoiPatchA, false, 0},
+            {{-0.10f, 0.13f, 0.00f}, {0.12f, 0.03f, 0.11f}, KoiPatchB, false, 0},
+            {{0.24f, 0.07f, 0.00f}, {0.12f, 0.10f, 0.12f}, KoiHead, true, 0},
+            {{0.25f, 0.125f, 0.00f}, {0.05f, 0.02f, 0.05f}, KoiSpot, true, 0},
+            {{-0.28f, 0.07f, 0.00f}, {0.16f, 0.09f, 0.02f}, KoiFin, false, 1},
+            {{-0.02f, 0.15f, 0.00f}, {0.14f, 0.05f, 0.015f}, KoiFin, false, 0},
+            {{0.10f, 0.03f, 0.10f}, {0.08f, 0.015f, 0.05f}, KoiFin, false, 0},
+            {{0.10f, 0.03f, -0.10f}, {0.08f, 0.015f, 0.05f}, KoiFin, false, 0},
+            {{0.29f, 0.09f, 0.055f}, {0.02f, 0.02f, 0.01f}, Eye, true, 0},
+            {{0.29f, 0.09f, -0.055f}, {0.02f, 0.02f, 0.01f}, Eye, true, 0}
+        };
+        // By kind: base, patch a, patch b, head, spot, fins (textures/beast_*.png).
+        struct KoiColours {
+            const char* base;
+            const char* a;
+            const char* b;
+            const char* head;
+            const char* spot;
+            const char* fin;
+        };
+        inline const KoiColours& koiColours(int kind) {
+            static const KoiColours kinds[] = {
+                // kohaku: white with red patches
+                {"white", "red", "red", "white", "red", "white"},
+                // sanke: white with red and black
+                {"white", "red", "black", "white", "white", "white"},
+                // showa: black with red and white
+                {"black", "red", "white", "black", "red", "black"},
+                // ogon: one gold
+                {"golden", "golden", "golden", "golden", "golden", "golden"},
+                // utsuri: black with white
+                {"black", "white", "white", "black", "black", "black"},
+                // asagi: blue-grey back, orange fins
+                {"blue", "grey", "blue", "blue", "blue", "orange"},
+                // tancho: white with the one red spot on the head
+                {"white", "white", "white", "white", "red", "white"},
+                // benigoi: all red
+                {"red", "red", "red", "red", "red", "orange"},
+                // chagoi: brown
+                {"brown", "brown", "brown", "brown", "brown", "darkbrown"},
+                // bekko: white with black spots
+                {"white", "black", "black", "white", "white", "white"}
+            };
+            return kinds[kind < 0 || kind >= 10 ? 0 : kind];
+        }
+        const SpeciesLook KoiLook = {KoiParts, sizeof(KoiParts) / sizeof(KoiParts[0]), 0.07f, 0.08f, 0.05f, 0.3f, 0.15f, 0.08f, 0.22f};
         const SpeciesLook OwlBirdLook = {OwlBirdParts, sizeof(OwlBirdParts) / sizeof(OwlBirdParts[0]), 0.2f, 0.11f, 0.05f, 0.22f, 0.25f, 0.28f, 0.3f};
         // A chimera: a lion's body and mane, a goat's head with horns up on its back, a snake for a tail and a pair of small wings.
         const char* ChimeraFur = "textures/horse_coat_2.png";
@@ -552,6 +611,9 @@ namespace Tomulo {
             }
             if (species == Net::Species::Owl) {
                 return OwlBirdLook;
+            }
+            if (species == Net::Species::Koi) {
+                return KoiLook;
             }
             return Looks[species < Tomulo::Beasts::FirstSpecies ? species : 0];
         }
@@ -1199,7 +1261,7 @@ namespace Tomulo {
                 seatWings(parts, !Tomulo::Chickens::bird(species));
                 stingTail(parts);
                 shapeTail(parts);
-                if (!Tomulo::Chickens::bird(species) && !Tomulo::Chickens::seaAnimal(species) && species != Net::Species::Frog) {
+                if (!Tomulo::Chickens::bird(species) && !Tomulo::Chickens::seaAnimal(species) && species != Net::Species::Frog && !Tomulo::Chickens::koi(species)) {
                     addNeckRod(parts);
                 }
                 found = detailed.emplace(species, std::make_pair(std::move(parts), base)).first;
@@ -1215,7 +1277,7 @@ namespace Tomulo {
             if (found == rigs.end()) {
                 const SpeciesLook& look = lookOf(species);
                 Tomulo::Gait::Rig rig;
-                if (look.parts != nullptr && !Tomulo::Chickens::bird(species) && !Tomulo::Chickens::seaAnimal(species) && species != Net::Species::Frog) {
+                if (look.parts != nullptr && !Tomulo::Chickens::bird(species) && !Tomulo::Chickens::seaAnimal(species) && species != Net::Species::Frog && !Tomulo::Chickens::koi(species)) {
                     rig = Tomulo::Gait::rig(look.parts, look.count);
                     Tomulo::Gait::setIdle(rig, idleOf(species));
                 }
@@ -1314,7 +1376,7 @@ namespace Tomulo {
             if (found == rigs.end()) {
                 const SpeciesLook& look = hybridLookOf(species, headIs, tailIs, wingsIs);
                 Tomulo::Gait::Rig rig;
-                if (look.parts != nullptr && !Tomulo::Chickens::bird(species) && !Tomulo::Chickens::seaAnimal(species) && species != Net::Species::Frog) {
+                if (look.parts != nullptr && !Tomulo::Chickens::bird(species) && !Tomulo::Chickens::seaAnimal(species) && species != Net::Species::Frog && !Tomulo::Chickens::koi(species)) {
                     rig = Tomulo::Gait::rig(look.parts, look.count);
                     Tomulo::Gait::setIdle(rig, idleOf(headIs));
                 }
@@ -1324,6 +1386,12 @@ namespace Tomulo {
         }
         // The picture of a part of this animal: its own coat, a black fleece.
         std::string partTexture(const Part& part, int coat, bool black) {
+            if (part.texture != nullptr && std::strncmp(part.texture, "koi:", 4) == 0) {
+                const KoiColours& colours = koiColours(coat);
+                const char* name = part.texture == KoiBase ? colours.base : part.texture == KoiPatchA ? colours.a : part.texture == KoiPatchB ? colours.b
+                                   : part.texture == KoiHead ? colours.head : part.texture == KoiSpot ? colours.spot : colours.fin;
+                return std::string("textures/beast_") + name + ".png";
+            }
             if (part.texture == HorseCoat) {
                 return "textures/horse_coat_" + std::to_string(coat) + ".png";
             }

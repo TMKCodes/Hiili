@@ -3197,7 +3197,7 @@ namespace Tomulo {
             glm::vec3 back, belly, fin;
             float length, depth, width;
         };
-        static const Look looks[10] = {
+        static const Look looks[11] = {
             {{0.42f, 0.50f, 0.58f}, {0.84f, 0.86f, 0.88f}, {0.80f, 0.36f, 0.30f}, 0.2f, 0.06f, 0.045f},    // roach
             {{0.86f, 0.52f, 0.16f}, {0.96f, 0.78f, 0.38f}, {0.90f, 0.40f, 0.12f}, 0.26f, 0.09f, 0.045f},   // carp
             {{0.30f, 0.40f, 0.22f}, {0.78f, 0.80f, 0.60f}, {0.46f, 0.50f, 0.30f}, 0.36f, 0.05f, 0.04f},    // pike
@@ -3208,9 +3208,11 @@ namespace Tomulo {
             {{0.30f, 0.28f, 0.26f}, {0.70f, 0.68f, 0.62f}, {0.24f, 0.22f, 0.20f}, 0.42f, 0.08f, 0.07f},    // catfish
             {{1.0f, 0.78f, 0.14f}, {1.0f, 0.92f, 0.5f}, {1.0f, 0.62f, 0.12f}, 0.26f, 0.09f, 0.045f},      // golden carp
             {{0.36f, 0.40f, 0.44f}, {0.80f, 0.80f, 0.78f}, {0.30f, 0.32f, 0.34f}, 0.6f, 0.07f, 0.065f},    // sturgeon
+            {{0.96f, 0.94f, 0.90f}, {0.98f, 0.96f, 0.92f}, {0.98f, 0.62f, 0.20f}, 0.32f, 0.085f, 0.055f},  // koi: white, with orange and red patches
         };
-        kind = std::clamp(kind, 0, 9);
-        const Look& look = looks[kind];
+        const bool koi = kind == 12;
+        kind = koi ? 12 : std::clamp(kind, 0, 9);
+        const Look& look = looks[koi ? 10 : kind];
         const float length = look.length, depth = look.depth, width = look.width;
         // The body: a few slices narrowing to the tail (an eel stays round its whole length).
         const float slices[4] = {0.75f, 1.0f, 0.85f, kind == 6 ? 0.75f : 0.5f};
@@ -3228,7 +3230,15 @@ namespace Tomulo {
         for (float side : {-1.0f, 1.0f}) {
             addBox(vertices, indices, {length * 0.4f, depth * 0.15f, side * width * 0.38f}, {0.012f, 0.012f, 0.01f}, white, nullptr, spread, glm::vec3(0.05f));
         }
-        if (kind == 3) {
+        if (koi) {
+            // Koi: big orange and red patches over the back and flanks, and a pair of whiskers by the mouth.
+            addBox(vertices, indices, {length * 0.22f, depth * 0.3f, 0.0f}, {length * 0.2f, depth * 0.5f, width * 1.12f}, white, nullptr, spread, glm::vec3(0.98f, 0.5f, 0.12f));
+            addBox(vertices, indices, {-length * 0.08f, depth * 0.26f, 0.0f}, {length * 0.16f, depth * 0.55f, width * 1.12f}, white, nullptr, spread, glm::vec3(0.86f, 0.18f, 0.1f));
+            addBox(vertices, indices, {-length * 0.3f, depth * 0.2f, 0.0f}, {length * 0.14f, depth * 0.45f, width * 1.12f}, white, nullptr, spread, glm::vec3(0.98f, 0.5f, 0.12f));
+            for (float side : {-1.0f, 1.0f}) {
+                addBox(vertices, indices, {length * 0.56f, -depth * 0.15f, side * width * 0.5f}, {length * 0.1f, 0.005f, 0.005f}, white, nullptr, spread, look.fin);
+            }
+        } else if (kind == 3) {
             // Perch: dark bands down the sides.
             for (int i = 0; i < 4; i++) {
                 addBox(vertices, indices, {length * (0.24f - 0.13f * static_cast<float>(i)), depth * 0.12f, 0.0f}, {0.012f, depth * 0.75f, width * 1.06f}, white, nullptr, spread, glm::vec3(0.16f, 0.2f, 0.1f));

@@ -217,7 +217,8 @@ namespace Tomulo {
         float lookYaw = 0.0f, lookPitch = 0.0f;
         Tomulo::Gait::glance(view.time, lookYaw, lookPitch);
         // A frog moves in hops: the whole body leaps with each stride.
-        const float bob = view.species == Net::Species::Frog ? moving * 0.08f * std::fabs(std::sin(view.phase)) : moving * 0.02f * std::sin(view.phase * 2.0f);
+        // (A koi does not bob: it stays at the top of the water.)
+        const float bob = view.species == Net::Species::Frog ? moving * 0.08f * std::fabs(std::sin(view.phase)) : Tomulo::Chickens::koi(view.species) ? 0.0f : moving * 0.02f * std::sin(view.phase * 2.0f);
         const bool frog = view.species == Net::Species::Frog;
         // Swimmers rise and fall a little with the water; a fleeing dolphin leaps clear of it, again and again.
         const bool swimmer = Tomulo::Chickens::seaAnimal(view.species) && view.species != Net::Species::Octopus;
@@ -347,7 +348,7 @@ namespace Tomulo {
                 view.callIn = 2.0f + static_cast<float>((entry.id * 7919u) % 100u) * (entry.species == Net::Species::Cow ? 0.2f : 0.1f);
                 view.lying = entry.state == Net::ChickenState::Dead ? 1.0f : 0.0f;
                 view.health = entry.health;
-                view.coat = Tomulo::Chickens::coatOf(entry.id);
+                view.coat = Tomulo::Chickens::koi(entry.species) ? entry.growth & 15 : Tomulo::Chickens::coatOf(entry.id);
                 view.black = entry.species == Net::Species::Sheep && Tomulo::Chickens::blackSheep(entry.id);
                 view.air = entry.state == Net::ChickenState::Flying ? 1.0f : 0.0f;
                 view.head = entry.head;
@@ -571,7 +572,7 @@ namespace Tomulo {
         for (const auto& entry : chickens) {
             if (entry.second.state != Net::ChickenState::Dead) {
                 found.push_back({entry.first, entry.second.species, entry.second.position, entry.second.health, entry.second.pet, entry.second.size, entry.second.head,
-                                 entry.second.tail, entry.second.wings, entry.second.shiny, entry.second.person});
+                                 entry.second.tail, entry.second.wings, entry.second.shiny, entry.second.person, entry.second.coat});
             }
         }
         return found;
