@@ -2148,9 +2148,16 @@ namespace Tomulo {
         }
 
         namespace {
-            // How fast a fighting animal turns to face its prey (degrees a second): it sets its yaw to face it every tick, and a
-            // player circling it, or its own sidestep round the prey, swung it from side to side faster than a body turns.
+            // How fast an animal at its prey turns to face it (degrees a second): between its blows it backs off, steps to its
+            // own side of the prey and comes in again, and facing each of those ways in turn it spun from left to right; so there
+            // it keeps facing the prey, and turns no faster than a body does. Only there: one still running to its prey faces
+            // the way it runs, at once (held to this pace it ran sideways).
             constexpr float FightTurnSpeed = 110.0f;
+            // How near its prey (meters) an animal is at it and not running to it: where it stands to strike (close), as far as
+            // it backs off after a blow (3 m/s for backOff seconds) and a step more.
+            float fightRing(float close, float backOff) {
+                return close + 3.0f * backOff + 1.0f;
+            }
             // from turned towards to by at most step degrees (both in degrees, any range).
             float turnedYaw(float from, float to, float step) {
                 const float turn = std::fmod(to - from + 540.0f, 360.0f) - 180.0f;
@@ -2225,15 +2232,18 @@ namespace Tomulo {
                     chicken.rest = uniform(1.0f, 3.0f);
                     return;
                 }
-                // (Whatever turns it below, move's or its own, is kept to the pace of a body: faced.)
+                // (At its prey it faces it, turning at the pace of a body, whichever way it steps: faced. Running to it, it
+                // faces the way it runs, as move left it.)
                 const float yawWas = chicken.yaw;
-                const auto faced = [&] { chicken.yaw = turnedYaw(yawWas, chicken.yaw, FightTurnSpeed * deltaTime); };
+                const bool atPrey = distance <= fightRing(fighting->close, fighting->backOff);
+                const auto faced = [&] {
+                    chicken.yaw = turnedYaw(yawWas, glm::degrees(std::atan2(-(there.y - chicken.position.z), there.x - chicken.position.x)), FightTurnSpeed * deltaTime);
+                };
                 if (chicken.backOff > 0.0f) {
                     // Away from the player after a ram, then back again.
                     chicken.backOff -= deltaTime;
                     glm::vec2 away = distance > 0.01f ? glm::vec2((here - there) / static_cast<double>(distance)) : glm::vec2(1.0f, 0.0f);
                     move(chicken, away, 3.0f * deltaTime);
-                    chicken.yaw = glm::degrees(std::atan2(-(there.y - chicken.position.z), there.x - chicken.position.x));
                     faced();
                     return;
                 }
@@ -2256,10 +2266,11 @@ namespace Tomulo {
                         const glm::dvec3 aim = distance < 6.0f ? besideTarget(chicken, target->position, fighting->close) : target->position;
                         going = raidWalk(chicken, aim, std::max(0.5f, fighting->close), std::min(distance - fighting->close, fighting->charge * deltaTime), deltaTime);
                     } else {
-                        chicken.yaw = glm::degrees(std::atan2(-toward.y, toward.x));
                         going = above < 1.5f;
                     }
-                    faced();
+                    if (atPrey) {
+                        faced();
+                    }
                     chicken.unreached = going ? 0.0f : chicken.unreached + deltaTime;
                     if (chicken.unreached > RaidUnreachedSeconds) {
                         chicken.health = Net::maxHealth(chicken.species);
@@ -2281,10 +2292,10 @@ namespace Tomulo {
                         if (glm::length(offset) > 0.05) way = glm::vec2(glm::normalize(offset));
                     }
                     move(chicken, way, std::min(distance - fighting->close, fighting->charge * deltaTime));
-                } else {
-                    chicken.yaw = glm::degrees(std::atan2(-toward.y, toward.x));
                 }
-                faced();
+                if (atPrey) {
+                    faced();
+                }
                 return;
             }
             const bool duck = chicken.species == Net::Species::Duck;
@@ -3707,10 +3718,11 @@ namespace Tomulo {
             }
             if (distance > fighting->close) {
                 move(chicken, toward, std::min(distance - fighting->close, fighting->charge * deltaTime));
-            } else {
-                chicken.yaw = glm::degrees(std::atan2(-toward.y, toward.x));
             }
-            chicken.yaw = turnedYaw(yawWas, chicken.yaw, FightTurnSpeed * deltaTime);
+            // (At its prey it faces it at the pace of a body; running to it, the way it runs.)
+            if (distance <= fightRing(fighting->close, fighting->backOff)) {
+                chicken.yaw = turnedYaw(yawWas, glm::degrees(std::atan2(-toward.y, toward.x)), FightTurnSpeed * deltaTime);
+            }
             return true;
         }
 
