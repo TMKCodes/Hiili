@@ -3866,7 +3866,8 @@ namespace {
         const uint8_t weapon = wieldedWeapon(player, request.weapon);
         player.combatStyle = request.style;
         bool killed = false;
-        const float took = strikeAnimal(*chicken, meleeBlow(player, weapon), player.effectiveLevel(Skills::Attack), {player.id, self->transform.position}, false, &killed);
+        const float took = strikeAnimal(*chicken, meleeBlow(player, weapon), player.effectiveLevel(Skills::Attack), {player.id, self->transform.position}, false, &killed, 0,
+                                        meleeThrow(player, weapon));
         if (killed && Tomulo::Npc::person(chicken->species)) {
             std::cout << "[server] " << player.name << " killed a " << Tomulo::Npc::name(chicken->species) << " (" << chicken->person.cellX << ", " << chicken->person.cellZ << ", "
                       << static_cast<int>(chicken->person.who) << ")" << std::endl;
@@ -3938,8 +3939,7 @@ namespace {
         const uint8_t weapon = wieldedWeapon(player, request.weapon);
         const float damage = meleeBlow(player, weapon);
         float took = 0.0f;
-        // (Thrown as by a sword of the same material, times the weapon's own: a warhammer far, a dagger hardly.)
-        const float throwSpeed = (5.0f + 20.0f * meleeBlow(player, Net::swordOf(weapon))) * Net::weaponThrow(weapon);
+        const float throwSpeed = meleeThrow(player, weapon);
         if (strikePlayer(player, self->transform.position, target->second, *other, damage, throwSpeed, player.effectiveLevel(Skills::Attack), false, &took)) {
             grantMeleeXp(player, took * Skills::MeleeXpPerDamage);
         }
@@ -4909,7 +4909,7 @@ namespace {
                 Tomulo::Chickens::Chicken* found = flock.find(animal.id);
                 if (all) {
                     hits++;
-                    grantMeleeXp(player, strikeAnimal(*found, damage, attack, {player.id, from}) * Skills::MeleeXpPerDamage);
+                    grantMeleeXp(player, strikeAnimal(*found, damage, attack, {player.id, from}, false, nullptr, 0, Combat::skillThrow(skill)) * Skills::MeleeXpPerDamage);
                 } else if (distance < nearest) {
                     nearest = distance;
                     nearestPlayer = nullptr;
@@ -4945,7 +4945,7 @@ namespace {
                 }
             } else if (nearestAnimal != nullptr) {
                 hits++;
-                grantMeleeXp(player, strikeAnimal(*nearestAnimal, damage, attack, {player.id, from}) * Skills::MeleeXpPerDamage);
+                grantMeleeXp(player, strikeAnimal(*nearestAnimal, damage, attack, {player.id, from}, false, nullptr, 0, Combat::skillThrow(skill)) * Skills::MeleeXpPerDamage);
             } else if (nearestRemote != 0) {
                 hits++;
                 grantMeleeXp(player, hitRemoteAnimal(player, nearestRemote, from, damage, attack, false) * Skills::MeleeXpPerDamage);
@@ -4982,7 +4982,12 @@ namespace {
         // (A gem's necklace worn makes it strike harder: Jewellery::blowBonus.)
         return Net::weaponDamage(weapon) * Skills::damageFactor(player.effectiveLevel(Skills::Strength)) * (1.0f + Jewellery::blowBonus(player.inventory));
     }
-    float Server::strikeAnimal(Tomulo::Chickens::Chicken& animal, float damage, int attack, const Tomulo::Chickens::Target& by, bool arrow, bool* killed, uint8_t spell) {
+    float Server::meleeThrow(const Player& player, uint8_t weapon) const {
+        // (Thrown as by a sword of the same material, times the weapon's own: a warhammer far, a dagger hardly.)
+        return (5.0f + 20.0f * meleeBlow(player, Net::swordOf(weapon))) * Net::weaponThrow(weapon);
+    }
+    float Server::strikeAnimal(Tomulo::Chickens::Chicken& animal, float damage, int attack, const Tomulo::Chickens::Target& by, bool arrow, bool* killed, uint8_t spell,
+                               float throwSpeed) {
         // A tagged animal (Game/breeding.hpp) is hurt by no player, its owner neither.
         if (Tomulo::Chickens::tagged(animal)) {
             if (killed != nullptr) {
@@ -5007,6 +5012,10 @@ namespace {
             questKilled(by.id, animal.species, animal.position);
         }
         const float took = before - std::max(animal.health, 0.0f);
+        // A blow that hurt throws it back (not one that killed it: it drops where it stood).
+        if (took > 0.0f && !died && throwSpeed > 0.0f) {
+            flock.shove(animal, by.position, throwSpeed);
+        }
         sendSplat(animal.id, animal.position + glm::dvec3(0.0f, Tomulo::Chickens::bodyHeight(animal.species) * 0.75f, 0.0f), took, splatKind(arrow, spell));
         return took / Skills::combatScale(Skills::effectiveLevel(Net::combatLevel(animal.species), 1));
     }

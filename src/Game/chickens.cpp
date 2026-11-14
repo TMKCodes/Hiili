@@ -2000,6 +2000,24 @@ namespace Tomulo {
             return true;
         }
 
+        void Flock::shove(Chicken& chicken, const glm::dvec3& from, float speed) {
+            if (chicken.dead || speed <= 0.0f || Net::isBoss(chicken.species) || tagged(chicken) || flying(chicken) || seaAnimal(chicken.species)
+                || chicken.species == Net::Species::Griffin) {
+                return;
+            }
+            glm::vec2 away(static_cast<float>(chicken.position.x - from.x), static_cast<float>(chicken.position.z - from.z));
+            away = glm::length(away) > 1.0e-3f ? glm::normalize(away) : glm::vec2(1.0f, 0.0f);
+            // A shove, not a throw: an animal flung out of its own reach spends the fight walking back to it. A player's push is
+            // for a body that wants to get away; this one is only a stagger, a third of it, and no blow slides an animal further
+            // than a metre or so (a slide of v m/s goes v / PushDecay meters).
+            const float heft = std::clamp(0.45f / bodyRadius(chicken.species), 0.25f, 1.0f);
+            glm::vec2 push = chicken.shove + away * (speed * heft * MeleeShoveShare);
+            if (glm::length(push) > MostShove) {
+                push = glm::normalize(push) * MostShove;
+            }
+            chicken.shove = push;
+        }
+
         void Flock::separate(float deltaTime) {
             const auto started = std::chrono::steady_clock::now();
             // A grid of 2 m cells of the bodies on the ground (a body is at most ~1.7 m round, the boss more: it is checked
@@ -2120,6 +2138,17 @@ namespace Tomulo {
             return move(chicken, glm::vec2((aim - here) / left), std::min(distance, static_cast<float>(left)));
         }
 
+        namespace {
+            // How fast a fighting animal turns to face its prey (degrees a second): it sets its yaw to face it every tick, and a
+            // player circling it, or its own sidestep round the prey, swung it from side to side faster than a body turns.
+            constexpr float FightTurnSpeed = 110.0f;
+            // from turned towards to by at most step degrees (both in degrees, any range).
+            float turnedYaw(float from, float to, float step) {
+                const float turn = std::fmod(to - from + 540.0f, 360.0f) - 180.0f;
+                return from + std::clamp(turn, -step, step);
+            }
+        }
+
         void Flock::step(Chicken& chicken, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams) {
             // One of the people on its walk (a fight or a flight is the animals' below).
             if (Tomulo::Npc::person(chicken.species) && stepPerson(chicken, deltaTime, players)) {
@@ -2187,12 +2216,16 @@ namespace Tomulo {
                     chicken.rest = uniform(1.0f, 3.0f);
                     return;
                 }
+                // (Whatever turns it below, move's or its own, is kept to the pace of a body: faced.)
+                const float yawWas = chicken.yaw;
+                const auto faced = [&] { chicken.yaw = turnedYaw(yawWas, chicken.yaw, FightTurnSpeed * deltaTime); };
                 if (chicken.backOff > 0.0f) {
                     // Away from the player after a ram, then back again.
                     chicken.backOff -= deltaTime;
                     glm::vec2 away = distance > 0.01f ? glm::vec2((here - there) / static_cast<double>(distance)) : glm::vec2(1.0f, 0.0f);
                     move(chicken, away, 3.0f * deltaTime);
                     chicken.yaw = glm::degrees(std::atan2(-(there.y - chicken.position.z), there.x - chicken.position.x));
+                    faced();
                     return;
                 }
                 // In reach (and not too far above it: a sea animal reaches a player at the water's edge, not up on the bank):
@@ -2217,6 +2250,7 @@ namespace Tomulo {
                         chicken.yaw = glm::degrees(std::atan2(-toward.y, toward.x));
                         going = above < 1.5f;
                     }
+                    faced();
                     chicken.unreached = going ? 0.0f : chicken.unreached + deltaTime;
                     if (chicken.unreached > RaidUnreachedSeconds) {
                         chicken.health = Net::maxHealth(chicken.species);
@@ -2241,6 +2275,7 @@ namespace Tomulo {
                 } else {
                     chicken.yaw = glm::degrees(std::atan2(-toward.y, toward.x));
                 }
+                faced();
                 return;
             }
             const bool duck = chicken.species == Net::Species::Duck;
@@ -2502,6 +2537,17 @@ namespace Tomulo {
                 // (stepBird); the griffin and the boss are stepped as before.
                 const bool near = playerWithin(nearGrid, SleepRadius, chicken.position);
                 chicken.asleep = false;
+                // Thrown back by a blow: it slides on, slowing, until something stops it.
+                if (chicken.shove.x != 0.0f || chicken.shove.y != 0.0f) {
+                    if (chicken.dead || !nudge(chicken, glm::dvec2(chicken.shove * dt))) {
+                        chicken.shove = glm::vec2(0.0f);
+                    } else {
+                        chicken.shove *= std::exp(-Tomulo::World::PushDecay * dt);
+                        if (glm::dot(chicken.shove, chicken.shove) < 0.0025f) {
+                            chicken.shove = glm::vec2(0.0f);
+                        }
+                    }
+                }
                 const glm::dvec2 before(chicken.position.x, chicken.position.z);
                 if (chicken.dead) {
                     chicken.deadTime -= dt;
@@ -3631,10 +3677,11 @@ namespace Tomulo {
             const float distance = static_cast<float>(glm::distance(there, here));
             const glm::vec2 toward = distance > 0.01f ? glm::vec2((there - here) / static_cast<double>(distance)) : glm::vec2(1.0f, 0.0f);
             chicken.walking = false;
+            const float yawWas = chicken.yaw;
             if (chicken.backOff > 0.0f) {
                 chicken.backOff -= deltaTime;
                 move(chicken, -toward, 3.0f * deltaTime);
-                chicken.yaw = glm::degrees(std::atan2(-toward.y, toward.x));
+                chicken.yaw = turnedYaw(yawWas, glm::degrees(std::atan2(-toward.y, toward.x)), FightTurnSpeed * deltaTime);
                 return true;
             }
             if (distance < fighting->reach + bodyRadius(prey->species) * 0.5f && chicken.ramCooldown <= 0.0f) {
@@ -3645,7 +3692,7 @@ namespace Tomulo {
                 hit(*prey, fighting->damage, by, false);
                 chicken.ramCooldown = fighting->pause;
                 chicken.backOff = fighting->backOff;
-                chicken.yaw = glm::degrees(std::atan2(-toward.y, toward.x));
+                chicken.yaw = turnedYaw(yawWas, glm::degrees(std::atan2(-toward.y, toward.x)), FightTurnSpeed * deltaTime);
                 return true;
             }
             if (distance > fighting->close) {
@@ -3653,6 +3700,7 @@ namespace Tomulo {
             } else {
                 chicken.yaw = glm::degrees(std::atan2(-toward.y, toward.x));
             }
+            chicken.yaw = turnedYaw(yawWas, chicken.yaw, FightTurnSpeed * deltaTime);
             return true;
         }
 

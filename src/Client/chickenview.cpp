@@ -433,7 +433,8 @@ namespace Tomulo {
                 view.position += (goal - view.position) * static_cast<double>(std::min(1.0f, dt * 9.0f));
             }
             const float turn = std::fmod(view.targetYaw - view.yaw + 540.0f, 360.0f) - 180.0f;
-            view.yaw += turn * std::min(1.0f, dt * 12.0f);
+            // (Eased gently: a body turning to face what it fights does not whip round.)
+            view.yaw += turn * std::min(1.0f, dt * 6.0f);
             const float travelled = static_cast<float>(glm::length(glm::dvec2(view.position.x - before.x, view.position.z - before.z))) / dt;
             view.speed += (travelled - view.speed) * std::min(1.0f, dt * 8.0f);
             // How fast it climbs and turns (a bird tips and banks by them), and how far its wings are spread: in the air,

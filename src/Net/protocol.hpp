@@ -958,7 +958,17 @@ namespace Tomulo {
         // How hard a strike throws (times the usual).
         inline float weaponThrow(uint8_t weapon) {
             int type = 0, material = 0;
-            return meleeOf(weapon, type, material) ? Tomulo::Combat::weaponThrow(type) : 1.0f;
+            if (meleeOf(weapon, type, material)) {
+                return Tomulo::Combat::weaponThrow(type);
+            }
+            // The fist hardly moves anyone; a shovel's flat and a pickaxe's point less than a sword, an axe a little more.
+            switch (static_cast<Weapon>(weapon)) {
+                case Weapon::Fist: return 0.4f;
+                case Weapon::Shovel: return 0.8f;
+                case Weapon::Pickaxe: return 0.9f;
+                case Weapon::Axe: return 1.1f;
+                default: return 1.0f;
+            }
         }
         struct AttackRequestMessage {
             uint32_t target = 0;

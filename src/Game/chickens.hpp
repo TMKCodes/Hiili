@@ -194,6 +194,9 @@ namespace Tomulo {
             float flightTime = 0.0f;
             glm::dvec3 landAt = glm::dvec3(0.0);
             float fall = 0.0f;
+            // Thrown back by a blow (Flock::shove): how fast it is sliding over the ground (meters a second, x and z), dying
+            // away as a struck player's push does (World::PushDecay).
+            glm::vec2 shove = glm::vec2(0.0f);
             // A wheeling bird's floor (the higher of under it and ahead, Flock::stepBird) as last looked for, and the seconds
             // until it looks again (a duck's or a sea animal's: until it keeps to the water's top again, Flock::update).
             float floorSeen = 0.0f;
@@ -702,6 +705,14 @@ namespace Tomulo {
                 Chicken* find(uint32_t id);
                 // A hit of this much health taken by this player (standing at from; an arrow or not); true if it killed the animal.
                 bool hit(Chicken& chicken, float damage, const Target& by, bool arrow = false);
+                // A melee blow throws it back from from, at speed (meters a second) for a body of a man's width: a wide one
+                // less (a cow two thirds, the biggest beasts a quarter), a small one no more. Not a boss, a tagged animal, a
+                // bird in the air, a griffin or a sea animal; it slides along the ground and stops at a wall, a drop or the
+                // edge of its room (nudge).
+                void shove(Chicken& chicken, const glm::dvec3& from, float speed);
+                // What share of a blow's throw an animal takes, and the most it slides at (meters a second: about a metre).
+                static constexpr float MeleeShoveShare = 0.3f;
+                static constexpr float MostShove = 4.5f;
                 // Removes a dead animal and says what it dropped. A dead boss stays: each player takes a share of it once.
                 Loot loot(Chicken& chicken, uint32_t looter);
                 // Coins one of this species drops (Terrain::CoinLoot), by its combat level; random.

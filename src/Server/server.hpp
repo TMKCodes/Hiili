@@ -967,6 +967,9 @@ namespace Tomulo {
             void grantMeleeXp(Player& player, double amount);
             // How hard a melee blow with this weapon is before it meets anyone: the weapon's damage, times Strength.
             float meleeBlow(const Player& player, uint8_t weapon) const;
+            // How hard a melee blow of the player's with this weapon throws the one struck (meters a second): a player, or an
+            // animal (strikeAnimal's throwSpeed, Flock::shove).
+            float meleeThrow(const Player& player, uint8_t weapon) const;
             // The weapon a request names, or the fist when the player has none of it or lacks the Attack level for the sword.
             uint8_t wieldedWeapon(Player& player, uint8_t weapon);
             // Trading: two players put items from their bags into offers and both confirm; the server then moves
@@ -1070,7 +1073,7 @@ namespace Tomulo {
             // xp for it is priced (Skills::combatScale of the animal's level divided out).
             // (spell: a spell's Sorcery::SpellId + 1, for the hit's splat; 0 for a blow or an arrow.)
             float strikeAnimal(Tomulo::Chickens::Chicken& animal, float damage, int attack, const Tomulo::Chickens::Target& by, bool arrow = false, bool* killed = nullptr,
-                               uint8_t spell = 0);
+                               uint8_t spell = 0, float throwSpeed = 0.0f);
             // The share of a hit from from that the victim's raised shield takes (an arrow: all), wearing it down; 0 when it
             // is not up or the hit came from behind.
             float shieldTakes(Player& victim, const Tomulo::GameObject& body, const glm::dvec3& from, bool arrow);
