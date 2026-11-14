@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (14.11.2026)
 
 Network protocol 181: old clients cannot connect to a new server, nor new clients to an old one. Every client makes the ground itself from the seed, and an old one has no sky islands (or, built on 9.11 with protocols 177 and 178, other ones): it would not see them as they are and would fall through them. An old one also knows no Majestic Owl, no owl and no koi, new kinds of animal, and would throw away every snapshot one is in. Worlds saved before load as they are (nothing can have been built where the islands are: no one could fly that high).
 
