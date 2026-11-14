@@ -1,6 +1,7 @@
 #include "renderer.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <glm/gtc/quaternion.hpp>
 #include <vulkan/vk_enum_string_helper.h>
@@ -58,12 +59,13 @@ namespace Tomulo {
         commandpool = new Tomulo::CommandPool(device);
         uniformbuffers = new Tomulo::UniformBuffers(device);
         shadows = new Tomulo::Shadows(device);
-        // Frame sets (one uniform buffer and the shadow map each) plus one texture set per material.
+        cloudField = new Tomulo::CloudField(device, commandpool);
+        // Frame sets (one uniform buffer, the shadow map and the clouds' patterns each) plus one texture set per material.
         descriptorpool = new Tomulo::DescriptorPool(device, {
             {VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT)},
-            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, MAX_MATERIALS + static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT)}
+            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, MAX_MATERIALS + (1 + Tomulo::CloudField::Patterns) * static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT)}
         }, static_cast<uint32_t>(MAX_FRAMES_IN_FLIGHT) + MAX_MATERIALS);
-        descriptorsets = new Tomulo::DescriptorSets(device, descriptors, descriptorpool, uniformbuffers, shadows->getView(), shadows->getSampler());
+        descriptorsets = new Tomulo::DescriptorSets(device, descriptors, descriptorpool, uniformbuffers, shadows->getView(), shadows->getSampler(), cloudField->getImages());
         assets = new Tomulo::Assets(device, commandpool, descriptors, descriptorpool);
         commandbuffers = new Tomulo::CommandBuffers(device, renderpass, overlayRenderpass, pipeline, commandpool);
         uploadCommands.resize(MAX_FRAMES_IN_FLIGHT);
@@ -89,6 +91,7 @@ namespace Tomulo {
         delete assets;
         delete descriptorsets;
         delete descriptorpool;
+        delete cloudField;
         delete shadows;
         delete uniformbuffers;
         delete commandpool;
@@ -472,9 +475,34 @@ namespace Tomulo {
             constexpr int Most = Tomulo::UniformBuffers::UniformBufferObject::MaxSkyIslands;
             const int count = std::min<int>(Most, static_cast<int>(skyShades.size()));
             ubo.skyInfo = glm::vec4(static_cast<float>(count), skyViewChunks, 0.0f, 0.0f);
+            // Nearest first, by how near the camera each one's reach comes across the ground: the circle under it that it
+            // hides the sky from and hazes (1.6 radii, the widest the shaders look), or its shadow's where the light through
+            // the camera crosses its rim's height (1.3 radii). A pixel as far from the camera as that, or less, can be in it
+            // (shader.frag's skyBudget counts the pixel's height into its distance by the light's lean); the shaders stop
+            // at the first island that is further, so the land far from every island looks at none.
+            struct Reach {
+                float reach;
+                int index;
+            };
+            std::array<Reach, Most> order{};
+            const glm::vec3 light = getLightDirection();
             for (int i = 0; i < count; i++) {
                 const SkyShade& sky = skyShades[static_cast<size_t>(i)];
                 const glm::dvec3 middle = sky.middle - patternOrigin;
+                double reach = std::hypot(middle.x - eyeInPattern.x, middle.z - eyeInPattern.z) - 1.6 * sky.radius;
+                // (shader.frag's skyShade casts none when the light is this low.)
+                if (light.y >= 0.05f) {
+                    const double drop = (middle.y - eyeInPattern.y) / light.y;
+                    reach = std::min(reach, std::hypot(eyeInPattern.x + light.x * drop - middle.x, eyeInPattern.z + light.z * drop - middle.z) - 1.3 * sky.radius);
+                }
+                // (A little nearer than it is: the shaders count in single precision.)
+                order[static_cast<size_t>(i)] = Reach{static_cast<float>(reach - 2.0 - 0.001 * std::fabs(reach)), i};
+            }
+            std::sort(order.begin(), order.begin() + count, [](const Reach& a, const Reach& b) { return a.reach < b.reach || (a.reach == b.reach && a.index < b.index); });
+            for (int i = 0; i < count; i++) {
+                const SkyShade& sky = skyShades[static_cast<size_t>(order[static_cast<size_t>(i)].index)];
+                const glm::dvec3 middle = sky.middle - patternOrigin;
+                ubo.skyReach[i / 4][i % 4] = order[static_cast<size_t>(i)].reach;
                 ubo.skyA[i] = glm::vec4(static_cast<float>(middle.x), static_cast<float>(middle.z), sky.radius, static_cast<float>(middle.y));
                 ubo.skyB[i] = glm::vec4(static_cast<float>(sky.corner.x - patternOrigin.x), static_cast<float>(sky.corner.y - patternOrigin.z),
                                         static_cast<float>(sky.top - patternOrigin.y), static_cast<float>(sky.bottom - patternOrigin.y));

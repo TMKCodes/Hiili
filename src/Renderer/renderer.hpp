@@ -27,6 +27,7 @@
 #include "commandbuffer.hpp"
 #include "synobjects.hpp"
 #include "shadows.hpp"
+#include "cloudfield.hpp"
 #include "buffer.hpp"
 
 
@@ -156,6 +157,8 @@ namespace Tomulo {
             Tomulo::CommandPool* commandpool;
             Tomulo::UniformBuffers* uniformbuffers;
             Tomulo::Shadows* shadows;
+            // The patterns of the clouds, looked up by the shaders (set 0, bindings 2 to 4).
+            Tomulo::CloudField* cloudField;
             glm::vec4 sun{0.3f, 0.9f, 0.3f, 0.0f};
             glm::vec4 waterState{0.0f};
             // setViewRange: until set, the old fixed fog and a view around the camera only.

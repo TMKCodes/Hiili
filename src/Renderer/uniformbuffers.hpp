@@ -51,6 +51,10 @@ namespace Tomulo {
                 glm::vec4 skyA[MaxSkyIslands] = {};
                 glm::vec4 skyB[MaxSkyIslands] = {};
                 glm::uvec4 skyC[MaxSkyIslands] = {};
+                // How near the camera each one's reach comes (meters across, four to an entry; the islands are in this order,
+                // nearest first): its shadow's, or the ground's under it. A pixel that far from the camera or less looks at it;
+                // at the first that is further the shaders stop (Renderer::drawFrame, shader.frag's skyBudget).
+                glm::vec4 skyReach[MaxSkyIslands / 4] = {};
             };
             void UpdateUniformBuffer(const UniformBufferObject& ubo, uint32_t currentFrame);
             VkBuffer get(uint32_t currentFrame);

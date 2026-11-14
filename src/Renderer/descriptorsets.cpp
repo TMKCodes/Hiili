@@ -3,7 +3,7 @@
 #include <array>
 
 namespace Tomulo {
-    DescriptorSets::DescriptorSets(Tomulo::Device* device, Tomulo::Descriptors* descriptors, Tomulo::DescriptorPool* descriptorpool, Tomulo::UniformBuffers* uniformbuffers, VkImageView shadowView, VkSampler shadowSampler) : device{device}, descriptors{descriptors}, descriptorpool{descriptorpool}, uniformbuffers{uniformbuffers} {
+    DescriptorSets::DescriptorSets(Tomulo::Device* device, Tomulo::Descriptors* descriptors, Tomulo::DescriptorPool* descriptorpool, Tomulo::UniformBuffers* uniformbuffers, VkImageView shadowView, VkSampler shadowSampler, const std::vector<VkDescriptorImageInfo>& cloudPatterns) : device{device}, descriptors{descriptors}, descriptorpool{descriptorpool}, uniformbuffers{uniformbuffers} {
         // Set 0: one descriptor set per frame in flight, each pointing at that frame's uniform buffer.
         std::vector<VkDescriptorSetLayout> layouts(MAX_FRAMES_IN_FLIGHT, descriptors->getFrameLayout());
         VkDescriptorSetAllocateInfo allocInfo{};
@@ -28,7 +28,8 @@ namespace Tomulo {
             shadowInfo.imageView = shadowView;
             shadowInfo.sampler = shadowSampler;
 
-            std::array<VkWriteDescriptorSet, 2> descriptorWrites{};
+            // (Then the patterns of the clouds, CloudField's, from binding 2: the same for every frame, and never changed.)
+            std::vector<VkWriteDescriptorSet> descriptorWrites(2 + cloudPatterns.size());
             descriptorWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             descriptorWrites[0].dstSet = descriptorSets[i];
             descriptorWrites[0].dstBinding = 0;
@@ -43,6 +44,16 @@ namespace Tomulo {
             descriptorWrites[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             descriptorWrites[1].descriptorCount = 1;
             descriptorWrites[1].pImageInfo = &shadowInfo;
+            for (size_t pattern = 0; pattern < cloudPatterns.size(); pattern++) {
+                VkWriteDescriptorSet& write = descriptorWrites[2 + pattern];
+                write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+                write.dstSet = descriptorSets[i];
+                write.dstBinding = static_cast<uint32_t>(2 + pattern);
+                write.dstArrayElement = 0;
+                write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+                write.descriptorCount = 1;
+                write.pImageInfo = &cloudPatterns[pattern];
+            }
 
             vkUpdateDescriptorSets(device->logical(), static_cast<uint32_t>(descriptorWrites.size()), descriptorWrites.data(), 0, nullptr);
         }

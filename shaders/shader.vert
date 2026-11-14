@@ -33,6 +33,9 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 skyA[16];
     vec4 skyB[16];
     uvec4 skyC[16];
+    // How near the camera each island's reach comes (meters across, four to an entry; they are in this order, nearest
+    // first): see shader.frag's skyBudget.
+    vec4 skyReach[4];
 } ubo;
 
 // Per-object matrices. One draw covers every object that shares a mesh: these come from the

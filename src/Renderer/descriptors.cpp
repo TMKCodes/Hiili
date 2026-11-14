@@ -4,8 +4,9 @@
 
 namespace Tomulo {
     Descriptors::Descriptors(Tomulo::Device* device) : device{device} {
-        // Frame set: the uniform buffer (binding 0) and the shadow map (binding 1).
-        std::array<VkDescriptorSetLayoutBinding, 2> frameBindings{};
+        // Frame set: the uniform buffer (binding 0), the shadow map (binding 1) and the patterns of the clouds (bindings 2
+        // to 4, CloudField).
+        std::array<VkDescriptorSetLayoutBinding, 5> frameBindings{};
         frameBindings[0].binding = 0;
         frameBindings[0].descriptorCount = 1;
         frameBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
@@ -14,6 +15,12 @@ namespace Tomulo {
         frameBindings[1].descriptorCount = 1;
         frameBindings[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
         frameBindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        for (uint32_t binding = 2; binding < frameBindings.size(); binding++) {
+            frameBindings[binding].binding = binding;
+            frameBindings[binding].descriptorCount = 1;
+            frameBindings[binding].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            frameBindings[binding].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        }
         VkDescriptorSetLayoutCreateInfo frameInfo{};
         frameInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         frameInfo.bindingCount = static_cast<uint32_t>(frameBindings.size());

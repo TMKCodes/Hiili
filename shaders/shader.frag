@@ -33,10 +33,20 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 skyA[16];
     vec4 skyB[16];
     uvec4 skyC[16];
+    // How near the camera each island's reach comes (meters across, four to an entry; they are in this order, nearest
+    // first): see shader.frag's skyBudget.
+    vec4 skyReach[4];
 } ubo;
 
 // The shadow map of the sun or the moon, looked up with a depth to compare to.
 layout(set = 0, binding = 1) uniform sampler2DShadow shadowMap;
+
+// The pattern of the clouds (Renderer's CloudField), repeating every 16384 m. Red: how far towards a cloud a point of the
+// pattern is (0 to 1), green: the weather's noise there.
+layout(set = 0, binding = 2) uniform sampler2D cloudField;
+// The lumps on the clouds: the lattices of their two noises (64 m and 32 m cells; across, up, across), see cloudLump.
+layout(set = 0, binding = 3) uniform sampler3D cloudLumpsCoarse;
+layout(set = 0, binding = 4) uniform sampler3D cloudLumpsFine;
 
 // Set 1: per-material texture.
 layout(set = 1, binding = 0) uniform sampler2D texSampler;
@@ -126,7 +136,7 @@ float fogAmount(vec3 world) {
     return 1.0 - (1.0 - fog) * (1.0 - haze);
 }
 
-// Value noise in 0..1 that repeats every period cells (a whole number): the wind carries the clouds on without end.
+// Value noise in 0..1 that repeats every period cells (a whole number): the ground's patches.
 float tiledNoise(vec2 p, float period, float seed) {
     vec2 i = floor(p);
     vec2 f = fract(p);
@@ -146,45 +156,44 @@ vec2 cloudWind(vec2 xz) {
     return xz + vec2(ubo.water.w, 0.5 * ubo.water.w);
 }
 
-// How much of the sky the clouds cover over a point of the pattern: weather that comes and goes over kilometers, and the
-// whole sky in the rain. Rain falls only from cloud: from the first drops on the gaps close (past 1 every point is inside a
-// cloud, cloudExcess) and the clouds swell thick and low, a grey overcast from horizon to horizon.
-float cloudCover(vec2 q) {
-    float fair = clamp(0.2 + 0.42 * tiledNoise(q / 2048.0, 8.0, 41.0) + 0.6 * ubo.water.z, 0.0, 0.97);
+// The pattern of the clouds at a point of it (the texture's red and green; the noises it holds repeat every 16384 m, so
+// the wind carries the clouds on without end).
+vec2 cloudFieldAt(vec2 q) {
+    return textureLod(cloudField, q / 16384.0, 0.0).rg;
+}
+
+// How much of the sky the clouds cover where the weather's noise is this: weather that comes and goes over kilometers,
+// and the whole sky in the rain. Rain falls only from cloud: from the first drops on the gaps close (past 1 every point is
+// inside a cloud, cloudExcess) and the clouds swell thick and low, a grey overcast from horizon to horizon.
+float cloudCoverOf(float weather) {
+    float fair = clamp(0.2 + 0.42 * weather + 0.6 * ubo.water.z, 0.0, 0.97);
     return mix(fair, 1.25, smoothstep(0.0, 0.25, ubo.water.z));
+}
+float cloudCover(vec2 q) {
+    return cloudCoverOf(cloudFieldAt(q).g);
 }
 
 // How far into a cloud a point of the pattern is: below 0 in the clear sky, 0 at a cloud's edge, more inside (where it is
 // thicker).
 float cloudExcess(vec2 q, float cover) {
-    vec2 p = q / 1024.0;
-    float n = tiledNoise(p, 16.0, 11.0) * 0.5
-            + tiledNoise(p * 2.0, 32.0, 12.0) * 0.25
-            + tiledNoise(p * 4.0, 64.0, 13.0) * 0.125
-            + tiledNoise(p * 8.0, 128.0, 14.0) * 0.0625;
-    return n / 0.9375 - (1.0 - cover);
+    return cloudFieldAt(q).r - (1.0 - cover);
 }
 
 // 3D value noise in 0..1 that repeats every period cells across (x and z, a whole number), not up (y): the lumps on the
-// clouds, which drift with them.
-float tiledNoise3(vec3 p, float period, float seed) {
+// clouds, which drift with them. Its lattice is a texture (period across, layers up from firstLayer: the ones the cloud
+// layer reaches, Renderer's CloudField); looked up between the lattice's points as far along as the noise's smooth step
+// is, the texture's own filter gives the noise.
+float cloudLump(sampler3D lattice, vec3 p, float period, float layers, float firstLayer) {
     vec3 i = floor(p);
     vec3 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    vec2 j = mod(i.xz + 1.0, period);
     i.xz = mod(i.xz, period);
-    float y0 = i.y + seed;
-    float y1 = y0 + 1.0;
-    float a = mix(hash31(vec3(i.x, y0, i.z)), hash31(vec3(j.x, y0, i.z)), f.x);
-    float b = mix(hash31(vec3(i.x, y0, j.y)), hash31(vec3(j.x, y0, j.y)), f.x);
-    float c = mix(hash31(vec3(i.x, y1, i.z)), hash31(vec3(j.x, y1, i.z)), f.x);
-    float d = mix(hash31(vec3(i.x, y1, j.y)), hash31(vec3(j.x, y1, j.y)), f.x);
-    return mix(mix(a, b, f.z), mix(c, d, f.z), f.y);
+    return textureLod(lattice, (vec3(i.x, i.y - firstLayer, i.z) + f + 0.5) / vec3(period, layers, period), 0.0).r;
 }
 
 // The cloud at a point of the layer: 0 in clear air, up to 1 inside. A cloud swells up and down from the middle of the
 // layer, more up than down, round at its edges (as the square root of how far into it a point is), and never reaches the
-// top or the bottom of the layer, which would cut it flat. Lumps (tiledNoise3, 16 m and 8 m) make its surface uneven.
+// top or the bottom of the layer, which would cut it flat. Lumps (cloudLump, 64 m and 32 m) make its surface uneven.
 // depth: how far under the cloud's top the point is (in heights of the layer).
 float cloudDensity(vec3 p, float cover, out float depth) {
     float h = (p.y - cloudBase) / (cloudTop - cloudBase);
@@ -200,7 +209,7 @@ float cloudDensity(vec3 p, float cover, out float depth) {
     // Deep inside the lumps don't matter: only near the surface are they worth working out.
     if (inside < 0.15) {
         vec3 r = vec3(q.x, p.y, q.y);
-        float lumps = tiledNoise3(r / 64.0, 256.0, 21.0) * 0.67 + tiledNoise3(r / 32.0, 512.0, 22.0) * 0.33;
+        float lumps = cloudLump(cloudLumpsCoarse, r / 64.0, 256.0, 8.0, 34.0) * 0.67 + cloudLump(cloudLumpsFine, r / 32.0, 512.0, 12.0, 68.0) * 0.33;
         inside -= (lumps - 0.45) * 0.2;
     }
     return smoothstep(0.0, 0.07, inside);
@@ -291,7 +300,8 @@ float cloudShadow(vec3 world, vec3 lightDirection) {
     }
     float middle = cloudBase + 0.4 * (cloudTop - cloudBase);
     vec2 q = cloudWind(world.xz + lightDirection.xz * ((middle - world.y) / lightDirection.y));
-    return 1.0 - 0.6 * smoothstep(0.0, 0.08, cloudExcess(q, cloudCover(q)));
+    vec2 field = cloudFieldAt(q);
+    return 1.0 - 0.6 * smoothstep(0.0, 0.08, field.r - (1.0 - cloudCoverOf(field.g)));
 }
 
 // ---- Sky islands (Terrain::SkyIsland): the ubo's skyInfo, skyA, skyB and skyC. ----
@@ -326,6 +336,17 @@ float skyEdge(int i, vec2 xz) {
     float wobble = mix(mix(v00, v10, f.x), mix(v01, v11, f.x), f.y);
     return length(d) / (ubo.skyA[i].z * (0.75 + wobble * 0.0005));
 }
+// How far from the camera (across the ground) an island's reach may be and still take in this point: the point's own
+// distance, and for a shadow as far again as the light leans over the height between them. The islands come nearest
+// reach first (ubo.skyReach, Renderer::drawFrame), so the loops below stop at the first that is further: the land far
+// from every island looks at none of them.
+float skyBudget(vec3 world, float lean) {
+    vec3 d = world - ubo.camera.xyz;
+    return length(d.xz) + lean * abs(d.y);
+}
+float skyReachOf(int i) {
+    return ubo.skyReach[i >> 2][i & 3];
+}
 // How much of the sun's (or the moon's) light the islands leave a point: their shadows, soft at the edge, cast from their
 // rims (they are widest there).
 float skyShade(vec3 world, vec3 lightDirection) {
@@ -334,7 +355,11 @@ float skyShade(vec3 world, vec3 lightDirection) {
     }
     float lit = 1.0;
     int count = int(ubo.skyInfo.x);
+    float budget = skyBudget(world, length(lightDirection.xz) / lightDirection.y);
     for (int i = 0; i < count; i++) {
+        if (skyReachOf(i) > budget) {
+            break;
+        }
         float rim = ubo.skyA[i].w;
         if (world.y > rim - 0.5) {
             continue;
@@ -353,7 +378,11 @@ float skyShade(vec3 world, vec3 lightDirection) {
 float skyAmbient(vec3 world) {
     float open = 1.0;
     int count = int(ubo.skyInfo.x);
+    float budget = skyBudget(world, 0.0);
     for (int i = 0; i < count; i++) {
+        if (skyReachOf(i) > budget) {
+            break;
+        }
         vec2 d = world.xz - ubo.skyA[i].xy;
         float r = ubo.skyA[i].z * 1.6;
         if (world.y > ubo.skyB[i].w || dot(d, d) > r * r) {
@@ -370,7 +399,11 @@ float skyAmbient(vec3 world) {
 // at the edge of the drawn terrain: its far mesh (drawn where its voxels are not) goes on past it.
 bool onSkyIsland(vec3 world) {
     int count = int(ubo.skyInfo.x);
+    float budget = skyBudget(world, 0.0);
     for (int i = 0; i < count; i++) {
+        if (skyReachOf(i) > budget) {
+            break;
+        }
         vec2 d = world.xz - ubo.skyA[i].xy;
         float r = ubo.skyA[i].z * 1.3;
         if (dot(d, d) < r * r && world.y > ubo.skyB[i].w - 2.0 && world.y < ubo.skyB[i].z + 30.0) {
@@ -741,8 +774,12 @@ void main() {
         vec2 across = vec2(-along.y, along.x);
         vec2 q = vec2(dot(fragWorld.xz, across), dot(fragWorld.xz, along));
         float rate = 1.5 + 4.0 * min(speed, 1.0);
-        float streaks = noise2(vec2(q.x * 5.0, q.y * 1.3 - ubo.water.x * rate)) * 0.6
-                      + noise2(vec2(q.x * 12.0, q.y * 2.8 - ubo.water.x * rate * 1.7)) * 0.4;
+        // (Only where it runs: on a lake, the sea and a still pool there are none, and their noise is not worked out.)
+        float streaks = 0.5;
+        if (running > 0.0) {
+            streaks = noise2(vec2(q.x * 5.0, q.y * 1.3 - ubo.water.x * rate)) * 0.6
+                    + noise2(vec2(q.x * 12.0, q.y * 2.8 - ubo.water.x * rate * 1.7)) * 0.4;
+        }
         float foam = smoothstep(0.58, 0.86, streaks) * running;
         // The storm makes the waves choppier, and every drop makes a ring.
         vec3 ripples = rainRipples(fragWorld.xz, ubo.water.x, ubo.water.z);
