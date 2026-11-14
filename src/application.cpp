@@ -7142,7 +7142,10 @@ void Application::reconcile() {
         // Speed widens it: nothing at a walk, a little in a sprint, most on a mount at full flight or in a long fall.
         float speed = 0.0f;
         if (const Tomulo::GameObject* self = ownPlayerObject()) {
-            const glm::dvec3 at = self->transform.position;
+            // (The position the camera follows: the interpolated one. The simulation's own steps come a few times a second less
+            // often than frames, so a frame's move off them is zero or double and the widening ripples, most of all in a griffin's
+            // sprint, where the speed is on the steep part of the curve.)
+            const glm::dvec3 at = Tomulo::Transform::lerpPosition(self->previous, self->transform, simulation->interpolationAlpha());
             const float moved = rushKnown && deltaTime > 1.0e-4f ? static_cast<float>(glm::length(at - rushFrom)) / deltaTime : rushSpeed;
             rushFrom = at;
             rushKnown = true;
@@ -7153,7 +7156,7 @@ void Application::reconcile() {
         }
         // (Eased slowly, and the widening starts off level past a sprint: the speed of one frame is rough, a step down a ledge
         // or a correction from the server is a spike, and a view that follows it trembles.)
-        rushSpeed += (speed - rushSpeed) * std::min(1.0f, deltaTime * 1.5f);
+        rushSpeed += (speed - rushSpeed) * std::min(1.0f, deltaTime * 1.0f);
         const float over = std::clamp((rushSpeed - 7.0f) / 20.0f, 0.0f, 1.0f);
         const float widen = 14.0f * over * over * (3.0f - 2.0f * over) * (1.0f - bowZoom);
         Tomulo::Audio::setRush(std::clamp((rushSpeed - 8.0f) / 30.0f, 0.0f, 1.0f));
