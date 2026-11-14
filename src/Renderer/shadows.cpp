@@ -255,7 +255,64 @@ namespace Tomulo {
         return projection * view;
     }
 
-    void Shadows::record(VkCommandBuffer commandBuffer, VkBuffer instanceBuffer, const ShadowDraw* draws, uint32_t drawCount, const glm::mat4& lightViewProj) {
+    VkRect2D Shadows::lookedAt(const glm::mat4& lightViewProj, const glm::mat4& viewProj) const {
+        VkRect2D all{};
+        all.extent = {size, size};
+        // The map's box in the world (from the camera, as both matrices are) lies within this far of the camera: its
+        // middle, and from there its half width twice over and the further of its two depths.
+        const glm::mat4 fromLight = glm::inverse(lightViewProj);
+        const glm::vec4 middle = fromLight * glm::vec4(0.0f, 0.0f, LightDistance / LightDepth, 1.0f);
+        const float deep = std::max(LightDistance, LightDepth - LightDistance);
+        const float reach = glm::length(glm::vec3(middle) / middle.w) + std::sqrt(2.0f * radius * radius + deep * deep) + 1.0f;
+        // The view's corner rays (the camera is at the origin), and the middle one.
+        const glm::mat4 fromView = glm::inverse(viewProj);
+        glm::vec3 rays[4];
+        glm::vec3 forward(0.0f);
+        for (int i = 0; i < 4; i++) {
+            const glm::vec4 point = fromView * glm::vec4(i & 1 ? 1.0f : -1.0f, i & 2 ? 1.0f : -1.0f, 0.5f, 1.0f);
+            if (std::fabs(point.w) < 1.0e-12f) {
+                return all;
+            }
+            rays[i] = glm::vec3(point) / point.w;
+            const float length = glm::length(rays[i]);
+            if (!(length > 1.0e-6f) || !std::isfinite(length)) {
+                return all;
+            }
+            rays[i] /= length;
+            forward += rays[i];
+        }
+        if (!(glm::length(forward) > 1.0e-3f)) {
+            return all;
+        }
+        forward = glm::normalize(forward);
+        // The camera and the four rays' points far enough out that the pyramid between them holds all of the view within
+        // reach: where they fall in the map.
+        glm::vec2 low(1.0e9f), high(-1.0e9f);
+        const auto take = [&](const glm::vec3& point) {
+            const glm::vec4 clip = lightViewProj * glm::vec4(point, 1.0f);
+            const glm::vec2 texel = (glm::vec2(clip) / clip.w * 0.5f + 0.5f) * static_cast<float>(size);
+            low = glm::min(low, texel);
+            high = glm::max(high, texel);
+        };
+        take(glm::vec3(0.0f));
+        for (const glm::vec3& ray : rays) {
+            const float along = glm::dot(ray, forward);
+            if (!(along > 0.05f)) {
+                return all;
+            }
+            take(ray * (reach / along));
+        }
+        // (The soft edge looks a texel to each side, and the filter one more.)
+        const float margin = 4.0f;
+        const glm::vec2 from = glm::clamp(glm::floor(low - margin), glm::vec2(0.0f), glm::vec2(static_cast<float>(size)));
+        const glm::vec2 to = glm::clamp(glm::ceil(high + margin), glm::vec2(0.0f), glm::vec2(static_cast<float>(size)));
+        VkRect2D rect{};
+        rect.offset = {static_cast<int32_t>(from.x), static_cast<int32_t>(from.y)};
+        rect.extent = {static_cast<uint32_t>(std::max(to.x - from.x, 0.0f)), static_cast<uint32_t>(std::max(to.y - from.y, 0.0f))};
+        return rect;
+    }
+
+    void Shadows::record(VkCommandBuffer commandBuffer, VkBuffer instanceBuffer, const ShadowDraw* draws, uint32_t drawCount, const glm::mat4& lightViewProj, const glm::mat4& viewProj) {
         VkClearValue clear{};
         clear.depthStencil = {1.0f, 0};
         VkRenderPassBeginInfo beginInfo{};
@@ -272,11 +329,11 @@ namespace Tomulo {
         viewport.height = static_cast<float>(size);
         viewport.maxDepth = 1.0f;
         vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
-        VkRect2D scissor{};
-        scissor.extent = {size, size};
+        // (The whole map is cleared; only the part the view can look up is drawn.)
+        const VkRect2D scissor = lookedAt(lightViewProj, viewProj);
         vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
 
-        if (drawCount > 0 && instanceBuffer != VK_NULL_HANDLE && draws != nullptr) {
+        if (scissor.extent.width > 0 && scissor.extent.height > 0 && drawCount > 0 && instanceBuffer != VK_NULL_HANDLE && draws != nullptr) {
             VkDeviceSize offset = 0;
             vkCmdBindVertexBuffers(commandBuffer, 1, 1, &instanceBuffer, &offset);
             vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(lightViewProj), &lightViewProj);

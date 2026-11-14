@@ -32,6 +32,9 @@ namespace Tomulo {
         int pass = 0;
         uint32_t first = 0;
         uint32_t count = 0;
+        // How near the camera the nearest of them comes (meters, its bounds' near side): the lit ones are drawn nearest
+        // first.
+        float nearest = 0.0f;
     };
 
     namespace {
@@ -295,13 +298,23 @@ namespace Tomulo {
             draw.pass = 0;
             draw.first = static_cast<uint32_t>(color.size());
             draw.count = static_cast<uint32_t>(it->second.size());
+            draw.nearest = 1.0e30f;
+            for (const DrawInstance& instance : it->second) {
+                draw.nearest = std::min(draw.nearest, glm::length(glm::vec3(instance.model * glm::vec4(draw.model->boundsCenter(), 1.0f))));
+            }
+            draw.nearest -= draw.model->boundsRadius();
             color.insert(color.end(), it->second.begin(), it->second.end());
             opaqueDraws.push_back(draw);
             ++it;
         }
+        // By material (one bind for all of its draws), and of a material the nearest first: what is behind them is then
+        // not shaded at all (the ground's pixels are the dear ones, and a hill hides much of the land behind it).
         std::sort(opaqueDraws.begin(), opaqueDraws.end(), [](const ColorDraw& a, const ColorDraw& b) {
             if (a.material != b.material) {
                 return a.material < b.material;
+            }
+            if (a.nearest != b.nearest) {
+                return a.nearest < b.nearest;
             }
             return a.model < b.model;
         });
@@ -384,7 +397,7 @@ namespace Tomulo {
         // (shaders/shader.frag, gated on ubo.pointCount.y) never samples it, so building it would be wasted work.
         // An empty list still runs, so the map is cleared.
         if (drawShadows) {
-            shadows->record(commandBuffers[currentFrame], gather->shadowBuffer, gather->shadowDraws.data(), static_cast<uint32_t>(gather->shadowDraws.size()), lightViewProj);
+            shadows->record(commandBuffers[currentFrame], gather->shadowBuffer, gather->shadowDraws.data(), static_cast<uint32_t>(gather->shadowDraws.size()), lightViewProj, viewProj);
         }
 
         VkRenderPassBeginInfo renderPassInfo{};

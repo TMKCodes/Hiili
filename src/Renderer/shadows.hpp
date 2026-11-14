@@ -42,8 +42,12 @@ namespace Tomulo {
                 uint32_t count = 0;
             };
             // Records the depth pass. The map is cleared even when nothing is drawn. instanceBuffer holds one
-            // model matrix per instance; lightViewProj is pushed once for the whole pass.
-            void record(VkCommandBuffer commandBuffer, VkBuffer instanceBuffer, const ShadowDraw* draws, uint32_t drawCount, const glm::mat4& lightViewProj);
+            // model matrix per instance; lightViewProj is pushed once for the whole pass. Only the part of the map
+            // that what the camera sees can look up is drawn (seen: viewProj, the camera's own, both from the camera).
+            void record(VkCommandBuffer commandBuffer, VkBuffer instanceBuffer, const ShadowDraw* draws, uint32_t drawCount, const glm::mat4& lightViewProj, const glm::mat4& viewProj);
+            // The texels of the map that anything in the camera's view can look up: the box, in the map, round the
+            // part of the view that is within the map's reach (a few texels wider, for the soft edge's lookups).
+            VkRect2D lookedAt(const glm::mat4& lightViewProj, const glm::mat4& viewProj) const;
         private:
             Tomulo::Device* device;
             uint32_t size;
