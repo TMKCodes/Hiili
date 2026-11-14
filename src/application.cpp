@@ -1959,7 +1959,7 @@ namespace Tomulo {
                         // never a level up, however high it starts.
                         if (skillsKnown[index] && after > before) {
                             showMessage(std::string(Tomulo::Skills::name(skill)) + " level up: " + std::to_string(after), 4.0);
-                            Tomulo::Audio::playUi(Tomulo::Sfx::Chime, 0.8f);
+                            celebrate(1.0f, std::string(Tomulo::Skills::name(skill)) + " level " + std::to_string(after));
                         }
                         skillsKnown[index] = true;
                     }
@@ -1970,7 +1970,7 @@ namespace Tomulo {
                     if (net != nullptr && event.kills.id == net->getPlayerId() && event.kills.victim != 0) {
                         auto victim = net->getEntities().find(event.kills.victim);
                         showMessage("You killed " + (victim != net->getEntities().end() ? victim->second.name : std::string("a player")) + "! Kills: " + std::to_string(event.kills.kills), 4.0);
-                        Tomulo::Audio::playUi(Tomulo::Sfx::Chime, 0.6f, 0.84f);
+                        celebrate(0.6f);
                     }
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::CombatLevel:
@@ -3048,6 +3048,20 @@ namespace Tomulo {
                 if (rig.airTime > 0.15f && rig.fallSpeed > 3.0f && !posed) {
                     rig.landTimer = 0.22f * std::min(1.0f, rig.fallSpeed / 12.0f);
                     playSound(Tomulo::Sfx::Land, position, own, std::clamp(rig.fallSpeed / 11.0f, 0.35f, 1.0f));
+                    // A drop of some height kicks the ground up round the feet, and jolts our own view.
+                    // (Half a second in the air at least: a step down a ledge in a run is one frame of great speed, not a fall.)
+                    if (rig.fallSpeed > 6.0f && rig.airTime > 0.5f && glm::distance(position, camera->getPosition()) < 40.0) {
+                        bool grass = false;
+                        const uint8_t ground = Tomulo::World::standsOnBox(colliders, position) ? static_cast<uint8_t>(Tomulo::Terrain::Air) : terrain.materialUnderFoot(position, grass);
+                        if (ground != Tomulo::Terrain::Air && ground != Tomulo::Terrain::Water && ground != Tomulo::Terrain::Lava) {
+                            digEffects->burst(position + glm::dvec3(0.0, 0.05, 0.0), glm::vec3(0.0f, 1.0f, 0.0f), ground, std::clamp(static_cast<int>(rig.fallSpeed * 0.8f), 5, 14),
+                                              std::min(1.2f, rig.fallSpeed / 10.0f));
+                        }
+                        if (own) {
+                            shakeAge = 0.0;
+                            shakeStrength = std::clamp(rig.fallSpeed / 12.0f, 0.5f, 1.2f);
+                        }
+                    }
                 }
                 rig.airTime = 0.0f;
                 rig.fallSpeed = 0.0f;
@@ -3149,6 +3163,15 @@ namespace Tomulo {
                         volume *= 0.5f + 0.5f * std::min(1.0f, (waterTop - static_cast<float>(position.y)) / 0.7f);
                     }
                     const Tomulo::Sfx sound = wading ? Tomulo::Sfx::StepWater : stepSound(terrain, colliders, position);
+                    // Running feet kick up the ground, where it is loose (not rock or ice, nor a floor).
+                    if (!wading && pace > 1.35f && glm::distance(position, camera->getPosition()) < 25.0 && !Tomulo::World::standsOnBox(colliders, position)) {
+                        bool grass = false;
+                        const uint8_t ground = terrain.materialUnderFoot(position, grass);
+                        if (ground == Tomulo::Terrain::Soil || ground == Tomulo::Terrain::Sand || ground == Tomulo::Terrain::Snow || ground == Tomulo::Terrain::Gravel
+                            || ground == Tomulo::Terrain::Clay) {
+                            digEffects->dust(position, ground, 2);
+                        }
+                    }
                     const bool leftFoot = (static_cast<int>(std::floor(plant / pi)) & 1) == 0;
                     if (own) {
                         // Our own steps are heard all the time: well under everything else.
@@ -7080,8 +7103,47 @@ void Application::reconcile() {
         bowZoom += (target - bowZoom) * std::min(1.0f, deltaTime * 10.0f);
         const float shoulder = bowDrawStart >= 0.0 && heldItem().kind == Tomulo::Items::Kind::Bow ? 1.0f : 0.0f;
         bowShoulder += (shoulder - bowShoulder) * std::min(1.0f, deltaTime * 9.0f);
+        // Speed widens it: nothing at a walk, a little in a sprint, most on a mount at full flight or in a long fall.
+        float speed = 0.0f;
+        if (const Tomulo::GameObject* self = ownPlayerObject()) {
+            const glm::dvec3 at = self->transform.position;
+            const float moved = rushKnown && deltaTime > 1.0e-4f ? static_cast<float>(glm::length(at - rushFrom)) / deltaTime : rushSpeed;
+            rushFrom = at;
+            rushKnown = true;
+            // (Faster than anything goes: we were put somewhere else.)
+            speed = moved < 120.0f ? moved : 0.0f;
+        } else {
+            rushKnown = false;
+        }
+        // (Eased slowly, and the widening starts off level past a sprint: the speed of one frame is rough, a step down a ledge
+        // or a correction from the server is a spike, and a view that follows it trembles.)
+        rushSpeed += (speed - rushSpeed) * std::min(1.0f, deltaTime * 1.5f);
+        const float over = std::clamp((rushSpeed - 7.0f) / 20.0f, 0.0f, 1.0f);
+        const float widen = 14.0f * over * over * (3.0f - 2.0f * over) * (1.0f - bowZoom);
+        Tomulo::Audio::setRush(std::clamp((rushSpeed - 8.0f) / 30.0f, 0.0f, 1.0f));
+        // Under a third of our health the heart is heard, harder the less is left (not once dead, nor before we are in).
+        Tomulo::Audio::setPulse(ownPlayerObject() != nullptr && health > 0.0f ? std::clamp((0.32f - health) / 0.24f, 0.0f, 1.0f) : 0.0f);
+        // And a cheer swells it for half a second.
+        cheerAge += deltaTime;
+        const float cheer = cheerAge < 0.5f ? 5.0f * cheerStrength * std::sin(3.14159265f * cheerAge / 0.5f) : 0.0f;
         // (Less in third person: the camera has come in over the shoulder already.)
-        camera->setFov(baseFov - (cameraMode == CameraMode::FirstPerson ? 22.0f : 12.0f) * bowZoom);
+        camera->setFov(std::min(baseFov + widen + cheer, 130.0f) - (cameraMode == CameraMode::FirstPerson ? 22.0f : 12.0f) * bowZoom);
+    }
+
+    void Application::celebrate(float strength, const std::string& banner) {
+        Tomulo::Audio::playUi(Tomulo::Sfx::Fanfare, 0.55f + 0.35f * strength, strength < 1.0f ? 0.84f : 1.0f);
+        cheerAge = 0.0f;
+        cheerStrength = strength;
+        if (!banner.empty()) {
+            bannerText = banner;
+            for (char& c : bannerText) {
+                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            }
+            bannerAt = glfwGetTime();
+        }
+        if (const Tomulo::GameObject* self = ownPlayerObject()) {
+            digEffects->sparkle(self->transform.position, 1.8f, static_cast<int>(70.0f * strength));
+        }
     }
 
     float Application::bowDraw() const {
@@ -7232,6 +7294,19 @@ void Application::reconcile() {
         splat.amount = message.amount;
         splat.kind = message.kind;
         splat.side = (splatCount++ % 2 == 0) ? 1.0f : -1.0f;
+        // A blow that took something: white-hot flecks fly off the one struck, more for a heavy one, and one landed within
+        // arm's reach of us (ours, or on us) jolts the view a little.
+        if (message.amount > 0 && glm::distance(message.position, camera->getPosition()) < 40.0) {
+            digEffects->sparkle(message.position - glm::dvec3(0.0, 0.9, 0.0), 0.5f, std::clamp(4 + static_cast<int>(message.amount) / 4, 4, 16), 0.2f, true);
+            const Tomulo::GameObject* self = ownPlayerObject();
+            if (self != nullptr && glm::distance(message.position, self->transform.position) < 5.0) {
+                const float jolt = std::clamp(0.35f + static_cast<float>(message.amount) / 40.0f, 0.35f, 1.1f);
+                if (shakeAge >= 0.2 || jolt > shakeStrength) {
+                    shakeAge = 0.0;
+                    shakeStrength = jolt;
+                }
+            }
+        }
         if (chickenView != nullptr) {
             const uint8_t species = chickenView->speciesSeen(message.target);
             const float radius = species < Net::Species::Count ? Tomulo::Chickens::bodyRadius(species) : 0.0f;
@@ -11178,6 +11253,86 @@ void Application::reconcile() {
                 }
             }
             layoutLine(glyphIds, (inventoryOpen || tradeOpen) ? std::string() : hudMessage, aboveHeight + glyphHeight * 1.25f);
+            // The banner of something cheered (Application::celebrate): large, in the upper middle, over a gold rule. It pops in
+            // (big, settling to its size) and thins away at the end.
+            {
+                const double since = now - bannerAt;
+                const bool shown = !bannerText.empty() && since >= 0.0 && since < 3.0 && !inventoryOpen && !tradeOpen;
+                const size_t length = shown ? bannerText.size() : 0;
+                while (bannerGlyphIds.size() < length) {
+                    Tomulo::GameObject& glyph = scene->addObject("hud:banner", nullptr, nullptr);
+                    glyph.modelName = "primitive:glyph_0";
+                    glyph.materialName = FontMaterial;
+                    glyph.solid = false;
+                    glyph.visible = false;
+                    bindRenderResources(glyph);
+                    bannerGlyphIds.push_back(glyph.id);
+                }
+                const float settle = 1.0f - std::clamp(static_cast<float>(since) / 0.18f, 0.0f, 1.0f);
+                const float bannerWidth = glyphWidth * 2.0f * (1.0f + 0.6f * settle * settle);
+                const float bannerHeight = bannerWidth * (32.0f / 24.0f);
+                const float thin = since > 2.5 ? std::max(0.02f, 1.0f - static_cast<float>(since - 2.5) / 0.5f) : 0.0f;
+                const glm::vec3 middle = front * distance + up * (halfHeight * 0.42f);
+                for (size_t g = 0; g < bannerGlyphIds.size(); g++) {
+                    Tomulo::GameObject* glyph = scene->findById(bannerGlyphIds[g]);
+                    if (glyph == nullptr) {
+                        continue;
+                    }
+                    glyph->visible = g < length;
+                    if (g >= length) {
+                        continue;
+                    }
+                    const size_t cell = HudFontChars.find(bannerText[g]);
+                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    if (glyph->modelName != model) {
+                        glyph->modelName = model;
+                        glyph->model = resolveModel(model);
+                    }
+                    glyph->fade = thin;
+                    glyph->transform = Tomulo::Transform(middle + right * ((static_cast<float>(g) + 0.5f - static_cast<float>(length) * 0.5f) * bannerWidth), eulerYXZ(facing),
+                                                         glm::vec3(bannerWidth, bannerHeight, 1.0f));
+                    glyph->snap();
+                }
+                std::vector<HudBarPiece> rule;
+                if (shown) {
+                    // The rule draws itself out from the middle as the words settle.
+                    const float drawn = bannerWidth * static_cast<float>(length) * std::clamp(static_cast<float>(since) / 0.35f, 0.0f, 1.0f);
+                    rule.push_back({"4a3206", {0.0f, -bannerHeight * 0.78f}, {drawn + bannerHeight * 0.06f, bannerHeight * 0.13f}, 0.0f});
+                    rule.push_back({"f2c14e", {0.0f, -bannerHeight * 0.78f}, {drawn, bannerHeight * 0.07f}, 1.0f});
+                }
+                layoutHudBar(bannerRuleIds, rule, middle, right, up, front, "hud:banner rule");
+                for (const uint32_t id : bannerRuleIds) {
+                    if (Tomulo::GameObject* piece = scene->findById(id)) {
+                        piece->fade = thin;
+                    }
+                }
+            }
+            // Nearly dead (under a third of our health): red closes in from the edges, three bands each thinner sown than the
+            // one outside it (GameObject::fade: a share of the pixels), beating as the heart does.
+            {
+                const float danger = net && health > 0.0f ? std::clamp((0.32f - health) / 0.24f, 0.0f, 1.0f) : 0.0f;
+                std::vector<HudBarPiece> edge;
+                const int bands = 3;
+                if (danger > 0.0f) {
+                    const float halfWidth = halfHeight * static_cast<float>(width) / static_cast<float>(height);
+                    const float band = halfHeight * 0.075f;
+                    for (int b = 0; b < bands; b++) {
+                        const float in = band * (static_cast<float>(b) + 0.5f);
+                        edge.push_back({"b01414", {0.0f, halfHeight - in}, {2.0f * halfWidth, band}, -2.0f});
+                        edge.push_back({"b01414", {0.0f, -halfHeight + in}, {2.0f * halfWidth, band}, -2.0f});
+                        edge.push_back({"b01414", {-halfWidth + in, 0.0f}, {band, 2.0f * halfHeight}, -2.0f});
+                        edge.push_back({"b01414", {halfWidth - in, 0.0f}, {band, 2.0f * halfHeight}, -2.0f});
+                    }
+                }
+                layoutHudBar(dangerIds, edge, front * distance, right, up, front, "hud:danger");
+                const float beat = 0.5f + 0.5f * std::sin(static_cast<float>(std::fmod(hudTime, 1000.0)) * 6.2831853f / (1.0f - 0.4f * danger));
+                for (size_t i = 0; i < dangerIds.size() && i < edge.size(); i++) {
+                    if (Tomulo::GameObject* piece = scene->findById(dangerIds[i])) {
+                        const float share = danger * (0.62f - 0.2f * static_cast<float>(i / 4)) * (0.65f + 0.35f * beat);
+                        piece->fade = std::max(0.02f, share);
+                    }
+                }
+            }
             // A dark frame, a darker track and a coloured fill: the GUI bar used for health, breath, the boss and the
             // bow's draw, all below. Covers none of the track when empty.
             auto barPieces = [](float width, float height, float fraction, const char* fillColour) {
@@ -14663,7 +14818,12 @@ void Application::reconcile() {
             } else {
                 showMessage(std::string(rarity == Tomulo::Fishing::Legendary ? "Legendary! " : rarity == Tomulo::Fishing::Rare ? "Rare! " : "")
                             + "You caught a " + name + (rarity == Tomulo::Fishing::Uncommon ? " (uncommon)!" : "!"), 5.0);
-                Tomulo::Audio::playUi(Tomulo::Sfx::Chime, 0.7f, rarity == Tomulo::Fishing::Legendary ? 0.75f : 1.0f);
+                // A rare or a legendary fish is cheered as a level is; an uncommon one gets the chime.
+                if (rarity == Tomulo::Fishing::Legendary || rarity == Tomulo::Fishing::Rare) {
+                    celebrate(rarity == Tomulo::Fishing::Legendary ? 1.0f : 0.6f, rarity == Tomulo::Fishing::Legendary ? "Legendary catch" : "Rare catch");
+                } else {
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Chime, 0.7f);
+                }
             }
             digEffects->burst(fishFloat, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 14, 0.8f);
             Tomulo::Audio::play(Tomulo::Sfx::Splash, fishFloat, 0.8f, 1.2f);

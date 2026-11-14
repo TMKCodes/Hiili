@@ -80,7 +80,10 @@ namespace Tomulo {
         ThunderRoll,
         // The Majestic Owl (Game/owl.cpp): its deep hoot, "hoo, hoo-hoo, hoooo", and the hoarse shriek of its screech.
         Hoot,
-        Screech
+        Screech,
+        // A level gained: a rising run of bells that ends on a held chord. Longer and fuller than the chime, which is for the
+        // small good things.
+        Fanfare
     };
 
     // Playback for the game. start() opens a device; if there is none the calls do nothing
@@ -100,6 +103,12 @@ namespace Tomulo {
             static void setEnvironment(float day, float underground);
             // How hard we are swimming, 0..1. A quiet wash, not a tick on every kick.
             static void setSwim(float amount);
+            // How fast we are going through the air, 0..1 (a sprint is nearly none, a dive on a flying mount all of it): the
+            // air rushing past the ears. None under water.
+            static void setRush(float amount);
+            // How near death we are, 0..1 (0 above about a third of our health): our own heart, a double thump that comes
+            // faster and louder the nearer it is.
+            static void setPulse(float danger);
             static void setMuted(bool muted);
             static bool muted();
             // The finished mix, for a recording: while on, what the mixer sends to the speakers is kept (stereo, interleaved,

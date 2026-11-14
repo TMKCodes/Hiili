@@ -29,6 +29,13 @@ namespace Tomulo {
             void flames(uint32_t key, const glm::dvec3& feet, float height, float strength, float deltaTime, float radius = 0.28f);
             // Steam off water boiling on lava (or lava cooling in it): pale puffs that rise, swell and thin out.
             void steam(const glm::dvec3& at, int count);
+            // Dust kicked up off the ground (running feet): small puffs of the ground's own colour that swell and thin away,
+            // as steam does, low and soon gone.
+            void dust(const glm::dvec3& at, uint8_t material, int count);
+            // Something to cheer (a level gained): gold sparks fly out round a body standing with its feet at feet, height
+            // metres tall, and drift up twinkling. They glow by themselves, so they show at night.
+            // hot: white-hot flecks instead (a blow that struck), which fly out harder and are gone sooner.
+            void sparkle(const glm::dvec3& feet, float height, int count, float radius = 0.4f, bool hot = false);
             // Moves the particles by real frame time; they land on the terrain.
             void update(const Tomulo::Terrain::Field& field, float deltaTime);
             static const char* materialTexture(uint8_t material);
@@ -47,6 +54,7 @@ namespace Tomulo {
                 // slower, and keeps swelling as it goes.
                 bool flame = false;
                 bool steam = false;
+                bool spark = false;
             };
             Tomulo::Assets* assets;
             Tomulo::Scene* scene;
@@ -55,6 +63,8 @@ namespace Tomulo {
             std::unordered_map<uint32_t, float> flameDue;
             Tomulo::Model* flameModel = nullptr;
             Tomulo::Model* flameMesh();
+            Tomulo::Model* sparkModels[2] = {nullptr, nullptr};
+            Tomulo::Model* sparkMesh(bool hot);
             // Makes room for one more particle (the oldest goes).
             void makeRoom();
             std::mt19937 random{12345};

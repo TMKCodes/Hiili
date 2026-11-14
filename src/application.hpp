@@ -1357,6 +1357,25 @@ namespace Tomulo {
             float bowZoom = 0.0f;
             // 0 to 1: how far the third-person camera has moved in over the right shoulder for a drawn bow.
             float bowShoulder = 0.0f;
+            // The feel of speed: how fast our body is going (meters a second, eased, from where it was a frame ago), which
+            // widens the view and brings up the air rushing past (Audio::setRush). A jump of place (a teleport, a respawn) is
+            // not speed.
+            float rushSpeed = 0.0f;
+            glm::dvec3 rushFrom = glm::dvec3(0.0);
+            bool rushKnown = false;
+            // Something to cheer (a level gained, a kill): the fanfare, gold sparks round us (DigEffects::sparkle) and the view
+            // swelling for a moment. strength 1 is a level.
+            // banner: written large across the upper middle of the screen for three seconds, over a gold rule ("MINING
+            // LEVEL 12"); none when empty.
+            void celebrate(float strength, const std::string& banner = std::string());
+            float cheerAge = 10.0f;
+            float cheerStrength = 0.0f;
+            std::string bannerText;
+            double bannerAt = -100.0;
+            std::vector<uint32_t> bannerGlyphIds;
+            std::vector<uint32_t> bannerRuleIds;
+            // Nearly dead: red closes in from the edges of the screen, beating with the heart (Audio::setPulse).
+            std::vector<uint32_t> dangerIds;
             // The options menu's field of view: updateBowZoom narrows it from here while a bow is drawn.
             float baseFov = 60.0f;
             void applyArrow(const Net::ArrowMessage& message);

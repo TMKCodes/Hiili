@@ -39,7 +39,7 @@ namespace Tomulo {
         // Someone's steps are not heard as far as a shout, and in a crowd they leave the voices to everything else.
         constexpr float StepDistance = 24.0f;
         constexpr int StepVoices = MaxVoices * 2 / 3;
-        constexpr int SfxCount = static_cast<int>(Sfx::Screech) + 1;
+        constexpr int SfxCount = static_cast<int>(Sfx::Fanfare) + 1;
 
         // A sine by table: there can be a hundred oscillators going at once.
         constexpr int SineSize = 4096;
@@ -752,6 +752,15 @@ namespace Tomulo {
             float swimSheen = 0.0f;
             float swimLap = 0.0f;
             float swimPop = 0.5f;
+            // The air going past the ears at speed.
+            Pink rushPinkL, rushPinkR;
+            Svf rushL, rushR;
+            float rushTarget = 0.0f;
+            float rushGain = 0.0f;
+            // Our own heart when nearly dead.
+            float pulseTarget = 0.0f;
+            float pulseGain = 0.0f;
+            float pulseIn = 0.0f;
             float dropletIn = 0.4f;
             float bubbleIn = 0.8f;
             float birdIn = 4.0f;
@@ -830,7 +839,8 @@ namespace Tomulo {
                 switch (sfx) {
                     case Sfx::Ui:
                     case Sfx::Deny:
-                    case Sfx::Chime: return 1.0f;
+                    case Sfx::Chime:
+                    case Sfx::Fanfare: return 1.0f;
                     case Sfx::DigSoil:
                     case Sfx::DigClay:
                     case Sfx::DigRock:
@@ -932,6 +942,7 @@ namespace Tomulo {
                     case Sfx::ThunderRoll: return 1.0f;
                     case Sfx::Hoot: return 0.9f;
                     case Sfx::Screech: return 0.6f;
+                    case Sfx::Fanfare: return 0.55f;
                 }
                 return 1.0f;
             }
@@ -1838,6 +1849,44 @@ namespace Tomulo {
                         n.flutterRate = 27.0f;
                         break;
                     }
+                    case Sfx::Fanfare: {
+                        // A run of bells up a major chord, then the chord itself held an octave higher over a low root.
+                        const float run[4] = {523.25f, 659.25f, 783.99f, 1046.5f};
+                        for (int i = 0; i < 4; i++) {
+                            Layer& k = add(tone(0.9f, 0.22f, run[i], run[i]));
+                            k.delay = 0.075f * static_cast<float>(i);
+                            k.attack = 0.003f;
+                            k.decay = 4.0f;
+                            k.release = 0.3f;
+                            k.index = 1.2f;
+                            k.indexDecay = 9.0f;
+                            k.harmonic = 0.14f;
+                            k.ratio2 = 4.0f;
+                            k.harmonicDecay = 12.0f;
+                            k.send = 0.35f;
+                        }
+                        const float chord[3] = {1046.5f, 1318.5f, 1568.0f};
+                        for (int i = 0; i < 3; i++) {
+                            Layer& c = add(tone(1.9f, 0.2f, chord[i], chord[i]));
+                            c.delay = 0.34f + 0.012f * static_cast<float>(i);
+                            c.attack = 0.004f;
+                            c.decay = 1.7f;
+                            c.release = 0.6f;
+                            c.index = 1.4f;
+                            c.indexDecay = 5.0f;
+                            c.harmonic = 0.16f;
+                            c.ratio2 = 3.0f;
+                            c.harmonicDecay = 6.0f;
+                            c.send = 0.5f;
+                        }
+                        Layer& root = add(tone(1.9f, 0.2f, 261.63f, 261.63f));
+                        root.delay = 0.34f;
+                        root.attack = 0.02f;
+                        root.decay = 1.4f;
+                        root.release = 0.6f;
+                        root.send = 0.4f;
+                        break;
+                    }
                 }
                 return n;
             }
@@ -2347,6 +2396,7 @@ namespace Tomulo {
                 rainGain += (rainTarget - rainGain) * follow;
                 stormGain += (stormTarget - stormGain) * follow;
                 swimGain += (swimTarget - swimGain) * follow;
+                rushGain += (rushTarget - rushGain) * (1.0f - std::exp(-dt * 3.0f));
                 wetMix += ((underwater ? 1.0f : 0.0f) - wetMix) * follow;
                 underground += (undergroundTarget - underground) * slow;
                 masterGain += (std::pow(volumeTarget, 1.7f) - masterGain) * follow;
@@ -2388,6 +2438,26 @@ namespace Tomulo {
                         spawn(plip, 1.0f, range(-0.8f, 0.8f), 1.0f, 0.05f);
                     }
                 }
+                // The heart: "lub-dub", from some 60 beats a minute up to a hundred.
+                pulseGain += (pulseTarget - pulseGain) * follow;
+                if (pulseGain > 0.03f) {
+                    pulseIn -= dt;
+                    if (pulseIn <= 0.0f) {
+                        pulseIn = 1.0f - 0.4f * pulseGain;
+                        const float loud = 0.3f + 0.5f * pulseGain;
+                        Layer lub = tone(0.13f, 0.6f * loud, 92.0f, 54.0f);
+                        lub.attack = 0.004f;
+                        lub.decay = 16.0f;
+                        spawn(lub, 1.0f, 0.0f, 1.0f, 0.0f);
+                        Layer dub = tone(0.11f, 0.42f * loud, 108.0f, 62.0f);
+                        dub.attack = 0.004f;
+                        dub.decay = 20.0f;
+                        dub.delay = 0.17f;
+                        spawn(dub, 1.0f, 0.0f, 1.0f, 0.0f);
+                    }
+                } else {
+                    pulseIn = 0.0f;
+                }
                 bubbleIn -= dt;
                 if (underwater && bubbleIn <= 0.0f) {
                     bubbleIn = 0.45f + 0.7f * unit();
@@ -2412,6 +2482,10 @@ namespace Tomulo {
                 const float windLevel = nature * outside * (0.012f + 0.006f * light + 0.03f * rainGain + 0.05f * stormGain) * (0.5f + 0.5f * gust);
                 windL.set(260.0f + 380.0f * gust, 0.6f);
                 windR.set(290.0f + 360.0f * gust, 0.6f);
+                // The faster, the louder and the higher; it wavers a little with the gusts.
+                const float rushLevel = rushGain * std::sqrt(rushGain) * (1.0f - wetMix) * (0.85f + 0.15f * gust) * 0.22f;
+                rushL.set(280.0f + 820.0f * rushGain, 0.5f);
+                rushR.set(310.0f + 780.0f * rushGain, 0.5f);
                 const float roofCut = 5200.0f - 4400.0f * underground;
                 rainLowL.set(roofCut, 0.6f);
                 rainLowR.set(roofCut * 0.92f, 0.6f);
@@ -2458,6 +2532,10 @@ namespace Tomulo {
                     if (windLevel > 0.0005f) {
                         left += windL.bandpass(windPinkL.next(white(rng))) * windLevel * 3.0f;
                         right += windR.bandpass(windPinkR.next(white(rng))) * windLevel * 3.0f;
+                    }
+                    if (rushLevel > 0.0005f) {
+                        left += rushL.bandpass(rushPinkL.next(white(rng))) * rushLevel;
+                        right += rushR.bandpass(rushPinkR.next(white(rng))) * rushLevel;
                     }
                     if (rainLevel > 0.0005f) {
                         left += rainHighL.highpass(rainLowL.lowpass(rainPinkL.next(white(rng)))) * rainLevel;
@@ -2789,6 +2867,18 @@ namespace Tomulo {
         mix.swimTarget = std::clamp(amount, 0.0f, 1.0f);
     }
 
+    void Audio::setRush(float amount) {
+        Mixer& mix = mixer();
+        Lock::Guard guard(mix.lock);
+        mix.rushTarget = std::clamp(amount, 0.0f, 1.0f);
+    }
+
+    void Audio::setPulse(float danger) {
+        Mixer& mix = mixer();
+        Lock::Guard guard(mix.lock);
+        mix.pulseTarget = std::clamp(danger, 0.0f, 1.0f);
+    }
+
     void Audio::setMuted(bool muted) {
         Mixer& mix = mixer();
         Lock::Guard guard(mix.lock);
@@ -2800,6 +2890,10 @@ namespace Tomulo {
             mix.rainGain = 0.0f;
             mix.swimGain = 0.0f;
             mix.swimTarget = 0.0f;
+            mix.rushGain = 0.0f;
+            mix.rushTarget = 0.0f;
+            mix.pulseGain = 0.0f;
+            mix.pulseTarget = 0.0f;
             mix.swimLow = 0.0f;
             mix.swimHigh = 0.0f;
             mix.swimSheen = 0.0f;
@@ -2981,7 +3075,7 @@ int main(int argc, char** argv) {
         "step-wood", "step-water", "jump", "land",
         "splash", "stroke", "chop", "tree", "build", "remove", "ui", "deny", "cluck", "squawk", "moo", "bellow",
         "ram", "bleat", "howl", "growl", "neigh", "oink", "squeal", "whistle", "whale", "hiss", "quack", "caw",
-        "croak", "cry", "wings", "roar", "swing", "twang", "thunk", "hit", "chime", "eat", "crackle", "thunder", "thunder-roll", "hoot", "screech"};
+        "croak", "cry", "wings", "roar", "swing", "twang", "thunk", "hit", "chime", "eat", "crackle", "thunder", "thunder-roll", "hoot", "screech", "fanfare"};
     static_assert(sizeof(names) / sizeof(names[0]) == static_cast<size_t>(Tomulo::SfxCount), "a name for every effect");
     bool ok = true;
     const int frames = 44100 * 4;

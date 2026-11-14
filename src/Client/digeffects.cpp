@@ -106,6 +106,90 @@ namespace Tomulo {
         }
     }
 
+    Tomulo::Model* DigEffects::sparkMesh(bool hot) {
+        Tomulo::Model*& sparkModel = sparkModels[hot ? 1 : 0];
+        if (sparkModel == nullptr) {
+            // A little diamond, a unit across and one and a half high. Red in (1.42, 1.5) marks it as a flame for shader.frag
+            // (Primitives::flame), so it glows; green and blue are the gold, paler at the points.
+            std::vector<Tomulo::Vertex> vertices;
+            std::vector<uint32_t> indices;
+            const glm::vec2 white(0.375f, 0.125f);
+            const glm::vec3 gold = hot ? glm::vec3(1.46f, 0.84f, 0.52f) : glm::vec3(1.46f, 0.80f, 0.22f);
+            const glm::vec3 pale = hot ? glm::vec3(1.46f, 1.0f, 0.92f) : glm::vec3(1.46f, 0.96f, 0.62f);
+            const glm::vec3 top(0.0f, 0.75f, 0.0f), bottom(0.0f, -0.75f, 0.0f);
+            const glm::vec3 ring[4] = {{0.5f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.5f}, {-0.5f, 0.0f, 0.0f}, {0.0f, 0.0f, -0.5f}};
+            const auto face = [&](glm::vec3 a, glm::vec3 b, const glm::vec3& tip) {
+                glm::vec3 normal = glm::normalize(glm::cross(b - a, tip - a));
+                // (Out from the middle, whichever way round the corners came.)
+                if (glm::dot(normal, a + b + tip) < 0.0f) {
+                    std::swap(a, b);
+                    normal = -normal;
+                }
+                const uint32_t base = static_cast<uint32_t>(vertices.size());
+                vertices.push_back({a, gold, white, normal});
+                vertices.push_back({b, gold, white, normal});
+                vertices.push_back({tip, pale, white, normal});
+                indices.insert(indices.end(), {base, base + 1, base + 2});
+            };
+            for (int i = 0; i < 4; i++) {
+                face(ring[i], ring[(i + 1) % 4], top);
+                face(ring[i], ring[(i + 1) % 4], bottom);
+            }
+            sparkModel = assets->createModel(hot ? "primitive:spark_hot" : "primitive:spark", vertices, indices);
+        }
+        return sparkModel;
+    }
+
+    void DigEffects::sparkle(const glm::dvec3& feet, float height, int count, float radius, bool hot) {
+        Tomulo::Model* sparkModel = sparkMesh(hot);
+        std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+        std::uniform_real_distribution<float> signedUnit(-1.0f, 1.0f);
+        const float pi = 3.14159265f;
+        Tomulo::Material* texture = assets->loadMaterial("textures/player_base.png");
+        for (int i = 0; i < count; i++) {
+            makeRoom();
+            Particle particle;
+            particle.spark = true;
+            // From all round the body and up it, flung out and round it (a swirl) and upwards.
+            const float angle = 2.0f * pi * unit(random);
+            const glm::vec3 out(std::cos(angle), 0.0f, std::sin(angle));
+            const glm::vec3 round(-out.z, 0.0f, out.x);
+            particle.position = feet + glm::dvec3(out * (radius * (0.6f + 0.4f * unit(random)))) + glm::dvec3(0.0, height * unit(random), 0.0);
+            particle.velocity = hot ? out * (2.2f + 2.6f * unit(random)) + glm::vec3(0.0f, 0.4f + 2.4f * unit(random), 0.0f)
+                                    : out * (1.0f + 1.6f * unit(random)) + round * (1.2f + 0.8f * unit(random)) + glm::vec3(0.0f, 1.2f + 2.2f * unit(random), 0.0f);
+            particle.size = hot ? 0.025f + 0.03f * unit(random) : 0.035f + 0.045f * unit(random);
+            particle.life = hot ? 0.25f + 0.25f * unit(random) : 0.9f + 0.9f * unit(random);
+            particle.rotation = glm::vec3(signedUnit(random) * 25.0f, unit(random) * 360.0f, signedUnit(random) * 25.0f);
+            particle.spin = glm::vec3(0.0f, signedUnit(random) * 420.0f, 0.0f);
+            Tomulo::GameObject& object = scene->addObject("spark", sparkModel, texture);
+            object.solid = false;
+            particle.id = object.id;
+            particles.push_back(particle);
+        }
+    }
+
+    void DigEffects::dust(const glm::dvec3& at, uint8_t material, int count) {
+        std::uniform_real_distribution<float> unit(0.0f, 1.0f);
+        std::uniform_real_distribution<float> signedUnit(-1.0f, 1.0f);
+        Tomulo::Model* model = assets->loadModel("models/cube.obj");
+        Tomulo::Material* texture = assets->loadMaterial(materialTexture(material));
+        for (int i = 0; i < count; i++) {
+            makeRoom();
+            Particle particle;
+            particle.steam = true;
+            particle.position = at + glm::dvec3(signedUnit(random) * 0.12f, 0.03f + 0.05f * unit(random), signedUnit(random) * 0.12f);
+            particle.velocity = glm::vec3(signedUnit(random) * 0.5f, 0.35f + 0.5f * unit(random), signedUnit(random) * 0.5f);
+            particle.size = 0.05f + 0.05f * unit(random);
+            particle.life = 0.35f + 0.35f * unit(random);
+            particle.rotation = glm::vec3(unit(random), unit(random), unit(random)) * 360.0f;
+            particle.spin = glm::vec3(signedUnit(random), signedUnit(random), signedUnit(random)) * 90.0f;
+            Tomulo::GameObject& object = scene->addObject("dust", model, texture);
+            object.solid = false;
+            particle.id = object.id;
+            particles.push_back(particle);
+        }
+    }
+
     void DigEffects::steam(const glm::dvec3& at, int count) {
         std::uniform_real_distribution<float> unit(0.0f, 1.0f);
         std::uniform_real_distribution<float> signedUnit(-1.0f, 1.0f);
@@ -147,6 +231,22 @@ namespace Tomulo {
                 particle.rotation += particle.spin * deltaTime;
                 const float t = particle.age / particle.life;
                 const float scale = particle.size * (1.0f + 2.2f * t) * std::min(1.0f, (1.0f - t) / 0.3f);
+                object->transform = Tomulo::Transform(particle.position, particle.rotation, glm::vec3(scale));
+                object->snap();
+                ++it;
+                continue;
+            }
+            if (particle.spark) {
+                // Flung out, it slows and then drifts up; it flickers, and dies away to nothing.
+                const float drag = 1.0f - std::min(1.0f, 2.6f * deltaTime);
+                particle.velocity.x *= drag;
+                particle.velocity.z *= drag;
+                particle.velocity.y += (0.7f - particle.velocity.y) * std::min(1.0f, 1.8f * deltaTime);
+                particle.position += particle.velocity * deltaTime;
+                particle.rotation += particle.spin * deltaTime;
+                const float t = particle.age / particle.life;
+                const float twinkle = 0.7f + 0.3f * std::sin(particle.age * 34.0f + static_cast<float>(particle.id % 97u));
+                const float scale = particle.size * std::min(1.0f, t / 0.08f) * (1.0f - t * t) * twinkle;
                 object->transform = Tomulo::Transform(particle.position, particle.rotation, glm::vec3(scale));
                 object->snap();
                 ++it;
