@@ -86,6 +86,10 @@ namespace Tomulo {
             // land's under it (inRect has both). A third of the rare ones are aetherwood, and yews come more often than
             // on the land. onIsland: the natural ones of an island, from the seed alone (none felled).
             std::vector<Tree> onIsland(const SkyIsland& island, uint32_t seed);
+            // The natural trees of the ground in a rectangle from the seed alone, on the ground as generated (no field: none
+            // felled, grown again or planted, and none of the sky islands'): the land far off (Terrain::buildFarGroundMesh).
+            // Added to out. Any thread may call it.
+            void generatedIn(uint32_t seed, int32_t minXMm, int32_t minZMm, int32_t maxXMm, int32_t maxZMm, std::vector<Tree>& out);
             // A tree stands as long as the ground under its trunk is still there. Cut it away (dig,
             // slump) and the tree falls.
             bool supported(const Field& field, const Tree& tree);

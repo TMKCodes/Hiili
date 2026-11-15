@@ -965,6 +965,8 @@ namespace Tomulo {
         // The generated surface of one column (millimeters; not edited, no dungeon), made alone: reading the ground
         // anywhere new makes its whole tile (1024 columns), which a quick look at a far place need not.
         int32_t generatedSurface(int32_t xMm, int32_t zMm, uint32_t seed);
+        // The same with the top of its rock.
+        void generatedColumn(int32_t xMm, int32_t zMm, uint32_t seed, int32_t& surfaceMm, int32_t& rockMm);
         // 0..1024: how cold the place is: the arctic north (-Z, as the HUD compass has it: the northernmost tenth of the
         // world, biomeWeights) is cold, the tundra steppe cool (about 450); 0 everywhere for a seed without HotspotSeedBit. Snow covers the ground from about 600, and the
         // hotspots turn wintry (snowy massifs, frozen lakes, snowy pine woods, glaciers) from about 600 too.
@@ -1932,6 +1934,14 @@ namespace Tomulo {
         // height, in the colours and the uv of buildChunkMesh's ground (grass on top, rock under it), with its trees
         // (Trees::onIsland) as plain cones and blobs. rings: the rings out from its middle on the top and on the underside.
         void buildSkyIslandMesh(const SkyIsland& island, uint32_t seed, int rings, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices);
+        // The land far off, from the seed alone (the ground as generated: no voxels, so no edits, no trees and no villages):
+        // the square of size meters from (x0, z0) as cells x cells squares, in the colours and the uv of buildChunkMesh's
+        // ground, lakes and the sea flat at their resting level, lava glowing. trees: its natural trees too
+        // (Trees::generatedIn), each a plain crown in its kind's colour (a cone for a pine, a double cone for the others);
+        // without them a forest is darker ground, as much as it is one.
+        // Positions are from (x0, 0, z0). A wall hangs from each edge, so no gap shows against the square beside it.
+        // Any thread may call it (Client/fargroundview.hpp does from its own).
+        void buildFarGroundMesh(uint32_t seed, double x0, double z0, double size, int cells, bool trees, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices);
         // The same surface, coarser, for a chunk far from the camera (TerrainView's levels of detail): a cell is step voxels
         // on a side (2 or 4: 1 or 2 m), the density averaged up and down over it, so a hill keeps its height and only small things (a
         // dug hole, a thin wall) go. A chunk's surface stops half a cell short of its high sides, a coarse one further than a

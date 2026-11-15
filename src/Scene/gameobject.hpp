@@ -58,6 +58,9 @@ namespace Tomulo {
             // A sky island's far mesh (Client/skyislandview.hpp): faraway too, and shader.vert draws what is far off of it
             // nearer than the sky (squeezing its distance), shader.frag leaves it out where the island's voxels are drawn.
             bool skyFar = false;
+            // The land far off (Client/fargroundview.hpp; skyFar is set too): shader.frag draws it only past the edge of the
+            // drawn terrain, dithered into it there, and fades it out where it ends.
+            bool farGround = false;
             // A column's blades of grass (model: Model's constructor for them; position: the column's corner): drawn with
             // their own pipeline, after what is solid and before the water. Cast no shadow.
             bool grass = false;

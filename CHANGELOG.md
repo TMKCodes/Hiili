@@ -6,6 +6,13 @@
 - The world map (M) shows your tagged animals: a light blue dot each with its name over it, and with the pointer on one its kind and how far it is. A mount lost by logging out in the air, or an animal left somewhere, can be found again (click by it for a waypoint). The koi are not shown, nor the animal you are riding.
 - The map asks the server while it is open (`MapPetsRequest`, `MapPets` in `Net/mapprotocol.hpp`, answered by `Server::handleMapPets` from the world's list of tagged animals, at most 5 seconds old). No protocol change: an older server ignores the ask and its map shows no animals; an older client never asks. `tools/petmapprobe.cpp` checks it on a real server.
 
+### The land from afar
+- The ground no longer ends in fog at the edge of the drawn terrain: past it the land goes on out to 4.5 km, drawn from the world's seed (`Client/fargroundview`, `Terrain::buildFarGroundMesh`) in squares of 512 m, 8 m to a cell within 1.4 km and 32 m beyond. It has the ground's own colours (grass by its biome, rock, sand, snow, ash), forests darker, lakes and the sea flat and blue, lava glowing; the clouds' and the sky islands' shadows lie on it, it is hazed by its distance and goes into the haze where it ends. Within 1.4 km its natural trees stand on it as plain crowns in their kinds' colours (a cone for a pine, a double cone for the others: `Trees::generatedIn`); further off a forest is darker ground. On the land past the view a fog thickens with its distance from the edge of the view. It is the ground as generated: nothing dug or built, no villages, no tree felled or planted.
+- Options, graphics: FAR VIEW, on by default. Off, the terrain ends in the fog at the edge of its view as before, and nothing of the far land is made or drawn: for a slow computer.
+- At the edge of the view the drawn terrain and all on it are dithered out and the far land in, instead of fading into the fog's colour. In a cave the fog is as it was.
+- Everything past 700 m is drawn squeezed in under the sky (as the sky islands' far meshes were), so the ground under a camera high up and the far land keep their order; the ground more than 900 m under a griffin is drawn now.
+- From more than a kilometer up, where the terrain's view does not reach the ground, the far land is drawn under the camera too.
+
 ## 1.1.3 (15.11.2026)
 
 Network protocol 181, as in 1.1.0: a 1.1.0 client plays on a 1.1.3 server and a 1.1.3 client on a 1.1.0 server. Fixes and speed on the client; the one change to the animals takes hold when the server is updated.

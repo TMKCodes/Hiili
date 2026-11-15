@@ -921,6 +921,7 @@ namespace Tomulo {
         fireView = new Tomulo::FireView(renderer->getAssets(), scene);
         stormView = new Tomulo::StormView(renderer->getAssets(), scene);
         skyIslandView = new Tomulo::SkyIslandView(renderer->getAssets(), scene);
+        farGroundView = new Tomulo::FarGroundView(renderer->getAssets(), scene);
         chickenView = new Tomulo::ChickenView(renderer->getAssets(), scene);
         waterLife = new Tomulo::WaterLife(renderer->getAssets(), scene, digEffects);
         {
@@ -1577,6 +1578,15 @@ namespace Tomulo {
             const glm::dvec3 eye = camera->getPosition();
             if (skyIslandView != nullptr) {
                 skyIslandView->update(terrain.getSeed(), eye, renderer->getLightDirection(), static_cast<float>(terrainView->getViewChunks()), *renderer);
+            }
+            if (farGroundView != nullptr) {
+                // (The options menu's far view: off, the terrain ends in the fog at the edge of its view, as it did.)
+                if (farViewOn) {
+                    farGroundView->update(terrain.getSeed(), eye, *renderer);
+                } else {
+                    farGroundView->clear();
+                    renderer->setFarGround(0.0f);
+                }
             }
             {
                 // Is there ground over the camera? Then it is dark (the light comes in through holes only).
@@ -10637,7 +10647,7 @@ void Application::reconcile() {
         label(0.0f, 0.56f, 0.08f, menuPage == 9 ? "GRAPHICS" : menuPage == 10 ? "DISPLAY" : "SOUND", true);
 
         // (The graphics page has the most rows.)
-        const float rowX = -0.62f, valueX = 0.38f, valueW = 0.46f, rowH = menuPage == 9 ? 0.08f : 0.088f, rowStep = menuPage == 9 ? 0.1f : 0.125f;
+        const float rowX = -0.62f, valueX = 0.38f, valueW = 0.46f, rowH = menuPage == 9 ? 0.074f : 0.088f, rowStep = menuPage == 9 ? 0.09f : 0.125f;
         float rowY = 0.36f;
         auto row = [&](const char* name) {
             label(rowX, rowY, 0.036f, name, false);
@@ -10669,6 +10679,13 @@ void Application::reconcile() {
             if (button(valueX, rowY, valueW, rowH, RenderDistanceNames[renderDistanceLevel], 0.045f)) {
                 renderDistanceLevel = (renderDistanceLevel + 1) % RenderDistanceLevelCount;
                 terrainView->setViewChunks(RenderDistanceLevels[renderDistanceLevel]);
+            }
+            rowY -= rowStep;
+
+            // The land past the render distance, out to a few kilometers (Client/fargroundview.hpp). Off: only the fog.
+            row("FAR VIEW");
+            if (button(valueX, rowY, valueW, rowH, farViewOn ? "ON" : "OFF", 0.045f)) {
+                farViewOn = !farViewOn;
             }
             rowY -= rowStep;
 
@@ -10887,6 +10904,7 @@ void Application::reconcile() {
             else if (key == "detailHalf") pendingDetailHalf = static_cast<int>(value);
             else if (key == "grass") grassOn = value != 0.0;
             else if (key == "grassDistance") grassDistanceLevel = std::clamp(static_cast<int>(value), 0, 2);
+            else if (key == "farView") farViewOn = value != 0.0;
             else if (key == "shadows") renderer->setShadowsEnabled(value != 0.0);
             else if (key == "shadowQuality") renderer->setShadowSize(static_cast<uint32_t>(value));
             else if (key == "shadowDistance") renderer->setShadowDistance(static_cast<float>(value));
@@ -10927,6 +10945,7 @@ void Application::reconcile() {
              << "detailHalf " << (terrainView != nullptr ? terrainView->getDetailHalf() : pendingDetailHalf) << "\n"
              << "grass " << (grassOn ? 1 : 0) << "\n"
              << "grassDistance " << grassDistanceLevel << "\n"
+             << "farView " << (farViewOn ? 1 : 0) << "\n"
              << "shadows " << (renderer->getShadowsEnabled() ? 1 : 0) << "\n"
              << "shadowQuality " << renderer->getShadowSize() << "\n"
              << "shadowDistance " << renderer->getShadowDistance() << "\n"

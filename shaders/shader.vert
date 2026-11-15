@@ -26,7 +26,7 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 rainShelter;
     vec4 rainTops[576];
     // The sky islands near (Renderer::setSkyIslands; shader.frag shades and hazes by them): skyInfo x how many, y how far the
-    // terrain is drawn (TerrainView's chunks); skyA the middle (x, z), radius and rim (y) of each, skyB the corner of the
+    // terrain is drawn (TerrainView's chunks), z how far the land far off is drawn (meters; 0: none); skyA the middle (x, z), radius and rim (y) of each, skyB the corner of the
     // lattice of its edge's noise (x, z), its top and the bottom of its underside, skyC that corner's lattice cell (x, z),
     // the noise's bits and its cell (mm). All from the pattern origin, as camera.
     vec4 skyInfo;
@@ -59,7 +59,8 @@ layout(location = 6) out vec3 fragWorld;
 layout(location = 7) out float fragOverlay;
 // GameObject::fade (in the normal matrix's last column, see CommandBuffers::record): shader.frag dithers the object in or out.
 layout(location = 8) out float fragFade;
-// 1 for a sky island's far mesh (GameObject::skyFar, the normal matrix's last column too).
+// 1 for a sky island's far mesh (GameObject::skyFar, the normal matrix's last column too), 2 for the land far off
+// (GameObject::farGround).
 layout(location = 9) out float fragSky;
 
 // The height of the waves on still water at p (meters, about +-10 cm, more in a storm): the sum whose slope shader.frag's
@@ -166,11 +167,14 @@ void main() {
     fragOverlay = inNormalMatrix[3][3] > 1.5 ? 1.0 : 0.0;
     fragFade = inNormalMatrix[3][0];
     fragSky = inNormalMatrix[3][1];
-    // A sky island far off is drawn nearer than the sky (900 m) and the far plane: past 700 m its distance is squeezed into
-    // the 180 m beyond, along the line of sight, so it looks the same and stays behind what is nearer. fragWorld and
-    // fragDistance stay where it really is (its light and its haze).
+    // What is far off (a sky island, the land past the drawn terrain, the ground under a camera high over it) is drawn
+    // nearer than the sky (900 m) and the far plane: past 700 m the distance is squeezed into the 180 m beyond, along the
+    // line of sight, so it looks the same and stays behind what is nearer. Everything in the world is, so what is far
+    // keeps its order (the voxels 800 m under a griffin stay in front of the hills 3 km off); not the sky's dome (red above
+    // 1.5), which stays behind it all, nor the HUD. fragWorld and fragDistance stay where the point really is (its light
+    // and its haze).
     vec3 drawnPosition = relativePosition;
-    if (fragSky > 0.5) {
+    if (fragOverlay < 0.5 && inColor.r <= 1.5) {
         float far = length(relativePosition);
         if (far > 700.0) {
             drawnPosition *= (700.0 + 180.0 * (1.0 - exp(-(far - 700.0) / 2500.0))) / far;

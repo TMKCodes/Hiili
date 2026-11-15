@@ -1646,6 +1646,8 @@ namespace Tomulo {
         int floorCy = std::clamp(static_cast<int>(std::floor((ground - Tomulo::Terrain::OriginY) / (Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize))), 0, cy);
         // (No further down than the far plane reaches, 1 km: a camera kilometers up does not see the ground.)
         floorCy = std::max(floorCy, cy - 64);
+        // (Then the view ends there, not at the ground: the land far off is drawn under it, Client/fargroundview.hpp.)
+        viewFloor = std::max(viewFloor, Tomulo::Terrain::OriginY + static_cast<float>(floorCy) * Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize);
         if (rescan || here != centerChunk || floorCy != centerFloor) {
             centerChunk = here;
             centerFloor = floorCy;

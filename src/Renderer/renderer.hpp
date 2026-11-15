@@ -76,6 +76,9 @@ namespace Tomulo {
                 uint32_t cellMm = 1;
             };
             void setSkyIslands(const std::vector<SkyShade>& islands, float viewChunks);
+            // How far the land far off is drawn (meters; Client/fargroundview.hpp), 0 for none: with it the shaders dither
+            // the drawn terrain out at the edge of its view (the far land shows there) instead of fading it into the fog.
+            void setFarGround(float reach);
             // Which way the light comes from now (the sun's, or the moon's at night): towards it, of length 1.
             glm::vec3 getLightDirection() const;
             GLFWwindow* getWindow();
@@ -171,6 +174,7 @@ namespace Tomulo {
             std::vector<float> shelterTops;
             std::vector<SkyShade> skyShades;
             float skyViewChunks = 0.0f;
+            float farGroundReach = 0.0f;
             // Where the shaders' world is counted from (shader.frag's fragWorld, the camera, the torches and the shadow map
             // in the frame uniform): a whole number of PatternStep from the world's origin, moved by a step when the camera
             // gets far from it. Every pattern the shaders paint by world position (the clouds every 16384 m, the ground's

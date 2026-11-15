@@ -2348,6 +2348,12 @@ namespace Tomulo {
             return makeColumn(xMm, zMm, seed).surface;
         }
 
+        void generatedColumn(int32_t xMm, int32_t zMm, uint32_t seed, int32_t& surfaceMm, int32_t& rockMm) {
+            const Column column = makeColumn(xMm, zMm, seed);
+            surfaceMm = column.surface;
+            rockMm = column.rock;
+        }
+
         int32_t forestHotspot(int32_t xMm, int32_t zMm, uint32_t seed) {
             if ((seed & HotspotSeedBit) == 0) {
                 return 0;
@@ -9525,6 +9531,171 @@ namespace Tomulo {
             for (MeshVertex& v : vertices) {
                 const float length = glm::length(v.normal);
                 v.normal = length > 1.0e-8f ? v.normal / length : glm::vec3(0.0f, 1.0f, 0.0f);
+            }
+        }
+
+        void buildFarGroundMesh(uint32_t seed, double x0, double z0, double size, int cells, bool trees, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
+            vertices.clear();
+            indices.clear();
+            // The ground as generated (no village flats: a few meters, and a lookup each).
+            TownDepthGuard natural;
+            cells = std::max(cells, 1);
+            const bool hot = (seed & HotspotSeedBit) != 0;
+            const double step = size / cells;
+            const double half = static_cast<double>(HalfWidthMm) * 0.001 - 1.0;
+            auto mm = [&](double meters) { return static_cast<int32_t>(std::floor(std::clamp(meters, -half, half) * 1000.0)); };
+            // The biomes' tints at the four corners, blended across (the squares beside this one have the same at theirs).
+            const BiomeTint corners[4] = {biomeTint(mm(x0), mm(z0), seed), biomeTint(mm(x0 + size), mm(z0), seed), biomeTint(mm(x0), mm(z0 + size), seed),
+                                          biomeTint(mm(x0 + size), mm(z0 + size), seed)};
+            auto blend = [&](const float* a, const float* b, const float* c, const float* d, float u, float v) {
+                return glm::mix(glm::mix(tintOf(a), tintOf(b), u), glm::mix(tintOf(c), tintOf(d), u), v);
+            };
+            const float level = static_cast<float>(LakeRestMm) * 0.001f;
+            // Water: the bed's colour, and v two over the ground's: shader.frag lays the water on it there as a lake's sheet
+            // looks from where the camera is (the sky mirrored in it, the bed through it), so the far water is the near's.
+            const glm::vec3 water = materialColor(Sand, false) * 0.8f;
+            const glm::vec2 waterUv(1.0f, 4099.0f);
+            const glm::vec3 leaves(0.20f, 0.34f, 0.15f);
+            // One more row of samples all round: the slope at the edge is the same as the square's beside it has there.
+            const int n = cells + 1, wide = n + 2;
+            struct Sample {
+                Column column;
+                float y = 0.0f;
+                bool wet = false;
+            };
+            std::vector<Sample> samples(static_cast<size_t>(wide) * wide);
+            for (int j = 0; j < wide; j++) {
+                for (int i = 0; i < wide; i++) {
+                    Sample& sample = samples[static_cast<size_t>(j) * wide + i];
+                    sample.column = makeColumn(mm(x0 + (i - 1) * step), mm(z0 + (j - 1) * step), seed);
+                    sample.wet = sample.column.surface < LakeRestMm && sample.column.iceMm == 0 && sample.column.lavaMm == 0;
+                    sample.y = sample.wet ? level : static_cast<float>(sample.column.surface) * 0.001f;
+                }
+            }
+            vertices.reserve(static_cast<size_t>(n) * n + static_cast<size_t>(n) * 8);
+            const float span = static_cast<float>(2.0 * step);
+            for (int j = 0; j < n; j++) {
+                for (int i = 0; i < n; i++) {
+                    const size_t at = static_cast<size_t>(j + 1) * wide + (i + 1);
+                    const Sample& sample = samples[at];
+                    const Column& c = sample.column;
+                    const float u = static_cast<float>(i) / cells, v = static_cast<float>(j) / cells;
+                    MeshVertex vertex;
+                    vertex.position = glm::vec3(static_cast<float>(i * step), sample.y, static_cast<float>(j * step));
+                    vertex.normal = glm::normalize(glm::vec3(samples[at - 1].y - samples[at + 1].y, span, samples[at - wide].y - samples[at + wide].y));
+                    if (sample.wet) {
+                        vertex.color = water;
+                        vertex.uv = waterUv;
+                    } else if (c.lavaMm > 0) {
+                        vertex.color = materialColor(Lava, false);
+                        vertex.uv = groundUv(Lava);
+                    } else if (c.iceMm > 0 && c.snowMm == 0) {
+                        vertex.color = materialColor(Ice, false);
+                        vertex.uv = groundUv(Ice);
+                    } else if (c.snowMm > 0) {
+                        vertex.color = materialColor(Snow, false);
+                        vertex.uv = groundUv(Snow);
+                    } else if (c.surface - c.rock < 400) {
+                        vertex.color = materialColor(Rock, false) * blend(corners[0].rock, corners[1].rock, corners[2].rock, corners[3].rock, u, v);
+                        vertex.uv = groundUv(Rock);
+                    } else if (c.sandMm > 0 || c.beach) {
+                        vertex.color = materialColor(Sand, false) * blend(corners[0].sand, corners[1].sand, corners[2].sand, corners[3].sand, u, v);
+                        vertex.uv = groundUv(Sand);
+                    } else if (c.ashMm > 0) {
+                        vertex.color = materialColor(Gravel, false) * blend(corners[0].gravel, corners[1].gravel, corners[2].gravel, corners[3].gravel, u, v);
+                        vertex.uv = groundUv(Gravel);
+                    } else if (vertex.normal.y <= 0.6f) {
+                        // (As buildChunkMesh: no grass on a steep bank.)
+                        vertex.color = materialColor(Soil, false) * blend(corners[0].soil, corners[1].soil, corners[2].soil, corners[3].soil, u, v);
+                        vertex.uv = groundUv(Soil);
+                    } else {
+                        vertex.color = materialColor(Soil, true) * blend(corners[0].grass, corners[1].grass, corners[2].grass, corners[3].grass, u, v);
+                        vertex.uv = GrassUv;
+                        // A forest is its crowns' colour, as much as it is one (where its trees are not drawn).
+                        if (hot && !trees) {
+                            const float forest = static_cast<float>(forestHotspot(mm(x0 + i * step), mm(z0 + j * step), seed)) / 1024.0f;
+                            vertex.color = glm::mix(vertex.color, leaves, 0.6f * std::clamp(forest, 0.0f, 1.0f));
+                        }
+                    }
+                    vertices.push_back(vertex);
+                }
+            }
+            for (int j = 0; j < cells; j++) {
+                for (int i = 0; i < cells; i++) {
+                    const uint32_t a = static_cast<uint32_t>(j * n + i), b = a + 1, c = a + static_cast<uint32_t>(n), d = c + 1;
+                    indices.insert(indices.end(), {a, c, b, b, c, d});
+                }
+            }
+            // A wall hangs from each edge, under the ground of the square beside it (which may be meshed coarser or finer).
+            const float drop = static_cast<float>(step) * 0.6f + 6.0f;
+            auto skirt = [&](int i0, int j0, int di, int dj, const glm::vec3& out) {
+                const uint32_t first = static_cast<uint32_t>(vertices.size());
+                for (int k = 0; k < n; k++) {
+                    const MeshVertex top = vertices[static_cast<size_t>(j0 + dj * k) * n + static_cast<size_t>(i0 + di * k)];
+                    MeshVertex low = top;
+                    low.position.y -= drop;
+                    vertices.push_back(top);
+                    vertices.push_back(low);
+                }
+                for (int k = 0; k + 1 < n; k++) {
+                    uint32_t t0 = first + static_cast<uint32_t>(2 * k), l0 = t0 + 1, t1 = t0 + 2, l1 = t0 + 3;
+                    const glm::vec3 face = glm::cross(vertices[l0].position - vertices[t0].position, vertices[l1].position - vertices[t0].position);
+                    if (glm::dot(face, out) < 0.0f) {
+                        indices.insert(indices.end(), {t0, l1, l0, t0, t1, l1});
+                    } else {
+                        indices.insert(indices.end(), {t0, l0, l1, t0, l1, t1});
+                    }
+                }
+            };
+            skirt(0, 0, 1, 0, glm::vec3(0.0f, 0.0f, -1.0f));
+            skirt(0, cells, 1, 0, glm::vec3(0.0f, 0.0f, 1.0f));
+            skirt(0, 0, 0, 1, glm::vec3(-1.0f, 0.0f, 0.0f));
+            skirt(cells, 0, 0, 1, glm::vec3(1.0f, 0.0f, 0.0f));
+            if (!trees) {
+                return;
+            }
+            // Its trees, as crowns only (a trunk is too thin to see from this far): five sides, smooth, a cone for a pine or a
+            // giant cedar and a double cone for the others, in the colour of the kind's leaves. They stand where the ground
+            // really is there, which the mesh between its corners only nearly is.
+            std::vector<Trees::Tree> standing;
+            Trees::generatedIn(seed, mm(x0), mm(z0), mm(x0 + size), mm(z0 + size), standing);
+            constexpr int Sides = 5;
+            for (const Trees::Tree& tree : standing) {
+                const bool cone = tree.kind == Trees::Pine || tree.kind == Trees::GiantCedar;
+                glm::vec3 color;
+                switch (tree.kind) {
+                    case Trees::Pine: color = glm::vec3(0.14f, 0.27f, 0.16f); break;
+                    case Trees::GiantCedar: color = glm::vec3(0.13f, 0.25f, 0.17f); break;
+                    case Trees::Birch: color = glm::vec3(0.34f, 0.48f, 0.18f); break;
+                    case Trees::Maple: color = glm::vec3(0.70f, 0.36f, 0.14f); break;
+                    case Trees::Cherry: color = glm::vec3(0.86f, 0.56f, 0.66f); break;
+                    case Trees::Willow: color = glm::vec3(0.30f, 0.44f, 0.20f); break;
+                    case Trees::Mahogany: color = glm::vec3(0.16f, 0.32f, 0.14f); break;
+                    case Trees::Yew: color = glm::vec3(0.12f, 0.24f, 0.13f); break;
+                    case Trees::Aetherwood: color = glm::vec3(0.45f, 0.70f, 0.85f); break;
+                    default: color = leaves; break;
+                }
+                color *= 0.85f + static_cast<float>((tree.variant >> 8) % 100u) * 0.003f;
+                const float trunk = static_cast<float>(tree.trunkMm) * 0.001f;
+                const glm::vec3 foot(static_cast<float>(tree.xMm * 0.001 - x0), static_cast<float>(tree.baseMm + 250) * 0.001f, static_cast<float>(tree.zMm * 0.001 - z0));
+                const float width = (tree.kind == Trees::GiantCedar ? 3.4f : cone ? 2.0f : 2.6f) * (0.9f + static_cast<float>(tree.variant % 100u) * 0.003f);
+                const float low = cone ? trunk * 0.3f : trunk * 0.45f;
+                const float waist = cone ? trunk * 0.4f : trunk + 0.6f;
+                const float high = cone ? trunk + 5.5f : trunk + 3.6f;
+                const uint32_t first = static_cast<uint32_t>(vertices.size());
+                for (int k = 0; k < Sides; k++) {
+                    const float angle = 6.2831853f * (static_cast<float>(k) + static_cast<float>(tree.variant % 7u) * 0.1f) / Sides;
+                    const glm::vec3 out(std::cos(angle), 0.0f, std::sin(angle));
+                    vertices.push_back({foot + out * width + glm::vec3(0.0f, waist, 0.0f), color, GrassUv, glm::normalize(out + glm::vec3(0.0f, 0.35f, 0.0f))});
+                }
+                vertices.push_back({foot + glm::vec3(0.0f, high, 0.0f), color * 1.08f, GrassUv, glm::vec3(0.0f, 1.0f, 0.0f)});
+                vertices.push_back({foot + glm::vec3(0.0f, low, 0.0f), color * 0.8f, GrassUv, glm::vec3(0.0f, -1.0f, 0.0f)});
+                const uint32_t apex = first + Sides, nadir = apex + 1;
+                for (int k = 0; k < Sides; k++) {
+                    const uint32_t p = first + static_cast<uint32_t>(k), q = first + static_cast<uint32_t>((k + 1) % Sides);
+                    // (The ring runs from +x to +z: seen from outside the upper face is q, p, apex.)
+                    indices.insert(indices.end(), {q, p, apex, p, q, nadir});
+                }
             }
         }
 

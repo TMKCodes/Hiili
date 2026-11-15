@@ -43,7 +43,8 @@ namespace Tomulo {
                 glm::vec4 rainShelter = glm::vec4(0.0f);
                 glm::vec4 rainTops[ShelterCells * ShelterCells / 4] = {};
                 // The sky islands near (Renderer::setSkyIslands; shader.frag's skyShade, skyAmbient, onSkyIsland and
-                // inTerrainView): skyInfo x how many, y how far the terrain is drawn (chunks); skyA the middle (x, z), radius and
+                // inTerrainView): skyInfo x how many, y how far the terrain is drawn (chunks), z how far the land far off is (meters,
+                // Renderer::setFarGround; 0: none); skyA the middle (x, z), radius and
                 // rim (y) of each; skyB the corner of its edge noise's lattice (x, z), its top and the bottom of its underside;
                 // skyC that corner's lattice cell (x, z), the noise's bits and its cell (mm). From the pattern origin.
                 static constexpr int MaxSkyIslands = 16;

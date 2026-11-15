@@ -417,6 +417,9 @@ namespace Tomulo {
         skyShades = islands;
         skyViewChunks = viewChunks;
     }
+    void Renderer::setFarGround(float reach) {
+        farGroundReach = reach;
+    }
     glm::vec3 Renderer::getLightDirection() const {
         const glm::vec3 sunDirection = glm::normalize(glm::vec3(sun));
         return sunDirection.y > -0.03f ? sunDirection : -sunDirection;
@@ -474,7 +477,7 @@ namespace Tomulo {
         {
             constexpr int Most = Tomulo::UniformBuffers::UniformBufferObject::MaxSkyIslands;
             const int count = std::min<int>(Most, static_cast<int>(skyShades.size()));
-            ubo.skyInfo = glm::vec4(static_cast<float>(count), skyViewChunks, 0.0f, 0.0f);
+            ubo.skyInfo = glm::vec4(static_cast<float>(count), skyViewChunks, farGroundReach, 0.0f);
             // Nearest first, by how near the camera each one's reach comes across the ground: the circle under it that it
             // hides the sky from and hazes (1.6 radii, the widest the shaders look), or its shadow's where the light through
             // the camera crosses its rim's height (1.3 radii). A pixel as far from the camera as that, or less, can be in it

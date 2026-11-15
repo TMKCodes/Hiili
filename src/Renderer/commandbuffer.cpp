@@ -99,6 +99,15 @@ namespace Tomulo {
                 }
                 return true;
             }
+            // The same without the near and the far plane: a far mesh (GameObject::skyFar) is drawn past the far plane.
+            bool containsSides(const glm::vec3& center, float radius) const {
+                for (int i = 0; i < 4; i++) {
+                    if (glm::dot(glm::vec3(planes[i]), center) + planes[i].w < -radius) {
+                        return false;
+                    }
+                }
+                return true;
+            }
         };
 
         // Host-visible instance data for one frame in flight. Rewritten only after that frame's fence
@@ -227,7 +236,7 @@ namespace Tomulo {
             const float cover = reach + std::fabs(delta.x) + std::fabs(delta.y) + std::fabs(delta.z);
             // Where the object is from the camera (the HUD and the menus are placed so already).
             const glm::vec3 near(object.overlay ? object.transform.position : object.transform.position - eye);
-            const bool keepColor = object.material != nullptr && (object.overlay || object.faraway || object.skyFar || frustum.contains(near, cover + 0.5f) || object.modelName == "primitive:rain");
+            const bool keepColor = object.material != nullptr && (object.overlay || object.faraway || (object.skyFar ? frustum.containsSides(near, cover + 0.5f) : frustum.contains(near, cover + 0.5f)) || object.modelName == "primitive:rain");
             if (!keepColor) {
                 bool keepShadow = shadowsEnabled && shadowRadius > 0.0f && !object.overlay && !object.transparent && !object.veil && object.castShadow && object.model->isLit();
                 if (keepShadow) {
@@ -254,7 +263,7 @@ namespace Tomulo {
             instance.model[3] = glm::vec4(glm::vec3(object.overlay ? at : at - eye), 1.0f);
             const glm::vec3 center = glm::vec3(instance.model * glm::vec4(boundsCenter, 1.0f));
             const float colorRadius = object.model->boundsRadius() * columnScale + 0.5f;
-            const bool inColor = keepColor && (object.overlay || object.faraway || object.skyFar || frustum.contains(center, colorRadius) || object.modelName == "primitive:rain");
+            const bool inColor = keepColor && (object.overlay || object.faraway || (object.skyFar ? frustum.containsSides(center, colorRadius) : frustum.contains(center, colorRadius)) || object.modelName == "primitive:rain");
             bool inShadow = false;
             if (shadowsEnabled && shadowRadius > 0.0f && !object.overlay && !object.transparent && !object.veil && object.castShadow && object.model->isLit()) {
                 const glm::vec4 clip = lightViewProj * glm::vec4(center, 1.0f);
@@ -271,7 +280,7 @@ namespace Tomulo {
                 // (The normal matrix's last column is otherwise 0 0 0 1: shader.vert takes this from it, and whether it is a
                 // sky island's far mesh.)
                 instance.normal[3][0] = object.fade;
-                instance.normal[3][1] = object.skyFar ? 1.0f : 0.0f;
+                instance.normal[3][1] = object.farGround ? 2.0f : object.skyFar ? 1.0f : 0.0f;
                 const int pass = object.overlay ? 3 : object.veil ? 2 : object.transparent ? 1 : 0;
                 // Lit meshes share a draw. The font, the login form and nameplates have no normals and blend:
                 // sorting them draws the letters before the panel, and the sky clear shows through the edges.

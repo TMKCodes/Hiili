@@ -26,7 +26,7 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 rainShelter;
     vec4 rainTops[576];
     // The sky islands near (Renderer::setSkyIslands; shader.frag shades and hazes by them): skyInfo x how many, y how far the
-    // terrain is drawn (TerrainView's chunks); skyA the middle (x, z), radius and rim (y) of each, skyB the corner of the
+    // terrain is drawn (TerrainView's chunks), z how far the land far off is drawn (meters; 0: none); skyA the middle (x, z), radius and rim (y) of each, skyB the corner of the
     // lattice of its edge's noise (x, z), its top and the bottom of its underside, skyC that corner's lattice cell (x, z),
     // the noise's bits and its cell (mm). All from the pattern origin, as camera.
     vec4 skyInfo;
@@ -126,13 +126,43 @@ float hash31(vec3 p) {
 // drawn terrain (the render distance, pointCount.w): the chunks around the line from the camera down to the bottom of the
 // view (camera.w; TerrainView::scan), so high over the ground the ground below stays clear. Over long distances a faint haze
 // besides, which the air gives everything far off (not in a cave). The HUD has no normals, so no fog.
-float fogAmount(vec3 world) {
+//
+// With the land far off drawn (skyInfo.z; Client/fargroundview.hpp) the drawn terrain does not end in fog: it is dithered
+// out over the last of its view (viewEdge, main) and the far land in, so the ground goes on. Then only a cave's dark is
+// left of this fog (under a roof the far land is not drawn), and the haze is the far land's and the sky islands'.
+float viewEdge(vec3 world) {
     vec3 d = world - ubo.camera.xyz;
     float floorY = min(ubo.camera.w, ubo.camera.y);
     float off = world.y - clamp(world.y, floorY, ubo.camera.y);
     float fogEnd = ubo.pointCount.w > 1.0 ? ubo.pointCount.w : 165.0;
-    float fog = smoothstep(fogEnd * 0.36, fogEnd, length(vec3(d.x, off, d.z)));
-    float haze = (1.0 - exp(-length(d) / 1800.0)) * (1.0 - ubo.sun.w);
+    // (The chunks a chunk and a half short of the view are all there: TerrainView::scan.)
+    float end = fogEnd - 29.0;
+    return smoothstep(end - max(24.0, 0.15 * fogEnd), end, length(vec3(d.x, off, d.z)));
+}
+// The fog on the land far off: none at the edge of the drawn terrain's view, thicker the further past it the land lies
+// (63% of it at farFogMeters past the edge), so the far land sinks into the fog by its distance and is not only paler.
+const float farFogMeters = 2200.0;
+float farFog(vec3 world) {
+    vec3 d = world - ubo.camera.xyz;
+    float floorY = min(ubo.camera.w, ubo.camera.y);
+    float off = world.y - clamp(world.y, floorY, ubo.camera.y);
+    float fogEnd = ubo.pointCount.w > 1.0 ? ubo.pointCount.w : 165.0;
+    return 1.0 - exp(-max(length(vec3(d.x, off, d.z)) - (fogEnd - 29.0), 0.0) / farFogMeters);
+}
+float fogAmount(vec3 world) {
+    vec3 d = world - ubo.camera.xyz;
+    float fog;
+    float haze;
+    if (ubo.skyInfo.z > 0.5) {
+        fog = viewEdge(world) * ubo.sun.w;
+        haze = (1.0 - exp(-length(d) / 3000.0)) * (1.0 - ubo.sun.w);
+    } else {
+        float floorY = min(ubo.camera.w, ubo.camera.y);
+        float off = world.y - clamp(world.y, floorY, ubo.camera.y);
+        float fogEnd = ubo.pointCount.w > 1.0 ? ubo.pointCount.w : 165.0;
+        fog = smoothstep(fogEnd * 0.36, fogEnd, length(vec3(d.x, off, d.z)));
+        haze = (1.0 - exp(-length(d) / 1800.0)) * (1.0 - ubo.sun.w);
+    }
     return 1.0 - (1.0 - fog) * (1.0 - haze);
 }
 
@@ -559,8 +589,27 @@ void main() {
         return;
     }
     // A sky island's far mesh where its voxels are drawn.
-    if (fragSky > 0.5 && inTerrainView(fragWorld)) {
+    if (fragSky > 0.5 && fragSky < 1.5 && inTerrainView(fragWorld)) {
         discard;
+    }
+    // The edge of the drawn terrain, with the land far off drawn past it: over the last of the view the world is dithered
+    // out (a fixed noise per screen pixel) and the far land in, on a few more pixels than the world leaves (the two are not
+    // at the same spot on a pixel, and the nearer one covers the other). Not under a roof, where the far land is left out
+    // and the fog is the cave's dark; not the sky's dome, the rain, the sky islands, nor what has no normal and is no
+    // wall or pane (a nameplate, a waypoint's beam, smoke).
+    if (ubo.skyInfo.z > 0.5 && fragOverlay < 0.5) {
+        float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(31.0, 17.0), vec2(0.06711056, 0.00583715))));
+        if (fragSky > 1.5) {
+            float edge = viewEdge(fragWorld) * (1.0 - ubo.sun.w);
+            if (edge <= 0.0 || noise >= edge * 1.5 + 0.05 || length(fragWorld.xz - ubo.camera.xz) > ubo.skyInfo.z) {
+                discard;
+            }
+        } else if (fragSky < 0.5 && fragColor.r <= 1.5 && fragColor.b <= 2.5 && (dot(fragNormal, fragNormal) > 0.0001 || fragTexCoord.x > 4096.0)) {
+            float edge = viewEdge(fragWorld) * (1.0 - ubo.sun.w);
+            if (edge > 0.0 && noise < edge && !onSkyIsland(fragWorld)) {
+                discard;
+            }
+        }
     }
     // Fading in or out (GameObject::fade): a fixed noise per screen pixel, so a mesh fading in and the one it replaces,
     // at minus its share, cover each pixel between them exactly once.
@@ -654,7 +703,8 @@ void main() {
         vec4 broad = texture(texSampler, vec2(0.8 * slanted.x + 0.6 * slanted.y, 0.8 * slanted.y - 0.6 * slanted.x) * broadScale);
         // Which kind of ground this is (the mesh's uv, see Terrain::groundUv): grass, lumps, cracks or grains. Each channel of
         // the texture is the height of the surface of one (tools/generate_terrain_textures.py; alpha from 0.2).
-        vec2 kindMark = vec2(max(fragTexCoord.x, 0.0), fragTexCoord.y - 4096.0);
+        // (The far land's water is marked with v past 4097, see below: grains under it.)
+        vec2 kindMark = vec2(max(fragTexCoord.x, 0.0), min(fragTexCoord.y - 4096.0, 1.0));
         vec4 kinds = vec4((1.0 - kindMark.x) * (1.0 - kindMark.y), kindMark.x * (1.0 - kindMark.y), (1.0 - kindMark.x) * kindMark.y, kindMark.x * kindMark.y);
         vec4 heights = fine * 0.6 + broad * 0.4;
         heights.a = (heights.a - 0.2) / 0.8;
@@ -786,6 +836,8 @@ void main() {
         // (The waves shader.vert moves the surface by are 1.5 times these: the same here on still water.)
         vec2 slope = waveSlope(fragWorld.xz, ubo.water.x) * (1.0 + 1.3 * ubo.water.z) * mix(1.5, 0.4, running) + ripples.xy;
         slope += across * (streaks - 0.5) * 0.45 * running;
+        // Far off the waves are smaller than a pixel: they would only flicker in a pattern, so the water lies flat there.
+        slope *= 1.0 - smoothstep(120.0, 400.0, fragDistance);
         vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
         float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(n, toCamera), 0.0), 4.0);
         vec3 mirrored = reflect(-toCamera, n);
@@ -930,7 +982,23 @@ void main() {
         vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.004, roofed);
         // A sky island (its far mesh, or its voxels near) is hazed by its distance alone, a little less than the land's haze.
         float fog = fragSky > 0.5 || (ubo.skyInfo.x > 0.5 && onSkyIsland(fragWorld)) ? (1.0 - exp(-fragDistance / 3000.0)) * (1.0 - roofed) : fogAmount(fragWorld);
-        color = mix(albedo.rgb * lighting + emission, fogColor, fog);
+        // The land far off goes into the haze altogether where it ends.
+        if (fragSky > 1.5) {
+            fog = 1.0 - (1.0 - fog) * (1.0 - farFog(fragWorld)) * (1.0 - smoothstep(0.6, 0.97, length(fragWorld.xz - ubo.camera.xz) / ubo.skyInfo.z));
+        }
+        vec3 lit = albedo.rgb * lighting + emission;
+        // The water of the land far off (Terrain::buildFarGroundMesh: its bed's colour, v from 4097 to 4099 over the shore):
+        // as a lake's sheet from here, flat: the deep's colour and the sky mirrored in it by the slant of the view, the bed
+        // showing through from above.
+        if (fragSky > 1.5 && fragTexCoord.y > 4097.0) {
+            vec3 toCamera = normalize(ubo.camera.xyz - fragWorld);
+            float fresnel = 0.04 + 0.96 * pow(1.0 - max(toCamera.y, 0.0), 4.0);
+            vec3 deep = mix(vec3(0.004, 0.015, 0.03), vec3(0.03, 0.17, 0.23), day);
+            vec3 sheet = mix(deep, skyColor(reflect(-toCamera, vec3(0.0, 1.0, 0.0))), clamp(fresnel * 1.2, 0.0, 1.0));
+            float cover = mix(0.62, 0.96, clamp(fresnel * 1.3, 0.0, 1.0));
+            lit = mix(lit, mix(lit, sheet, cover), clamp((fragTexCoord.y - 4097.0) * 0.5, 0.0, 1.0));
+        }
+        color = mix(lit, fogColor, fog);
         // Under water everything is tinted green blue even close by and fades into the murk quickly (in a cave, a dark
         // murk: no daylight comes down to it).
         vec3 murk = underwaterColor(sunHeight) * mix(1.0, 0.15, roofed);

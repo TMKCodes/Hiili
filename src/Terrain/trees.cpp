@@ -233,8 +233,10 @@ namespace Tomulo {
                     tree.variant = h ^ (h2 * 2654435761u);
                     return true;
                 }
-                bool candidate(const Field& field, int32_t ix, int32_t iz, Tree& tree) {
-                    const uint32_t seed = field.getSeed();
+                // The natural tree of a cell, if it has one. ground(x, z, surface, rock): the ground there, false for none
+                // (the loaded field's columns, or the generator's alone for the land far off).
+                template <typename Ground>
+                bool candidateOn(uint32_t seed, Ground&& ground, int32_t ix, int32_t iz, Tree& tree) {
                     uint32_t h = cellHash(ix, iz, seed ^ 0x7EE5u);
                     int32_t centerX = ix * CellMm + CellMm / 2;
                     int32_t centerZ = iz * CellMm + CellMm / 2;
@@ -255,7 +257,7 @@ namespace Tomulo {
                         return false;
                     }
                     int32_t surface = 0, rock = 0;
-                    if (!ground(field, x, z, surface, rock)) {
+                    if (!ground(x, z, surface, rock)) {
                         return false;
                     }
                     // Soil to grow in, below the tree line, not into the sea of rock on mountain tops.
@@ -266,7 +268,7 @@ namespace Tomulo {
                     const int32_t offsets[4][2] = {{2000, 0}, {-2000, 0}, {0, 2000}, {0, -2000}};
                     for (const auto& offset : offsets) {
                         int32_t s = 0, r = 0;
-                        if (!ground(field, x + offset[0], z + offset[1], s, r) || std::abs(s - surface) > 1500) {
+                        if (!ground(x + offset[0], z + offset[1], s, r) || std::abs(s - surface) > 1500) {
                             return false;
                         }
                     }
@@ -278,6 +280,9 @@ namespace Tomulo {
                     tree.baseMm = surface - 250;
                     tree.variant = h ^ (h2 * 2654435761u);
                     return true;
+                }
+                bool candidate(const Field& field, int32_t ix, int32_t iz, Tree& tree) {
+                    return candidateOn(field.getSeed(), [&field](int32_t x, int32_t z, int32_t& surface, int32_t& rock) { return ground(field, x, z, surface, rock); }, ix, iz, tree);
                 }
                 // The tree that grows after the natural tree with this key fell, the age of that tree known: somewhere
                 // 2 to 6.5 m from it (picked from the key and the seed, the same for everyone), not near anything built.
@@ -424,6 +429,25 @@ namespace Tomulo {
                             tree.zMm = z;
                             tree.baseMm = found->second.groundMm - 250;
                             tree.variant = h * 2654435761u;
+                            trees.push_back(tree);
+                        }
+                    }
+                }
+            }
+
+            void generatedIn(uint32_t seed, int32_t minXMm, int32_t minZMm, int32_t maxXMm, int32_t maxZMm, std::vector<Tree>& trees) {
+                auto ground = [seed](int32_t x, int32_t z, int32_t& surface, int32_t& rock) {
+                    if (std::abs(x) >= HalfWidthMm || std::abs(z) >= HalfWidthMm) {
+                        return false;
+                    }
+                    // (The column the field has there: its low corner, as Field::columnAt reads it.)
+                    generatedColumn(OriginXMm + floorDiv(x - OriginXMm, 500) * 500, OriginZMm + floorDiv(z - OriginZMm, 500) * 500, seed, surface, rock);
+                    return true;
+                };
+                for (int32_t iz = floorDiv(minZMm, CellMm); iz <= floorDiv(maxZMm - 1, CellMm); iz++) {
+                    for (int32_t ix = floorDiv(minXMm, CellMm); ix <= floorDiv(maxXMm - 1, CellMm); ix++) {
+                        Tree tree;
+                        if (candidateOn(seed, ground, ix, iz, tree) && tree.xMm >= minXMm && tree.xMm < maxXMm && tree.zMm >= minZMm && tree.zMm < maxZMm) {
                             trees.push_back(tree);
                         }
                     }
