@@ -1535,6 +1535,9 @@ namespace Tomulo {
             double mapHalf = 1500.0;
             std::unordered_map<uint64_t, MapTileData> mapTileCache;
             std::unordered_map<uint64_t, double> mapAsked;
+            // Our tagged animals (Net::MapPets): asked for when the map opens and every few seconds while it is open.
+            std::vector<Net::MapPet> mapPets;
+            double mapPetsAskedAt = -1.0e9;
             uint32_t mapObjectId = 0;
             Tomulo::Model* mapModel = nullptr;
             double mapBuiltAt = -1.0e9;

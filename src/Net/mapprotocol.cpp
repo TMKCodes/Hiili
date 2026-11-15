@@ -2,6 +2,8 @@
 
 #include "Net/protocol.hpp"
 
+#include <algorithm>
+
 namespace Tomulo {
     namespace Net {
         std::vector<uint8_t> encode(const MapRequestMessage& message) {
@@ -48,6 +50,40 @@ namespace Tomulo {
                 message.pixels[i] = r.u16();
             }
             return r.ok() && r.atEnd() && validTile(message.level, message.tx, message.tz);
+        }
+        std::vector<uint8_t> encodeMapPetsRequest() {
+            Writer w;
+            w.u8(static_cast<uint8_t>(MessageType::MapPetsRequest));
+            return w.data();
+        }
+        std::vector<uint8_t> encode(const MapPetsMessage& message) {
+            Writer w;
+            w.u8(static_cast<uint8_t>(MessageType::MapPets));
+            const size_t count = std::min(message.pets.size(), MaxMapPets);
+            w.u8(static_cast<uint8_t>(count));
+            for (size_t i = 0; i < count; i++) {
+                w.str(message.pets[i].name);
+                w.str(message.pets[i].kind);
+                w.f64(message.pets[i].x);
+                w.f64(message.pets[i].z);
+            }
+            return w.data();
+        }
+        bool decode(const uint8_t* data, size_t size, MapPetsMessage& message) {
+            Reader r(data, size);
+            if (r.u8() != static_cast<uint8_t>(MessageType::MapPets)) return false;
+            const size_t count = r.u8();
+            if (count > MaxMapPets) return false;
+            message.pets.clear();
+            for (size_t i = 0; i < count && r.ok(); i++) {
+                MapPet pet;
+                pet.name = r.str();
+                pet.kind = r.str();
+                pet.x = r.f64();
+                pet.z = r.f64();
+                message.pets.push_back(std::move(pet));
+            }
+            return r.ok() && r.atEnd();
         }
     }
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Tagged animals on the map
+- The world map (M) shows your tagged animals: a light blue dot each with its name over it, and with the pointer on one its kind and how far it is. A mount lost by logging out in the air, or an animal left somewhere, can be found again (click by it for a waypoint). The koi are not shown, nor the animal you are riding.
+- The map asks the server while it is open (`MapPetsRequest`, `MapPets` in `Net/mapprotocol.hpp`, answered by `Server::handleMapPets` from the world's list of tagged animals, at most 5 seconds old). No protocol change: an older server ignores the ask and its map shows no animals; an older client never asks. `tools/petmapprobe.cpp` checks it on a real server.
+
 ## 1.1.3 (15.11.2026)
 
 Network protocol 181, as in 1.1.0: a 1.1.0 client plays on a 1.1.3 server and a 1.1.3 client on a 1.1.0 server. Fixes and speed on the client; the one change to the animals takes hold when the server is updated.

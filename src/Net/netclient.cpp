@@ -910,6 +910,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::MapPets: {
+                Net::MapPetsMessage list;
+                if (Net::decode(data, size, list)) {
+                    mapPets = std::move(list.pets);
+                    mapPetsFresh = true;
+                }
+                break;
+            }
             case Net::MessageType::ParcelOffer: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.parcelOffer)) {
@@ -1337,6 +1345,15 @@ namespace Tomulo {
         std::vector<Net::MapTileMessage> tiles;
         tiles.swap(mapTiles);
         return tiles;
+    }
+    void NetClient::sendMapPetsRequest() {
+        send(Net::encodeMapPetsRequest(), Net::ReliableChannel, true);
+    }
+    bool NetClient::takeMapPets(std::vector<Net::MapPet>& pets) {
+        if (!mapPetsFresh) return false;
+        mapPetsFresh = false;
+        pets = mapPets;
+        return true;
     }
     void NetClient::sendParcelBuy(uint8_t tier) {
         Net::ParcelBuyMessage message;

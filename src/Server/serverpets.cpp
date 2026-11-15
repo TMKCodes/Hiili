@@ -13,6 +13,7 @@
 
 #include "server.hpp"
 #include "Game/fishing.hpp"
+#include "Net/mapprotocol.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -164,6 +165,35 @@ namespace Tomulo {
         }
         petChat(player, renaming ? "Your " + species + " is called " + name + " now" : "You tag the " + species + ": " + name + " is yours, and stays (/follow leads it, /stay leaves it)");
         std::cout << "[server] " << player.name << (renaming ? " renamed a " : " tagged a ") << species << " " << name << std::endl;
+    }
+
+    void Server::handleMapPets(Player& player, double now) {
+        if (player.peer == nullptr || now - player.mapPetsAt < 1.0) {
+            return;
+        }
+        player.mapPetsAt = now;
+        // The world's list is at most PetSyncSeconds old: where each stood then, resting ones and all. Not the koi (they keep
+        // to their pond) and not the one under the player.
+        Net::MapPetsMessage list;
+        for (const auto& entry : world.getPets()) {
+            const Breeding::Pet& pet = entry.second;
+            if (pet.tag.owner != player.name || pet.species == Net::Species::Koi) {
+                continue;
+            }
+            if (player.riding && player.mount.tag.pet == pet.tag.pet) {
+                continue;
+            }
+            if (list.pets.size() >= Net::MaxMapPets) {
+                break;
+            }
+            Net::MapPet shown;
+            shown.name = pet.tag.name;
+            shown.kind = Breeding::kindName(pet.species, pet.tag);
+            shown.x = pet.position.x;
+            shown.z = pet.position.z;
+            list.pets.push_back(std::move(shown));
+        }
+        send(player.peer, Net::encode(list), Net::ReliableChannel, true);
     }
 
     void Server::releaseKoi(Player& player, const glm::dvec3& point) {

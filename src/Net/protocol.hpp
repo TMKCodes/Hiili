@@ -261,7 +261,7 @@ namespace Tomulo {
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
     //   ParcelOffer, WalletLink, ParcelBuy, ParcelInvoice, ParcelClaim, ParcelStatus, ParcelOwned, ParcelActivate, Parcels:
     //                  land parcels bought with HTN, see Net/parcelprotocol.hpp
-    //   MapRequest, MapTile: the world map, see Net/mapprotocol.hpp
+    //   MapRequest, MapTile, MapPetsRequest, MapPets: the world map, see Net/mapprotocol.hpp
     //   PetTag         client -> server  reliable    animal u32, name str: put a wooden tag from the bag on that animal (within reach) and
     //                                                name it, or give our own tagged one a new name (Game/breeding.hpp; Breeding::cleanName);
     //                                                answered with Inventory, Experience and a PetName, or Rejected and a chat line why
@@ -476,7 +476,10 @@ namespace Tomulo {
             Whisper = 104,
             Friends = 105,
             CombatLevel = 106,
-            ServerVersion = 107
+            ServerVersion = 107,
+            // Our tagged animals on the world map (Net/mapprotocol.hpp).
+            MapPetsRequest = 108,
+            MapPets = 109
         };
 
         // Sent as ENet disconnect data.

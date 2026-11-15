@@ -293,6 +293,9 @@ namespace Tomulo {
             // The world map: ask the server for a tile; the tiles that came since the last call.
             void sendMapRequest(int level, int tx, int tz);
             std::vector<Net::MapTileMessage> takeMapTiles();
+            // Our tagged animals for the world map: asks where they are; the answer once it came (true, into pets).
+            void sendMapPetsRequest();
+            bool takeMapPets(std::vector<Net::MapPet>& pets);
             // An older account's date of birth (YYYYMMDD), asked once for the wallet.
             void sendBirthDate(uint32_t birth);
             void sendParcelClaim(const Net::ParcelClaimMessage& message);
@@ -376,6 +379,8 @@ namespace Tomulo {
             uint32_t requestSequence = 0;
             std::vector<WorldEvent> worldEvents;
             std::vector<Net::MapTileMessage> mapTiles;
+            std::vector<Net::MapPet> mapPets;
+            bool mapPetsFresh = false;
             uint32_t terrainSeed = Tomulo::Terrain::DefaultSeed;
             bool ownStateFresh = false;
             uint32_t ownInputAck = 0;

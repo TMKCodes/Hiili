@@ -1968,6 +1968,14 @@ namespace {
                 mapService().request(id, it->second.name, message, steadySeconds());
                 break;
             }
+            case Net::MessageType::MapPetsRequest: {
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || size != 1) {
+                    break;
+                }
+                handleMapPets(it->second, steadySeconds());
+                break;
+            }
             case Net::MessageType::BirthDate: {
                 Net::BirthDateMessage message;
                 auto it = players.find(id);

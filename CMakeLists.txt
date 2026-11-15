@@ -335,6 +335,16 @@ else()
   target_link_libraries(hiili_hintsprobe Threads::Threads)
 endif()
 
+# Pet map probe: an admin's tagged animals as the world map is told of them: a bred cow, still told from 2 km away, a ridden
+# mount left out, and told again after its rider logged out in the air. See tools/petmapprobe.cpp.
+add_executable(hiili_petmapprobe tools/petmapprobe.cpp)
+target_link_libraries(hiili_petmapprobe HiiliShared)
+if(WIN32)
+  target_link_libraries(hiili_petmapprobe winmm)
+else()
+  target_link_libraries(hiili_petmapprobe Threads::Threads)
+endif()
+
 # New-player protection probe: new accounts strike each other and an admin, one gives the protection up, two reach the levels
 # that end it; whose blows land must follow. See tools/protectprobe.cpp.
 add_executable(hiili_protectprobe tools/protectprobe.cpp)

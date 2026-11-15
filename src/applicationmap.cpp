@@ -22,12 +22,17 @@ const std::string MapFontChars =
     "\xC5\xC4\xD6\xE5\xE4\xF6";
 const char* MapFontMaterial = "textures/hud_font_name.png";
 const char* MapWhiteMaterial = "textures/ui_white.png";
-constexpr size_t MapGlyphs = 320;
+constexpr size_t MapGlyphs = 640;
 constexpr size_t WaypointGlyphs = 48;
 // The mesh: this many cells up the screen (and as many across as the screen is wide for them).
 constexpr int MapRows = 136;
 // Tiles asked for at once, and how long until one asked for and not come is asked for again.
 constexpr size_t MapMaxAsked = 24;
+// How often the open map asks where our tagged animals are.
+constexpr double MapPetsAskSeconds = 4.0;
+// A tagged animal's dot on the map: its size, and how near the pointer says what it is.
+constexpr float MapPetDot = 0.013f;
+constexpr float MapPetPoint = 0.035f;
 constexpr double MapAskAgainSeconds = 12.0;
 
 std::string mapUpper(std::string text) {
@@ -129,6 +134,8 @@ void Application::handleMapKeys() {
             mapDragging = false;
             mapLeftWasDown = cameraController->mouseDown(GLFW_MOUSE_BUTTON_LEFT);
             mapDirty = true;
+            // (Opened: where the tagged animals are is asked again at once.)
+            mapPetsAskedAt = -1.0e9;
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
     }
@@ -225,12 +232,17 @@ void Application::updateWorldMap() {
             mapDirty = true;
         }
     }
+    if (net != nullptr && net->takeMapPets(mapPets)) mapDirty = true;
     if (!mapOpen) {
         if (mapObjectId != 0) show(mapObjectId, false);
         for (uint32_t id : mapGlyphIds) show(id, false);
         return;
     }
     const double now = glfwGetTime();
+    if (net != nullptr && now - mapPetsAskedAt > MapPetsAskSeconds) {
+        mapPetsAskedAt = now;
+        net->sendMapPetsRequest();
+    }
     int windowWidth = 0, windowHeight = 0;
     glfwGetWindowSize(renderer->getWindow(), &windowWidth, &windowHeight);
     if (windowWidth <= 0 || windowHeight <= 0) return;
@@ -473,6 +485,22 @@ void Application::updateWorldMap() {
                 square(sx, sy, size * 1.35f, glm::vec3(0.12f, 0.08f, 0.0f), 0.0006f);
                 square(sx, sy, size, tracked ? glm::vec3(1.0f, 0.85f, 0.2f) : glm::vec3(0.85f, 0.7f, 0.25f), 0.0007f);
             }
+            // Our tagged animals: a light blue dot each, dark-rimmed (their names are written over them below), shown in
+            // unexplored land too.
+            for (const Net::MapPet& pet : mapPets) {
+                if (!toScreen(pet.x, pet.z, sx, sy)) continue;
+                for (int layer = 0; layer < 2; layer++) {
+                    const float k = layer == 0 ? MapPetDot * 1.4f : MapPetDot;
+                    const glm::vec3 colour = layer == 0 ? glm::vec3(0.0f, 0.06f, 0.12f) : glm::vec3(0.35f, 0.85f, 1.0f);
+                    const float lift = layer == 0 ? 0.00062f : 0.00066f;
+                    constexpr int Segments = 12;
+                    const uint32_t middle = vertex(sx, sy, lift, colour);
+                    for (int s = 0; s < Segments; s++) {
+                        const float a0 = 6.2831853f * s / Segments, a1 = 6.2831853f * (s + 1) / Segments;
+                        triangle(middle, vertex(sx + std::cos(a0) * k, sy + std::sin(a0) * k, lift, colour), vertex(sx + std::cos(a1) * k, sy + std::sin(a1) * k, lift, colour));
+                    }
+                }
+            }
             if (waypointOn && toScreen(waypointX, waypointZ, sx, sy)) {
                 diamond(sx, sy, 0.026f, glm::vec3(0.1f, 0.0f, 0.1f), 0.0006f);
                 diamond(sx, sy, 0.019f, glm::vec3(1.0f, 0.3f, 0.9f), 0.0007f);
@@ -577,6 +605,28 @@ void Application::updateWorldMap() {
     if (mapTeleportMode) label(0.0f, -0.93f, 0.026f, "TELEPORT MODE   CLICK: TELEPORT (UP TO 5 KM)   WHEEL: ZOOM   DRAG: MOVE   " + keyUp(Keys::Map) + "/ESC: CANCEL");
     else label(0.0f, -0.93f, 0.026f, canMapTeleport() ? "WHEEL: ZOOM  DRAG: MOVE  CLICK: WAYPOINT  RIGHT CLICK: CLEAR  SHIFT+CLICK: TELEPORT  " + keyUp(Keys::Map) + "/ESC: CLOSE"
                                                 : "WHEEL: ZOOM   DRAG: MOVE   CLICK: WAYPOINT   RIGHT CLICK: CLEAR IT   " + keyUp(Keys::Map) + " OR ESC: CLOSE");
+    // Our tagged animals: the one under the pointer said in full, and each one's name over its dot (the nearest to the
+    // pointer first, for as long as the letters last).
+    if (!mapPets.empty()) {
+        const float pointerU = static_cast<float>((mouseX / windowWidth * 2.0 - 1.0) * aspect), pointerV = static_cast<float>(1.0 - mouseY / windowHeight * 2.0);
+        std::vector<std::pair<float, const Net::MapPet*>> shown;
+        for (const Net::MapPet& pet : mapPets) {
+            const float px = static_cast<float>((pet.x - mapCenterX) / mapHalf), py = static_cast<float>(-(pet.z - mapCenterZ) / mapHalf);
+            if (std::fabs(px) > aspect || std::fabs(py) > 0.97f) continue;
+            shown.push_back({std::hypot(px - pointerU, py - pointerV), &pet});
+        }
+        std::sort(shown.begin(), shown.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        if (!shown.empty() && shown.front().first < MapPetPoint) {
+            const Net::MapPet& pet = *shown.front().second;
+            const double dx = pet.x - me.x, dz = pet.z - me.z;
+            label(0.0f, -0.79f, 0.028f, pet.name + " THE " + pet.kind + "  " + distanceText(std::sqrt(dx * dx + dz * dz)) + " AWAY");
+        }
+        for (const auto& entry : shown) {
+            const Net::MapPet& pet = *entry.second;
+            if (glyphs + pet.name.size() > mapGlyphIds.size()) break;
+            label(static_cast<float>((pet.x - mapCenterX) / mapHalf), static_cast<float>(-(pet.z - mapCenterZ) / mapHalf) + MapPetDot + 0.024f, 0.022f, pet.name);
+        }
+    }
     for (size_t i = glyphs; i < mapGlyphIds.size(); i++) show(mapGlyphIds[i], false);
 }
 

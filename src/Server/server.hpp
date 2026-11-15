@@ -699,6 +699,8 @@ namespace Tomulo {
                 // player (World::ride), and put back where the rider gets off.
                 bool riding = false;
                 Tomulo::Chickens::Chicken mount;
+                // When the world map last asked for the tagged animals (steadySeconds): answered once a second at most.
+                double mapPetsAt = -1.0e9;
                 // A player of another server of the cluster, shown here (a proxy, Server/servercluster.cpp): that server's
                 // node and the player's id there (-1: one of this server's own). Its body goes where that server says
                 // (remoteState); this one never moves it, saves it or changes what it carries.
@@ -1230,6 +1232,8 @@ namespace Tomulo {
             // kept in the world (syncPets), their deaths told and their breeding when a night ends (updatePets, every tick), a
             // chat line from Breeding, and xp for a player who may not be online (in the world file then).
             void handlePetTag(Player& player, const Net::PetTagMessage& request);
+            // The world map asks where the player's tagged animals are (Net::MapPets): from the world's list of them.
+            void handleMapPets(Player& player, double now);
             // "/follow [name]": the player's tagged animals near it (or the one called name) walk after it; "/stay": they stop
             // there, which is their home from then on (Flock::lead, stay); "/release <name>": that one is wild again (Flock::release).
             void handlePetCommand(Player& player, const std::string& command, const std::string& name);
