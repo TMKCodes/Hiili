@@ -10033,6 +10033,17 @@ namespace Tomulo {
                 float under = -1.0e9f;
             };
             std::array<Info, Span * Span> infos;
+            // roofed: its water lies under a roof far below its top (tops: that top, the ground up there). caveLevel: the
+            // surface of that water where the column is drawn as covered by water up at its top as well (-1e9 else), and
+            // caveFloor what it lies on.
+            std::array<bool, Span * Span> roofed;
+            std::array<float, Span * Span> tops;
+            std::array<float, Span * Span> caveLevel;
+            std::array<float, Span * Span> caveFloor;
+            roofed.fill(false);
+            tops.fill(0.0f);
+            caveLevel.fill(-1.0e9f);
+            caveFloor.fill(0.0f);
             const int x0 = cx * ChunkVoxels - 1;
             const int z0 = cz * ChunkVoxels - 1;
             for (int z = 0; z < Span; z++) {
@@ -10055,6 +10066,15 @@ namespace Tomulo {
                     grounds[at] = wet ? floor : field.columnSupport(x0 + x, z0 + z);
                     // (A lake column with water of its own has it in a tunnel under its bed: that is drawn.)
                     levels[at] = wet ? Field::surfaceMeters(surface) : info.lake ? info.lakeLevel : -1.0e9f;
+                    // Water of its own far under the column's top, a flooded cave under the ground: at the top the column
+                    // is dry ground like any other (a column holds one water, so none runs onto it up there).
+                    if (wet && !info.lake) {
+                        const float top = field.columnSupport(x0 + x, z0 + z);
+                        if (top > levels[at] + FallDrop) {
+                            roofed[at] = true;
+                            tops[at] = top;
+                        }
+                    }
                 }
             }
             // A dry column whose ground as drawn lies under the water standing beside it, which that water cannot come
@@ -10072,9 +10092,10 @@ namespace Tomulo {
                 for (int z = 0; z < Span; z++) {
                     for (int x = 0; x < Span; x++) {
                         const size_t at = static_cast<size_t>(z * Span + x);
-                        if (levels[at] > -1.0e8f || infos[at].lake) {
+                        if ((levels[at] > -1.0e8f && !roofed[at]) || infos[at].lake) {
                             continue;
                         }
+                        const float dryGround = roofed[at] ? tops[at] : grounds[at];
                         float best = -1.0e9f;
                         for (const auto& side : beside) {
                             const int nx = x + side[0], nz = z + side[1];
@@ -10095,23 +10116,52 @@ namespace Tomulo {
                             // ledge is drawn at all.)
                             float below = 0.0f;
                             const bool full = infos[at].hasWater && infos[at].full;
-                            if (level > best && (full ? level > infos[at].under : level > grounds[at] + 0.03f && !field.spillsInto(x0 + nx, z0 + nz, x0 + x, z0 + z, below))) {
+                            // (Onto a roofed column the water cannot run at all: the column's own water is elsewhere.)
+                            if (level > best && (full ? level > infos[at].under
+                                                      : level > dryGround + 0.03f && (roofed[at] || !field.spillsInto(x0 + nx, z0 + nz, x0 + x, z0 + z, below)))) {
                                 best = level;
                                 drawFrom[at] = levelFloor;
                             }
                         }
                         if (best > -1.0e8f) {
                             covered[at] = best;
+                            if (roofed[at]) {
+                                // (Drawn twice: the water over its top here, its own down in the cave by the main loop.)
+                                caveLevel[at] = levels[at];
+                                caveFloor[at] = grounds[at];
+                                grounds[at] = tops[at];
+                            }
                         }
                     }
                 }
                 // (And on through a hollow several columns deep under a ledge: full columns behind a covered full one, and
                 // the dry ground drawn under the level right behind such a hollow, which its water cannot come into.)
-                for (int pass = 0; pass < 4; pass++) {
+                for (int pass = 0; pass < 8; pass++) {
                     bool more = false;
                     for (int z = 0; z < Span; z++) {
                         for (int x = 0; x < Span; x++) {
                             const size_t at = static_cast<size_t>(z * Span + x);
+                            if (roofed[at] && caveLevel[at] < -1.0e8f && !infos[at].lake) {
+                                // (On over the roofed columns beside a covered one, as far as their tops lie under that
+                                // level: the water cannot run onto any of them, and would stand at their edge.)
+                                for (const auto& side : beside) {
+                                    const int nx = x + side[0], nz = z + side[1];
+                                    if (nx < 0 || nz < 0 || nx >= Span || nz >= Span) {
+                                        continue;
+                                    }
+                                    const size_t next = static_cast<size_t>(nz * Span + nx);
+                                    if (caveLevel[next] > -1.0e8f && covered[next] > tops[at] + 0.03f) {
+                                        caveLevel[at] = levels[at];
+                                        caveFloor[at] = grounds[at];
+                                        grounds[at] = tops[at];
+                                        covered[at] = covered[next];
+                                        drawFrom[at] = drawFrom[next];
+                                        more = true;
+                                        break;
+                                    }
+                                }
+                                continue;
+                            }
                             if (covered[at] > -1.0e8f || infos[at].lake || (infos[at].hasWater && !infos[at].full)) {
                                 continue;
                             }
@@ -10123,8 +10173,11 @@ namespace Tomulo {
                                 }
                                 const size_t next = static_cast<size_t>(nz * Span + nx);
                                 float below = 0.0f;
-                                if (infos[next].hasWater && infos[next].full && covered[next] > -1.0e8f &&
-                                    (full ? covered[next] > infos[at].under : covered[next] > grounds[at] + 0.03f && !field.spillsInto(x0 + nx, z0 + nz, x0 + x, z0 + z, below))) {
+                                // (Or beside a roofed column the water is drawn over: nothing up there can run in.)
+                                const bool overRoofed = caveLevel[next] > -1.0e8f;
+                                if (overRoofed ? !full && covered[next] > grounds[at] + 0.03f
+                                               : infos[next].hasWater && infos[next].full && covered[next] > -1.0e8f &&
+                                                 (full ? covered[next] > infos[at].under : covered[next] > grounds[at] + 0.03f && !field.spillsInto(x0 + nx, z0 + nz, x0 + x, z0 + z, below))) {
                                     covered[at] = covered[next];
                                     drawFrom[at] = drawFrom[next];
                                     more = true;
@@ -10238,7 +10291,8 @@ namespace Tomulo {
             for (int z = 0; z < Span; z++) {
                 for (int x = 0; x < Span; x++) {
                     const float own = levels[static_cast<size_t>(z * Span + x)];
-                    if (own < -1.0e8f || infos[static_cast<size_t>(z * Span + x)].lake || !infos[static_cast<size_t>(z * Span + x)].runs || infos[static_cast<size_t>(z * Span + x)].full) {
+                    if (own < -1.0e8f || infos[static_cast<size_t>(z * Span + x)].lake || !infos[static_cast<size_t>(z * Span + x)].runs || infos[static_cast<size_t>(z * Span + x)].full ||
+                        caveLevel[static_cast<size_t>(z * Span + x)] > -1.0e8f) {
                         continue;
                     }
                     static const int around[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -10526,6 +10580,26 @@ namespace Tomulo {
                     if (own < -1.0e8f || (info.lake && !info.hasWater)) {
                         continue;
                     }
+                    const size_t here = static_cast<size_t>((z - z0) * Span + (x - x0));
+                    if (caveLevel[here] > -1.0e8f) {
+                        // Its own water down in the cave: a flat quad at its level (the water round it there is level with it),
+                        // by the chunk its floor is in.
+                        const int floorY = std::clamp(static_cast<int>(std::floor((caveFloor[here] - OriginY) / VoxelSize)), 0, SizeY - 1);
+                        if (floorY / ChunkVoxels == cy) {
+                            const float qx = static_cast<float>(x - bx) * VoxelSize, qz = static_cast<float>(z - bz) * VoxelSize;
+                            const uint32_t first = static_cast<uint32_t>(vertices.size());
+                            const glm::vec3 colour(0.3f + std::clamp(caveLevel[here] - caveFloor[here], 0.0f, 0.08f), marker.y, marker.z);
+                            for (int b = 0; b <= 1; b++) {
+                                for (int a = 0; a <= 1; a++) {
+                                    vertices.push_back({{qx + static_cast<float>(a) * VoxelSize, caveLevel[here], qz + static_cast<float>(b) * VoxelSize}, colour,
+                                                        {static_cast<float>(a), static_cast<float>(b)}, glm::vec3(0.0f, 1.0f, 0.0f)});
+                                }
+                            }
+                            for (uint32_t k : {0u, 2u, 3u, 0u, 3u, 1u, 0u, 3u, 2u, 0u, 1u, 3u}) {
+                                indices.push_back(first + k);
+                            }
+                        }
+                    }
                     // Each column is drawn by the chunk its ground is in (a covered one: the ground of the water over it).
                     const float ground = groundAt(x, z);
                     const int groundY = std::clamp(static_cast<int>(std::floor((drawFrom[static_cast<size_t>((z - z0) * Span + (x - x0))] - OriginY) / VoxelSize)), 0, SizeY - 1);
@@ -10544,7 +10618,7 @@ namespace Tomulo {
                     bool lip = false;
                     for (const auto& offset : sides) {
                         float unused = 0.0f;
-                        lip = lip || fallsOver(x, z, offset[0], offset[1], unused);
+                        lip = lip || (caveLevel[here] < -1.0e8f && fallsOver(x, z, offset[0], offset[1], unused));
                     }
                     const uint32_t base = static_cast<uint32_t>(vertices.size());
                     float heights[2][2];
@@ -10599,7 +10673,15 @@ namespace Tomulo {
                     // into it at the same height: the ground, drawn smooth, cuts the shore there along its own curve instead
                     // of the water ending on the square edge of the column.
                     auto bank = [&](int nx, int nz) {
-                        return levelAt(nx, nz) < -1.0e8f && !infoAt(nx, nz).lake && groundAt(nx, nz) > own;
+                        if (infoAt(nx, nz).lake) {
+                            return false;
+                        }
+                        // (A roofed column not under this water: its top is a bank as dry ground is.)
+                        const size_t next = static_cast<size_t>((nz - z0) * Span + (nx - x0));
+                        if (roofed[next] && caveLevel[next] < -1.0e8f) {
+                            return tops[next] > own;
+                        }
+                        return levelAt(nx, nz) < -1.0e8f && groundAt(nx, nz) > own;
                     };
                     auto skirt = [&](const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2, const glm::vec3& p3, const glm::vec3& colour,
                                      const glm::vec3& normal) {

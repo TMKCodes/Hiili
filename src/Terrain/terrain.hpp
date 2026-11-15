@@ -180,11 +180,11 @@ namespace Tomulo {
         constexpr double FlowStepMs = 8.0;
         constexpr size_t FlowMinCells = 256;
         // Seconds between steps, and sub-steps per step (each FlowInterval / FlowSubsteps long).
-        constexpr float FlowInterval = 0.15f;
+        constexpr float FlowInterval = 0.07f;
         constexpr int FlowSubsteps = 3;
         // How hard a difference of surfaces pulls (g over the length of a column, 1/s^2), and what is left of the speed
         // after a sub-step (the friction that lets the water come to rest).
-        constexpr float FlowPull = 19.6f;
+        constexpr float FlowPull = 30.0f;
         constexpr float FlowDamping = 0.97f;
         // Water spreads onto dry ground no lower than its own only from where it is at least this deep (about 3 cm): a
         // puddle has an edge, it does not creep across a field as a film. Downhill it always runs.
@@ -206,10 +206,10 @@ namespace Tomulo {
         // Where the water's surface stands at least this far (meters) over the next column's (or its dry ground), the
         // water falls: buildWaterMesh hangs a sheet down from the edge. Less than that (a step dug in a trench) is one
         // sloping sheet of water over it.
-        constexpr float FallDrop = 0.75f;
+        constexpr float FallDrop = 0.25f;
         // A fall is a slab of water this thick (meters) out from the edge it pours over: drawn so, and swum in (and up, like
         // in Minecraft) as water up to the surface it pours from (Field::waterTopAt).
-        constexpr float FallThick = 0.15f;
+        constexpr float FallThick = 0.30f;
         constexpr double DumpSeconds = 0.3;
         // How far the server slides an aimed point along the normal onto the surface (the surface
         // moves by up to a tool radius per dig while a request is on its way).
