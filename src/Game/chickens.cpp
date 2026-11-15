@@ -489,7 +489,8 @@ namespace Tomulo {
         }
 
         bool Flock::defend(Chicken& chicken, float deltaTime, const std::vector<Target>& players) {
-            if (!Tomulo::Breeding::hybrid(chicken.tag) || !Tomulo::Breeding::grown(chicken.tag, unixNow)) {
+            // (A hybrid, or a plain one of a kind that fights: a griffin, a wolf, a cow, a beast that is not skittish.)
+            if ((!Tomulo::Breeding::hybrid(chicken.tag) && fightingOf(chicken.species) == nullptr) || !Tomulo::Breeding::grown(chicken.tag, unixNow)) {
                 return false;
             }
             chicken.ramCooldown = std::max(0.0f, chicken.ramCooldown - deltaTime);
@@ -549,6 +550,10 @@ namespace Tomulo {
             const float charge = std::min(beast != nullptr ? beast->run : RunSpeed, 6.0f);
             move(chicken, toward, std::min(distance - reach * 0.8f, charge * deltaTime));
             return true;
+        }
+
+        void Flock::struckByPlayer(uint32_t player, uint32_t animal) {
+            attackedBy[player] = {animal, clock};
         }
 
         int Flock::lead(uint32_t player, const std::string& owner, const glm::dvec3& at, const std::string& name) {
@@ -2726,8 +2731,17 @@ namespace Tomulo {
             }
             lapStep(2);
             deltaTime = wholeStep;
-            // Who struck whom this update (a led hybrid defends its leader: defend).
+            // Who struck whom this update (a led one defends its leader: defend). The foe its defenders are on stays theirs
+            // while it lives and the fight is fresh (the one the player struck last, struckByPlayer, or the first to strike
+            // it): another one's blow does not call them off it.
             for (size_t i = ramsBefore; i < rams.size(); i++) {
+                auto fought = attackedBy.find(rams[i].player);
+                if (fought != attackedBy.end() && fought->second.first != rams[i].animal && clock - fought->second.second <= DefendSeconds) {
+                    const Chicken* foe = find(fought->second.first);
+                    if (foe != nullptr && !foe->dead) {
+                        continue;
+                    }
+                }
                 attackedBy[rams[i].player] = {rams[i].animal, clock};
             }
             spent.mark(0);
@@ -3807,7 +3821,7 @@ namespace Tomulo {
                 chicken.deadTime = CorpseSeconds;
                 return true;
             }
-            // A tagged one (only another animal hurts it: a foe its hybrid defender fights, Flock::defend) neither flees nor
+            // A tagged one (only another animal hurts it: a foe its defender fights, Flock::defend) neither flees nor
             // takes up a fight of its own.
             if (tagged(chicken)) {
                 return false;

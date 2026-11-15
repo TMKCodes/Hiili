@@ -228,6 +228,11 @@ endif()
 add_executable(hiili_beastprobe tools/beastprobe.cpp)
 target_link_libraries(hiili_beastprobe HiiliShared)
 
+# Defend probe: a tagged animal that fights goes for its leader's foe (a led griffin; not a chicken, not one that stays).
+# See tools/defendprobe.cpp.
+add_executable(hiili_defendprobe tools/defendprobe.cpp)
+target_link_libraries(hiili_defendprobe HiiliShared)
+
 # People probe: the wandering traders and the villagers in the flock (they come, keep to their walks, fight or run, die and
 # come again). See tools/peopleprobe.cpp.
 add_executable(hiili_peopleprobe tools/peopleprobe.cpp)

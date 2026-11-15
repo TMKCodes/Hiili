@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Tagged animals fight for you
+- A grown tagged animal of a kind that fights (a griffin, a wolf, a cow, any beast that is not skittish) fights for the player it follows (/follow), as only hybrids did: a plain griffin just ran along. Its blow is its kind's own, grown by its level as a monster's is. A chicken or a sheep still keeps out of it.
+- They go for the animal you strike too, not only for one that struck you (within 25 m of you, for 8 s after the last blow), and stay on it until it is dead instead of turning to whichever struck you last. Striking another one sends them to that one.
+- As before the foe strikes back at them, so one can die fighting. Server only (`Flock::defend`, `Flock::struckByPlayer`); `hiili_defendprobe` checks it.
+
 ### Tagged animals on the map
 - The world map (M) shows your tagged animals: a light blue dot each with its name over it, and with the pointer on one its kind and how far it is. A mount lost by logging out in the air, or an animal left somewhere, can be found again (click by it for a waypoint). The koi are not shown, nor the animal you are riding.
 - The map asks the server while it is open (`MapPetsRequest`, `MapPets` in `Net/mapprotocol.hpp`, answered by `Server::handleMapPets` from the world's list of tagged animals, at most 5 seconds old). No protocol change: an older server ignores the ask and its map shows no animals; an older client never asks. `tools/petmapprobe.cpp` checks it on a real server.
