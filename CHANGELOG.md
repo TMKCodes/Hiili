@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.3 (15.11.2026)
+
+Network protocol 181, as in 1.1.0: a 1.1.0 client plays on a 1.1.3 server and a 1.1.3 client on a 1.1.0 server. Fixes and speed on the client; the one change to the animals takes hold when the server is updated.
+
+### Fixes
+- The view no longer ripples in a griffin's sprint. The widening of the view by speed measured the speed from the position as the server sent it, which jumps between snapshots; it is measured from the interpolated position now.
+- An animal running to its prey faces the way it runs. The limit on how fast a fighting animal turns (110 degrees a second) held all through the fight, so it ran to its prey sideways. Now it holds only once the animal is at its prey (its strike distance plus its back-off and a meter), where it keeps facing the prey whichever way it steps; further off it turns at once to the way it runs.
+
+### Speed
+- The clouds' pattern is looked up in textures instead of being worked out from noise at every pixel (`Renderer/cloudfield`), a pixel looks only at the sky islands that can reach it, and still water works out no streaks: by a lake at the farthest view the frame went from 7.0 to 5.2 ms (142 to 180 fps on a 180 Hz screen).
+- The shadow pass draws only the part of the shadow map that the camera's view can look up, and lit things of a material are drawn nearest first, so the ground behind a hill is not shaded: by a lake at the farthest view 193 to about 208 fps with no cap, and a steady 180 on a 180 Hz screen while walking.
+
 ## 1.1.0 (14.11.2026)
 
 Network protocol 181: old clients cannot connect to a new server, nor new clients to an old one. Every client makes the ground itself from the seed, and an old one has no sky islands (or, built on 9.11 with protocols 177 and 178, other ones): it would not see them as they are and would fall through them. An old one also knows no Majestic Owl, no owl and no koi, new kinds of animal, and would throw away every snapshot one is in. Worlds saved before load as they are (nothing can have been built where the islands are: no one could fly that high).
