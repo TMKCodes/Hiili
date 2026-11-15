@@ -8,9 +8,13 @@
 // channel out of the nearest lake (--ledge K: at its level for K columns, then 6 m down); every --look steps they print the
 // columns along the edge: the water on top, the surface at the brink and the fall hung there (its top and foot), the lake's
 // sheet and how deep the lake is at the brink. --survey N prints the ground and the lakes round the point, every 2 m.
+// --pit R digs a pit R m round the point with the shovel (--pitdepth D, 1.2 m), pours --buckets N (600) into it at --pourat DX DZ
+// from its middle, and prints the water across it, where a koi may go, and any water left standing beside something lower;
+// --parcel lays a parcel over the pit's west half (water must still fill the pit as one pond, Field::waterMayEnter).
 //
 //   hiili_waterprobe [--seed N] [--at X Y Z] [--pour N | --dig N] [--steps N] [--load PATH] [--save PATH] [--map]
 //                    [--fall [--every N] | --lakefall [--ledge K]] [--look N] [--survey N] [--shore N]
+#include "Game/fishing.hpp"
 #include "Terrain/terrain.hpp"
 
 #include <cmath>
@@ -43,6 +47,12 @@ int main(int argc, char** argv) {
     bool map = false, fall = false, lakeFall = false;
     int shore = 0, every = 10, look = 25, survey = 0, ledge = 0;
     std::string savePath, loadPath;
+    double pitRadius = 0.0, pitDepth = 1.2, pourDx = 0.0, pourDz = 0.0;
+    int pitBuckets = 600;
+    int around = 0;
+    bool still = false;
+    bool pitParcel = false, pitBox = false, pitRough = false;
+    float pourRadius = PlaceRadius;
     for (int i = 1; i < argc; i++) {
         if (!std::strcmp(argv[i], "--seed") && i + 1 < argc) seed = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
         else if (!std::strcmp(argv[i], "--at") && i + 3 < argc) { px = std::atof(argv[i + 1]); py = std::atof(argv[i + 2]); pz = std::atof(argv[i + 3]); i += 3; }
@@ -59,6 +69,16 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--shore") && i + 1 < argc) shore = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--save") && i + 1 < argc) savePath = argv[++i];
         else if (!std::strcmp(argv[i], "--load") && i + 1 < argc) loadPath = argv[++i];
+        else if (!std::strcmp(argv[i], "--pit") && i + 1 < argc) pitRadius = std::atof(argv[++i]);
+        else if (!std::strcmp(argv[i], "--parcel")) pitParcel = true;
+        else if (!std::strcmp(argv[i], "--box")) pitBox = true;
+        else if (!std::strcmp(argv[i], "--still")) still = true;
+        else if (!std::strcmp(argv[i], "--around") && i + 1 < argc) around = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--rough")) pitBox = pitRough = true;
+        else if (!std::strcmp(argv[i], "--pourradius") && i + 1 < argc) pourRadius = static_cast<float>(std::atof(argv[++i]));
+        else if (!std::strcmp(argv[i], "--pitdepth") && i + 1 < argc) pitDepth = std::atof(argv[++i]);
+        else if (!std::strcmp(argv[i], "--buckets") && i + 1 < argc) pitBuckets = std::atoi(argv[++i]);
+        else if (!std::strcmp(argv[i], "--pourat") && i + 2 < argc) { pourDx = std::atof(argv[i + 1]); pourDz = std::atof(argv[i + 2]); i += 2; }
         else { std::fprintf(stderr, "usage: hiili_waterprobe [--seed N] [--at X Y Z] [--pour N | --dig N] [--steps N] [--load PATH] [--save PATH] [--map] [--fall [--every N] | --lakefall [--ledge K]] [--look N] [--survey N] [--shore N]\n"); return 2; }
     }
     auto field = std::make_unique<Field>(seed);
@@ -232,6 +252,130 @@ int main(int argc, char** argv) {
             }
         }
     }
+    if (pitRadius > 0.0) {
+        // --pit R: a pit dug with the shovel as a player digs one, round the point, R m across the middle, down to 1.2 m under
+        // the ground there, then filled bucket by bucket (each as the bucket pours, onto the floor at the middle) until
+        // the water stands 1 m deep in its middle or 600 buckets went in.
+        const double top = groundUnder(px, py + 4.0, pz);
+        const double bottom = top - pitDepth;
+        Inventory empty;
+        int hits = 0;
+        if (pitBox) {
+            // --box: cut straight down instead, walls upright (as a pit worked at with the pickaxe ends up).
+            std::vector<VoxelChange> cut;
+            const int r = static_cast<int>(pitRadius / VoxelSize);
+            const int low = static_cast<int>(std::floor((bottom - OriginY) / VoxelSize));
+            for (int z = cz - r; z <= cz + r; z++) {
+                for (int x = cx - r; x <= cx + r; x++) {
+                    const int y = static_cast<int>(std::floor((field->columnSupport(x, z) - OriginY) / VoxelSize));
+                    for (int yy = low + 1; yy <= y + 3; yy++) cut.push_back({Field::index(x, yy, z), 0, Air});
+                }
+            }
+            // --rough: bites out of the walls as the pickaxe takes them (balls 0.7 m across the wall's foot and middle),
+            // which leaves rock hanging over hollows.
+            if (pitRough) {
+                uint32_t rng = 12345;
+                auto next = [&]() { rng = rng * 1664525u + 1013904223u; return static_cast<double>(rng >> 8) / 16777216.0; };
+                for (int n = 0; n < 60; n++) {
+                    const double a = next() * 6.2831853, reach = pitRadius - 0.15 + next() * 0.3;
+                    const double bx = px + std::clamp(std::cos(a) * 1.6, -1.0, 1.0) * reach, bz = pz + std::clamp(std::sin(a) * 1.6, -1.0, 1.0) * reach;
+                    const double by = bottom + 0.2 + next() * 0.9, br = 0.5 + next() * 0.35;
+                    for (int z = static_cast<int>(std::floor((bz - br - OriginZ) / VoxelSize)); z <= static_cast<int>(std::floor((bz + br - OriginZ) / VoxelSize)); z++)
+                        for (int x = static_cast<int>(std::floor((bx - br - OriginX) / VoxelSize)); x <= static_cast<int>(std::floor((bx + br - OriginX) / VoxelSize)); x++)
+                            for (int y = static_cast<int>(std::floor((by - br - OriginY) / VoxelSize)); y <= static_cast<int>(std::floor((by + br - OriginY) / VoxelSize)); y++) {
+                                const glm::dvec3 c(OriginX + (x + 0.5) * VoxelSize, OriginY + (y + 0.5) * VoxelSize, OriginZ + (z + 0.5) * VoxelSize);
+                                const double d = glm::distance(c, glm::dvec3(bx, by, bz));
+                                if (d >= br + 0.25 || OriginY + y * VoxelSize < bottom - 0.01) continue;
+                                const Voxel v = field->get(x, y, z);
+                                const int keep = std::clamp(static_cast<int>((d - br + 0.25) / 0.5 * 255.0), 0, 255);
+                                if (v.fill > keep) cut.push_back({Field::index(x, y, z), static_cast<uint8_t>(keep), keep == 0 ? static_cast<uint8_t>(Air) : v.material});
+                            }
+                }
+            }
+            field->setMany(cut);
+        }
+        for (int pass = 0; pass < 40 && !pitBox; pass++) {
+            for (double dz = -pitRadius; dz <= pitRadius; dz += 0.4) {
+                for (double dx = -pitRadius; dx <= pitRadius; dx += 0.4) {
+                    if (dx * dx + dz * dz > pitRadius * pitRadius) continue;
+                    const double ground = groundUnder(px + dx, top + 1.0, pz + dz);
+                    if (ground <= bottom) continue;
+                    field->dig(Tool::Shovel, glm::dvec3(px + dx, ground, pz + dz), glm::vec3(0.0f, 1.0f, 0.0f), empty, edit);
+                    // (Rock: the pickaxe.)
+                    if (groundUnder(px + dx, top + 1.0, pz + dz) >= ground - 0.01) field->dig(Tool::Pickaxe, glm::dvec3(px + dx, ground, pz + dz), glm::vec3(0.0f, 1.0f, 0.0f), empty, edit, 99);
+                    hits++;
+                    Edit slump;
+                    field->slump(SlumpBudget, slump);
+                }
+            }
+        }
+        std::printf("pit at x %.1f z %.1f: ground %.2f, %d shovel hits; floor in the middle %.2f\n", px, pz, top, hits, groundUnder(px, top + 1.0, pz));
+        int buckets = 0;
+        // --parcel: a parcel (id 1) over the columns west of the pit's middle; the east half is free land.
+        if (pitParcel) field->setColumnParcel([cx](int x, int) { return x < cx ? 1u : 0u; });
+        // (Poured as the bucket's stream is: a pour and a step of the flow in turn, at --pourat from the middle.)
+        const double qx = px + pourDx, qz = pz + pourDz;
+        for (; buckets < pitBuckets; buckets++) {
+            const double floorY = groundUnder(qx, top + 1.0, qz);
+            field->place(Water, pourRadius, glm::dvec3(qx, floorY, qz), glm::vec3(0.0f, 1.0f, 0.0f), 1u << 24, edit);
+            field->flow(FlowBudget, edit);
+        }
+        int restSteps = 0;
+        for (; restSteps < 4000 && field->activeWater() > 0; restSteps++) field->flow(FlowBudget, edit);
+        std::printf("%d buckets poured at %+.1f %+.1f; at rest after %d more steps (%zu still moving)\n", buckets, pourDx, pourDz, restSteps, field->activeWater());
+        // Not settled: water standing beside a column whose water (or dry ground) is lower.
+        {
+            int stuck = 0;
+            float lowest = 1.0e9f, highest = -1.0e9f;
+            for (const WaterChange& change : field->allWater()) {
+                const int x = static_cast<int>(change.column % SizeX), z = static_cast<int>(change.column / SizeX);
+                if (std::abs(x - cx) > 40 || std::abs(z - cz) > 40 || field->waterDepth(x, z) == 0) continue;
+                const float surface = Field::surfaceMeters(change.surface);
+                lowest = std::min(lowest, surface), highest = std::max(highest, surface);
+                for (const auto& o : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
+                    const int nx = x + o.first, nz = z + o.second;
+                    const float other = field->waterDepth(nx, nz) > 0 ? Field::surfaceMeters(field->waterSurfaceUnits(nx, nz)) : field->columnSupport(nx, nz);
+                    if (other < surface - 0.03f && stuck++ < 10) {
+                        float below = 0.0f;
+                        std::printf("  stuck x %.2f z %.2f: surface %.3f (depth %.3f m, floor %.3f) beside %+d %+d at %.3f (%s, support %.3f, drawn %.3f), spills %d\n",
+                                    OriginX + (x + 0.5) * VoxelSize, OriginZ + (z + 0.5) * VoxelSize, surface, field->waterDepth(x, z) * (VoxelSize / (255.0 * WaterFine)),
+                                    field->waterFloor(x, z), o.first, o.second, other, field->waterDepth(nx, nz) > 0 ? "wet" : "dry", field->columnSupport(nx, nz),
+                                    field->drawnGround(OriginX + (nx + 0.5) * VoxelSize, OriginZ + (nz + 0.5) * VoxelSize), field->spillsInto(x, z, nx, nz, below));
+                    }
+                }
+            }
+            std::printf("  surfaces from %.3f to %.3f; %d sides where water stands over something lower\n", lowest, highest, stuck);
+        }
+        // Across the pit through its middle (x): support, water floor and surface, drawn ground, koi test.
+        for (double dx = -pitRadius - 1.0; dx <= pitRadius + 1.01; dx += 0.5) {
+            const double x = px + dx;
+            const int vx = static_cast<int>(std::floor((x - OriginX) / VoxelSize)), vz = static_cast<int>(std::floor((pz - OriginZ) / VoxelSize));
+            float surface = 0.0f;
+            const bool koi = Fishing::koiWaterAt(*field, x, pz, Fishing::KoiDepth, surface);
+            const uint32_t d = field->waterDepth(vx, vz);
+            std::printf("  x %+5.1f: support %6.2f drawn %6.2f water depth %5.2f m surface %6.2f koi %d\n", dx, field->columnSupport(vx, vz), field->drawnGround(x, pz),
+                        d * (VoxelSize / (255.0 * WaterFine)), d > 0 ? Field::surfaceMeters(field->waterSurfaceUnits(vx, vz)) : -1.0f, koi);
+        }
+        // Where the rest went: the wet columns by distance from the middle, with their depth, floor and surface.
+        {
+            const int mx = static_cast<int>(std::floor((px - OriginX) / VoxelSize)), mz = static_cast<int>(std::floor((pz - OriginZ) / VoxelSize));
+            std::map<int, std::pair<int, double>> rings;
+            int shown = 0;
+            for (const WaterChange& change : field->allWater()) {
+                const int x = static_cast<int>(change.column % SizeX), z = static_cast<int>(change.column / SizeX);
+                const int ring = static_cast<int>(std::hypot(x - mx, z - mz) * VoxelSize / 5.0);
+                const double depth = field->waterDepth(x, z) * (VoxelSize / (255.0 * WaterFine));
+                rings[ring].first++;
+                rings[ring].second += depth;
+                if (ring >= 2 && shown++ < 8) {
+                    std::printf("  wet x %.2f z %.2f: depth %.3f m, floor %.2f, support %.2f, surface %.3f\n", OriginX + (x + 0.5) * VoxelSize, OriginZ + (z + 0.5) * VoxelSize,
+                                depth, field->waterFloor(x, z), field->columnSupport(x, z), Field::surfaceMeters(change.surface));
+                }
+            }
+            for (const auto& [ring, v] : rings) std::printf("  %3d..%3d m out: %d wet columns, %.1f m3 of water\n", ring * 5, ring * 5 + 5, v.first, v.second * VoxelSize * VoxelSize);
+        }
+        steps = 0;
+    }
     if (fall) {
         // A bucket every `every` steps for all the steps, and the water looked at as it is then, still running.
         const double floorY = groundUnder(px, py, pz);
@@ -315,9 +459,10 @@ int main(int argc, char** argv) {
         Edit slump;
         field->slump(SlumpBudget, slump);
     }
-    for (int step = 0; step < 4000 && !fall && field->activeWater() > 0; step++) field->flow(FlowBudget, edit);
-    if (!fall) std::printf("still moving: %zu columns\n", field->activeWater());
-    if (!fall && field->activeWater() > 0) {
+    // (--still: the water as it is, nothing run.)
+    for (int step = 0; step < 4000 && !fall && around == 0 && !still && field->activeWater() > 0; step++) field->flow(FlowBudget, edit);
+    if (!fall && around == 0 && !still) std::printf("still moving: %zu columns\n", field->activeWater());
+    if (!fall && around == 0 && !still && field->activeWater() > 0) {
         // What keeps moving: the columns whose water changes over 20 more steps, and by how much.
         std::map<ColumnIndex, uint32_t> before;
         for (const WaterChange& change : field->allWater()) before[change.column] = change.surface;
@@ -339,6 +484,53 @@ int main(int argc, char** argv) {
         }
         for (const auto& [column, surface] : before) changed += after.count(column) == 0 ? 1 : 0;
         std::printf("  %d columns changed in 20 steps\n", changed);
+    }
+    if (around > 0) {
+        // --around N: the columns round the point as they are (nothing run): x across, z down. Per column its kind: ~ water
+        // with a surface, F water full up to a roof (no surface drawn), L lake, o dry with a hollow under its top (air
+        // under rock: an overhang), # dry; then the top of its rock and its water's surface in cm.
+        const int ax = static_cast<int>(std::floor((px - OriginX) / VoxelSize)), az = static_cast<int>(std::floor((pz - OriginZ) / VoxelSize));
+        for (int pass = 0; pass < 3; pass++) {
+            std::printf(pass == 0 ? "kinds (x from %.2f, z from %.2f, 0.5 m a column)\n" : pass == 1 ? "top of the rock (cm)\n" : "water surface (cm; -- none)\n",
+                        OriginX + (ax - around + 0.5) * VoxelSize, OriginZ + (az - around + 0.5) * VoxelSize);
+            for (int z = az - around; z <= az + around; z++) {
+                std::printf("%8.2f ", OriginZ + (z + 0.5) * VoxelSize);
+                for (int x = ax - around; x <= ax + around; x++) {
+                    const float support = field->columnSupport(x, z);
+                    const uint32_t depth = field->waterDepth(x, z);
+                    if (pass == 0) {
+                        bool hollow = false;
+                        const int top = static_cast<int>(std::floor((support - OriginY) / VoxelSize - 0.01f));
+                        for (int y = top - 1; y >= top - 6 && y >= 0; y--) hollow = hollow || field->get(x, y, z).fill < FullFill / 2;
+                        const char kind = depth > 0 ? (field->waterFull(x, z) ? 'F' : '~') : field->isLakeColumn(x, z) && support < field->lakeLevelAt(x, z) ? 'L' : hollow ? 'o' : '#';
+                        std::printf(" %c", kind);
+                    } else if (pass == 1) {
+                        std::printf("%5d", static_cast<int>(std::lround(support * 100.0f)));
+                    } else if (depth > 0) {
+                        std::printf("%5d", static_cast<int>(std::lround(Field::surfaceMeters(field->waterSurfaceUnits(x, z)) * 100.0f)));
+                    } else {
+                        std::printf("   --");
+                    }
+                }
+                std::printf("\n");
+            }
+        }
+        // Where a koi may be let go (Fishing::koiWaterAt, as the server asks): K yes; else why not: f full to a roof, s too
+        // shallow, . no water.
+        std::printf("koi (K may go in, s too shallow, f full to a roof, . no water)" "\n");
+        for (int z = az - around; z <= az + around; z++) {
+            std::printf("%8.2f ", OriginZ + (z + 0.5) * VoxelSize);
+            for (int x = ax - around; x <= ax + around; x++) {
+                float surface = 0.0f;
+                const bool ok = Fishing::koiWaterAt(*field, OriginX + (x + 0.5) * VoxelSize, OriginZ + (z + 0.5) * VoxelSize, Fishing::KoiDepth, surface);
+                // (k: not there, but in the deep water within reach of it, Fishing::koiSpotNear.)
+                double nearX = OriginX + (x + 0.5) * VoxelSize, nearZ = OriginZ + (z + 0.5) * VoxelSize;
+                const bool beside = !ok && Fishing::koiSpotNear(*field, nearX, nearZ, Fishing::KoiDepth, surface);
+                std::printf(" %c", ok ? 'K' : beside ? 'k' : field->waterDepth(x, z) == 0 ? '.' : field->waterFull(x, z) ? 'f' : 's');
+            }
+            std::printf("\n");
+        }
+        return 0;
     }
     if (!savePath.empty() && !field->save(savePath, error)) {
         std::fprintf(stderr, "%s: %s\n", savePath.c_str(), error.c_str());
@@ -449,7 +641,14 @@ int main(int argc, char** argv) {
             if (field->waterDepth(x, z) > 0 && !field->waterFull(x, z)) {
                 level = Field::surfaceMeters(field->waterSurfaceUnits(x, z));
                 const int y = static_cast<int>(std::floor((field->waterFloor(x, z) - OriginY) / VoxelSize));
-                for (int dy = -1; dy <= 1; dy++) chunks.insert(Field::chunkOf(x, std::clamp(y + dy * ChunkVoxels, 0, SizeY - 1), z));
+                // (The chunks the game builds for it, TerrainView::findWaterChunks: the one its floor is in, and on the edge
+                // of its tile the one beside it at that height. No others: water only the chunk above would draw is a hole.)
+                const int yy = std::clamp(y, 0, SizeY - 1);
+                chunks.insert(Field::chunkOf(x, yy, z));
+                if (x % ChunkVoxels == 0 && x > 0) chunks.insert(Field::chunkOf(x - 1, yy, z));
+                if (x % ChunkVoxels == ChunkVoxels - 1 && x + 1 < SizeX) chunks.insert(Field::chunkOf(x + 1, yy, z));
+                if (z % ChunkVoxels == 0 && z > 0) chunks.insert(Field::chunkOf(x, yy, z - 1));
+                if (z % ChunkVoxels == ChunkVoxels - 1 && z + 1 < SizeZ) chunks.insert(Field::chunkOf(x, yy, z + 1));
             } else if (field->isLakeColumn(x, z) && field->columnSupport(x, z) < field->lakeLevelAt(x, z)) {
                 level = field->lakeLevelAt(x, z);
             }
@@ -503,7 +702,55 @@ int main(int argc, char** argv) {
             }
         }
     }
-    int holes = 0, dips = 0, wet = 0, sunk = 0;
+    if (still) {
+        // Along x through the point and the rows beside it, every eighth of a meter: the ground as drawn and the water drawn over it
+        // (-- none), cm. Water drawn under the ground is hidden by it; ground under the level of the water beside it with
+        // no water drawn over it is a hole.
+        for (int row = -2; row <= 2; row++) {
+            const int fj = (cz + row - z0) * Sub + Sub / 2;
+            std::printf("z %.2f: x, ground, water drawn (cm)" "\n", subPoint(0, fj).y);
+            for (int fi = (cx - 12 - x0) * Sub; fi < (cx + 8 - x0) * Sub; fi++) {
+                const glm::dvec2 p = subPoint(fi, fj);
+                const float w = drawn[static_cast<size_t>(fj * fine + fi)];
+                std::printf("  %7.2f %5d ", p.x, static_cast<int>(std::lround(field->drawnGround(p.x, p.y) * 100.0f)));
+                if (w > -1.0e8f) std::printf("%5d" "\n", static_cast<int>(std::lround(w * 100.0f))); else std::printf("   --" "\n");
+            }
+        }
+    }
+    if (still) {
+        for (int dx = -1; dx <= 1; dx++) {
+            const int x = cx + dx, z = cz;
+            uint32_t su = 0, du = 0; float fl = 0.0f;
+            const bool any = field->waterColumn(x, z, su, du, fl);
+            std::printf("column x %.2f z %.2f: waterColumn %d surface %.3f depth units %u floor %.3f; waterFloor %.3f support %.3f full %d lake %d chunkOf floor y %d" "\n",
+                        OriginX + (x + 0.5) * VoxelSize, OriginZ + (z + 0.5) * VoxelSize, any, Field::surfaceMeters(su), du, fl, field->waterFloor(x, z), field->columnSupport(x, z),
+                        field->waterFull(x, z), field->isLakeColumn(x, z), static_cast<int>(std::floor((fl - OriginY) / VoxelSize)) / ChunkVoxels);
+            for (int y = static_cast<int>((1.5 - OriginY) / VoxelSize); y >= static_cast<int>((-3.5 - OriginY) / VoxelSize); y--) {
+                const Voxel v = field->get(x, y, z);
+                std::printf(" %d:%d", v.material, v.fill);
+            }
+            std::printf(" (voxels from 1.5 m down to -3.5)" "\n");
+        }
+    }
+    if (still) {
+        // From above, 8 m round the point, an eighth of a meter a letter: ~ water drawn over the ground, # ground over the level
+        // of the water at the point, X ground under that level with no water drawn over it (a hole in the pool).
+        const float pool = field->waterDepth(cx, cz) > 0 ? Field::surfaceMeters(field->waterSurfaceUnits(cx, cz)) : -1.0e9f;
+        int open = 0;
+        std::printf("from above (pool level %.3f):" "\n", pool);
+        for (int fj = (cz - 16 - z0) * Sub; fj < (cz + 17 - z0) * Sub; fj += 2) {
+            for (int fi = (cx - 16 - x0) * Sub; fi < (cx + 17 - x0) * Sub; fi++) {
+                const glm::dvec2 p = subPoint(fi, fj);
+                const float g = field->drawnGround(p.x, p.y), w = drawn[static_cast<size_t>(fj * fine + fi)];
+                const char c = w >= g ? '~' : g < pool - 0.05f ? 'X' : '#';
+                open += c == 'X' ? 1 : 0;
+                std::putchar(c);
+            }
+            std::putchar(10);
+        }
+        std::printf("open points under the pool's level: %d" "\n", open);
+    }
+    int holes = 0, dips = 0, wet = 0, sunk = 0, nearHoles = 0, nearDips = 0;
     std::vector<char> marks(static_cast<size_t>(side * side), '.');
     for (int z = z0 + 1; z < z0 + side - 1; z++) {
         for (int x = x0 + 1; x < x0 + side - 1; x++) {
@@ -527,7 +774,7 @@ int main(int argc, char** argv) {
                     if (level > -1.0e8f && level > ground + 0.04f && water < ground) {
                         bad++, worstGround = ground, worstWater = water;
                     }
-                    if (level < -1.0e8f && wetAround >= 2 && around > ground + 0.04f && water < ground) {
+                    if (level < -1.0e8f && wetAround >= (pitRadius > 0.0 || still ? 1 : 2) && around > ground + 0.04f && water < ground) {
                         bare++;
                     }
                     // (Drawn well under its level, over the ground: a surface tipped down toward the side.)
@@ -537,6 +784,13 @@ int main(int argc, char** argv) {
                         }
                     }
                 }
+            }
+            const bool nearPoint = std::abs(x - cx) <= 12 && std::abs(z - cz) <= 12;
+            if (bad > 0 && nearPoint) nearHoles++;
+            if (bad == 0 && bare > 0 && nearPoint) {
+                nearDips++;
+                if (still && nearDips <= 40) std::printf("  near dip x %.2f z %.2f (%d points bare): support %.3f, water around %.3f" "\n", OriginX + (x + 0.5) * VoxelSize,
+                                                         OriginZ + (z + 0.5) * VoxelSize, bare, field->columnSupport(x, z), around);
             }
             if (bad > 0) {
                 mark = 'H';
@@ -574,6 +828,7 @@ int main(int argc, char** argv) {
     }
     std::printf("wet columns %d: holes %d, dry dips under the water %d, water far from the point %d, points drawn 10 cm or more under the level %d\n", wet,
                 holes, dips, far, sunk);
+    std::printf("within 6 m of the point: holes %d, dry dips under the water %d" "\n", nearHoles, nearDips);
     holes += far;
     if (map) {
         for (int z = z0; z < z0 + side; z++) {

@@ -188,6 +188,9 @@ namespace Tomulo {
         constexpr float FlowDamping = 0.97f;
         // Water spreads onto dry ground no lower than its own only from where it is at least this deep (about 3 cm): a
         // puddle has an edge, it does not creep across a field as a film. Downhill it always runs.
+        // Water runs into a parcel from outside it only where the parcel's ground was dug this far (meters) under the ground
+        // as it was made (its owner's pit: nobody else digs there), Field::waterMayEnter.
+        constexpr float ParcelPondDug = 0.3f;
         constexpr int FlowWetMin = 25 * WaterFine;
         // A dry neighbour lower by at least this much (about 1 cm) is downhill. Onto dry ground downhill water runs from
         // where it is at least FlowRunMin deep (about 1.2 cm), and while thinner than FlowWetMin only down the steepest
@@ -1720,6 +1723,9 @@ namespace Tomulo {
                 // May ground or water move from one column to a neighbouring one: not into a parcel from outside it, and with
                 // bothWays not out of one either.
                 bool mayMoveInto(int fromX, int fromZ, int toX, int toZ, bool bothWays = false) const;
+                // May running water go from one column to a neighbouring one: as mayMoveInto, and into a parcel from outside
+                // it where the ground there was dug at least ParcelPondDug under the ground as it was made.
+                bool waterMayEnter(int fromX, int fromZ, int toX, int toZ) const;
                 std::unordered_map<VoxelIndex, uint32_t> blockedVoxels;
                 std::unordered_map<VoxelIndex, std::map<uint8_t, uint32_t>> cappedVoxels;
                 void addFelled(uint64_t key, double at);

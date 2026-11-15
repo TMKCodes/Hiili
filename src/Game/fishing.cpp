@@ -22,6 +22,57 @@ namespace Tomulo {
             return Tomulo::Terrain::coldness(xMm, zMm, field.getSeed()) <= 600;
         }
 
+        bool koiWaterAt(const Tomulo::Terrain::Field& field, double x, double z, float minDepth, float& surface) {
+            const int cx = static_cast<int>(std::floor((x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
+            const int cz = static_cast<int>(std::floor((z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
+            if (cx < 0 || cz < 0 || cx >= Tomulo::Terrain::SizeX || cz >= Tomulo::Terrain::SizeZ) {
+                return false;
+            }
+            if (field.isLakeColumn(cx, cz)) {
+                surface = field.waterLevelAt(x, z);
+                return surface > -1.0e8f && surface - field.drawnGround(x, z) >= minDepth;
+            }
+            // Water poured into a pit (a pond of one's own): its depth is what lies from its floor to its surface.
+            uint32_t surfaceUnits = 0, depthUnits = 0;
+            float floor = 0.0f;
+            if (!field.waterColumn(cx, cz, surfaceUnits, depthUnits, floor) || field.waterFull(cx, cz)) {
+                return false;
+            }
+            surface = Tomulo::Terrain::Field::surfaceMeters(surfaceUnits);
+            return surface - floor >= minDepth;
+        }
+
+        bool koiSpotNear(const Tomulo::Terrain::Field& field, double& x, double& z, float minDepth, float& surface) {
+            if (koiWaterAt(field, x, z, minDepth, surface)) {
+                return true;
+            }
+            const int cx = static_cast<int>(std::floor((x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
+            const int cz = static_cast<int>(std::floor((z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
+            const int reach = static_cast<int>(KoiSpotReach / Tomulo::Terrain::VoxelSize);
+            double best = 1.0e9;
+            double bestX = x, bestZ = z;
+            for (int dz = -reach; dz <= reach; dz++) {
+                for (int dx = -reach; dx <= reach; dx++) {
+                    const double px = Tomulo::Terrain::OriginX + (cx + dx + 0.5) * Tomulo::Terrain::VoxelSize;
+                    const double pz = Tomulo::Terrain::OriginZ + (cz + dz + 0.5) * Tomulo::Terrain::VoxelSize;
+                    const double distance = (px - x) * (px - x) + (pz - z) * (pz - z);
+                    float top = 0.0f;
+                    if (distance < best && distance <= static_cast<double>(KoiSpotReach) * KoiSpotReach && koiWaterAt(field, px, pz, minDepth, top)) {
+                        best = distance;
+                        bestX = px;
+                        bestZ = pz;
+                        surface = top;
+                    }
+                }
+            }
+            if (best > 1.0e8) {
+                return false;
+            }
+            x = bestX;
+            z = bestZ;
+            return true;
+        }
+
         namespace {
             struct Catch {
                 Rarity rarity;

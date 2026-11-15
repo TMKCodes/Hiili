@@ -5276,8 +5276,7 @@ void Application::reconcile() {
             fishReadyTime = now + 0.5;
             Tomulo::Building::RayHit water;
             float surface = 0.0f;
-            if (!toolRaycast(origin, direction, Tomulo::Building::MaxReach, water, true) || !Tomulo::Fishing::waterAt(terrain, water.point, surface)
-                || surface - terrain.drawnGround(water.point.x, water.point.z) < Tomulo::Fishing::KoiDepth
+            if (!toolRaycast(origin, direction, Tomulo::Building::MaxReach, water, true) || !Tomulo::Fishing::koiSpotNear(terrain, water.point.x, water.point.z, Tomulo::Fishing::KoiDepth, surface)
                 || glm::length(glm::dvec2(water.point.x - self->transform.position.x, water.point.z - self->transform.position.z)) > Tomulo::Fishing::CastReach) {
                 showMessage("Click on water at least " + std::to_string(static_cast<int>(Tomulo::Fishing::KoiDepth * 100.0f)) + " cm deep to let the koi go", 2.5);
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);

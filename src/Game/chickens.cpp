@@ -1544,10 +1544,11 @@ namespace Tomulo {
             }
             if (koi(chicken.species)) {
                 // Deep enough, and then just under the top, its back at the water.
-                if (!swimmable(x, z, height) || terrain.waterLevelAt(x, z) - terrain.drawnGround(x, z) < Tomulo::Fishing::KoiDepth * 0.7f) {
+                float surface = 0.0f;
+                if (!Tomulo::Fishing::koiWaterAt(terrain, x, z, Tomulo::Fishing::KoiDepth * 0.7f, surface)) {
                     return false;
                 }
-                height -= KoiDraft;
+                height = surface - 0.04f - KoiDraft;
                 return true;
             }
             bool can = false;

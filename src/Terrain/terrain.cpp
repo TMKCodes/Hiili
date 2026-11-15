@@ -3269,6 +3269,16 @@ namespace Tomulo {
             const uint32_t source = parcelOfColumn(fromX, fromZ);
             return target == source || (!bothWays && target == 0);
         }
+        bool Field::waterMayEnter(int fromX, int fromZ, int toX, int toZ) const {
+            if (mayMoveInto(fromX, fromZ, toX, toZ)) {
+                return true;
+            }
+            // Into a parcel from outside it: only where the ground there was dug down, which nobody but the parcel's owner
+            // can do. So a pit the owner dug across the edge of the parcel (or across two parcels) fills as one pond, and
+            // water led up to the parcel from outside still stops at the ground as it was made.
+            int32_t surfaceMm = 0, rockMm = 0;
+            return columnAt(toX, toZ, surfaceMm, rockMm) && columnSupport(toX, toZ) < static_cast<float>(surfaceMm) * 0.001f - ParcelPondDug;
+        }
         bool Field::voxelBlocked(VoxelIndex index) const {
             return !blockedVoxels.empty() && blockedVoxels.count(index) != 0;
         }
@@ -6647,8 +6657,9 @@ namespace Tomulo {
                         for (int k = 0; k < 4; k++) {
                             const int nx = x + offsets[k][0];
                             const int nz = z + offsets[k][1];
-                            // (Someone else's parcel is closed too: worked out here once a step, not every sub-step.)
-                            if (columnInside(nx, nz) && mayMoveInto(x, z, nx, nz)) {
+                            // (Someone else's parcel is closed too: worked out here once a step, not every sub-step. Not
+                            // where its owner dug it out, waterMayEnter: a pond dug across a parcel's edge is one pond.)
+                            if (columnInside(nx, nz) && waterMayEnter(x, z, nx, nz)) {
                                 // (A lake column with a space under its bed is the lake's over its bed: a channel dug beside it
                                 // with its floor over that space's roof meets the lake there, not the bed. Taken for ground
                                 // all the way up, the lake never ran into a channel dug out of it wherever a cave lay under
@@ -9993,7 +10004,9 @@ namespace Tomulo {
             indices.clear();
             int cx, cy, cz;
             Field::chunkCoords(chunk, cx, cy, cz);
-            if (!field.tileHasWater(cx, cz)) {
+            // (Or the tiles beside it: a dry column on this tile's edge may be covered by the water of the next.)
+            if (!field.tileHasWater(cx, cz) && !(cx > 0 && field.tileHasWater(cx - 1, cz)) && !(cx + 1 < ChunksX && field.tileHasWater(cx + 1, cz)) &&
+                !(cz > 0 && field.tileHasWater(cx, cz - 1)) && !(cz + 1 < ChunksZ && field.tileHasWater(cx, cz + 1))) {
                 return;
             }
             // The vertices are from the chunk's low corner (Field::chunkCorner), x and z in meters from here on; y is a
@@ -10044,7 +10057,122 @@ namespace Tomulo {
                     levels[at] = wet ? Field::surfaceMeters(surface) : info.lake ? info.lakeLevel : -1.0e9f;
                 }
             }
-            auto levelAt = [&](int x, int z) { return levels[static_cast<size_t>((z - z0) * Span + (x - x0))]; };
+            // A dry column whose ground as drawn lies under the water standing beside it, which that water cannot come
+            // into (Field::spillsInto: its voxels stand in the way higher up, a wall of a pit hacked out with the pickaxe,
+            // which the smooth ground draws lower than the voxels are): the water's surface is drawn on over it at that
+            // level, where the ground hides what it should. Taken for dry, the pool's surface bent down to the pit's floor
+            // at its corners there (an edge let down to ground that is lower), a slit along the wall with no water in it.
+            // drawFrom: the ground that picks the chunk a column is drawn by. Its own, but a covered column's is the floor of
+            // the water that covers it: that water's chunk is the one built anew when the water changes (TerrainView::
+            // findWaterChunks), the covered column's own may lie a chunk higher, where no water ever changes.
+            std::array<float, Span * Span> drawFrom = grounds;
+            {
+                std::array<float, Span * Span> covered = levels;
+                static const int beside[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+                for (int z = 0; z < Span; z++) {
+                    for (int x = 0; x < Span; x++) {
+                        const size_t at = static_cast<size_t>(z * Span + x);
+                        if (levels[at] > -1.0e8f || infos[at].lake) {
+                            continue;
+                        }
+                        float best = -1.0e9f;
+                        for (const auto& side : beside) {
+                            const int nx = x + side[0], nz = z + side[1];
+                            float level = -1.0e9f;
+                            float levelFloor = 0.0f;
+                            if (nx >= 0 && nz >= 0 && nx < Span && nz < Span) {
+                                const size_t next = static_cast<size_t>(nz * Span + nx);
+                                level = infos[next].hasWater && !infos[next].full ? levels[next] : -1.0e9f;
+                                levelFloor = grounds[next];
+                            } else {
+                                uint32_t surface = 0, depth = 0;
+                                if (field.waterColumn(x0 + nx, z0 + nz, surface, depth, levelFloor) && depth > 0 && !field.waterFull(x0 + nx, z0 + nz)) {
+                                    level = Field::surfaceMeters(surface);
+                                }
+                            }
+                            // (A column full up to a roof under that level, a hollow under a ledge left in the wall, is the
+                            // same water with no surface of its own: the pool's goes on over it, under the ledge if the
+                            // ledge is drawn at all.)
+                            float below = 0.0f;
+                            const bool full = infos[at].hasWater && infos[at].full;
+                            if (level > best && (full ? level > infos[at].under : level > grounds[at] + 0.03f && !field.spillsInto(x0 + nx, z0 + nz, x0 + x, z0 + z, below))) {
+                                best = level;
+                                drawFrom[at] = levelFloor;
+                            }
+                        }
+                        if (best > -1.0e8f) {
+                            covered[at] = best;
+                        }
+                    }
+                }
+                // (And on through a hollow several columns deep under a ledge: full columns behind a covered full one, and
+                // the dry ground drawn under the level right behind such a hollow, which its water cannot come into.)
+                for (int pass = 0; pass < 4; pass++) {
+                    bool more = false;
+                    for (int z = 0; z < Span; z++) {
+                        for (int x = 0; x < Span; x++) {
+                            const size_t at = static_cast<size_t>(z * Span + x);
+                            if (covered[at] > -1.0e8f || infos[at].lake || (infos[at].hasWater && !infos[at].full)) {
+                                continue;
+                            }
+                            const bool full = infos[at].hasWater;
+                            for (const auto& side : beside) {
+                                const int nx = x + side[0], nz = z + side[1];
+                                if (nx < 0 || nz < 0 || nx >= Span || nz >= Span) {
+                                    continue;
+                                }
+                                const size_t next = static_cast<size_t>(nz * Span + nx);
+                                float below = 0.0f;
+                                if (infos[next].hasWater && infos[next].full && covered[next] > -1.0e8f &&
+                                    (full ? covered[next] > infos[at].under : covered[next] > grounds[at] + 0.03f && !field.spillsInto(x0 + nx, z0 + nz, x0 + x, z0 + z, below))) {
+                                    covered[at] = covered[next];
+                                    drawFrom[at] = drawFrom[next];
+                                    more = true;
+                                }
+                            }
+                        }
+                    }
+                    if (!more) {
+                        break;
+                    }
+                }
+                // Corner to corner: a dry (or full) column that meets the water only at one corner still shares that corner
+                // with it, and let the corner down as dry ground under the level does. Covered too, where the two columns
+                // between them close the corner in: each under that water as well, or a bank standing over it. (Open
+                // lower ground there is where the water runs on: its edge, not a wall.)
+                {
+                    const std::array<float, Span * Span> before = covered;
+                    static const int corners[4][2] = {{1, 1}, {-1, 1}, {1, -1}, {-1, -1}};
+                    for (int z = 0; z < Span; z++) {
+                        for (int x = 0; x < Span; x++) {
+                            const size_t at = static_cast<size_t>(z * Span + x);
+                            if (before[at] > -1.0e8f || infos[at].lake || (infos[at].hasWater && !infos[at].full)) {
+                                continue;
+                            }
+                            const bool full = infos[at].hasWater;
+                            for (const auto& side : corners) {
+                                const int nx = x + side[0], nz = z + side[1];
+                                if (nx < 0 || nz < 0 || nx >= Span || nz >= Span) {
+                                    continue;
+                                }
+                                const size_t next = static_cast<size_t>(nz * Span + nx);
+                                const float level = before[next];
+                                if (!infos[next].hasWater || level < -1.0e8f || level <= covered[at] || !(full ? level > infos[at].under : level > grounds[at] + 0.03f)) {
+                                    continue;
+                                }
+                                const size_t a = static_cast<size_t>(z * Span + nx), b = static_cast<size_t>(nz * Span + x);
+                                auto closes = [&](size_t between) { return before[between] > -1.0e8f || grounds[between] >= level; };
+                                if (closes(a) && closes(b)) {
+                                    covered[at] = level;
+                                    drawFrom[at] = drawFrom[next];
+                                }
+                            }
+                        }
+                    }
+                }
+                levels = covered;
+            }
+            auto levelAt =[&](int x, int z) { return levels[static_cast<size_t>((z - z0) * Span + (x - x0))]; };
             auto groundAt = [&](int x, int z) { return grounds[static_cast<size_t>((z - z0) * Span + (x - x0))]; };
             auto inSpan = [&](int x, int z) { return x >= x0 && z >= z0 && x < x0 + Span && z < z0 + Span; };
             auto infoAt = [&](int x, int z) {
@@ -10110,7 +10238,7 @@ namespace Tomulo {
             for (int z = 0; z < Span; z++) {
                 for (int x = 0; x < Span; x++) {
                     const float own = levels[static_cast<size_t>(z * Span + x)];
-                    if (own < -1.0e8f || infos[static_cast<size_t>(z * Span + x)].lake || !infos[static_cast<size_t>(z * Span + x)].runs) {
+                    if (own < -1.0e8f || infos[static_cast<size_t>(z * Span + x)].lake || !infos[static_cast<size_t>(z * Span + x)].runs || infos[static_cast<size_t>(z * Span + x)].full) {
                         continue;
                     }
                     static const int around[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -10261,7 +10389,9 @@ namespace Tomulo {
                     // Where a column around it is dry (or its water is not joined) the edge comes down to the ground there
                     // if that is lower, never under the ground of the water of the group: the water ends at its edge (a
                     // bigger drop has a fall hanging from there), it does not bend down into the hole.
-                    height = std::min(height, std::max(cornerGroundOf(i, j), lowestGround));
+                    // (Nor under that dry ground itself: beside a deep pool the middle of the grounds round the corner is far
+                    // down the pool's wall, and the surface dived to it wherever a bank stood a hair under the level.)
+                    height = std::min(height, std::max({cornerGroundOf(i, j), lowestGround, dryLowest}));
                 }
                 // Never less than ShowDepth over the ground under the water around the corner: thin water running down a
                 // slope would otherwise lie under the ground as drawn (smooth, not quite at the voxels) between its corners,
@@ -10392,12 +10522,13 @@ namespace Tomulo {
                 for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
                     const float own = levelAt(x, z);
                     const Info& info = infos[static_cast<size_t>((z - z0) * Span + (x - x0))];
-                    if (own < -1.0e8f || (info.lake && !info.hasWater) || info.full) {
+                    // (A full column has no surface of its own; one the pool beside it covers has the pool's, levels above.)
+                    if (own < -1.0e8f || (info.lake && !info.hasWater)) {
                         continue;
                     }
-                    // Each column is drawn by the chunk its ground is in.
+                    // Each column is drawn by the chunk its ground is in (a covered one: the ground of the water over it).
                     const float ground = groundAt(x, z);
-                    const int groundY = std::clamp(static_cast<int>(std::floor((ground - OriginY) / VoxelSize)), 0, SizeY - 1);
+                    const int groundY = std::clamp(static_cast<int>(std::floor((drawFrom[static_cast<size_t>((z - z0) * Span + (x - x0))] - OriginY) / VoxelSize)), 0, SizeY - 1);
                     if (groundY / ChunkVoxels != cy) {
                         continue;
                     }
@@ -10441,7 +10572,10 @@ namespace Tomulo {
                             }
                             // Red: how deep the water is there (shader.frag fades it out over the last 2.5 cm: a soft edge),
                             // 0.3 + meters; the lake sheet has 0. Normal: the flow (x, z).
-                            colours[b][a] = glm::vec3(0.3f + std::clamp(depth, -0.05f, 1.0f), marker.y, marker.z);
+                            // (Poured water lies still: shader.vert moves it up and down from 8 cm of depth on, so no more
+                            // than that is told. A pond a few meters across rose and fell 15 cm against its banks. Only
+                            // where it meets the lake does it wave, with the lake's sheet.)
+                            colours[b][a] = glm::vec3(0.3f + std::clamp(depth, -0.05f, lakeEdge ? 1.0f : 0.08f), marker.y, marker.z);
                             normals[b][a] = glm::vec3(flow.x, 1.0f, flow.y);
                             vertices.push_back({{wx0 + static_cast<float>(a) * VoxelSize, height, wz0 + static_cast<float>(b) * VoxelSize}, colours[b][a],
                                                 {static_cast<float>(a), static_cast<float>(b)}, normals[b][a]});

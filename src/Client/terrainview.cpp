@@ -1596,6 +1596,13 @@ namespace Tomulo {
                 around.insert(chunk);
                 lastChunk = chunk;
             }
+            // (On the edge of its tile: the chunk beside it at that height draws the dry column next to it that this water
+            // covers, see buildWaterMesh's covered columns.)
+            const int inX = x % ChunkVoxels, inZ = z % ChunkVoxels;
+            if (inX == 0 && x > 0) around.insert(Field::chunkOf(x - 1, y, z));
+            if (inX == ChunkVoxels - 1 && x + 1 < SizeX) around.insert(Field::chunkOf(x + 1, y, z));
+            if (inZ == 0 && z > 0) around.insert(Field::chunkOf(x, y, z - 1));
+            if (inZ == ChunkVoxels - 1 && z + 1 < SizeZ) around.insert(Field::chunkOf(x, y, z + 1));
         };
         for (size_t i = begin; i < end; i++) {
             firstTime(static_cast<int>(waterColumns[i] % SizeX), static_cast<int>(waterColumns[i] / SizeX));

@@ -40,6 +40,12 @@ namespace Tomulo {
         // A koi put back in the water (a click with one in hand): it keeps there as a pet of the one who put it in (Server::releaseKoi),
         // in water this deep (meters) at least and within CastReach, and nobody has more than MaxKoi.
         constexpr float KoiDepth = 0.35f;
+        // Is there water at (x, z) at least minDepth deep, a lake's or poured into a pit (a pond of one's own)? surface: its top.
+        bool koiWaterAt(const Tomulo::Terrain::Field& field, double x, double z, float minDepth, float& surface);
+        // The same at (x, z) or else at the nearest column within KoiSpotReach of it (a click on the shallow rim of a pond,
+        // or on water drawn over a ledge in its wall, lets the koi go in the deep water beside it): x and z are moved there.
+        constexpr float KoiSpotReach = 1.5f;
+        bool koiSpotNear(const Tomulo::Terrain::Field& field, double& x, double& z, float minDepth, float& surface);
         constexpr int MaxKoi = 40;
         Rarity rarityOf(int kind);
         const char* rarityName(Rarity rarity);

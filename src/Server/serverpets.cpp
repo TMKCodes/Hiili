@@ -204,8 +204,9 @@ namespace Tomulo {
             return;
         }
         const glm::vec2 flat(point.x - self->transform.position.x, point.z - self->transform.position.z);
-        if (glm::length(flat) > Fishing::CastReach + 2.0f || !Fishing::waterAt(terrain, point, surface)
-            || surface - terrain.drawnGround(point.x, point.z) < Fishing::KoiDepth) {
+        // (At the point, or in the deep water right beside it: the rim of a pond is shallow, Fishing::koiSpotNear.)
+        glm::dvec3 spot = point;
+        if (glm::length(flat) > Fishing::CastReach + 2.0f || !Fishing::koiSpotNear(terrain, spot.x, spot.z, Fishing::KoiDepth, surface)) {
             tellPlayer(player, "A koi needs water at least " + std::to_string(static_cast<int>(Fishing::KoiDepth * 100.0f)) + " cm deep: a lake, a pond or a river");
             return;
         }
@@ -223,8 +224,8 @@ namespace Tomulo {
         pet.tag.pet = flock.newPetNumber();
         pet.tag.name = "koi";
         pet.tag.owner = player.name;
-        pet.tag.home = glm::dvec2(point.x, point.z);
-        pet.position = glm::dvec3(point.x, surface - 0.04f - Tomulo::Chickens::KoiDraft, point.z);
+        pet.tag.home = glm::dvec2(spot.x, spot.z);
+        pet.position = glm::dvec3(spot.x, surface - 0.04f - Tomulo::Chickens::KoiDraft, spot.z);
         pet.yaw = self->transform.rotation.y + 180.0f;
         flock.addPet(pet);
         player.inventory.loot[static_cast<size_t>(Terrain::KoiLoot)] -= 1;
