@@ -1,6 +1,22 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (16.11.2026)
+
+Network protocol 181, as in 1.1.x: 1.1.x clients and servers play with 1.2.0 ones. Most of it is on the client; the animals that fight, the far view's edits and the faster load take hold when the server is updated (an older server just answers no far edits, and an older client never asks).
+
+### The far view shows what players changed
+- The far land was made from the seed alone, so a hill dug away or a town built past the drawn terrain was not there. Now the client asks the server for each 512 m square (`FarEditsRequest`, `FarEdits` in `Net/faredits.hpp`; answered only when the square has changed) and draws the ground's height changes (on an 8 m grid, changes under 30 cm left out) and one box for each 8 m square of built pieces, coloured by the wood of its biggest piece. No protocol change: an older server ignores the ask.
+- Near far squares wait up to 3 s for the server's answer, so the seed's untouched ground does not show first and then change. The drawn terrain likewise holds a chunk until its area has been synced (up to 8 s).
+- Not yet seen in a client window: how the boxes and the changed ground look, and where the boxes meet the real objects between the edge of the drawn terrain and 384 m. Trees under changed ground are left out, and a village's flattened ground shows only inside areas that were edited. `hiili_farprobe` checks the answers on a real server.
+
+### Faster world load
+- A world with 60,000 placed objects loads in 1.6 s instead of 13.5 s, and the busiest area's objects are taken away in 44 ms instead of 1.2 s. The object checker no longer sorts a whole 16 m cell, a capped voxel is kept in a sorted list instead of its own map node, and the list of objects is packed only when an eighth of it is holes.
+
+### Water and ponds
+- Water poured into a hole you dug no longer shows dark slits between it and the wall. The pit's part-filled walls were taken for dry ground far lower than the water and the pool's corners were let down them; a dry column beside higher water that cannot spill into it now gets that water's level, and the edge never goes under the ground it is let down to. Water lying under a ledge of part-filled voxels is drawn too, and water of a flooded cave under dry ground is drawn twice, the pond's surface over it and the cave's below. Poured water no longer waves unless it meets a lake.
+- A koi can be put into poured water (a pond), and let go within 1.5 m of deep water.
+- Water enters a land parcel where its ground is dug 0.3 m down.
+- Known: a column still holds one depth of water, so water in a cave and a pond on the land over it do not stack in the simulation; only the drawing was mended.
 
 ### Tagged animals fight for you
 - A grown tagged animal of a kind that fights (a griffin, a wolf, a cow, any beast that is not skittish) fights for the player it follows (/follow), as only hybrids did: a plain griffin just ran along. Its blow is its kind's own, grown by its level as a monster's is. A chicken or a sheep still keeps out of it.
