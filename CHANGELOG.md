@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.3.0 (16.11.2026)
+
+Network protocol 182: old clients cannot connect to a new server, nor new clients to an old one. Water changes now carry each column's layers, which an old client would misread. Region files are written as TFREGN11; TFREGN10 files still load.
+
+### Water runs in layers
+- A column holds up to four bodies of water, each on its own floor, so water in a cave and a pond on the land over it can both be there (1.2.0 only drew them both; the simulation could hold one depth).
+- Water no longer sticks where a cave column already had water lower down: it lands on the ledge as a body of its own. It no longer vanishes when ground inside it lifted the floor it was worked out from (each layer keeps its floor), and a pool that ran dry no longer stays drawn in its chunk.
+- Each side of a column has up to two ways out (the lowest and the highest opening). A space in a column is one with no solid voxel between its floors.
+- Water meets lava at its own floor: cave water on lava now boils.
+- The mesh is drawn in sheets of joined layers, each body once. A thin sheet runs over the gentle lip of a dug slope, and any water spilling over a brink hangs a fall, so a pool and its waterfall meet.
+- `hiili_waterstuck` checks stuck water, seams, mesh coverage and the wire round trip; `hiili_waterview` draws ground and water as a picture with no window.
+
 ## 1.2.0 (16.11.2026)
 
 Network protocol 181, as in 1.1.x: 1.1.x clients and servers play with 1.2.0 ones. Most of it is on the client; the animals that fight, the far view's edits and the faster load take hold when the server is updated (an older server just answers no far edits, and an older client never asks).
