@@ -953,13 +953,26 @@ namespace Tomulo {
             if (maxObjects != 0 && objects.size() >= maxObjects) {
                 return Result::TooManyObjects;
             }
-            std::vector<const Entry*> nearby;
-            nearbyObjects(position, 0.02f, nearby);
-            for (const Entry* found : nearby) {
-                const auto& entry = *found;
-                if (entry.second.asset == asset->id && glm::distance(entry.second.position, position) < 0.01f
-                    && glm::distance(entry.second.rotation, turned) < 0.01f) {
-                    return Result::Occupied;
+            // (The cells the spot touches, looked through as they are: no list made and put in order, and the position
+            // before the name; a cell of a busy town holds a thousand pieces.)
+            for (int cz = gridCoord(position.z - 0.02, GridCell); cz <= gridCoord(position.z + 0.02, GridCell); cz++) {
+                for (int cx = gridCoord(position.x - 0.02, GridCell); cx <= gridCoord(position.x + 0.02, GridCell); cx++) {
+                    auto cell = grid.find(gridKey(cx, cz));
+                    if (cell == grid.end()) {
+                        continue;
+                    }
+                    for (uint32_t id : cell->second) {
+                        auto it = objects.find(id);
+                        if (it == objects.end()) {
+                            continue;
+                        }
+                        const PlacedObject& other = it->second;
+                        if (std::fabs(other.position.x - position.x) < 0.01 && std::fabs(other.position.y - position.y) < 0.01
+                            && std::fabs(other.position.z - position.z) < 0.01 && other.asset == asset->id
+                            && glm::distance(other.position, position) < 0.01 && glm::distance(other.rotation, turned) < 0.01f) {
+                            return Result::Occupied;
+                        }
+                    }
                 }
             }
             if (isTorch(*asset) && !torchSupported(*asset, position, turned)) {
@@ -1083,6 +1096,70 @@ namespace Tomulo {
             return Result::Ok;
         }
 
+        void PlacedObjects::farBoxes(uint32_t area, std::vector<FarBox>& boxes) const {
+            boxes.clear();
+            auto inArea = areaObjects.find(area);
+            if (inArea == areaObjects.end()) {
+                return;
+            }
+            struct Cell {
+                glm::dvec3 low{1.0e18}, high{-1.0e18};
+                float biggest = 0.0f;
+                int wood = -1;
+                bool any = false;
+            };
+            std::unordered_map<int64_t, Cell> cells;
+            for (uint32_t id : inArea->second) {
+                auto it = objects.find(id);
+                if (it == objects.end() || Tomulo::Drops::isDrop(it->second.asset)) {
+                    continue;
+                }
+                const PlacedObject& object = it->second;
+                const Asset* asset = findAsset(object.asset);
+                if (asset == nullptr || !finiteVec(object.position) || isTorch(*asset) || !occupiesBox(asset->model)) {
+                    continue;
+                }
+                const glm::vec3 big = asset->size;
+                if (std::max({big.x, big.y, big.z}) < 0.75f) {
+                    continue;
+                }
+                const glm::mat3 axes = cleanAxes(snapRotation(object.rotation));
+                const glm::vec3 half = asset->size * 0.5f;
+                const glm::vec3 extent = glm::abs(axes[0]) * half.x + glm::abs(axes[1]) * half.y + glm::abs(axes[2]) * half.z;
+                const int64_t key = gridKey(gridCoord(object.position.x, 8.0f), gridCoord(object.position.z, 8.0f));
+                Cell& cell = cells[key];
+                cell.low = glm::min(cell.low, object.position - glm::dvec3(extent));
+                cell.high = glm::max(cell.high, object.position + glm::dvec3(extent));
+                const float volume = asset->size.x * asset->size.y * asset->size.z;
+                if (volume > cell.biggest) {
+                    cell.biggest = volume;
+                    cell.wood = asset->wood;
+                }
+                cell.any = true;
+            }
+            // Wood by species, the rest stone grey.
+            static const glm::vec3 woods[Tomulo::Terrain::WoodKinds] = {
+                glm::vec3(0.55f, 0.40f, 0.24f), glm::vec3(0.62f, 0.50f, 0.34f), glm::vec3(0.45f, 0.26f, 0.15f), glm::vec3(0.70f, 0.58f, 0.40f), glm::vec3(0.40f, 0.20f, 0.13f),
+                glm::vec3(0.50f, 0.34f, 0.20f), glm::vec3(0.58f, 0.44f, 0.30f), glm::vec3(0.50f, 0.30f, 0.22f), glm::vec3(0.60f, 0.72f, 0.80f), glm::vec3(0.46f, 0.32f, 0.24f)};
+            for (const auto& entry : cells) {
+                const Cell& cell = entry.second;
+                if (!cell.any) {
+                    continue;
+                }
+                const glm::vec3 color = cell.wood >= 0 && cell.wood < Tomulo::Terrain::WoodKinds ? woods[cell.wood] : glm::vec3(0.55f, 0.55f, 0.57f);
+                FarBox box;
+                box.x0 = cell.low.x;
+                box.x1 = cell.high.x;
+                box.z0 = cell.low.z;
+                box.z1 = cell.high.z;
+                box.y0 = static_cast<float>(cell.low.y);
+                box.y1 = static_cast<float>(cell.high.y);
+                const auto channel = [](float v, int bits) { return static_cast<uint16_t>(std::clamp(static_cast<int>(v * ((1 << bits) - 1) + 0.5f), 0, (1 << bits) - 1)); };
+                box.color = static_cast<uint16_t>((channel(color.r, 5) << 11) | (channel(color.g, 6) << 5) | channel(color.b, 5));
+                boxes.push_back(box);
+            }
+            std::sort(boxes.begin(), boxes.end(), [](const FarBox& a, const FarBox& b) { return a.x0 != b.x0 ? a.x0 < b.x0 : a.z0 < b.z0; });
+        }
         void PlacedObjects::blockTerrain(const PlacedObject& object, int delta) {
             const Asset* asset = findAsset(object.asset);
             // (A drop keeps no ground out: it may be dug from under.)

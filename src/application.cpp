@@ -910,6 +910,29 @@ namespace Tomulo {
         });
         terrainView = new Tomulo::TerrainView(renderer->getAssets(), scene);
         terrainView->create();
+        // Near ground is drawn only once the server has told what is changed in its area (Net::AreaSync), or after a few seconds
+        // without: else the ground shows as the seed makes it (no village flat, no dug pit), then changes.
+        terrainView->setAreaGate([this](int ax, int az) {
+            if (net == nullptr || !net->isConnected()) {
+                syncedAreas.clear();
+                areasWaited.clear();
+                return true;
+            }
+            const uint32_t key = Tomulo::Terrain::areaKey(ax, az);
+            if (syncedAreas.count(key) != 0) {
+                return true;
+            }
+            const glm::dvec3 eye = camera->getPosition();
+            const double cx = Tomulo::Terrain::OriginX + (ax + 0.5) * Tomulo::Terrain::AreaSize;
+            const double cz = Tomulo::Terrain::OriginZ + (az + 0.5) * Tomulo::Terrain::AreaSize;
+            // (The server tells only the areas within Net::AreaKnownRange.)
+            if (std::hypot(cx - eye.x, cz - eye.z) > Net::AreaKnownRange - 64.0) {
+                return true;
+            }
+            const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+            auto first = areasWaited.emplace(key, now).first;
+            return now - first->second > 8.0;
+        });
         if (pendingRenderDistanceChunks > 0) {
             terrainView->setViewChunks(pendingRenderDistanceChunks);
         }
@@ -922,6 +945,12 @@ namespace Tomulo {
         stormView = new Tomulo::StormView(renderer->getAssets(), scene);
         skyIslandView = new Tomulo::SkyIslandView(renderer->getAssets(), scene);
         farGroundView = new Tomulo::FarGroundView(renderer->getAssets(), scene);
+        // What players changed far off comes from the server (a tile at a time, Net::FarEdits).
+        farGroundView->setAsker([this](int32_t tx, int32_t tz, uint64_t stamp) {
+            if (net != nullptr && net->isConnected()) {
+                net->sendFarEditsRequest(tx, tz, stamp);
+            }
+        });
         chickenView = new Tomulo::ChickenView(renderer->getAssets(), scene);
         waterLife = new Tomulo::WaterLife(renderer->getAssets(), scene, digEffects);
         {
@@ -1582,6 +1611,11 @@ namespace Tomulo {
             if (farGroundView != nullptr) {
                 // (The options menu's far view: off, the terrain ends in the fog at the edge of its view, as it did.)
                 if (farViewOn) {
+                    if (net != nullptr) {
+                        for (const Net::FarEditsMessage& tile : net->takeFarEdits()) {
+                            farGroundView->setEdits(tile);
+                        }
+                    }
                     farGroundView->update(terrain.getSeed(), eye, *renderer);
                 } else {
                     farGroundView->clear();
@@ -12129,6 +12163,9 @@ void Application::reconcile() {
         terrainView->markWater(terrain, wet);
         redoPendingTerrain();
         terrainSecond.bytesReceived += event.bytes;
+        if (syncedAreas.insert(Tomulo::Terrain::areaKey(message.areaX, message.areaZ)).second) {
+            terrainView->requestScan();
+        }
     }
 
     void Application::applyTerrainEdit(const Tomulo::NetClient::WorldEvent& event) {

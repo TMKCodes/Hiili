@@ -1054,6 +1054,14 @@ namespace Tomulo {
     }
 
     void TerrainView::update(float deltaTime) {
+        // Areas waiting for the server's word are looked at again each second (the gate also lets one go after a wait).
+        if (gateHeld) {
+            gateClock += deltaTime;
+            if (gateClock >= 1.0f) {
+                gateClock = 0.0f;
+                rescan = true;
+            }
+        }
         // Meshes changing their level of detail fade into each other.
         std::vector<uint32_t> faded;
         for (auto& entry : fades) {
@@ -1347,11 +1355,18 @@ namespace Tomulo {
         std::vector<Candidate> candidates;
         // A column of chunks at a time: which of them have a surface comes from the same tiles (Field::columnHasSurface).
         std::vector<bool> has;
+        bool held = false;
         for (int cz = std::max(centerCz - radius, 0); cz <= std::min<int>(centerCz + radius, ChunksZ - 1); cz++) {
             for (int cx = std::max(centerCx - radius, 0); cx <= std::min<int>(centerCx + radius, ChunksX - 1); cx++) {
                 const int dx = cx - centerCx, dz = cz - centerCz;
                 const int across = dx * dx + dz * dz;
                 if (across > radius * radius) {
+                    continue;
+                }
+                // Not before the server has told what is changed in its area (else the ground is drawn as the seed makes it, and
+                // changes when the area comes).
+                if (areaGate && !areaGate(cx / Tomulo::Terrain::AreaChunks, cz / Tomulo::Terrain::AreaChunks)) {
+                    held = true;
                     continue;
                 }
                 int reach = 0;
@@ -1382,6 +1397,7 @@ namespace Tomulo {
         std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) {
             return a.distance > b.distance || (a.distance == b.distance && a.chunk > b.chunk);
         });
+        gateHeld = held;
         waiting.clear();
         for (const Candidate& candidate : candidates) {
             waiting.push_back(candidate.chunk);

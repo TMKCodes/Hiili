@@ -3221,23 +3221,31 @@ namespace Tomulo {
             }
         }
         void Field::capVoxel(VoxelIndex index, uint8_t cap, int delta) {
+            const auto before = [](const std::pair<uint8_t, uint32_t>& entry, uint8_t value) { return entry.first < value; };
             if (delta > 0) {
-                cappedVoxels[index][cap] += static_cast<uint32_t>(delta);
+                std::vector<std::pair<uint8_t, uint32_t>>& list = cappedVoxels[index];
+                auto at = std::lower_bound(list.begin(), list.end(), cap, before);
+                if (at != list.end() && at->first == cap) {
+                    at->second += static_cast<uint32_t>(delta);
+                } else {
+                    list.insert(at, {cap, static_cast<uint32_t>(delta)});
+                }
                 return;
             }
             auto it = cappedVoxels.find(index);
             if (delta == 0 || it == cappedVoxels.end()) {
                 return;
             }
-            auto count = it->second.find(cap);
-            if (count != it->second.end()) {
+            std::vector<std::pair<uint8_t, uint32_t>>& list = it->second;
+            auto count = std::lower_bound(list.begin(), list.end(), cap, before);
+            if (count != list.end() && count->first == cap) {
                 if (count->second <= static_cast<uint32_t>(-delta)) {
-                    it->second.erase(count);
+                    list.erase(count);
                 } else {
                     count->second -= static_cast<uint32_t>(-delta);
                 }
             }
-            if (it->second.empty()) {
+            if (list.empty()) {
                 cappedVoxels.erase(it);
             }
         }
@@ -3246,7 +3254,7 @@ namespace Tomulo {
                 return FullFill;
             }
             auto it = cappedVoxels.find(index);
-            return it == cappedVoxels.end() || it->second.empty() ? FullFill : static_cast<int>(it->second.begin()->first);
+            return it == cappedVoxels.end() || it->second.empty() ? FullFill : static_cast<int>(it->second.front().first);
         }
         void Field::setColumnParcel(std::function<uint32_t(int x, int z)> parcelOf) {
             parcelOfColumn = std::move(parcelOf);
@@ -8254,6 +8262,46 @@ namespace Tomulo {
             std::sort(result.begin(), result.end(), [](const VoxelChange& a, const VoxelChange& b) { return a.index < b.index; });
             return result;
         }
+        bool Field::farDeltas(int areaX, int areaZ, std::array<int16_t, 64>& deltas) const {
+            TownDepthGuard natural;
+            const double half = static_cast<double>(HalfWidthMm) * 0.001 - 1.0;
+            bool any = false;
+            deltas.fill(0);
+            for (int j = 0; j < 8; j++) {
+                for (int i = 0; i < 8; i++) {
+                    const int x = areaX * AreaVoxels + i * (AreaVoxels / 8);
+                    const int z = areaZ * AreaVoxels + j * (AreaVoxels / 8);
+                    if (!columnInside(x, z)) {
+                        continue;
+                    }
+                    int top = -1;
+                    Voxel voxel;
+                    const float support = supportAt(x, z, top, voxel);
+                    if (top < 0) {
+                        continue;
+                    }
+                    const double wx = OriginX + static_cast<double>(x) * VoxelSize, wz = OriginZ + static_cast<double>(z) * VoxelSize;
+                    const Column column = makeColumn(static_cast<int32_t>(std::floor(std::clamp(wx, -half, half) * 1000.0)),
+                                                     static_cast<int32_t>(std::floor(std::clamp(wz, -half, half) * 1000.0)), seed);
+                    const double cm = (static_cast<double>(support) - static_cast<double>(column.surface) * 0.001) * 100.0;
+                    if (std::fabs(cm) < 30.0) {
+                        continue;
+                    }
+                    deltas[static_cast<size_t>(j * 8 + i)] = static_cast<int16_t>(std::clamp(std::lround(cm), -32000L, 32000L));
+                    any = true;
+                }
+            }
+            return any;
+        }
+        float FarOverlay::deltaAt(double x, double z) const {
+            const long gx = std::lround((x - OriginX) / 8.0), gz = std::lround((z - OriginZ) / 8.0);
+            if (gx < 0 || gz < 0) {
+                return 0.0f;
+            }
+            const uint32_t area = areaKey(static_cast<int>(gx / 8), static_cast<int>(gz / 8));
+            auto found = deltas.find(area);
+            return found == deltas.end() ? 0.0f : static_cast<float>(found->second[static_cast<size_t>((gz % 8) * 8 + gx % 8)]) * 0.01f;
+        }
         std::vector<WaterChange> Field::waterIn(int areaX, int areaZ) const {
             return waterInChunks(areaX * AreaChunks, areaZ * AreaChunks, AreaChunks);
         }
@@ -9545,7 +9593,8 @@ namespace Tomulo {
             }
         }
 
-        void buildFarGroundMesh(uint32_t seed, double x0, double z0, double size, int cells, bool trees, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
+        void buildFarGroundMesh(uint32_t seed, double x0, double z0, double size, int cells, bool trees, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices,
+                                const FarOverlay* overlay) {
             vertices.clear();
             indices.clear();
             // The ground as generated (no village flats: a few meters, and a lookup each).
@@ -9571,6 +9620,8 @@ namespace Tomulo {
             const int n = cells + 1, wide = n + 2;
             struct Sample {
                 Column column;
+                // The ground's height in mm: the generated one, and what players made of it (the overlay).
+                int32_t surface = 0;
                 float y = 0.0f;
                 bool wet = false;
             };
@@ -9579,8 +9630,12 @@ namespace Tomulo {
                 for (int i = 0; i < wide; i++) {
                     Sample& sample = samples[static_cast<size_t>(j) * wide + i];
                     sample.column = makeColumn(mm(x0 + (i - 1) * step), mm(z0 + (j - 1) * step), seed);
-                    sample.wet = sample.column.surface < LakeRestMm && sample.column.iceMm == 0 && sample.column.lavaMm == 0;
-                    sample.y = sample.wet ? level : static_cast<float>(sample.column.surface) * 0.001f;
+                    sample.surface = sample.column.surface;
+                    if (overlay != nullptr) {
+                        sample.surface += static_cast<int32_t>(std::lround(overlay->deltaAt(x0 + (i - 1) * step, z0 + (j - 1) * step) * 1000.0f));
+                    }
+                    sample.wet = sample.surface < LakeRestMm && sample.column.iceMm == 0 && sample.column.lavaMm == 0;
+                    sample.y = sample.wet ? level : static_cast<float>(sample.surface) * 0.001f;
                 }
             }
             vertices.reserve(static_cast<size_t>(n) * n + static_cast<size_t>(n) * 8);
@@ -9606,7 +9661,7 @@ namespace Tomulo {
                     } else if (c.snowMm > 0) {
                         vertex.color = materialColor(Snow, false);
                         vertex.uv = groundUv(Snow);
-                    } else if (c.surface - c.rock < 400) {
+                    } else if (sample.surface - c.rock < 400) {
                         vertex.color = materialColor(Rock, false) * blend(corners[0].rock, corners[1].rock, corners[2].rock, corners[3].rock, u, v);
                         vertex.uv = groundUv(Rock);
                     } else if (c.sandMm > 0 || c.beach) {
@@ -9662,6 +9717,27 @@ namespace Tomulo {
             skirt(0, cells, 1, 0, glm::vec3(0.0f, 0.0f, 1.0f));
             skirt(0, 0, 0, 1, glm::vec3(-1.0f, 0.0f, 0.0f));
             skirt(cells, 0, 0, 1, glm::vec3(1.0f, 0.0f, 0.0f));
+            // What was built there: a box each (flat faces, in the box's colour on rock's texture).
+            if (overlay != nullptr) {
+                const glm::vec2 boxUv = groundUv(Rock);
+                for (const FarOverlay::Box& box : overlay->boxes) {
+                    const float lx0 = static_cast<float>(box.x0 - x0), lx1 = static_cast<float>(box.x1 - x0);
+                    const float lz0 = static_cast<float>(box.z0 - z0), lz1 = static_cast<float>(box.z1 - z0);
+                    const glm::vec3 corner[8] = {glm::vec3(lx0, box.y0, lz0), glm::vec3(lx1, box.y0, lz0), glm::vec3(lx1, box.y0, lz1), glm::vec3(lx0, box.y0, lz1),
+                                                 glm::vec3(lx0, box.y1, lz0), glm::vec3(lx1, box.y1, lz0), glm::vec3(lx1, box.y1, lz1), glm::vec3(lx0, box.y1, lz1)};
+                    // Each face: its four corners (counter-clockwise from outside), its normal, and how much of the colour it keeps.
+                    static const int faces[6][4] = {{3, 2, 6, 7}, {1, 0, 4, 5}, {0, 3, 7, 4}, {2, 1, 5, 6}, {4, 7, 6, 5}, {0, 1, 2, 3}};
+                    static const glm::vec3 normals[6] = {glm::vec3(0, 0, 1), glm::vec3(0, 0, -1), glm::vec3(-1, 0, 0), glm::vec3(1, 0, 0), glm::vec3(0, 1, 0), glm::vec3(0, -1, 0)};
+                    static const float shade[6] = {0.85f, 0.85f, 0.75f, 0.75f, 1.0f, 0.6f};
+                    for (int f = 0; f < 6; f++) {
+                        const uint32_t first = static_cast<uint32_t>(vertices.size());
+                        for (int k = 0; k < 4; k++) {
+                            vertices.push_back({corner[faces[f][k]], box.color * shade[f], boxUv, normals[f]});
+                        }
+                        indices.insert(indices.end(), {first, first + 1, first + 2, first, first + 2, first + 3});
+                    }
+                }
+            }
             if (!trees) {
                 return;
             }
@@ -9672,6 +9748,10 @@ namespace Tomulo {
             Trees::generatedIn(seed, mm(x0), mm(z0), mm(x0 + size), mm(z0 + size), standing);
             constexpr int Sides = 5;
             for (const Trees::Tree& tree : standing) {
+                // (Ground dug or piled where it stands: the tree is not there any more, or not as high.)
+                if (overlay != nullptr && std::fabs(overlay->deltaAt(tree.xMm * 0.001, tree.zMm * 0.001)) > 0.5f) {
+                    continue;
+                }
                 const bool cone = tree.kind == Trees::Pine || tree.kind == Trees::GiantCedar;
                 glm::vec3 color;
                 switch (tree.kind) {

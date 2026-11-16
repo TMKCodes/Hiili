@@ -479,7 +479,10 @@ namespace Tomulo {
             ServerVersion = 107,
             // Our tagged animals on the world map (Net/mapprotocol.hpp).
             MapPetsRequest = 108,
-            MapPets = 109
+            MapPets = 109,
+            // What players changed far off, for the far view (Net/faredits.hpp).
+            FarEditsRequest = 110,
+            FarEdits = 111
         };
 
         // Sent as ENet disconnect data.

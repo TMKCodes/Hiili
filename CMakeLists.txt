@@ -350,6 +350,15 @@ else()
   target_link_libraries(hiili_petmapprobe Threads::Threads)
 endif()
 
+# Far view probe: what players changed far off (Net::FarEdits) from a real server. See tools/farprobe.cpp.
+add_executable(hiili_farprobe tools/farprobe.cpp)
+target_link_libraries(hiili_farprobe HiiliShared)
+if(WIN32)
+  target_link_libraries(hiili_farprobe winmm)
+else()
+  target_link_libraries(hiili_farprobe Threads::Threads)
+endif()
+
 # New-player protection probe: new accounts strike each other and an admin, one gives the protection up, two reach the levels
 # that end it; whose blows land must follow. See tools/protectprobe.cpp.
 add_executable(hiili_protectprobe tools/protectprobe.cpp)

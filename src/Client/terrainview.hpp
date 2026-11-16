@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <unordered_map>
 #include <unordered_set>
@@ -113,6 +114,11 @@ namespace Tomulo {
             // Changes the render distance; chunks outside the new radius unload and missing ones inside it
             // load on the next rebuild, same as walking across the old radius's border would.
             void setViewChunks(int chunks);
+            // Which areas (Terrain::AreaChunks chunks square, x and z along the grid) may be drawn yet: false while the server has not
+            // told what players changed there (the ground would show as the seed makes it, and then change). Asked again once a
+            // second while any chunk waits, and at once by requestScan.
+            void setAreaGate(std::function<bool(int, int)> gate) { areaGate = std::move(gate); rescan = true; }
+            void requestScan() { rescan = true; }
             // The rings of detail (chunks; full <= half, both at least 1): what lies across a changed ring is built again,
             // nearest first, the old meshes shown until then. A ring past the render distance draws everything at full detail.
             int getDetailFull() const;
@@ -244,6 +250,9 @@ namespace Tomulo {
             int centerFloor = -1;
             float viewFloor = 0.0f;
             bool rescan = true;
+            std::function<bool(int, int)> areaGate;
+            bool gateHeld = false;
+            float gateClock = 0.0f;
             std::vector<ChunkIndex> touched;
             std::unique_ptr<Tomulo::TerrainWorkers> workers;
             // What the workers make: a chunk's mesh, a column's trees and things lying about, or its blades, already in a model of

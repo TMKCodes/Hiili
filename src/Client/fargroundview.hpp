@@ -1,8 +1,10 @@
 #pragma once
 
 #include <atomic>
+#include <array>
 #include <condition_variable>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -10,6 +12,7 @@
 #include <vector>
 #include <glm/glm.hpp>
 
+#include "Net/faredits.hpp"
 #include "Renderer/assets.hpp"
 #include "Renderer/renderer.hpp"
 #include "Scene/scene.hpp"
@@ -21,6 +24,10 @@ namespace Tomulo {
     // finely (FineCells a side), the rest coarsely. A square's mesh is made on a thread of its own and put on the GPU a few
     // a frame. The shaders (GameObject::farGround) leave it out where the voxels are drawn and dither the two into each
     // other at the edge of the view, haze it by its distance and fade it out at Reach. Client only.
+    //
+    // What players changed (digging, piling, building) is not in the seed. A server tells of it a tile at a time when asked
+    // (Net::FarEditsRequest, the asker set by setAsker): the ground's height over the generated one at points 8 m apart, and a
+    // box for what is built in each 8 m square; the tile is made again with them (setEdits).
     class FarGroundView {
         public:
             static constexpr double Reach = 5000.0;
@@ -38,6 +45,10 @@ namespace Tomulo {
             void update(uint32_t seed, const glm::dvec3& camera, Tomulo::Renderer& renderer);
             // Drops everything (a world with another seed).
             void clear();
+            // Who asks a server for a tile's changes (tile x, tile z, the stamp held: all ones for none); none: nobody is asked.
+            void setAsker(std::function<void(int32_t, int32_t, uint64_t)> asker) { ask = std::move(asker); }
+            // A server's answer.
+            void setEdits(const Net::FarEditsMessage& message);
             size_t shownCount() const { return tiles.size(); }
         private:
             static constexpr int MeshesPerFrame = 4;
@@ -49,6 +60,16 @@ namespace Tomulo {
                 Tomulo::Model* model = nullptr;
                 int32_t tx = 0;
                 int32_t tz = 0;
+                // The changes (TileEdits::revision) the mesh shown has.
+                uint64_t shownRevision = 0;
+            };
+            // A tile's changes as the server told them.
+            struct TileEdits {
+                uint64_t stamp = ~0ull;
+                uint64_t revision = 0;
+                double askedAt = -1.0e9;
+                std::vector<Net::FarBox> boxes;
+                std::vector<uint32_t> areas;
             };
             struct Job {
                 uint64_t key = 0;
@@ -57,6 +78,7 @@ namespace Tomulo {
                 int32_t tz = 0;
                 int cells = 0;
                 double distance = 0.0;
+                uint64_t revision = 0;
             };
             struct Done {
                 Job job;
@@ -67,6 +89,12 @@ namespace Tomulo {
                 return (static_cast<uint64_t>(static_cast<uint32_t>(tx)) << 32) | static_cast<uint32_t>(tz);
             }
             void drop(Tile& tile);
+            uint64_t revisionOf(uint64_t key);
+            // How long a near tile waits for the server's answer before it is drawn without, seconds.
+            static constexpr double EditsWait = 3.0;
+            double lastWaitScan = 0.0;
+            bool waitsForEdits(uint64_t key, double distance);
+            void askForEdits(const glm::dvec3& camera);
             void scan(uint32_t seed, const glm::dvec3& camera);
             void work();
             Tomulo::Assets* assets;
@@ -83,5 +111,12 @@ namespace Tomulo {
             std::vector<Job> jobs;
             std::vector<Done> done;
             bool quit = false;
+            // The changes told (under mutex: the worker reads them), the ground's by area key, and who asks for more.
+            std::unordered_map<uint64_t, TileEdits> edits;
+            std::unordered_map<uint32_t, std::array<int16_t, 64>> deltaAreas;
+            uint64_t nextRevision = 1;
+            std::function<void(int32_t, int32_t, uint64_t)> ask;
+            double askBudget = 0.0;
+            double askClock = 0.0;
     };
 }

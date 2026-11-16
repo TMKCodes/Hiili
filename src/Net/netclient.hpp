@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "faredits.hpp"
 #include "protocol.hpp"
 #include "sealed.hpp"
 #include "parcelprotocol.hpp"
@@ -294,6 +295,9 @@ namespace Tomulo {
             void sendMapRequest(int level, int tx, int tz);
             std::vector<Net::MapTileMessage> takeMapTiles();
             // Our tagged animals for the world map: asks where they are; the answer once it came (true, into pets).
+            // The far view's ask for what players changed in a 512 m tile (Net/faredits.hpp), and the answers that came.
+            void sendFarEditsRequest(int32_t tx, int32_t tz, uint64_t stamp);
+            std::vector<Net::FarEditsMessage> takeFarEdits();
             void sendMapPetsRequest();
             bool takeMapPets(std::vector<Net::MapPet>& pets);
             // An older account's date of birth (YYYYMMDD), asked once for the wallet.
@@ -379,6 +383,7 @@ namespace Tomulo {
             uint32_t requestSequence = 0;
             std::vector<WorldEvent> worldEvents;
             std::vector<Net::MapTileMessage> mapTiles;
+            std::vector<Net::FarEditsMessage> farEdits;
             std::vector<Net::MapPet> mapPets;
             bool mapPetsFresh = false;
             uint32_t terrainSeed = Tomulo::Terrain::DefaultSeed;

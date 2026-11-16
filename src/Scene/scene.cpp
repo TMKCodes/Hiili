@@ -98,8 +98,10 @@ namespace Tomulo {
         holes++;
         releaseSlot(object);
         object->~GameObject();
-        // A chunk border removes many terrain objects. Fold the holes once, not on every one.
-        if (holes >= 64) {
+        // A chunk border removes many terrain objects. Fold the holes once, not on every one: and only when they are a
+        // good part of the list (a fold walks all of it, and with sixty thousand placed pieces one every 64th removal made
+        // taking a busy area's objects out cost more than putting them back).
+        if (holes >= 64 && static_cast<size_t>(holes) * 8 >= ordered.size()) {
             reclaim();
         }
         return true;

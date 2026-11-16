@@ -291,6 +291,13 @@ namespace Tomulo {
 
         // The editable part of the world: objects players placed, on top of the static world from
         // World::build. Keeps the scene objects in sync and loads/saves the world file.
+        // What a far view draws of what was built (PlacedObjects::farBoxes): a box over the pieces of an 8 m square, world meters.
+        struct FarBox {
+            double x0 = 0.0, x1 = 0.0, z0 = 0.0, z1 = 0.0;
+            float y0 = 0.0f, y1 = 0.0f;
+            // RGB565.
+            uint16_t color = 0;
+        };
         class PlacedObjects {
             public:
                 PlacedObjects(size_t maxObjects = DefaultMaxObjects);
@@ -339,6 +346,9 @@ namespace Tomulo {
                 // while it stays the same.
                 void objectsIn(uint32_t area, std::vector<const PlacedObject*>& found) const;
                 uint64_t areaRevision(uint32_t area) const;
+                // A box over the pieces in each 8 m square of the area that has any (the small ones, a torch or a plate, and
+                // what lies about, are left out), in the colour of the biggest piece there: what a far view shows of a town.
+                void farBoxes(uint32_t area, std::vector<FarBox>& boxes) const;
                 // The scene objects whose boxes changed (came, went, opened or shut, fitted to a statue) since the last
                 // take, for keeping colliders up to date one object at a time (off by default: nobody would take them).
                 // all: everything may have (cleared).

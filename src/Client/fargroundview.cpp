@@ -1,6 +1,7 @@
 #include "fargroundview.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <string>
 
@@ -38,7 +39,40 @@ namespace Tomulo {
             }
             Done result;
             result.job = job;
-            Terrain::buildFarGroundMesh(job.seed, job.tx * TileSize, job.tz * TileSize, TileSize, job.cells, job.cells >= FineCells, mesh, result.indices);
+            // What players changed there: the tile's boxes, and the ground's heights of the areas in and just round it.
+            Terrain::FarOverlay overlay;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                auto told = edits.find(job.key);
+                if (told != edits.end()) {
+                    result.job.revision = told->second.revision;
+                    for (const Net::FarBox& box : told->second.boxes) {
+                        Terrain::FarOverlay::Box shown;
+                        shown.x0 = static_cast<float>(job.tx * TileSize + box.x0 * 0.1);
+                        shown.x1 = static_cast<float>(job.tx * TileSize + box.x1 * 0.1);
+                        shown.z0 = static_cast<float>(job.tz * TileSize + box.z0 * 0.1);
+                        shown.z1 = static_cast<float>(job.tz * TileSize + box.z1 * 0.1);
+                        shown.y0 = box.y0 * 0.1f;
+                        shown.y1 = box.y1 * 0.1f;
+                        shown.color = glm::vec3(static_cast<float>(box.color >> 11) / 31.0f, static_cast<float>((box.color >> 5) & 63) / 63.0f, static_cast<float>(box.color & 31) / 31.0f);
+                        overlay.boxes.push_back(shown);
+                    }
+                }
+                if (!deltaAreas.empty()) {
+                    const int ax0 = Terrain::areaAlongX(job.tx * TileSize - 40.0), ax1 = Terrain::areaAlongX((job.tx + 1) * TileSize + 40.0);
+                    const int az0 = Terrain::areaAlongZ(job.tz * TileSize - 40.0), az1 = Terrain::areaAlongZ((job.tz + 1) * TileSize + 40.0);
+                    for (int az = az0; az <= az1; az++) {
+                        for (int ax = ax0; ax <= ax1; ax++) {
+                            auto area = deltaAreas.find(Terrain::areaKey(ax, az));
+                            if (area != deltaAreas.end()) {
+                                overlay.deltas.emplace(area->first, area->second);
+                            }
+                        }
+                    }
+                }
+            }
+            Terrain::buildFarGroundMesh(job.seed, job.tx * TileSize, job.tz * TileSize, TileSize, job.cells, job.cells >= FineCells, mesh, result.indices,
+                                        overlay.boxes.empty() && overlay.deltas.empty() ? nullptr : &overlay);
             result.vertices.resize(mesh.size());
             for (size_t i = 0; i < mesh.size(); i++) {
                 result.vertices[i] = Vertex{mesh[i].position, mesh[i].color, mesh[i].uv, mesh[i].normal};
@@ -66,12 +100,115 @@ namespace Tomulo {
             std::lock_guard<std::mutex> lock(mutex);
             jobs.clear();
             done.clear();
+            edits.clear();
+            deltaAreas.clear();
         }
         for (auto& entry : tiles) {
             drop(entry.second);
         }
         tiles.clear();
         scannedAt = glm::dvec3(1.0e18);
+    }
+
+    uint64_t FarGroundView::revisionOf(uint64_t key) {
+        std::lock_guard<std::mutex> lock(mutex);
+        auto found = edits.find(key);
+        return found == edits.end() ? 0 : found->second.revision;
+    }
+
+    void FarGroundView::setEdits(const Net::FarEditsMessage& message) {
+        const uint64_t key = keyOf(message.tx, message.tz);
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            TileEdits& told = edits[key];
+            // (The answer to what was asked is the same as one already held: nothing to make again.)
+            if (told.stamp == message.stamp) {
+                return;
+            }
+            told.stamp = message.stamp;
+            told.revision = nextRevision++;
+            told.boxes = message.boxes;
+            for (uint32_t area : told.areas) {
+                deltaAreas.erase(area);
+            }
+            told.areas.clear();
+            const int ax0 = message.tx * Net::FarTileAreas + Terrain::AreasX / 2, az0 = message.tz * Net::FarTileAreas + Terrain::AreasZ / 2;
+            for (const Net::FarArea& area : message.areas) {
+                if (area.index >= Net::FarTileAreas * Net::FarTileAreas) {
+                    continue;
+                }
+                const uint32_t at = Terrain::areaKey(ax0 + area.index % Net::FarTileAreas, az0 + area.index / Net::FarTileAreas);
+                deltaAreas[at] = area.deltas;
+                told.areas.push_back(at);
+            }
+        }
+        // Looked at again at once (the tile, and the ones beside it whose edge reads these heights).
+        scannedAt = glm::dvec3(1.0e18);
+    }
+
+    // Tiles not told of yet are asked for, the nearest first, a few a second; the ones near are asked again now and then (the
+    // server answers only if something changed).
+    void FarGroundView::askForEdits(const glm::dvec3& camera) {
+        if (!ask) {
+            return;
+        }
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        askBudget = std::min(askBudget + (now - askClock) * 30.0, 30.0);
+        // (A tile that waited for the server's answer and got none is made after the wait: looked at again then.)
+        if (now - lastWaitScan > EditsWait) {
+            lastWaitScan = now;
+            scannedAt = glm::dvec3(1.0e18);
+        }
+        askClock = now;
+        if (askBudget < 1.0) {
+            return;
+        }
+        struct Candidate {
+            double distance;
+            uint64_t key;
+            int32_t tx, tz;
+        };
+        std::vector<Candidate> due;
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            for (const auto& entry : tiles) {
+                const Tile& tile = entry.second;
+                const double distance = std::hypot((tile.tx + 0.5) * TileSize - camera.x, (tile.tz + 0.5) * TileSize - camera.z);
+                auto told = edits.find(entry.first);
+                const double since = told == edits.end() ? 1.0e9 : now - told->second.askedAt;
+                if (since > (distance < 2500.0 ? 45.0 : 150.0)) {
+                    due.push_back({distance, entry.first, tile.tx, tile.tz});
+                }
+            }
+        }
+        std::sort(due.begin(), due.end(), [](const Candidate& a, const Candidate& b) { return a.distance < b.distance; });
+        for (const Candidate& candidate : due) {
+            if (askBudget < 1.0) {
+                break;
+            }
+            askBudget -= 1.0;
+            uint64_t stamp = ~0ull;
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                TileEdits& told = edits[candidate.key];
+                told.askedAt = now;
+                stamp = told.stamp;
+            }
+            ask(candidate.tx, candidate.tz, stamp);
+        }
+    }
+
+    bool FarGroundView::waitsForEdits(uint64_t key, double distance) {
+        if (!ask || distance >= FineReach) {
+            return false;
+        }
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        std::lock_guard<std::mutex> lock(mutex);
+        auto told = edits.find(key);
+        if (told == edits.end()) {
+            return true;
+        }
+        return told->second.stamp == ~0ull && now - told->second.askedAt < EditsWait;
     }
 
     void FarGroundView::scan(uint32_t seed, const glm::dvec3& camera) {
@@ -104,8 +241,13 @@ namespace Tomulo {
                 if (cells != now) {
                     tile.wanted = cells;
                 }
-                if (tile.wanted != tile.cells) {
-                    wanted.push_back(Job{keyOf(tx, tz), seed, tx, tz, tile.wanted, distance});
+                // A near tile is not drawn at first until the server has told what players changed there (or a few seconds
+                // have gone): else the land as the seed makes it, untouched grass and trees, shows over what was dug or built.
+                if (tile.cells == 0 && waitsForEdits(keyOf(tx, tz), distance)) {
+                    continue;
+                }
+                if (tile.wanted != tile.cells || tile.shownRevision != revisionOf(keyOf(tx, tz))) {
+                    wanted.push_back(Job{keyOf(tx, tz), seed, tx, tz, tile.wanted, distance, 0});
                 }
             }
         }
@@ -143,11 +285,13 @@ namespace Tomulo {
         }
         for (Done& result : ready) {
             auto found = tiles.find(result.job.key);
-            if (found == tiles.end() || result.job.seed != seed || found->second.wanted != result.job.cells || found->second.cells == result.job.cells) {
+            if (found == tiles.end() || result.job.seed != seed || found->second.wanted != result.job.cells
+                || (found->second.cells == result.job.cells && found->second.shownRevision == result.job.revision)) {
                 continue;
             }
             Tile& tile = found->second;
             drop(tile);
+            tile.shownRevision = result.job.revision;
             if (result.indices.empty()) {
                 tile.cells = result.job.cells;
                 continue;
@@ -164,6 +308,7 @@ namespace Tomulo {
             tile.object = object.id;
             tile.cells = result.job.cells;
         }
+        askForEdits(camera);
         renderer.setFarGround(ShownReach);
     }
 }

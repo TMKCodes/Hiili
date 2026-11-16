@@ -1547,6 +1547,11 @@ namespace Tomulo {
                 uint64_t areaStamp(int areaX, int areaZ) const;
                 // The area's voxels that differ from the generated ground (by index), and its poured water (by column).
                 std::vector<VoxelChange> modifiedIn(int areaX, int areaZ) const;
+                // The ground of the area as it is now over the generated one, in cm, at the points 8 m apart from its corner
+                // (x + 8 z; the far view's, FarOverlay): the top of the solid voxels of the column there, less the ground the
+                // generator makes without village flats. Differences under 30 cm are left out (a column's top is a voxel's).
+                // False when none is more.
+                bool farDeltas(int areaX, int areaZ, std::array<int16_t, 64>& deltas) const;
                 // The chunk levels (cy) of the edited chunks in a column of chunks, lowest first (none: empty).
                 const std::vector<int>& editedChunkLevels(int tileX, int tileZ) const;
                 std::vector<WaterChange> waterIn(int areaX, int areaZ) const;
@@ -1727,7 +1732,8 @@ namespace Tomulo {
                 // it where the ground there was dug at least ParcelPondDug under the ground as it was made.
                 bool waterMayEnter(int fromX, int fromZ, int toX, int toZ) const;
                 std::unordered_map<VoxelIndex, uint32_t> blockedVoxels;
-                std::unordered_map<VoxelIndex, std::map<uint8_t, uint32_t>> cappedVoxels;
+                // (A flat list, smallest cap first: a voxel has a cap or two, and a node each for them was most of what putting a piece down cost.)
+                std::unordered_map<VoxelIndex, std::vector<std::pair<uint8_t, uint32_t>>> cappedVoxels;
                 void addFelled(uint64_t key, double at);
                 std::deque<ColumnIndex> markedColumns;
                 const Tile& tileAt(int tileX, int tileZ) const;
@@ -1935,6 +1941,19 @@ namespace Tomulo {
             glm::vec3 normal;
         };
         void buildChunkMesh(const Field& field, ChunkIndex chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices);
+        // What players changed, for the far view (buildFarGroundMesh): the ground's height over the generated one at points 8 m
+        // apart (FarDeltaSide to an area, by area key, in cm; an area that is not there is as generated) and boxes (world
+        // meters) for what was built.
+        struct FarOverlay {
+            struct Box {
+                float x0 = 0.0f, x1 = 0.0f, y0 = 0.0f, y1 = 0.0f, z0 = 0.0f, z1 = 0.0f;
+                glm::vec3 color{0.5f};
+            };
+            std::unordered_map<uint32_t, std::array<int16_t, 64>> deltas;
+            std::vector<Box> boxes;
+            // The height (meters) over the generated ground at the grid point nearest a world position.
+            float deltaAt(double x, double z) const;
+        };
         // A sky island far off, from its shape alone (no voxels, so no edits): its top and its underside as one closed mesh
         // a little inside the voxels' surface (so the ground meshed near it covers it), around its middle at the rim's
         // height, in the colours and the uv of buildChunkMesh's ground (grass on top, rock under it), with its trees
@@ -1947,7 +1966,10 @@ namespace Tomulo {
         // without them a forest is darker ground, as much as it is one.
         // Positions are from (x0, 0, z0). A wall hangs from each edge, so no gap shows against the square beside it.
         // Any thread may call it (Client/fargroundview.hpp does from its own).
-        void buildFarGroundMesh(uint32_t seed, double x0, double z0, double size, int cells, bool trees, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices);
+        // overlay (or none): what players changed (Net/faredits.hpp), the ground as it is now where it was and the boxes of what
+        // was built, in the same mesh.
+        void buildFarGroundMesh(uint32_t seed, double x0, double z0, double size, int cells, bool trees, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices,
+                                const FarOverlay* overlay = nullptr);
         // The same surface, coarser, for a chunk far from the camera (TerrainView's levels of detail): a cell is step voxels
         // on a side (2 or 4: 1 or 2 m), the density averaged up and down over it, so a hill keeps its height and only small things (a
         // dug hole, a thin wall) go. A chunk's surface stops half a cell short of its high sides, a coarse one further than a

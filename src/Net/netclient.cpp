@@ -910,6 +910,13 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::FarEdits: {
+                Net::FarEditsMessage tile;
+                if (Net::decode(data, size, tile)) {
+                    farEdits.push_back(std::move(tile));
+                }
+                break;
+            }
             case Net::MessageType::MapPets: {
                 Net::MapPetsMessage list;
                 if (Net::decode(data, size, list)) {
@@ -1344,6 +1351,18 @@ namespace Tomulo {
     std::vector<Net::MapTileMessage> NetClient::takeMapTiles() {
         std::vector<Net::MapTileMessage> tiles;
         tiles.swap(mapTiles);
+        return tiles;
+    }
+    void NetClient::sendFarEditsRequest(int32_t tx, int32_t tz, uint64_t stamp) {
+        Net::FarEditsRequestMessage message;
+        message.tx = tx;
+        message.tz = tz;
+        message.stamp = stamp;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    std::vector<Net::FarEditsMessage> NetClient::takeFarEdits() {
+        std::vector<Net::FarEditsMessage> tiles;
+        tiles.swap(farEdits);
         return tiles;
     }
     void NetClient::sendMapPetsRequest() {

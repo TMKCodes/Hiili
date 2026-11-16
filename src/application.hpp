@@ -1625,6 +1625,9 @@ namespace Tomulo {
             void applyTerrainEdit(const Tomulo::NetClient::WorldEvent& event);
             // An area of the world as the server has it (Net::AreaSyncMessage): its ground, water and objects in place of ours.
             void applyAreaSync(const Tomulo::NetClient::WorldEvent& event);
+            // The areas the server has told of (TerrainView::setAreaGate), and when a not yet told one was first wanted (seconds).
+            std::unordered_set<uint32_t> syncedAreas;
+            std::unordered_map<uint32_t, double> areasWaited;
             void undoPendingTerrain();
             // Player physics (prediction) runs on the terrain as the server has it: our digs the
             // server hasn't confirmed yet are only shown, since the server applies them later and

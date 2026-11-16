@@ -645,6 +645,7 @@ namespace {
                 PartTimer timer(*this, PartAreas);
                 streamAreas(passed);
             }
+            serveFarEdits();
             section(SectionAreas);
             updateCluster(steadySeconds());
             sendAwayIdle(steadySeconds());
@@ -1966,6 +1967,15 @@ namespace {
                     break;
                 }
                 mapService().request(id, it->second.name, message, steadySeconds());
+                break;
+            }
+            case Net::MessageType::FarEditsRequest: {
+                Net::FarEditsRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                askFarEdits(it->second, message);
                 break;
             }
             case Net::MessageType::MapPetsRequest: {

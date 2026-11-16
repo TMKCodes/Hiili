@@ -21,6 +21,7 @@
 
 #include "Scene/scene.hpp"
 #include "Simulation/simulation.hpp"
+#include "Net/faredits.hpp"
 #include "Game/world.hpp"
 #include "Game/building.hpp"
 #include "Game/chickens.hpp"
@@ -701,6 +702,8 @@ namespace Tomulo {
                 Tomulo::Chickens::Chicken mount;
                 // When the world map last asked for the tagged animals (steadySeconds): answered once a second at most.
                 double mapPetsAt = -1.0e9;
+                // The far view's asks for what players changed far off (Net::FarEditsRequest) waiting to be answered.
+                uint32_t farEditsPending = 0;
                 // A player of another server of the cluster, shown here (a proxy, Server/servercluster.cpp): that server's
                 // node and the player's id there (-1: one of this server's own). Its body goes where that server says
                 // (remoteState); this one never moves it, saves it or changes what it carries.
@@ -946,6 +949,29 @@ namespace Tomulo {
             uint32_t areasSent = 0;
             uint64_t areaBytes = 0;
             void streamAreas(double seconds);
+            // ---- What players changed beyond the areas a player is sent (Server/serverfaredits.cpp): for the far view, one
+            // tile (8 x 8 areas) at a time, a few answers a tick. ----
+            struct FarEditsAsk {
+                uint32_t player = 0;
+                int32_t tx = 0;
+                int32_t tz = 0;
+                uint64_t stamp = ~0ull;
+            };
+            struct FarEditsCache {
+                uint64_t stamp = ~0ull;
+                std::vector<uint8_t> bytes;
+            };
+            // What the ground of an edited area was over the generated one (Terrain::farDeltas), kept while the area's stamp is.
+            struct FarAreaCache {
+                uint64_t stamp = ~0ull;
+                bool any = false;
+                std::array<int16_t, 64> deltas{};
+            };
+            std::unordered_map<uint32_t, FarAreaCache> farAreaCache;
+            std::deque<FarEditsAsk> farEditsAsks;
+            std::unordered_map<uint64_t, FarEditsCache> farEditsCache;
+            void askFarEdits(Player& player, const Net::FarEditsRequestMessage& ask);
+            void serveFarEdits();
             // Looks again at which areas the player should have: forgets the far ones, queues the near ones it lacks.
             void refreshAreas(Player& player, const glm::dvec3& position);
             const std::vector<uint8_t>& areaMessage(uint32_t area);
