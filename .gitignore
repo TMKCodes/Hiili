@@ -14,6 +14,7 @@ build-friends-client/
 build-hints/
 build-hints-client/
 build-protect/
+build-dist-server-linux/
 graphify-out/
 *.exe
 *.a
