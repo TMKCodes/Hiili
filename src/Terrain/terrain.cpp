@@ -5244,25 +5244,40 @@ namespace Tomulo {
             if (voxel.material == Lava && underLake(voxelIndex)) {
                 voxel.material = Rock;
             }
-            // Water keeps its surface where it is (WaterChange): ground coming into it (a landslide, or ground put down in a
-            // pond) takes the place of the water there, which is that much shallower (what it pushed out soaks away), and
-            // is not carried up on top of the ground. Ground dug away from under it lets it sink: as deep as it was, lower.
+            // Water keeps its surface where it is: ground coming into a layer (a landslide, or ground put down in a pond)
+            // takes the place of the water there, which is that much shallower (what it pushed out soaks away), and is not
+            // carried up on top of the ground. Ground dug away from under it lets it sink: as deep as it was, lower. (Only
+            // the layers the voxel is in or right under.)
             int x, y, z;
             coords(voxelIndex, x, y, z);
             const ColumnIndex column = static_cast<ColumnIndex>(z) * SizeX + static_cast<ColumnIndex>(x);
-            const int surface = static_cast<int>(waterSurfaceUnits(x, z));
-            const int floorBefore = surface > 0 ? floorUnits(x, z, surface) : 0;
+            const WaterStack before = waterStack(x, z);
             write(voxelIndex, voxel);
             edit.changes.push_back({voxelIndex, voxel.fill, voxel.material});
-            if (surface > 0) {
-                const int floorAfter = floorUnits(x, z, surface);
-                if (floorAfter > floorBefore) {
-                    waterSoaked += static_cast<uint64_t>(std::min(floorAfter, surface) - floorBefore);
-                    if (floorAfter >= surface) {
-                        setSurface(column, 0, &edit);
+            if (before.count > 0) {
+                constexpr int PerVoxel = FullFill * WaterFine;
+                WaterStack after = before;
+                bool moved = false;
+                for (int i = 0; i < after.count; i++) {
+                    WaterLayer& layer = after.layers[i];
+                    const int floorBefore = static_cast<int>(layer.floor);
+                    const int surface = static_cast<int>(layer.surface);
+                    if (y < floorBefore / PerVoxel - 1 || y > (surface - 1) / PerVoxel) {
+                        continue;
                     }
-                } else if (floorAfter < floorBefore) {
-                    setSurface(column, floorAfter + (surface - floorBefore), &edit);
+                    const int floorAfter = floorUnits(x, z, surface);
+                    if (floorAfter > floorBefore) {
+                        waterSoaked += static_cast<uint64_t>(std::min(floorAfter, surface) - floorBefore);
+                        layer.floor = static_cast<uint32_t>(std::min(floorAfter, surface));
+                        moved = true;
+                    } else if (floorAfter < floorBefore) {
+                        layer.floor = static_cast<uint32_t>(floorAfter);
+                        layer.surface = static_cast<uint32_t>(floorAfter + (surface - floorBefore));
+                        moved = true;
+                    }
+                }
+                if (moved) {
+                    setStack(column, after, &edit);
                 }
             }
         }
@@ -5303,6 +5318,16 @@ namespace Tomulo {
             bool columnInside(int x, int z) {
                 return x >= 0 && z >= 0 && x < SizeX && z < SizeZ;
             }
+            // Are two floors (fine units) the floor of the same space in a column? Two spaces one over another have at least a
+            // voxel more than half full between them, so their floors are at least half a voxel apart.
+            bool sameWaterSpace(int a, int b) {
+                return std::abs(a - b) < FullFill * WaterFine / 4;
+            }
+            // A body of water in a column by its floor (for the flows it keeps from step to step): the column, and the voxel
+            // its floor is in over it.
+            uint64_t waterCellKey(ColumnIndex column, int floor) {
+                return column | (static_cast<uint64_t>(std::clamp(floor / (FullFill * WaterFine), 0, SizeY)) << 42);
+            }
         }
         void Field::setWaterFlow(bool on) {
             waterFlow = on;
@@ -5312,6 +5337,7 @@ namespace Tomulo {
                 waterAsleep.clear();
                 waterAsleepCount = 0;
                 waterFlux.clear();
+                waterGroundMoved.clear();
             }
         }
         void Field::wakeWaterArea(uint32_t area) {
@@ -5849,37 +5875,106 @@ namespace Tomulo {
             const int landing = landingUnits(x, z, surface);
             return landing < 0 ? surface : std::min(landing, surface);
         }
-        uint32_t Field::waterSurfaceUnits(int x, int z) const {
+        WaterStack Field::waterStack(int x, int z) const {
             if (!columnInside(x, z)) {
-                return 0;
+                return WaterStack{};
             }
             auto found = water.find(columnOf(x, z));
-            return found != water.end() ? found->second : 0u;
+            return found != water.end() ? found->second : WaterStack{};
+        }
+        uint32_t Field::waterSurfaceUnits(int x, int z) const {
+            return waterStack(x, z).top();
         }
         uint32_t Field::waterDepth(int x, int z) const {
-            const uint32_t surface = waterSurfaceUnits(x, z);
-            if (surface == 0) {
-                return 0;
-            }
-            return static_cast<uint32_t>(std::max(0, static_cast<int>(surface) - floorUnits(x, z, static_cast<int>(surface))));
+            const WaterStack stack = waterStack(x, z);
+            return stack.count > 0 ? stack.layers[stack.count - 1].depth() : 0u;
         }
         float Field::waterFloor(int x, int z) const {
-            const uint32_t surface = waterSurfaceUnits(x, z);
-            if (surface == 0) {
+            const WaterStack stack = waterStack(x, z);
+            if (stack.count == 0) {
                 return columnSupport(x, z);
             }
-            return unitsMeters(floorUnits(x, z, static_cast<int>(surface)));
+            return unitsMeters(static_cast<int>(stack.layers[stack.count - 1].floor));
         }
         bool Field::waterColumn(int x, int z, uint32_t& surface, uint32_t& depth, float& floor) const {
-            const uint32_t units = waterSurfaceUnits(x, z);
-            if (units == 0) {
+            const WaterStack stack = waterStack(x, z);
+            if (stack.count == 0) {
                 return false;
             }
-            const int under = floorUnits(x, z, static_cast<int>(units));
-            surface = units;
-            depth = static_cast<uint32_t>(std::max(0, static_cast<int>(units) - under));
-            floor = unitsMeters(under);
+            const WaterLayer& top = stack.layers[stack.count - 1];
+            surface = top.surface;
+            depth = top.depth();
+            floor = unitsMeters(static_cast<int>(top.floor));
             return true;
+        }
+        bool Field::sameSpace(int x, int z, int a, int b) const {
+            if (sameWaterSpace(a, b)) {
+                return true;
+            }
+            if (!columnInside(x, z)) {
+                return false;
+            }
+            constexpr int PerVoxel = FullFill * WaterFine;
+            const int low = std::max(0, std::min(a, b));
+            const int high = std::max(a, b);
+            // The voxels from the first whose bottom is at or over the lower floor up to the one the higher floor lies on.
+            const int from = (low + PerVoxel - 1) / PerVoxel;
+            const int to = std::min(SizeY - 1, (high - 1) / PerVoxel);
+            if (to - from > 128) {
+                return false;
+            }
+            for (int y = from; y <= to; y++) {
+                const Voxel voxel = read(x, y, z);
+                if (voxel.fill > FullFill / 2 && voxel.material != Water) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        bool Field::layerOnFloor(int x, int z, int floor, WaterLayer& layer) const {
+            const WaterStack stack = waterStack(x, z);
+            for (int i = stack.count - 1; i >= 0; i--) {
+                if (sameSpace(x, z, static_cast<int>(stack.layers[i].floor), floor)) {
+                    layer = stack.layers[i];
+                    return true;
+                }
+            }
+            return false;
+        }
+        float Field::groundUnder(int x, int z, float y) const {
+            if (!columnInside(x, z)) {
+                return columnSupport(x, z);
+            }
+            const int landing = landingUnits(x, z, std::max(heightUnits(y), 1));
+            return landing >= 0 ? unitsMeters(landing) : columnSupport(x, z);
+        }
+        bool Field::waterLayerAt(int x, int z, float y, WaterLayer& layer) const {
+            const WaterStack stack = waterStack(x, z);
+            if (stack.count == 0) {
+                return false;
+            }
+            const int units = heightUnits(y);
+            // The space the point is in: the first ground under it (water is not ground). A layer lying on that is the one;
+            // one whose floor is a little off it (the ground changed under it, not laid again yet) too, if the point is
+            // over that floor and no higher than a voxel over its surface.
+            const int landing = landingUnits(x, z, std::max(units, 1));
+            for (int i = stack.count - 1; i >= 0; i--) {
+                const WaterLayer& candidate = stack.layers[i];
+                if (landing >= 0 && sameSpace(x, z, static_cast<int>(candidate.floor), landing)) {
+                    layer = candidate;
+                    return true;
+                }
+            }
+            constexpr int PerVoxel = FullFill * WaterFine;
+            for (int i = stack.count - 1; i >= 0; i--) {
+                const WaterLayer& candidate = stack.layers[i];
+                if (units + PerVoxel / 2 >= static_cast<int>(candidate.floor) && units <= static_cast<int>(candidate.surface) + PerVoxel &&
+                    landing <= static_cast<int>(candidate.surface)) {
+                    layer = candidate;
+                    return true;
+                }
+            }
+            return false;
         }
         float Field::surfaceMeters(uint32_t units) {
             return unitsMeters(static_cast<int>(units));
@@ -5899,43 +5994,63 @@ namespace Tomulo {
         void Field::applyWater(const std::vector<WaterChange>& changes) {
             for (const WaterChange& change : changes) {
                 if (change.column < ColumnCount) {
-                    setSurface(change.column, static_cast<int>(std::min<uint32_t>(change.surface, MaxDepth)), nullptr);
+                    setStack(change.column, change.stack, nullptr);
                 }
             }
         }
-        void Field::setDepth(ColumnIndex column, int depth, Edit* edit) {
-            // As deep as that over what the water of the column lies on (its own floor if it has water, else its ground).
-            const int x = static_cast<int>(column % SizeX);
-            const int z = static_cast<int>(column / SizeX);
-            const int surface = static_cast<int>(waterSurfaceUnits(x, z));
-            const int floor = surface > 0 ? floorUnits(x, z, surface) : heightUnits(columnSupport(x, z));
-            setSurface(column, depth > 0 ? floor + depth : 0, edit);
-        }
-        void Field::setSurface(ColumnIndex column, int surface, Edit* edit) {
-            surface = std::clamp(surface, 0, MaxDepth);
+        void Field::setStack(ColumnIndex column, WaterStack stack, Edit* edit) {
+            // Sorted, nothing empty or out of range, no more than fits; layers that meet (the ground between them gone) are
+            // one: the water of both on the lower one's floor.
+            WaterLayer layers[MaxWaterLayers * 2];
+            int count = 0;
+            for (int i = 0; i < std::min<int>(stack.count, MaxWaterLayers); i++) {
+                WaterLayer layer = stack.layers[i];
+                layer.floor = std::min<uint32_t>(layer.floor, static_cast<uint32_t>(MaxDepth));
+                layer.surface = std::min<uint32_t>(layer.surface, static_cast<uint32_t>(MaxDepth));
+                if (layer.surface > layer.floor) {
+                    layers[count++] = layer;
+                }
+            }
+            std::sort(layers, layers + count, [](const WaterLayer& a, const WaterLayer& b) { return a.floor < b.floor; });
+            int kept = 0;
+            for (int i = 0; i < count; i++) {
+                if (kept > 0 && (layers[i].floor < layers[kept - 1].surface || sameWaterSpace(static_cast<int>(layers[i].floor), static_cast<int>(layers[kept - 1].floor)))) {
+                    WaterLayer& below = layers[kept - 1];
+                    below.surface = std::min<uint32_t>(below.surface + layers[i].depth(), static_cast<uint32_t>(MaxDepth));
+                    continue;
+                }
+                layers[kept++] = layers[i];
+            }
+            stack.count = static_cast<uint8_t>(kept);
+            for (int i = 0; i < kept; i++) {
+                stack.layers[i] = layers[i];
+            }
+            for (int i = kept; i < MaxWaterLayers; i++) {
+                stack.layers[i] = WaterLayer{};
+            }
             auto found = water.find(column);
-            const int old = found != water.end() ? static_cast<int>(found->second) : 0;
-            if (surface == old) {
+            const WaterStack old = found != water.end() ? found->second : WaterStack{};
+            if (stack == old) {
                 return;
             }
             const int x = static_cast<int>(column % SizeX);
             const int z = static_cast<int>(column / SizeX);
             const TileIndex tile = (z / ChunkVoxels) * ChunksX + x / ChunkVoxels;
-            if (surface == 0) {
+            if (stack.count == 0) {
                 water.erase(found);
                 if (--waterTiles[tile] <= 0) {
                     waterTiles.erase(tile);
                 }
-            } else if (old == 0) {
-                water.emplace(column, static_cast<uint32_t>(surface));
+            } else if (old.count == 0) {
+                water.emplace(column, stack);
                 waterTiles[tile]++;
             } else {
-                found->second = static_cast<uint32_t>(surface);
+                found->second = stack;
             }
             touchArea(x, z);
             if (edit != nullptr) {
-                edit->waterPrevious.push_back({column, static_cast<uint32_t>(old)});
-                edit->water.push_back({column, static_cast<uint32_t>(surface)});
+                edit->waterPrevious.push_back({column, old});
+                edit->water.push_back({column, stack});
             }
             if (waterFlow) {
                 wakeColumn(x, z);
@@ -5944,6 +6059,46 @@ namespace Tomulo {
                 wakeColumn(x, z + 1);
                 wakeColumn(x, z - 1);
             }
+        }
+        bool Field::setLayer(ColumnIndex column, int floor, int depth, Edit* edit) {
+            const int x = static_cast<int>(column % SizeX);
+            const int z = static_cast<int>(column / SizeX);
+            WaterStack stack = waterStack(x, z);
+            for (int i = 0; i < stack.count; i++) {
+                if (sameSpace(x, z, static_cast<int>(stack.layers[i].floor), floor)) {
+                    if (depth > 0) {
+                        stack.layers[i].surface = stack.layers[i].floor + static_cast<uint32_t>(depth);
+                    } else {
+                        for (int k = i; k + 1 < stack.count; k++) {
+                            stack.layers[k] = stack.layers[k + 1];
+                        }
+                        stack.count--;
+                    }
+                    setStack(column, stack, edit);
+                    return true;
+                }
+            }
+            if (depth <= 0) {
+                return true;
+            }
+            if (stack.count >= MaxWaterLayers) {
+                return false;
+            }
+            stack.layers[stack.count++] = {static_cast<uint32_t>(std::max(floor, 0)), static_cast<uint32_t>(std::max(floor, 0) + depth)};
+            setStack(column, stack, edit);
+            return true;
+        }
+        void Field::setSurface(ColumnIndex column, int surface, Edit* edit) {
+            surface = std::clamp(surface, 0, MaxDepth);
+            WaterStack stack;
+            if (surface > 0) {
+                const int floor = floorUnits(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX), surface);
+                if (surface > floor) {
+                    stack.count = 1;
+                    stack.layers[0] = {static_cast<uint32_t>(floor), static_cast<uint32_t>(surface)};
+                }
+            }
+            setStack(column, stack, edit);
         }
         void Field::groundChangedMany(const std::vector<std::pair<int, int>>& columns) {
             if (columns.empty()) {
@@ -6002,6 +6157,9 @@ namespace Tomulo {
                         }
                     }
                     dugColumns.insert(columnOf(column.first, column.second));
+                    if (waterFlow && columnInside(column.first, column.second) && water.count(columnOf(column.first, column.second)) != 0) {
+                        waterGroundMoved.insert(columnOf(column.first, column.second));
+                    }
                 }
                 std::vector<std::vector<ColumnIndex>> byShard(GrowthShards);
                 for (int j = 0; j < h; j++) {
@@ -6051,6 +6209,9 @@ namespace Tomulo {
                 }
             }
             dugColumns.insert(columnOf(x, z));
+            if (waterFlow && columnInside(x, z) && water.count(columnOf(x, z)) != 0) {
+                waterGroundMoved.insert(columnOf(x, z));
+            }
             for (int dz = -2; dz <= 2; dz++) {
                 for (int dx = -2; dx <= 2; dx++) {
                     wakeColumn(x + dx, z + dz);
@@ -6331,7 +6492,7 @@ namespace Tomulo {
         }
         float Field::columnSurface(int x, int z) const {
             const uint32_t surface = waterSurfaceUnits(x, z);
-            if (surface == 0 || waterDepth(x, z) == 0) {
+            if (surface == 0) {
                 return -1.0e9f;
             }
             return surfaceMeters(surface);
@@ -6431,47 +6592,34 @@ namespace Tomulo {
                 return false;
             }
             const auto stepStart = std::chrono::steady_clock::now();
+            constexpr int PerVoxel = FullFill * WaterFine;
             // The level of the lake a column is in (fine units).
             auto lakeUnitsOf = [&](ColumnIndex column) { return heightUnits(lakeLevelAt(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX))); };
             static const int offsets[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-            // The columns at work this step: the woken ones, and any that water reaches on the way.
-            std::vector<ColumnIndex> cells;
-            std::unordered_set<ColumnIndex> inStep;
-            // (As many as fit in FlowStepMs; the rest stay queued, in turn.)
+            // The columns at work this step: the woken ones (as many as fit in FlowStepMs; the rest stay queued, in turn).
+            std::vector<ColumnIndex> taken;
             const size_t affordable = static_cast<size_t>(FlowStepMs / std::max(flowColumnMs, 1e-5));
             const size_t take = std::min(budget, std::max(FlowMinCells, affordable));
-            while (!waterQueue.empty() && cells.size() < take) {
-                const ColumnIndex column = waterQueue.front();
-                waterQueue.pop_front();
-                waterQueued.erase(column);
-                if (watched != nullptr) {
-                    const uint32_t area = areaOfColumn(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX));
-                    if (!(*watched)(area)) {
-                        if (waterAsleep[area].insert(column).second) {
-                            waterAsleepCount++;
+            {
+                std::unordered_set<ColumnIndex> seen;
+                while (!waterQueue.empty() && taken.size() < take) {
+                    const ColumnIndex column = waterQueue.front();
+                    waterQueue.pop_front();
+                    waterQueued.erase(column);
+                    if (watched != nullptr) {
+                        const uint32_t area = areaOfColumn(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX));
+                        if (!(*watched)(area)) {
+                            if (waterAsleep[area].insert(column).second) {
+                                waterAsleepCount++;
+                            }
+                            continue;
                         }
-                        continue;
+                    }
+                    if (seen.insert(column).second) {
+                        taken.push_back(column);
                     }
                 }
-                if (inStep.insert(column).second) {
-                    cells.push_back(column);
-                }
             }
-            const size_t taken = cells.size();
-            // Depths as they go during the step (written back once at the end), ground under each column, lake columns.
-            std::unordered_map<ColumnIndex, int> depthNow;
-            std::unordered_map<ColumnIndex, int> groundNow;
-            std::unordered_map<ColumnIndex, bool> lakeNow;
-            auto depthOf = [&](ColumnIndex column) {
-                auto found = depthNow.find(column);
-                if (found != depthNow.end()) {
-                    return found->second;
-                }
-                const int depth = static_cast<int>(waterDepth(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX)));
-                depthNow.emplace(column, depth);
-                return depth;
-            };
-            constexpr int PerVoxel = FullFill * WaterFine;
             // (Solid as it is drawn: more than half full. A loose sliver under that is no roof.)
             auto solidAt = [&](int x, int y, int z) {
                 const Voxel voxel = read(x, y, z);
@@ -6479,8 +6627,8 @@ namespace Tomulo {
             };
             // A lake column with a space under its bed (a cave, or a tunnel from a hole in the bed): the space under the
             // bed is not the lake's, the bed is a roof over it; water reaching it fills it on its own (and water landing
-            // on the bed is the lake's, see aboveRoof). The underside of that roof (fine units), or -1 (the column is the
-            // lake's all the way down to its ground).
+            // on the bed is the lake's). The underside of that roof (fine units), or -1 (the column is the lake's all the
+            // way down to its ground).
             std::unordered_map<ColumnIndex, int> roofNow;
             auto roofOf = [&](ColumnIndex column) {
                 auto found = roofNow.find(column);
@@ -6508,68 +6656,7 @@ namespace Tomulo {
                 roofNow.emplace(column, roof);
                 return roof;
             };
-            // What the water of a column lies on: its floor (the first ground under its surface), or for a dry column its
-            // ground (the water running into it sets where it lands; under a lake's bed, the floor under the bed).
-            auto groundOf = [&](ColumnIndex column) {
-                auto found = groundNow.find(column);
-                if (found != groundNow.end()) {
-                    return found->second;
-                }
-                const int x = static_cast<int>(column % SizeX);
-                const int z = static_cast<int>(column / SizeX);
-                const int surface = static_cast<int>(waterSurfaceUnits(x, z));
-                int ground = surface > 0 ? floorUnits(x, z, surface) : heightUnits(columnSupport(x, z));
-                if (surface == 0 && roofOf(column) >= 0) {
-                    ground = std::max(0, landingUnits(x, z, roofOf(column)));
-                }
-                groundNow.emplace(column, ground);
-                return ground;
-            };
-            // The roof over the water of a column (fine units): the underside of the first solid voxel over its floor,
-            // looked for up to 2 m over its surface (it rises less than that in a step). Water never goes up into it: a
-            // tunnel fills right up to its roof and no further. None: a very large number.
-            std::unordered_map<ColumnIndex, std::pair<int, int>> ceilingNow;
-            auto ceilingOf = [&](ColumnIndex column, int ground, int surface) {
-                auto found = ceilingNow.find(column);
-                if (found != ceilingNow.end() && found->second.first == ground) {
-                    return found->second.second;
-                }
-                int ceiling = std::numeric_limits<int>::max() / 2;
-                if (roofOf(column) >= 0 && roofOf(column) > ground) {
-                    ceiling = roofOf(column);
-                } else {
-                    const int x = static_cast<int>(column % SizeX);
-                    const int z = static_cast<int>(column / SizeX);
-                    // (The voxel the floor is in is its ground: from the one over it.)
-                    const int from = ground % PerVoxel == 0 ? ground / PerVoxel : ground / PerVoxel + 1;
-                    const int to = std::min({SizeY - 1, from + 24, std::max(surface, ground) / PerVoxel + 4});
-                    for (int y = std::max(from, 0); y <= to; y++) {
-                        if (solidAt(x, y, z)) {
-                            ceiling = y * PerVoxel;
-                            break;
-                        }
-                    }
-                }
-                ceilingNow[column] = {ground, ceiling};
-                return ceiling;
-            };
-            // The side of a column toward a neighbour, for water lying between floor and surface there: is it open anywhere
-            // in that height (over the ground in each voxel, its fill counted up from the bottom, so a slope whose ground
-            // lies within one layer of voxels is open over it), and where does water passing it land in the neighbour (the
-            // first ground under the highest open part)? Worked out once a step for each moving column's sides.
-            struct Side {
-                bool open = false;
-                int landing = 0;
-            };
-            depthNow.reserve(cells.size() * 6);
-            groundNow.reserve(cells.size() * 6);
-            lakeNow.reserve(cells.size() * 6);
-            auto sideOf = [&](int nx, int nz, int floor, int surface) {
-                Side side;
-                side.open = openSide(nx, nz, floor, surface, side.landing);
-                return side;
-            };
-            std::unordered_map<ColumnIndex, std::array<Side, 4>> sides;
+            std::unordered_map<ColumnIndex, bool> lakeNow;
             auto lakeAt = [&](ColumnIndex column) {
                 auto found = lakeNow.find(column);
                 if (found != lakeNow.end()) {
@@ -6579,179 +6666,360 @@ namespace Tomulo {
                 lakeNow.emplace(column, lake);
                 return lake;
             };
-            // How much moved through each column this step (it sleeps when nothing did and its flows are slow).
-            std::unordered_map<ColumnIndex, int> moved;
+            // Is the way into a neighbour the way into its lake: a lake column, or water landing on the bed over a space
+            // under a lake (the lake's water is over the bed).
+            auto intoLake = [&](ColumnIndex next, int landing) { return lakeAt(next) || (roofOf(next) >= 0 && landing >= roofOf(next)); };
+            // The roof over water lying on ground in a column (fine units): the underside of the first solid voxel over its
+            // floor, looked for up to 2 m over its surface (it rises less than that in a step). Water never goes up into it:
+            // a tunnel fills right up to its roof and no further. None: a very large number.
+            auto ceilingFor = [&](int x, int z, int ground, int surface) {
+                const ColumnIndex column = columnOf(x, z);
+                if (roofOf(column) >= 0 && roofOf(column) > ground) {
+                    return roofOf(column);
+                }
+                // (The voxel the floor is in is its ground: from the one over it.)
+                const int from = ground % PerVoxel == 0 ? ground / PerVoxel : ground / PerVoxel + 1;
+                const int to = std::min({SizeY - 1, from + 24, std::max(surface, ground) / PerVoxel + 4});
+                for (int y = std::max(from, 0); y <= to; y++) {
+                    if (solidAt(x, y, z)) {
+                        return y * PerVoxel;
+                    }
+                }
+                return std::numeric_limits<int>::max() / 2;
+            };
+            // The bodies of water at work: each layer of a column looked at this step, and each spot water came down on
+            // where there was none (a cell of its own from then on). All the layers of a column come in at once.
+            // A side's ways into the next column (Field::openings): where each lands, its sill, and the roof over the landing
+            // (for water starting there). Two at most a side: 8 ways, as waterFlux keeps them.
+            constexpr int Ways = 8;
+            struct Side {
+                int count = 0;
+                int landing[2] = {0, 0};
+                int sill[2] = {0, 0};
+                int ceiling[2] = {0, 0};
+            };
+            struct Cell {
+                ColumnIndex column = 0;
+                int x = 0;
+                int z = 0;
+                int ground = 0;
+                int depth = 0;
+                int ceiling = 0;
+                uint64_t key = 0;
+                int moved = 0;
+                bool active = false;
+                bool sidesKnown = false;
+                std::array<Side, 4> sides{};
+            };
+            // (A deque: a cell held while another is added stays where it is.)
+            std::deque<Cell> cells;
+            struct ColumnCells {
+                uint8_t count = 0;
+                // Its stack was changed outside the running (laid again on moved ground): written back whatever happens.
+                bool rewritten = false;
+                uint32_t index[2 * MaxWaterLayers + 2];
+            };
+            std::unordered_map<ColumnIndex, ColumnCells> columnCells;
+            columnCells.reserve(taken.size() * 3 + 64);
+            std::vector<ColumnIndex> touchedColumns;
             // Water in a slit inside the ground (over a part-filled voxel with more ground on it: let in there before openSide
             // closed those) is lifted onto the ground over it, as deep as it was.
-            for (ColumnIndex column : cells) {
-                const int depth = depthOf(column);
-                if (depth == 0 || lakeAt(column)) {
-                    continue;
-                }
-                const int x = static_cast<int>(column % SizeX);
-                const int z = static_cast<int>(column / SizeX);
+            auto outOfSlit = [&](int x, int z, int floor, int depth) {
                 auto ground = [&](int y) {
                     const Voxel voxel = read(x, y, z);
                     return voxel.fill > 0 && voxel.material != Water;
                 };
-                const int floor = groundOf(column);
                 const int y = std::clamp((std::max(floor, 1) - 1) / PerVoxel, 0, SizeY - 2);
-                if (read(x, y, z).fill >= FullFill || !ground(y) || !ground(y + 1) || floor + depth > (y + 1) * PerVoxel) {
-                    continue;
+                if (depth == 0 || read(x, y, z).fill >= FullFill || !ground(y) || !ground(y + 1) || floor + depth > (y + 1) * PerVoxel) {
+                    return floor;
                 }
                 int over = y + 1;
                 while (over + 1 < SizeY && over - y < 8 && ground(over + 1)) {
                     over++;
                 }
                 const int landing = landingUnits(x, z, (over + 1) * PerVoxel);
-                if (landing > floor) {
-                    groundNow[column] = landing;
-                    moved[column] += depth;
+                return landing > floor ? landing : floor;
+            };
+            auto addCell = [&](ColumnCells& record, ColumnIndex column, int ground, int depth) {
+                Cell cell;
+                cell.column = column;
+                cell.x = static_cast<int>(column % SizeX);
+                cell.z = static_cast<int>(column / SizeX);
+                cell.ground = ground;
+                cell.depth = depth;
+                cell.ceiling = ceilingFor(cell.x, cell.z, ground, ground + depth);
+                cell.key = waterCellKey(column, ground);
+                const uint32_t at = static_cast<uint32_t>(cells.size());
+                cells.push_back(cell);
+                record.index[record.count++] = at;
+                return at;
+            };
+            // The cells of a column: its layers, made cells the first time it is asked for (laid again first if its ground
+            // moved; water poured on a lake column, older saves, goes to the lake).
+            auto cellsOf = [&](ColumnIndex column) -> ColumnCells& {
+                auto found = columnCells.find(column);
+                if (found != columnCells.end()) {
+                    return found->second;
                 }
-            }
-            // Water poured onto a lake column (older saves) is the lake's.
-            for (ColumnIndex column : cells) {
-                if (lakeAt(column) && depthOf(column) > 0) {
-                    waterToLake += static_cast<uint64_t>(depthOf(column));
-                    lakeGained(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX), static_cast<uint64_t>(depthOf(column)));
-                    depthNow[column] = 0;
+                ColumnCells& record = columnCells[column];
+                touchedColumns.push_back(column);
+                const int x = static_cast<int>(column % SizeX);
+                const int z = static_cast<int>(column / SizeX);
+                auto stored = water.find(column);
+                if (stored == water.end()) {
+                    waterGroundMoved.erase(column);
+                    return record;
+                }
+                const bool moved = waterGroundMoved.erase(column) != 0;
+                const WaterStack stack = stored->second;
+                for (int i = 0; i < stack.count; i++) {
+                    int floor = static_cast<int>(stack.layers[i].floor);
+                    const int depth = static_cast<int>(stack.layers[i].depth());
+                    if (moved) {
+                        // (Dug out from under it, it comes down as deep as it was; ground come into it lifts it.)
+                        const int now = landingUnits(x, z, static_cast<int>(stack.layers[i].surface));
+                        if (now >= 0 && !sameWaterSpace(now, floor)) {
+                            floor = now;
+                            record.rewritten = true;
+                        }
+                    }
+                    if (lakeAt(column) || (roofOf(column) >= 0 && floor >= roofOf(column))) {
+                        waterToLake += static_cast<uint64_t>(depth);
+                        lakeGained(x, z, static_cast<uint64_t>(depth));
+                        record.rewritten = true;
+                        continue;
+                    }
+                    const int lifted = outOfSlit(x, z, floor, depth);
+                    if (lifted != floor) {
+                        floor = lifted;
+                        record.rewritten = true;
+                    }
+                    // (Two layers in one space, a floor found a little off another's: one body of water, on the lower floor.)
+                    bool joined = false;
+                    for (int k = 0; k < record.count && !joined; k++) {
+                        Cell& other = cells[record.index[k]];
+                        if (sameSpace(x, z, other.ground, floor)) {
+                            other.ground = std::min(other.ground, floor);
+                            other.depth += depth;
+                            other.key = waterCellKey(column, other.ground);
+                            other.ceiling = ceilingFor(x, z, other.ground, other.ground + other.depth);
+                            record.rewritten = true;
+                            joined = true;
+                        }
+                    }
+                    if (!joined) {
+                        addCell(record, column, floor, depth);
+                    }
+                }
+                return record;
+            };
+            // The cell of a column whose water lies in the space over floor (that floor's), or -1.
+            auto cellOn = [&](ColumnCells& record, int floor) {
+                for (int i = 0; i < record.count; i++) {
+                    const Cell& cell = cells[record.index[i]];
+                    if (sameSpace(cell.x, cell.z, cell.ground, floor)) {
+                        return static_cast<int>(record.index[i]);
+                    }
+                }
+                return -1;
+            };
+            // Room for one more body of water in a column (its wet cells fewer than MaxWaterLayers)?
+            auto roomFor = [&](const ColumnCells& record) {
+                int wet = 0;
+                for (int i = 0; i < record.count; i++) {
+                    wet += cells[record.index[i]].depth > 0 ? 1 : 0;
+                }
+                return wet < MaxWaterLayers;
+            };
+            std::vector<uint32_t> work;
+            for (ColumnIndex column : taken) {
+                const int x = static_cast<int>(column % SizeX);
+                const int z = static_cast<int>(column / SizeX);
+                ColumnCells& record = cellsOf(column);
+                if (lakeAt(column)) {
+                    continue;
+                }
+                // A dry column (or one dug, beside a lake perhaps) works on its ground too: a lake may run onto it. (Under a
+                // lake's bed: the floor of the space under it.)
+                if (record.count == 0 || dugColumns.count(column) != 0) {
+                    const int ground = roofOf(column) >= 0 ? std::max(0, landingUnits(x, z, roofOf(column))) : heightUnits(columnSupport(x, z));
+                    if (cellOn(record, ground) < 0 && roomFor(record) && record.count < 2 * MaxWaterLayers + 2) {
+                        addCell(record, column, ground, 0);
+                    }
+                }
+                for (int i = 0; i < record.count; i++) {
+                    Cell& cell = cells[record.index[i]];
+                    if (!cell.active) {
+                        cell.active = true;
+                        work.push_back(record.index[i]);
+                    }
                 }
             }
             const float dt = FlowInterval / static_cast<float>(FlowSubsteps);
+            // Where the water of a cell goes over each side: into a cell (>= 0), onto ground with no water yet (-1, at the
+            // landing), into a lake (-2); none (-3).
+            constexpr int ToDry = -1, ToLake = -2, ToNone = -3;
             struct Out {
-                ColumnIndex to[4];
-                bool inside[4];
-                bool toLake[4];
-                float flux[4];
-                int landing[4];
+                int to[Ways];
+                float flux[Ways];
             };
-            // Is the way into a neighbour the way into its lake: a lake column, or water landing on the bed over a space
-            // under a lake (the lake's water is over the bed).
-            auto intoLake = [&](ColumnIndex next, int landing) { return lakeAt(next) || (roofOf(next) >= 0 && landing >= roofOf(next)); };
             std::vector<Out> outs;
-            // Water moved: into or out of a column, where it lands there if the column was dry, and where it came from
-            // (a column, or the lake of lake column `lake`): what does not fit under the roof goes back there.
             struct Delta {
-                ColumnIndex column;
+                int cell;
                 int amount;
+                // Into ground with no water yet: the column and where it lands; and where it came from (a cell, or the lake
+                // of lake column `lake`): what does not fit under the roof goes back there.
+                ColumnIndex column;
                 int landing;
-                ColumnIndex from;
+                int from;
                 ColumnIndex lake;
             };
             constexpr ColumnIndex NoColumn = std::numeric_limits<ColumnIndex>::max();
             std::vector<Delta> deltas;
             for (int sub = 0; sub < FlowSubsteps; sub++) {
-                outs.assign(cells.size(), Out{});
+                outs.assign(work.size(), Out{});
                 deltas.clear();
-                for (size_t i = 0; i < cells.size(); i++) {
-                    const ColumnIndex column = cells[i];
-                    const int x = static_cast<int>(column % SizeX);
-                    const int z = static_cast<int>(column / SizeX);
-                    Out& out = outs[i];
-                    std::array<float, 4>& flux = waterFlux[column];
-                    if (lakeAt(column)) {
-                        flux.fill(0.0f);
-                        continue;
+                for (size_t w = 0; w < work.size(); w++) {
+                    const uint32_t me = work[w];
+                    Out& out = outs[w];
+                    for (int j = 0; j < Ways; j++) {
+                        out.to[j] = ToNone;
+                        out.flux[j] = 0.0f;
                     }
-                    const int depth = depthOf(column);
-                    const int ground = groundOf(column);
+                    const int x = cells[me].x;
+                    const int z = cells[me].z;
+                    const int depth = cells[me].depth;
+                    const int ground = cells[me].ground;
                     const int surface = ground + depth;
-                    const int ceiling = ceilingOf(column, ground, surface);
+                    const int ceiling = cells[me].ceiling;
+                    std::array<float, Ways>& flux = waterFlux[cells[me].key];
                     // Its sides as they are at the start of the step (to a lake: up to the lake's level, so it can run in;
-                    // never over its own roof: what is open there is beyond it).
-                    auto known = sides.find(column);
-                    if (known == sides.end()) {
+                    // never over its own roof: what is open there is beyond it), each way through a side into a space of
+                    // its own (the lowest, and the highest if another: a shaft with a tunnel out of it half way up).
+                    if (!cells[me].sidesKnown) {
                         std::array<Side, 4> found{};
                         for (int k = 0; k < 4; k++) {
                             const int nx = x + offsets[k][0];
                             const int nz = z + offsets[k][1];
-                            // (Someone else's parcel is closed too: worked out here once a step, not every sub-step. Not
-                            // where its owner dug it out, waterMayEnter: a pond dug across a parcel's edge is one pond.)
+                            // (Someone else's parcel is closed too, unless its owner dug it out, waterMayEnter: a pond dug
+                            // across a parcel's edge is one pond.)
                             if (columnInside(nx, nz) && waterMayEnter(x, z, nx, nz)) {
                                 // (A lake column with a space under its bed is the lake's over its bed: a channel dug beside it
-                                // with its floor over that space's roof meets the lake there, not the bed. Taken for ground
-                                // all the way up, the lake never ran into a channel dug out of it wherever a cave lay under
-                                // the lake's edge, within 12 m of its bed.)
+                                // with its floor over that space's roof meets the lake there, not the bed.)
                                 const ColumnIndex nextColumn = columnOf(nx, nz);
                                 const bool lakeSide = lakeAt(nextColumn) || (isLakeColumn(nx, nz) && roofOf(nextColumn) >= 0 && ground >= roofOf(nextColumn));
-                                const int top = lakeSide ? std::max(surface, lakeUnitsOf(columnOf(nx, nz))) : std::max(surface, ground + 1);
+                                const int top = lakeSide ? std::max(surface, lakeUnitsOf(nextColumn)) : std::max(surface, ground + 1);
                                 // (A lake's water is over its bed only: a cave under the bed beside this is no way to it.)
                                 const int bottom = lakeSide ? std::max(ground, heightUnits(columnSupport(nx, nz))) : ground;
-                                found[static_cast<size_t>(k)] = sideOf(nx, nz, bottom, std::min(top, ceiling));
+                                Side& side = found[static_cast<size_t>(k)];
+                                Opening ways[2];
+                                side.count = openings(nx, nz, bottom, std::min(top, ceiling), ways);
+                                for (int o = 0; o < side.count; o++) {
+                                    side.landing[o] = ways[o].landing;
+                                    side.sill[o] = ways[o].sill;
+                                    side.ceiling[o] = ceilingFor(nx, nz, ways[o].landing, ways[o].landing);
+                                }
                             }
                         }
-                        known = sides.emplace(column, found).first;
+                        cells[me].sides = found;
+                        cells[me].sidesKnown = true;
                     }
-                    const std::array<Side, 4> open = known->second;
-                    // The steepest way down onto dry ground (a trickle runs only there), and how many sides are lake.
+                    const std::array<Side, 4> open = cells[me].sides;
+                    // Where each way leads, and the steepest way down onto dry ground (a trickle runs only there), and how
+                    // many ways go into a lake.
+                    int targets[Ways];
+                    bool downhillWay[Ways];
                     int steepest = -1;
-                    int steepestGround = ground - FlowDownhill + 1;
+                    int steepestGround = std::numeric_limits<int>::max();
                     int lakeSides = 0;
-                    for (int k = 0; k < 4; k++) {
-                        const int nx = x + offsets[k][0];
-                        const int nz = z + offsets[k][1];
-                        if (!columnInside(nx, nz) || !open[static_cast<size_t>(k)].open) {
+                    // Is dry ground a hair lower than this water's (the first column of a slope dug gently, the lip of a pit)
+                    // the way down all the same: does the ground go on down past it (to a neighbour of its own at least
+                    // FlowDownhill lower)? A thin sheet stood at the lip, a band of dry ground between it and the water
+                    // running down the slope and over the edge, never meeting it. (Only for water that runs only downhill.)
+                    auto leadsDown = [&](int nx, int nz, int landing) {
+                        for (const auto& step : offsets) {
+                            const int bx = nx + step[0], bz = nz + step[1];
+                            if ((bx == x && bz == z) || !columnInside(bx, bz)) {
+                                continue;
+                            }
+                            const int beyond = landingUnits(bx, bz, landing + 1);
+                            if (beyond >= 0 && beyond + FlowDownhill <= landing) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    };
+                    for (int j = 0; j < Ways; j++) {
+                        targets[j] = ToNone;
+                        downhillWay[j] = false;
+                        const int k = j / 2, o = j % 2;
+                        if (o >= open[static_cast<size_t>(k)].count) {
                             continue;
                         }
-                        if (intoLake(columnOf(nx, nz), open[static_cast<size_t>(k)].landing)) {
+                        const ColumnIndex next = columnOf(x + offsets[k][0], z + offsets[k][1]);
+                        const int landing = open[static_cast<size_t>(k)].landing[o];
+                        if (intoLake(next, landing)) {
+                            targets[j] = ToLake;
                             lakeSides++;
-                        } else if (depthOf(columnOf(nx, nz)) == 0 && open[static_cast<size_t>(k)].landing < steepestGround) {
-                            steepest = k;
-                            steepestGround = open[static_cast<size_t>(k)].landing;
+                            continue;
+                        }
+                        ColumnCells& record = cellsOf(next);
+                        const int there = cellOn(record, landing);
+                        if (there >= 0 && cells[static_cast<size_t>(there)].depth > 0) {
+                            targets[j] = there;
+                        } else if (there >= 0 || roomFor(record)) {
+                            targets[j] = there >= 0 ? there : ToDry;
+                            downhillWay[j] = landing + FlowDownhill <= ground ||
+                                             (landing < ground && depth >= FlowRunMin && depth < FlowWetMin && leadsDown(x + offsets[k][0], z + offsets[k][1], landing));
+                            if (downhillWay[j] && landing < steepestGround) {
+                                steepest = j;
+                                steepestGround = landing;
+                            }
                         }
                     }
                     float total = 0.0f;
-                    for (int k = 0; k < 4; k++) {
-                        const int nx = x + offsets[k][0];
-                        const int nz = z + offsets[k][1];
-                        out.inside[k] = columnInside(nx, nz) && open[static_cast<size_t>(k)].open;
-                        if (!out.inside[k]) {
-                            flux[k] = 0.0f;
+                    for (int j = 0; j < Ways; j++) {
+                        if (targets[j] == ToNone) {
+                            flux[j] = 0.0f;
                             continue;
                         }
-                        const ColumnIndex next = columnOf(nx, nz);
-                        out.to[k] = next;
-                        out.landing[k] = open[static_cast<size_t>(k)].landing;
-                        const bool lake = intoLake(next, out.landing[k]);
-                        out.toLake[k] = lake;
-                        const int nextDepth = lake ? 0 : depthOf(next);
-                        // Into the neighbour's water if what comes through lands in it; dry, onto where it lands. (Water of
-                        // its own somewhere else, over a roof or under one, is not joined to this: no way through.)
-                        if (!lake && nextDepth > 0 && out.landing[k] > groundOf(next) + nextDepth) {
-                            out.inside[k] = false;
-                            flux[k] = 0.0f;
-                            continue;
-                        }
+                        const int k = j / 2, o = j % 2;
+                        const ColumnIndex next = columnOf(x + offsets[k][0], z + offsets[k][1]);
+                        const int landing = open[static_cast<size_t>(k)].landing[o];
+                        const int sill = open[static_cast<size_t>(k)].sill[o];
+                        const bool lake = targets[j] == ToLake;
+                        const int nextDepth = targets[j] >= 0 ? cells[static_cast<size_t>(targets[j])].depth : 0;
                         const int lakeUnits = lake ? lakeUnitsOf(next) : 0;
-                        const int nextGround = lake ? lakeUnits : nextDepth > 0 ? groundOf(next) : out.landing[k];
+                        const int nextGround = lake ? lakeUnits : targets[j] >= 0 ? cells[static_cast<size_t>(targets[j])].ground : landing;
                         // (The lake fills this column up to its level, or its roof if that is lower.)
                         const int nextSurface = lake ? (lakeUnits > surface ? std::min(lakeUnits, std::max(ceiling, surface)) : lakeUnits) : nextGround + nextDepth;
                         // Room under the neighbour's roof: none, nothing goes in.
-                        const int room = lake ? std::numeric_limits<int>::max() : ceilingOf(next, nextGround, nextSurface) - nextSurface;
+                        const int nextCeiling = targets[j] >= 0 ? cells[static_cast<size_t>(targets[j])].ceiling : open[static_cast<size_t>(k)].ceiling[o];
+                        const int room = lake ? std::numeric_limits<int>::max() : nextCeiling - nextSurface;
                         if (room <= 0) {
-                            flux[k] = 0.0f;
-                            out.inside[k] = false;
+                            flux[j] = 0.0f;
                             continue;
                         }
-                        // Pulled down only to this column's own ground: over an edge, as fast as the water stands deep there.
-                        float pull = static_cast<float>(surface - std::max(nextSurface, ground));
+                        // Pulled down only to this column's own ground, or the sill it goes over: over an edge, as fast as
+                        // the water stands deep there (through a hole high in a wall, as deep as it stands over the hole).
+                        float pull = static_cast<float>(surface - std::max({nextSurface, ground, sill}));
                         if (lake && nextSurface > surface) {
                             // The lake runs into this column (a channel or a hole dug beside it under its level, or a
                             // cave a hole was dug into from the lake; not the ground as it was made, caves and all).
-                            const bool dug = dugColumns.count(column) != 0 || dugColumns.count(next) != 0;
+                            const bool dug = dugColumns.count(cells[me].column) != 0 || dugColumns.count(next) != 0;
                             pull = dug ? static_cast<float>(surface - nextSurface) : 0.0f;
                         }
                         if (!lake && nextDepth == 0) {
                             // Onto dry ground: on the level only from FlowWetMin deep (a puddle has an edge), downhill from
                             // FlowRunMin, and while thinner than FlowWetMin only down the steepest way (one rivulet).
-                            const bool downhill = nextGround + FlowDownhill <= ground;
-                            const bool wets = depth >= FlowWetMin || (downhill && depth >= FlowRunMin && k == steepest);
+                            const bool downhill = downhillWay[j];
+                            const bool wets = depth >= FlowWetMin || (downhill && depth >= FlowRunMin && j == steepest);
                             if (!wets) {
-                                flux[k] = 0.0f;
+                                flux[j] = 0.0f;
                                 continue;
                             }
                         }
-                        float speed = flux[k] * FlowDamping + dt * FlowPull * pull;
+                        float speed = flux[j] * FlowDamping + dt * FlowPull * pull;
                         if (lake) {
                             // A lake has no swing to it, and it never runs dry: the water beside it is at its level. It
                             // fills the column right up to the level each sub-step (its lake sides share that), never over.
@@ -6762,7 +7030,8 @@ namespace Tomulo {
                         } else {
                             speed = std::clamp(speed, 0.0f, static_cast<float>(room) / dt);
                         }
-                        flux[k] = speed;
+                        flux[j] = speed;
+                        out.to[j] = targets[j];
                         if (speed > 0.0f) {
                             total += speed;
                         }
@@ -6770,43 +7039,42 @@ namespace Tomulo {
                     // No more than it holds.
                     const float most = static_cast<float>(depth);
                     const float scale = total * dt > most && total > 0.0f ? most / (total * dt) : 1.0f;
-                    for (int k = 0; k < 4; k++) {
-                        if (!out.inside[k]) {
-                            out.flux[k] = 0.0f;
+                    for (int j = 0; j < Ways; j++) {
+                        if (out.to[j] == ToNone) {
                             continue;
                         }
-                        if (flux[k] > 0.0f) {
-                            flux[k] *= scale;
+                        if (flux[j] > 0.0f) {
+                            flux[j] *= scale;
                         }
-                        out.flux[k] = flux[k];
+                        out.flux[j] = flux[j];
                     }
                 }
                 // Move the water: whole fine units (what rounds to nothing does not move, so still water stops).
-                for (size_t i = 0; i < cells.size(); i++) {
-                    const ColumnIndex column = cells[i];
-                    if (lakeAt(column)) {
-                        continue;
-                    }
-                    for (int k = 0; k < 4; k++) {
-                        if (!outs[i].inside[k] || outs[i].flux[k] == 0.0f) {
+                for (size_t w = 0; w < work.size(); w++) {
+                    const int me = static_cast<int>(work[w]);
+                    const int x = cells[static_cast<size_t>(me)].x;
+                    const int z = cells[static_cast<size_t>(me)].z;
+                    for (int j = 0; j < Ways; j++) {
+                        if (outs[w].to[j] == ToNone || outs[w].flux[j] == 0.0f) {
                             continue;
                         }
-                        const int amount = static_cast<int>(outs[i].flux[k] * dt);
+                        const int amount = static_cast<int>(outs[w].flux[j] * dt);
                         if (amount == 0) {
                             continue;
                         }
-                        const ColumnIndex next = outs[i].to[k];
+                        const int k = j / 2, o = j % 2;
+                        const ColumnIndex next = columnOf(x + offsets[k][0], z + offsets[k][1]);
                         if (amount > 0) {
-                            deltas.push_back({column, -amount, -1, NoColumn, NoColumn});
-                            if (outs[i].toLake[k]) {
+                            deltas.push_back({me, -amount, NoColumn, 0, -1, NoColumn});
+                            if (outs[w].to[j] == ToLake) {
                                 waterToLake += static_cast<uint64_t>(amount);
                                 lakeGained(static_cast<int>(next % SizeX), static_cast<int>(next / SizeX), static_cast<uint64_t>(amount));
                             } else {
-                                deltas.push_back({next, amount, outs[i].landing[k], column, NoColumn});
+                                deltas.push_back({outs[w].to[j], amount, next, cells[static_cast<size_t>(me)].sides[static_cast<size_t>(k)].landing[o], me, NoColumn});
                             }
                         } else {
-                            // From the lake (amount is negative): onto this column's own ground.
-                            deltas.push_back({column, -amount, -1, NoColumn, next});
+                            // From the lake (amount is negative): onto this cell's own ground.
+                            deltas.push_back({me, -amount, NoColumn, 0, -1, next});
                             waterFromLake += static_cast<uint64_t>(-amount);
                             // (The lake loses it: it goes down, see lakeLost.)
                             lakeLost(static_cast<int>(next % SizeX), static_cast<int>(next / SizeX), static_cast<uint64_t>(-amount));
@@ -6816,52 +7084,70 @@ namespace Tomulo {
                 // (What leaves first, then what comes in: so what comes back to where it left from finds it there.)
                 std::stable_partition(deltas.begin(), deltas.end(), [](const Delta& delta) { return delta.amount < 0; });
                 for (Delta delta : deltas) {
-                    if (depthOf(delta.column) == 0 && delta.amount > 0 && delta.landing >= 0) {
-                        // A dry column: the water lies where it lands (a cave's floor, under the roof over it).
-                        groundNow[delta.column] = delta.landing;
+                    if (delta.amount < 0) {
+                        Cell& cell = cells[static_cast<size_t>(delta.cell)];
+                        cell.depth = std::max(0, cell.depth + delta.amount);
+                        cell.moved -= delta.amount;
+                        continue;
                     }
-                    if (delta.amount > 0) {
-                        // No higher than the roof: what does not fit goes back (sources side by side can overfill it).
-                        const int ground = groundOf(delta.column);
-                        const int surface = ground + depthOf(delta.column);
-                        const int fits = std::max(0, ceilingOf(delta.column, ground, surface) - surface);
-                        if (delta.amount > fits) {
-                            const int back = delta.amount - fits;
-                            delta.amount = fits;
-                            if (delta.from != NoColumn) {
-                                depthNow[delta.from] = depthOf(delta.from) + back;
-                            } else if (delta.lake != NoColumn) {
-                                waterFromLake -= std::min<uint64_t>(waterFromLake, static_cast<uint64_t>(back));
-                                lakeGained(static_cast<int>(delta.lake % SizeX), static_cast<int>(delta.lake / SizeX), static_cast<uint64_t>(back));
-                            }
+                    if (delta.cell == ToDry) {
+                        // Onto ground with no water yet: a body of water of its own starts there (the one that landed
+                        // there first this sub-step, if any).
+                        ColumnCells& record = cellsOf(delta.column);
+                        const int there = cellOn(record, delta.landing);
+                        if (there >= 0) {
+                            delta.cell = there;
+                        } else if (roomFor(record) && record.count < 2 * MaxWaterLayers + 2) {
+                            delta.cell = static_cast<int>(addCell(record, delta.column, delta.landing, 0));
                         }
                     }
-                    depthNow[delta.column] = std::max(0, depthOf(delta.column) + delta.amount);
-                    moved[delta.column] += std::abs(delta.amount);
-                    if (inStep.insert(delta.column).second) {
+                    if (delta.cell < 0) {
+                        // (No room for it there after all: it stays where it was.)
+                        if (delta.from >= 0) {
+                            cells[static_cast<size_t>(delta.from)].depth += delta.amount;
+                        }
+                        continue;
+                    }
+                    Cell& cell = cells[static_cast<size_t>(delta.cell)];
+                    // No higher than the roof: what does not fit goes back (sources side by side can overfill it).
+                    const int fits = std::max(0, cell.ceiling - (cell.ground + cell.depth));
+                    if (delta.amount > fits) {
+                        const int back = delta.amount - fits;
+                        delta.amount = fits;
+                        if (delta.from >= 0) {
+                            cells[static_cast<size_t>(delta.from)].depth += back;
+                        } else if (delta.lake != NoColumn) {
+                            waterFromLake -= std::min<uint64_t>(waterFromLake, static_cast<uint64_t>(back));
+                            lakeGained(static_cast<int>(delta.lake % SizeX), static_cast<int>(delta.lake / SizeX), static_cast<uint64_t>(back));
+                        }
+                    }
+                    cell.depth += delta.amount;
+                    cell.moved += delta.amount;
+                    if (!cell.active) {
                         // Water reached it: it works from the next sub-step on.
-                        cells.push_back(delta.column);
+                        cell.active = true;
+                        work.push_back(static_cast<uint32_t>(delta.cell));
                     }
                 }
             }
             // Once a step: lava, soaking.
-            // Is the still water at a column a small shallow puddle: the water joined to it (wet neighbours, on and on)
-            // fewer than SmallPuddle columns, none of them FlowWetMin deep or a lake? (Not a pond: it stays.) Each puddle
-            // is looked at once a step.
+            // Is the still water of a cell a small shallow puddle: the water joined to it (the neighbours' water in the same
+            // space, on and on) fewer than SmallPuddle cells, none of them FlowWetMin deep or a lake? (Not a pond: it stays.)
+            // Each puddle is looked at once a step.
             constexpr size_t SmallPuddle = 64;
-            std::unordered_map<ColumnIndex, bool> puddleOf;
-            auto smallPuddle = [&](int px, int pz) {
-                const ColumnIndex start = columnOf(px, pz);
+            std::unordered_map<uint32_t, bool> puddleOf;
+            auto smallPuddle = [&](uint32_t start) {
                 auto known = puddleOf.find(start);
                 if (known != puddleOf.end()) {
                     return known->second;
                 }
-                std::vector<ColumnIndex> found{start};
-                std::unordered_set<ColumnIndex> seen{start};
+                std::vector<uint32_t> found{start};
+                std::unordered_set<uint32_t> seen{start};
                 bool small = true;
                 for (size_t n = 0; n < found.size() && small; n++) {
-                    const int cx = static_cast<int>(found[n] % SizeX);
-                    const int cz = static_cast<int>(found[n] / SizeX);
+                    const int cx = cells[found[n]].x;
+                    const int cz = cells[found[n]].z;
+                    const int surface = cells[found[n]].ground + cells[found[n]].depth;
                     for (const auto& side : offsets) {
                         const int nx = cx + side[0];
                         const int nz = cz + side[1];
@@ -6869,142 +7155,154 @@ namespace Tomulo {
                             continue;
                         }
                         const ColumnIndex next = columnOf(nx, nz);
-                        if (seen.count(next) != 0) {
-                            continue;
-                        }
                         if (lakeAt(next)) {
                             small = false;
                             break;
                         }
-                        const int nextDepth = depthOf(next);
-                        if (nextDepth == 0) {
-                            continue;
+                        ColumnCells& record = cellsOf(next);
+                        for (int i = 0; i < record.count && small; i++) {
+                            const uint32_t other = record.index[i];
+                            const Cell& beside = cells[other];
+                            // (Water of the same puddle: in the same space, its surface near this one's.)
+                            if (beside.depth == 0 || seen.count(other) != 0 || std::abs(beside.ground + beside.depth - surface) > FallDrop * 8160.0f) {
+                                continue;
+                            }
+                            if (beside.depth >= FlowWetMin || found.size() >= SmallPuddle) {
+                                small = false;
+                                break;
+                            }
+                            seen.insert(other);
+                            found.push_back(other);
                         }
-                        if (nextDepth >= FlowWetMin || found.size() >= SmallPuddle) {
-                            small = false;
-                            break;
-                        }
-                        seen.insert(next);
-                        found.push_back(next);
                     }
                 }
-                for (ColumnIndex member : found) {
+                for (uint32_t member : found) {
                     puddleOf[member] = small;
                 }
                 return small;
             };
-            // Lava under the water or beside it (as lavaTouches: the ground of the column, or of a neighbour standing
-            // higher, is lava), with the ground of each column found once a step: a column is the neighbour of four others.
-            struct Support {
-                float ground;
-                int top;
-                bool lava;
-            };
-            std::unordered_map<ColumnIndex, Support> supportNow;
-            supportNow.reserve(cells.size() * 2);
-            auto supportOf = [&](int x, int z) {
-                const ColumnIndex column = columnOf(x, z);
-                auto found = supportNow.find(column);
-                if (found != supportNow.end()) {
-                    return found->second;
+            // Lava under the water or beside it: the voxel under its floor, or a voxel of lava beside it between its floor
+            // and its surface (a side of lava). Their voxels go to lava.
+            auto touchesLava = [&](const Cell& cell, std::vector<VoxelIndex>& lava) {
+                const int under = (std::max(cell.ground, 1) - 1) / PerVoxel;
+                if (under >= 0 && under < SizeY) {
+                    const Voxel voxel = read(cell.x, under, cell.z);
+                    if (voxel.fill > 0 && voxel.material == Lava) {
+                        lava.push_back(index(cell.x, under, cell.z));
+                    }
                 }
-                Support support{};
-                Voxel voxel;
-                support.ground = supportAt(x, z, support.top, voxel);
-                support.lava = support.top >= 0 && voxel.fill > 0 && voxel.material == Lava;
-                supportNow.emplace(column, support);
-                return support;
-            };
-            auto touchesLava = [&](int x, int z, std::vector<VoxelIndex>& lava) {
-                const Support here = supportOf(x, z);
-                if (here.lava) {
-                    lava.push_back(index(x, here.top, z));
-                }
+                const int from = std::clamp(cell.ground / PerVoxel, 0, SizeY - 1);
+                const int to = std::clamp((cell.ground + std::max(cell.depth, 1) - 1) / PerVoxel, from, std::min(SizeY - 1, from + 8));
                 for (const auto& side : offsets) {
-                    const int nx = x + side[0];
-                    const int nz = z + side[1];
+                    const int nx = cell.x + side[0];
+                    const int nz = cell.z + side[1];
                     if (!columnInside(nx, nz) || lakeAt(columnOf(nx, nz))) {
                         continue;
                     }
-                    const Support next = supportOf(nx, nz);
-                    if (next.lava && next.ground > here.ground) {
-                        lava.push_back(index(nx, next.top, nz));
+                    for (int y = from; y <= to; y++) {
+                        const Voxel voxel = read(nx, y, nz);
+                        if (voxel.fill > 0 && voxel.material == Lava) {
+                            lava.push_back(index(nx, y, nz));
+                            break;
+                        }
                     }
                 }
                 return !lava.empty();
             };
-            glm::dvec3 sum(0.0);
-            int count = 0;
-            for (ColumnIndex column : cells) {
-                if (lakeAt(column)) {
-                    waterFlux.erase(column);
-                    if (waterSurfaceUnits(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX)) > 0) {
-                        // (Its water went into the lake above.)
-                        setSurface(column, 0, &edit);
-                    }
+            // What stays awake: a column with any cell still moving (or soaking, or boiling).
+            std::unordered_set<ColumnIndex> awake;
+            for (uint32_t me : work) {
+                Cell& cell = cells[me];
+                if (cell.depth == 0 && cell.moved == 0) {
+                    waterFlux.erase(cell.key);
                     continue;
                 }
-                const int x = static_cast<int>(column % SizeX);
-                const int z = static_cast<int>(column / SizeX);
-                int depth = depthOf(column);
-                const int ground = groundOf(column);
+                std::vector<VoxelIndex> lava;
                 // Lava under or beside the water boils it away, a little every step, as long as it touches lava. (Water
                 // only comes from somewhere: poured, run in, or out of a lake. A hole dug near a lake stays dry unless
                 // the lake, or other water, runs into it.)
-                std::vector<VoxelIndex> lava;
-                if (depth > 0 && touchesLava(x, z, lava)) {
-                    const int boiled = std::min(depth, LavaBoilFine);
+                if (cell.depth > 0 && touchesLava(cell, lava)) {
+                    const int boiled = std::min(cell.depth, LavaBoilFine);
                     waterBoiled += static_cast<uint64_t>(boiled);
-                    depth -= boiled;
-                    moved[column] += boiled;
+                    cell.depth -= boiled;
+                    cell.moved += boiled;
                 }
                 bool soaking = false;
-                if (depth > 0 && depth < WaterSoakDepth && moved[column] < WaterSoakDepth) {
+                if (cell.depth > 0 && cell.depth < WaterSoakDepth && cell.moved < WaterSoakDepth) {
                     // A thin leftover with nothing running into it soaks into the ground.
-                    waterSoaked += static_cast<uint64_t>(depth);
-                    depth = 0;
-                } else if (depth > 0 && depth < FlowRunMin && moved[column] == 0) {
+                    waterSoaked += static_cast<uint64_t>(cell.depth);
+                    cell.depth = 0;
+                } else if (cell.depth > 0 && cell.depth < FlowRunMin && cell.moved == 0) {
                     // Standing water too thin to run anywhere soaks away slowly.
-                    const int soaked = std::min(depth, WaterFine);
+                    const int soaked = std::min(cell.depth, WaterFine);
                     waterSoaked += static_cast<uint64_t>(soaked);
-                    depth -= soaked;
-                    soaking = depth > 0;
-                } else if (depth > 0 && depth < FlowWetMin && moved[column] == 0 && smallPuddle(x, z)) {
+                    cell.depth -= soaked;
+                    soaking = cell.depth > 0;
+                } else if (cell.depth > 0 && cell.depth < FlowWetMin && cell.moved == 0 && smallPuddle(me)) {
                     // A small shallow puddle left behind where the water ran on (on the flat bits of a slope) soaks away too.
-                    const int soaked = std::min(depth, 2 * WaterFine);
+                    const int soaked = std::min(cell.depth, 2 * WaterFine);
                     waterSoaked += static_cast<uint64_t>(soaked);
-                    depth -= soaked;
-                    soaking = depth > 0;
-                }
-                depthNow[column] = depth;
-                const int after = depth > 0 ? ground + depth : 0;
-                if (after != static_cast<int>(waterSurfaceUnits(x, z))) {
-                    setSurface(column, after, &edit);
-                    sum += glm::dvec3(OriginX + (x + 0.5) * VoxelSize, unitsMeters(ground + depth), OriginZ + (z + 0.5) * VoxelSize);
-                    count++;
+                    cell.depth -= soaked;
+                    soaking = cell.depth > 0;
                 }
                 // Still moving (or more to come: soaking, lava still boiling): back next step. At rest: asleep, its flows
                 // forgotten.
-                auto flux = waterFlux.find(column);
+                auto flux = waterFlux.find(cell.key);
                 float fastest = 0.0f;
                 if (flux != waterFlux.end()) {
                     for (float speed : flux->second) {
                         fastest = std::max(fastest, std::fabs(speed));
                     }
                 }
-                if ((depth > 0 && (moved[column] > 0 || fastest * dt >= 1.0f)) || soaking || !lava.empty()) {
-                    wakeColumn(x, z);
+                if ((cell.depth > 0 && (cell.moved > 0 || fastest * dt >= 1.0f)) || soaking || !lava.empty()) {
+                    awake.insert(cell.column);
                 } else if (flux != waterFlux.end()) {
-                    // (A dry column keeps no flows either.)
+                    // (Dry water keeps no flows either.)
                     waterFlux.erase(flux);
                 }
+            }
+            // The columns written back: each one's cells as its layers.
+            glm::dvec3 sum(0.0);
+            int count = 0;
+            for (ColumnIndex column : touchedColumns) {
+                const ColumnCells& record = columnCells[column];
+                WaterStack stack;
+                for (int i = 0; i < record.count; i++) {
+                    const Cell& cell = cells[record.index[i]];
+                    if (cell.depth > 0 && stack.count < MaxWaterLayers) {
+                        stack.layers[stack.count++] = {static_cast<uint32_t>(cell.ground), static_cast<uint32_t>(cell.ground + cell.depth)};
+                    } else if (cell.depth > 0) {
+                        // (No room for it: with the layer whose floor is nearest, rather than lost.)
+                        int nearest = 0;
+                        for (int k = 1; k < stack.count; k++) {
+                            if (std::abs(static_cast<int>(stack.layers[k].floor) - cell.ground) < std::abs(static_cast<int>(stack.layers[nearest].floor) - cell.ground)) {
+                                nearest = k;
+                            }
+                        }
+                        stack.layers[nearest].surface += static_cast<uint32_t>(cell.depth);
+                    }
+                }
+                auto stored = water.find(column);
+                const WaterStack& before = stored != water.end() ? stored->second : WaterStack{};
+                // (Sorted and joined the way setStack keeps it, to tell whether anything changed.)
+                std::sort(stack.layers.begin(), stack.layers.begin() + stack.count, [](const WaterLayer& a, const WaterLayer& b) { return a.floor < b.floor; });
+                if (stack != before || record.rewritten) {
+                    const int x = static_cast<int>(column % SizeX);
+                    const int z = static_cast<int>(column / SizeX);
+                    setStack(column, stack, &edit);
+                    sum += glm::dvec3(OriginX + (x + 0.5) * VoxelSize, unitsMeters(static_cast<int>(stack.top())), OriginZ + (z + 0.5) * VoxelSize);
+                    count++;
+                }
+            }
+            for (ColumnIndex column : awake) {
+                wakeColumn(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX));
             }
             if (count > 0) {
                 edit.center = sum / static_cast<double>(count);
             }
-            if (taken > 0) {
+            if (!taken.empty()) {
                 const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - stepStart).count();
-                flowColumnMs = 0.7 * flowColumnMs + 0.3 * ms / static_cast<double>(taken);
+                flowColumnMs = 0.7 * flowColumnMs + 0.3 * ms / static_cast<double>(taken.size());
             }
             return count > 0 || !edit.changes.empty();
         }
@@ -7044,14 +7342,66 @@ namespace Tomulo {
             }
             return false;
         }
+        int Field::openings(int nx, int nz, int floor, int surface, Opening* out) const {
+            constexpr int PerVoxel = FullFill * WaterFine;
+            const int top = std::clamp((std::max(surface, 1) - 1) / PerVoxel, 0, SizeY - 1);
+            const int bottom = std::max(std::clamp(floor / PerVoxel, 0, SizeY - 1), top - 32);
+            int count = 0;
+            bool inRun = false;
+            // From the bottom up, as openSide: each run of open voxels is a way through, into the space under it (the first
+            // ground under its lowest voxel); runs into one space are one way.
+            for (int y = bottom; y <= top; y++) {
+                const Voxel voxel = read(nx, y, nz);
+                const bool ground = voxel.fill > 0 && voxel.material != Water;
+                int fill = ground ? static_cast<int>(voxel.fill) : 0;
+                if (ground && voxel.fill < FullFill && y + 1 < SizeY) {
+                    for (int over = y + 1; over < SizeY && over - y <= 6 && fill < FullFill; over++) {
+                        const Voxel stacked = read(nx, over, nz);
+                        if (stacked.fill == 0 || stacked.material == Water) {
+                            break;
+                        }
+                        fill += stacked.fill;
+                    }
+                }
+                const int solidTop = y * PerVoxel + std::min(fill, FullFill) * WaterFine;
+                const bool openHere = fill < FullFill && solidTop < std::min(surface, (y + 1) * PerVoxel) && (y + 1) * PerVoxel > floor;
+                if (!openHere) {
+                    inRun = false;
+                    continue;
+                }
+                if (inRun) {
+                    continue;
+                }
+                inRun = true;
+                const int landing = landingUnits(nx, nz, std::min(surface, (y + 1) * PerVoxel));
+                if (landing < 0) {
+                    continue;
+                }
+                const Opening way{landing, std::max(solidTop, floor)};
+                if (count > 0 && sameSpace(nx, nz, out[count - 1].landing, landing)) {
+                    continue;
+                }
+                if (count < 2) {
+                    out[count++] = way;
+                } else {
+                    // (More than two: the lowest and the highest.)
+                    out[1] = way;
+                }
+            }
+            return count;
+        }
         bool Field::waterFull(int x, int z) const {
-            const uint32_t surface = waterSurfaceUnits(x, z);
-            if (surface == 0) {
+            const WaterStack stack = waterStack(x, z);
+            return stack.count > 0 && layerFull(x, z, stack.layers[stack.count - 1]);
+        }
+        bool Field::layerFull(int x, int z, const WaterLayer& layer) const {
+            if (layer.surface == 0 || !columnInside(x, z)) {
                 return false;
             }
             // A solid voxel whose bottom is at the surface (or a hair over it): the roof. (Not the voxel the surface is
             // in: that is the ground under thin water, solid from its bottom up to under the surface.)
             constexpr uint32_t PerVoxel = FullFill * WaterFine;
+            const uint32_t surface = layer.surface;
             const int y = static_cast<int>((surface + PerVoxel - 1) / PerVoxel);
             if (y >= SizeY || static_cast<uint32_t>(y) * PerVoxel - surface > 2 * WaterFine) {
                 return false;
@@ -7063,28 +7413,32 @@ namespace Tomulo {
             if (!columnInside(x, z) || !columnInside(nx, nz)) {
                 return false;
             }
-            int surface = 0;
-            int floor = 0;
             if (isLakeColumn(x, z)) {
-                surface = heightUnits(lakeLevelAt(x, z));
-                floor = heightUnits(columnSupport(x, z));
-            } else {
-                surface = static_cast<int>(waterSurfaceUnits(x, z));
-                if (surface == 0) {
-                    return false;
-                }
-                floor = floorUnits(x, z, surface);
+                // The lake's water, over its bed.
+                WaterLayer lake;
+                lake.floor = static_cast<uint32_t>(std::max(0, heightUnits(columnSupport(x, z))));
+                lake.surface = static_cast<uint32_t>(std::max(0, heightUnits(lakeLevelAt(x, z))));
+                return layerSpillsInto(x, z, lake, nx, nz, below);
             }
+            const WaterStack stack = waterStack(x, z);
+            return stack.count > 0 && layerSpillsInto(x, z, stack.layers[stack.count - 1], nx, nz, below);
+        }
+        bool Field::layerSpillsInto(int x, int z, const WaterLayer& layer, int nx, int nz, float& below) const {
+            if (!columnInside(x, z) || !columnInside(nx, nz)) {
+                return false;
+            }
+            const int floor = static_cast<int>(layer.floor);
+            const int surface = static_cast<int>(layer.surface);
             int landing = 0;
             if (!openSide(nx, nz, floor, std::max(surface, floor + 1), landing)) {
                 return false;
             }
-            // Into the neighbour's water if it lands in it (a lake's at its level), else onto the ground where it lands.
-            const uint32_t next = waterSurfaceUnits(nx, nz);
+            // Into the water over there in the space it lands in (a lake's at its level), else onto the ground where it lands.
+            WaterLayer there;
             if (isLakeColumn(nx, nz)) {
                 below = std::max(lakeLevelAt(nx, nz), unitsMeters(landing));
-            } else if (next > 0 && landing <= static_cast<int>(next)) {
-                below = surfaceMeters(next);
+            } else if (layerOnFloor(nx, nz, landing, there)) {
+                below = surfaceMeters(there.surface);
             } else {
                 below = unitsMeters(landing);
             }
@@ -7115,12 +7469,14 @@ namespace Tomulo {
             if (lake > -1.0e8f && y < lake && openUpTo(lake)) {
                 top = lake;
             }
-            const uint32_t depth = waterDepth(vx, vz);
-            if (depth > 0) {
-                const float surface = columnSurface(vx, vz);
-                const float ground = surface - depthMeters(static_cast<int>(depth));
+            const WaterStack own = waterStack(vx, vz);
+            // The layer of this column the point is in (or under the surface of, a body's height down into it).
+            for (int i = own.count - 1; i >= 0; i--) {
+                const float surface = surfaceMeters(own.layers[i].surface);
+                const float ground = surfaceMeters(own.layers[i].floor);
                 if (y < surface && y > ground - 1.0f && openUpTo(surface)) {
                     top = std::max(top, surface);
+                    break;
                 }
             }
             // A fall pouring over the edge of a neighbouring column down past this one: within FallThick of that edge (and
@@ -7130,27 +7486,44 @@ namespace Tomulo {
             const float inZ = static_cast<float>((z - OriginZ) / VoxelSize - vz);
             const float reach = (FallThick + 0.15f) / VoxelSize;
             static const int sides[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
-            float below = 1.0e9f;
             for (const auto& side : sides) {
                 // How far the point is from the edge shared with that neighbour (in columns).
                 const float fromEdge = side[0] > 0 ? 1.0f - inX : side[0] < 0 ? inX : side[1] > 0 ? 1.0f - inZ : inZ;
+                if (fromEdge > reach) {
+                    continue;
+                }
                 const int nx = vx + side[0];
                 const int nz = vz + side[1];
                 // (The lake's edge pours too: into water of this column well under its level, a channel dug out of it.)
-                const bool lakeSource = isLakeColumn(nx, nz);
-                if (fromEdge > reach || (lakeSource ? depth == 0 || isLakeColumn(vx, vz) : waterDepth(nx, nz) == 0)) {
+                if (isLakeColumn(nx, nz)) {
+                    if (own.count == 0 || isLakeColumn(vx, vz)) {
+                        continue;
+                    }
+                    float below = 1.0e9f;
+                    if (!spillsInto(nx, nz, vx, vz, below)) {
+                        continue;
+                    }
+                    const float pouring = lakeLevelAt(nx, nz);
+                    const float lip = columnSupport(nx, nz);
+                    if (pouring > below + FallDrop && y < pouring && y > below - 0.5f && openUpTo(std::min(pouring, lip + 0.05f))) {
+                        top = std::max(top, pouring);
+                    }
                     continue;
                 }
-                // (Only where the water there can come over into this column: ground in the way is no fall.)
-                if (!spillsInto(nx, nz, vx, vz, below)) {
-                    continue;
-                }
-                const float pouring = lakeSource ? lakeLevelAt(nx, nz) : columnSurface(nx, nz);
-                // The water leaves the lip at the bottom of its stream (the lip's floor, or the lake's bed): open from the
-                // point up to there is enough. Over a cave the fall drops in under the roof, which is in the way higher up.
-                const float lip = lakeSource ? columnSupport(nx, nz) : waterFloor(nx, nz);
-                if (pouring > below + FallDrop && y < pouring && y > below - 0.5f && openUpTo(std::min(pouring, lip + 0.05f))) {
-                    top = std::max(top, pouring);
+                // (Each body of water over there that can come over into this column: ground in the way is no fall.)
+                const WaterStack next = waterStack(nx, nz);
+                for (int i = 0; i < next.count; i++) {
+                    float below = 1.0e9f;
+                    if (!layerSpillsInto(nx, nz, next.layers[i], vx, vz, below)) {
+                        continue;
+                    }
+                    const float pouring = surfaceMeters(next.layers[i].surface);
+                    // The water leaves the lip at the bottom of its stream (the lip's floor): open from the point up to there
+                    // is enough. Over a cave the fall drops in under the roof, which is in the way higher up.
+                    const float lip = surfaceMeters(next.layers[i].floor);
+                    if (pouring > below + FallDrop && y < pouring && y > below - 0.5f && openUpTo(std::min(pouring, lip + 0.05f))) {
+                        top = std::max(top, pouring);
+                    }
                 }
             }
             return top;
@@ -7193,13 +7566,21 @@ namespace Tomulo {
                 // No ground near the point.
                 return false;
             }
-            // Where water lands in a column: on its water, or on the first ground under the point.
+            // Where water lands in a column: the first ground under the point (water is not ground), and the surface of the
+            // water lying there if any (its own body of water: a cave's under it is another).
+            auto floorOf = [&](int x, int z) { return landingUnits(x, z, from); };
             auto landsOn = [&](int x, int z) {
-                const int surface = static_cast<int>(waterSurfaceUnits(x, z));
-                return surface > 0 ? surface : landingUnits(x, z, from);
+                const int floor = floorOf(x, z);
+                WaterLayer layer;
+                return floor >= 0 && layerOnFloor(x, z, floor, layer) ? static_cast<int>(layer.surface) : floor;
             };
-            // The dome: each column within the radius (on about the same ground, not a lake's, not someone's parcel) as deep
-            // as a ball's top over it, sqrt(r^2 - d^2); the column under the point always gets its share.
+            auto roomAt = [&](int x, int z) {
+                const int floor = floorOf(x, z);
+                WaterLayer layer;
+                return floor >= 0 && (layerOnFloor(x, z, floor, layer) || waterStack(x, z).count < MaxWaterLayers);
+            };
+            // The dome: each column within the radius (on about the same ground, not a lake's, not someone's parcel, with room
+            // for the water) as deep as a ball's top over it, sqrt(r^2 - d^2); the column under the point always gets its share.
             struct Share {
                 ColumnIndex column;
                 float weight;
@@ -7211,7 +7592,7 @@ namespace Tomulo {
                 for (int x = cx - reach; x <= cx + reach; x++) {
                     const bool middle = x == cx && z == cz;
                     if (!middle && (!columnInside(x, z) || isLakeColumn(x, z) || !columnEditable(x, z) || landsOn(x, z) < 0
-                                    || std::fabs(unitsMeters(landsOn(x, z)) - ground) >= 1.0f)) {
+                                    || std::fabs(unitsMeters(landsOn(x, z)) - ground) >= 1.0f || !roomAt(x, z))) {
                         continue;
                     }
                     const float dx = static_cast<float>(OriginX + (x + 0.5) * VoxelSize - at.x);
@@ -7223,19 +7604,32 @@ namespace Tomulo {
                     }
                 }
             }
+            if (!roomAt(cx, cz)) {
+                // (Four bodies of water in the column already, none on this ground.)
+                return false;
+            }
             const int fine = amount * WaterFine;
             int given = 0;
+            auto add = [&](int x, int z, int part) {
+                const int floor = floorOf(x, z);
+                const int depth = landsOn(x, z) - floor + part;
+                return setLayer(columnOf(x, z), floor, depth, &edit);
+            };
             for (const Share& share : shares) {
-                const int part = static_cast<int>(static_cast<float>(fine) * share.weight / total);
                 const int x = static_cast<int>(share.column % SizeX);
                 const int z = static_cast<int>(share.column / SizeX);
-                setSurface(share.column, landsOn(x, z) + part, &edit);
-                given += part;
+                if (x == cx && z == cz) {
+                    continue;
+                }
+                const int part = static_cast<int>(static_cast<float>(fine) * share.weight / total);
+                if (add(x, z, part)) {
+                    given += part;
+                }
             }
-            // (What the rounding left goes in the middle.)
-            setSurface(columnOf(cx, cz), landsOn(cx, cz) + fine - given, &edit);
+            // (What the rounding left, and the middle's own share, goes in the middle.)
+            add(cx, cz, fine - given);
             edit.units[Water] -= amount * static_cast<int32_t>(ItemsPerFill);
-            edit.center = glm::dvec3(at.x, surfaceMeters(waterSurfaceUnits(cx, cz)), at.z);
+            edit.center = glm::dvec3(at.x, unitsMeters(landsOn(cx, cz)), at.z);
             return true;
         }
         // The shovel at the surface of poured water: water from the columns around the point, nearest first, at most as
@@ -7248,40 +7642,53 @@ namespace Tomulo {
             struct Near {
                 float distance;
                 ColumnIndex column;
+                WaterLayer layer;
             };
             std::vector<Near> nearby;
             const int reach = static_cast<int>(std::ceil(radius / VoxelSize)) + 1;
             for (int z = cz - reach; z <= cz + reach; z++) {
                 for (int x = cx - reach; x <= cx + reach; x++) {
-                    if (waterDepth(x, z) == 0 || !columnEditable(x, z)) {
+                    if (!columnEditable(x, z)) {
                         continue;
                     }
-                    const float surface = columnSurface(x, z);
-                    if (std::fabs(surface - point.y) > 0.6) {
+                    // (The body of water at the point's height there: not a cave's under it, nor a pond's over it.)
+                    const WaterStack stack = waterStack(x, z);
+                    int best = -1;
+                    for (int i = 0; i < stack.count; i++) {
+                        const float surface = surfaceMeters(stack.layers[i].surface);
+                        if (std::fabs(surface - point.y) <= 0.6 && (best < 0 || std::fabs(surface - point.y) < std::fabs(surfaceMeters(stack.layers[best].surface) - point.y))) {
+                            best = i;
+                        }
+                    }
+                    if (best < 0) {
                         continue;
                     }
                     const float dx = static_cast<float>(OriginX + (x + 0.5) * VoxelSize - point.x);
                     const float dz = static_cast<float>(OriginZ + (z + 0.5) * VoxelSize - point.z);
-                    nearby.push_back({dx * dx + dz * dz, columnOf(x, z)});
+                    nearby.push_back({dx * dx + dz * dz, columnOf(x, z), stack.layers[best]});
                 }
+            }
+            if (nearby.empty()) {
+                return 0;
             }
             std::sort(nearby.begin(), nearby.end(), [](const Near& a, const Near& b) { return a.distance < b.distance || (a.distance == b.distance && a.column < b.column); });
             // In fine units; what does not make a whole unit of the bag goes back where it was taken first.
             const int wantFine = static_cast<int>(want) * WaterFine;
             int taken = 0;
-            for (const Near& entry : nearby) {
+            for (Near& entry : nearby) {
                 if (taken >= wantFine) {
                     break;
                 }
-                const int depth = static_cast<int>(waterDepth(static_cast<int>(entry.column % SizeX), static_cast<int>(entry.column / SizeX)));
+                const int depth = static_cast<int>(entry.layer.depth());
                 const int take = std::min(depth, wantFine - taken);
-                setDepth(entry.column, depth - take, &edit);
+                setLayer(entry.column, static_cast<int>(entry.layer.floor), depth - take, &edit);
+                entry.layer.surface -= static_cast<uint32_t>(take);
                 taken += take;
             }
             const int remainder = taken % WaterFine;
             if (remainder > 0) {
-                const ColumnIndex first = nearby.front().column;
-                setDepth(first, static_cast<int>(waterDepth(static_cast<int>(first % SizeX), static_cast<int>(first / SizeX))) + remainder, &edit);
+                const Near& first = nearby.front();
+                setLayer(first.column, static_cast<int>(first.layer.floor), static_cast<int>(first.layer.depth()) + remainder, &edit);
             }
             return static_cast<uint32_t>(taken / WaterFine);
         }
@@ -7544,7 +7951,7 @@ namespace Tomulo {
                 write(old.index, Voxel{old.fill, old.material});
             }
             for (size_t i = edit.waterPrevious.size(); i-- > 0;) {
-                setSurface(edit.waterPrevious[i].column, static_cast<int>(edit.waterPrevious[i].surface), nullptr);
+                setStack(edit.waterPrevious[i].column, edit.waterPrevious[i].stack, nullptr);
             }
         }
 
@@ -8137,12 +8544,19 @@ namespace Tomulo {
                 for (int x = x0; x <= x1; x++) {
                     const float dx = static_cast<float>(OriginX + (x + 0.5) * VoxelSize - at.x);
                     const float dz = static_cast<float>(OriginZ + (z + 0.5) * VoxelSize - at.z);
-                    if (waterDepth(x, z) == 0 || dx * dx + dz * dz > radius * radius || std::fabs(columnSurface(x, z) - at.y) > radius) {
+                    const WaterStack stack = waterStack(x, z);
+                    if (stack.count == 0 || dx * dx + dz * dz > radius * radius) {
                         continue;
                     }
-                    const ColumnIndex column = columnOf(x, z);
-                    waterFlux.erase(column);
-                    setDepth(column, 0, &edit);
+                    WaterStack kept;
+                    for (int i = 0; i < stack.count; i++) {
+                        if (std::fabs(surfaceMeters(stack.layers[i].surface) - at.y) > radius) {
+                            kept.layers[kept.count++] = stack.layers[i];
+                        }
+                    }
+                    if (kept.count != stack.count) {
+                        setStack(columnOf(x, z), kept, &edit);
+                    }
                 }
             }
             return edit.changes.size();
@@ -8389,13 +8803,13 @@ namespace Tomulo {
             }
             for (const WaterChange& old : waterIn(areaX, areaZ)) {
                 if (wetNow.count(old.column) == 0) {
-                    setSurface(old.column, 0, nullptr);
-                    wet.push_back({old.column, 0});
+                    setStack(old.column, WaterStack{}, nullptr);
+                    wet.push_back({old.column, WaterStack{}});
                 }
             }
             for (const WaterChange& change : newWater) {
                 if (change.column < ColumnCount) {
-                    setSurface(change.column, static_cast<int>(std::min<uint32_t>(change.surface, MaxDepth)), nullptr);
+                    setStack(change.column, change.stack, nullptr);
                     wet.push_back(change);
                 }
             }
@@ -8422,7 +8836,10 @@ namespace Tomulo {
         // The tenth (written now): the file is only a header (the seed, the grid's size, RegionChunks), and each region
         // has a file of its own (RegionMagic, Field::encodeRegion).
         const char V10Magic[8] = {'T', 'F', 'T', 'E', 'R', 'R', '1', '0'};
-        const char RegionMagic[8] = {'T', 'F', 'R', 'E', 'G', 'N', '1', '0'};
+        const char RegionMagic10[8] = {'T', 'F', 'R', 'E', 'G', 'N', '1', '0'};
+        // A region file now: the tenth's, with each wet column's water as its layers (how many, then each one's floor and
+        // depth), not one surface.
+        const char RegionMagic[8] = {'T', 'F', 'R', 'E', 'G', 'N', '1', '1'};
             void put32(std::string& out, uint32_t value) {
                 for (int i = 0; i < 4; i++) {
                     out += static_cast<char>((value >> (8 * i)) & 0xFF);
@@ -8601,19 +9018,24 @@ namespace Tomulo {
             }
             putVarint(data, runCount);
             data += runs;
-            // The poured water by its column in the region (x first): the gap from the one before, the surface.
-            std::vector<std::pair<uint64_t, uint32_t>> water;
+            // The poured water by its column in the region (x first): the gap from the one before, how many layers, and each
+            // layer's floor and depth.
+            std::vector<std::pair<uint64_t, WaterStack>> water;
             water.reserve(poured.size());
             for (const WaterChange& entry : poured) {
                 const int64_t x = static_cast<int64_t>(entry.column % static_cast<ColumnIndex>(SizeX)), z = static_cast<int64_t>(entry.column / static_cast<ColumnIndex>(SizeX));
-                water.push_back({static_cast<uint64_t>((z - z0) * RegionVoxels + (x - x0)), entry.surface});
+                water.push_back({static_cast<uint64_t>((z - z0) * RegionVoxels + (x - x0)), entry.stack});
             }
-            std::sort(water.begin(), water.end());
+            std::sort(water.begin(), water.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
             putVarint(data, water.size());
             uint64_t previous = 0;
             for (const auto& entry : water) {
                 putVarint(data, entry.first - previous);
-                putVarint(data, entry.second);
+                putVarint(data, entry.second.count);
+                for (int i = 0; i < entry.second.count; i++) {
+                    putVarint(data, entry.second.layers[i].floor);
+                    putVarint(data, entry.second.layers[i].depth());
+                }
                 previous = entry.first;
             }
             // The trees that fell: the key, and the tree clock's second it fell at.
@@ -8681,9 +9103,10 @@ namespace Tomulo {
         bool Field::decodeRegion(const std::string& bytes, size_t& applied) {
             const unsigned char* p = reinterpret_cast<const unsigned char*>(bytes.data());
             const unsigned char* const end = p + bytes.size();
-            if (bytes.size() < sizeof(RegionMagic) + 8 || std::memcmp(p, RegionMagic, sizeof(RegionMagic)) != 0) {
+            if (bytes.size() < sizeof(RegionMagic) + 8 || (std::memcmp(p, RegionMagic, sizeof(RegionMagic)) != 0 && std::memcmp(p, RegionMagic10, sizeof(RegionMagic10)) != 0)) {
                 return false;
             }
+            const bool layered = std::memcmp(p, RegionMagic, sizeof(RegionMagic)) == 0;
             const uint32_t regionX = get32(p + 8), regionZ = get32(p + 12);
             if (regionX >= static_cast<uint32_t>(RegionsX) || regionZ >= static_cast<uint32_t>(RegionsZ)) {
                 return false;
@@ -8728,7 +9151,24 @@ namespace Tomulo {
             const bool stray = runs == 0 && z0 < static_cast<int64_t>((uint64_t{1} << 32) / static_cast<uint64_t>(SizeX));
             for (uint64_t n = 0; n < waterCount; n++) {
                 uint64_t gap = 0, surface = 0;
-                if (!getVarint(p, end, gap) || !getVarint(p, end, surface)) {
+                WaterStack stack;
+                if (!getVarint(p, end, gap)) {
+                    return false;
+                }
+                if (layered) {
+                    uint64_t count = 0;
+                    if (!getVarint(p, end, count) || count > MaxWaterLayers) {
+                        return false;
+                    }
+                    stack.count = static_cast<uint8_t>(count);
+                    for (uint64_t i = 0; i < count; i++) {
+                        uint64_t floor = 0, depth = 0;
+                        if (!getVarint(p, end, floor) || !getVarint(p, end, depth)) {
+                            return false;
+                        }
+                        stack.layers[i] = {static_cast<uint32_t>(std::min<uint64_t>(floor, MaxDepth)), static_cast<uint32_t>(std::min<uint64_t>(floor + depth, MaxDepth))};
+                    }
+                } else if (!getVarint(p, end, surface)) {
                     return false;
                 }
                 column += gap;
@@ -8738,7 +9178,12 @@ namespace Tomulo {
                 const ColumnIndex whole = static_cast<ColumnIndex>(z0 + static_cast<int64_t>(column / RegionVoxels)) * static_cast<ColumnIndex>(SizeX)
                                           + static_cast<ColumnIndex>(x0 + static_cast<int64_t>(column % RegionVoxels));
                 if (!stray) {
-                    setSurface(whole, static_cast<int>(std::min<uint64_t>(surface, MaxDepth)), nullptr);
+                    if (layered) {
+                        setStack(whole, stack, nullptr);
+                    } else {
+                        // (A surface alone: on the first ground under it, as it was found then.)
+                        setSurface(whole, static_cast<int>(std::min<uint64_t>(surface, MaxDepth)), nullptr);
+                    }
                 }
             }
             uint64_t felledCount = 0;
@@ -8911,8 +9356,13 @@ namespace Tomulo {
                 set(voxelIndex, Voxel{fill, fill == 0 ? static_cast<uint8_t>(Air) : material});
                 applied++;
             }
+            // (A depth: on the ground of the column, as it lies now.)
+            auto setDepthOnGround = [&](ColumnIndex column, int depth) {
+                const int floor = heightUnits(columnSupport(static_cast<int>(column % SizeX), static_cast<int>(column / SizeX)));
+                setSurface(column, depth > 0 ? floor + depth : 0, nullptr);
+            };
             for (const auto& entry : oldWater) {
-                setDepth(entry.first, entry.second, nullptr);
+                setDepthOnGround(entry.first, entry.second);
             }
             if (fifth && !sixth) {
                 const unsigned char* poured = reinterpret_cast<const unsigned char*>(data.data()) + treesEnd + 4;
@@ -8926,7 +9376,7 @@ namespace Tomulo {
                         if (eighth) {
                             setSurface(column, static_cast<int>(std::min<uint32_t>(value > 0 && legacyBottom ? value + LiftUnits : value, MaxDepth)), nullptr);
                         } else {
-                            setDepth(column, static_cast<int>(std::min<uint32_t>(value, MaxDepth)), nullptr);
+                            setDepthOnGround(column, static_cast<int>(std::min<uint32_t>(value, MaxDepth)));
                         }
                     }
                 }
@@ -10097,6 +10547,83 @@ namespace Tomulo {
             // is drawn through the middle of a column), and the water's surface: the lake's level in a lake column, the
             // poured water's in a wet column, none (-1e9) in a dry one.
             constexpr int Span = ChunkVoxels + 2;
+            const int x0 = cx * ChunkVoxels - 1;
+            const int z0 = cz * ChunkVoxels - 1;
+            // A column holds up to MaxWaterLayers bodies of water, one over another (a pond on the land, a flooded cave under
+            // it, a ledge in the cave). The water is drawn in sheets: a body of water and those beside it at about its height,
+            // on and on (each column at most once in a sheet), drawn as the one water of their columns; the columns around a
+            // sheet are dry ground to it, their ground the first under its surface (a cave's walls and floor, not the land up
+            // over the cave). Each body of water whose floor is in this chunk is drawn in exactly one sheet.
+            constexpr int LakePick = 100;
+            std::array<WaterStack, Span * Span> stacks;
+            std::array<bool, Span * Span> lakeColumn;
+            std::array<float, Span * Span> lakeLevels;
+            std::array<float, Span * Span> supports;
+            std::array<uint8_t, Span * Span> undrawn;
+            for (int z = 0; z < Span; z++) {
+                for (int x = 0; x < Span; x++) {
+                    const size_t at = static_cast<size_t>(z * Span + x);
+                    stacks[at] = field.waterStack(x0 + x, z0 + z);
+                    lakeColumn[at] = field.isLakeColumn(x0 + x, z0 + z);
+                    lakeLevels[at] = field.lakeLevelAt(x0 + x, z0 + z);
+                    supports[at] = field.columnSupport(x0 + x, z0 + z);
+                    undrawn[at] = 0;
+                    if (x >= 1 && z >= 1 && x <= ChunkVoxels && z <= ChunkVoxels) {
+                        for (int i = 0; i < stacks[at].count; i++) {
+                            const int floorY = static_cast<int>(stacks[at].layers[static_cast<size_t>(i)].floor / static_cast<uint32_t>(FullFill * WaterFine));
+                            if (floorY / ChunkVoxels == cy) {
+                                undrawn[at] |= static_cast<uint8_t>(1u << i);
+                            }
+                        }
+                    }
+                }
+            }
+            // This sheet: the layer each column has in it (-1 none, LakePick its lake), whether this sheet draws it, and for a
+            // column out of it the highest surface of the sheet beside it (-1e9 none).
+            std::array<int8_t, Span * Span> pick;
+            std::array<bool, Span * Span> drawThis;
+            std::array<float, Span * Span> reference;
+            auto inSpanAt = [&](int x, int z) { return x >= x0 && z >= z0 && x < x0 + Span && z < z0 + Span; };
+            // The layer of (x, z) the sheet has (out of the span: its top one).
+            auto pickedLayer = [&](int x, int z, WaterLayer& layer) {
+                if (!inSpanAt(x, z)) {
+                    const WaterStack stack = field.waterStack(x, z);
+                    if (stack.count == 0) {
+                        return false;
+                    }
+                    layer = stack.layers[static_cast<size_t>(stack.count - 1)];
+                    return true;
+                }
+                const size_t at = static_cast<size_t>((z - z0) * Span + (x - x0));
+                if (pick[at] < 0 || pick[at] == LakePick) {
+                    return false;
+                }
+                layer = stacks[at].layers[static_cast<size_t>(pick[at])];
+                return true;
+            };
+            // Field::spillsInto for the sheet's layer of (x, z) (a lake column's lake if it has none in the sheet).
+            auto pickSpills = [&](int x, int z, int nx, int nz, float& below) {
+                WaterLayer layer;
+                if (pickedLayer(x, z, layer)) {
+                    return field.layerSpillsInto(x, z, layer, nx, nz, below);
+                }
+                return field.isLakeColumn(x, z) && field.spillsInto(x, z, nx, nz, below);
+            };
+            // The ground of a column with no water in the sheet, as the sheet meets it: its top, unless that stands well over
+            // the sheet (a cave's wall going up to the land, or the land over the cave): then the first ground under the
+            // sheet's surface there.
+            auto dryGround = [&](int x, int z) {
+                if (!inSpanAt(x, z)) {
+                    return field.columnSupport(x, z);
+                }
+                const size_t at = static_cast<size_t>((z - z0) * Span + (x - x0));
+                const float ref = reference[at];
+                if (ref > -1.0e8f && supports[at] > ref + 2.0f) {
+                    return field.groundUnder(x, z, ref + 0.3f);
+                }
+                return supports[at];
+            };
+            auto buildPass = [&]() {
             std::array<float, Span * Span> levels;
             std::array<float, Span * Span> grounds;
             // What else is asked of the field about each column, over and over (a voxel scan or a lookup of the lakes each
@@ -10124,32 +10651,33 @@ namespace Tomulo {
             tops.fill(0.0f);
             caveLevel.fill(-1.0e9f);
             caveFloor.fill(0.0f);
-            const int x0 = cx * ChunkVoxels - 1;
-            const int z0 = cz * ChunkVoxels - 1;
             for (int z = 0; z < Span; z++) {
                 for (int x = 0; x < Span; x++) {
                     const size_t at = static_cast<size_t>(z * Span + x);
                     Info& info = infos[at];
-                    uint32_t surface = 0;
-                    uint32_t depth = 0;
-                    float floor = 0.0f;
-                    const bool any = field.waterColumn(x0 + x, z0 + z, surface, depth, floor);
+                    WaterLayer layer;
+                    const bool any = pickedLayer(x0 + x, z0 + z, layer);
+                    const uint32_t surface = any ? layer.surface : 0u;
+                    const uint32_t depth = any ? layer.depth() : 0u;
+                    const float floor = any ? Field::surfaceMeters(layer.floor) : 0.0f;
                     info.hasWater = any && depth > 0;
                     info.runs = any && depth >= static_cast<uint32_t>(FlowRunMin);
-                    info.full = any && field.waterFull(x0 + x, z0 + z);
-                    info.lake = field.isLakeColumn(x0 + x, z0 + z);
-                    info.lakeLevel = field.lakeLevelAt(x0 + x, z0 + z);
+                    info.full = any && field.layerFull(x0 + x, z0 + z, layer);
+                    // (The lake, where the sheet takes it in: a cave under a lake's bed is no lake to the cave's water.)
+                    info.lake = lakeColumn[at] && pick[at] >= 0;
+                    info.lakeLevel = lakeLevels[at];
                     info.under = info.lake ? info.lakeLevel : any ? Field::surfaceMeters(surface) : -1.0e9f;
                     // (A wet column's ground is what its water lies on: a cave's floor under a roof, not the roof.)
                     // (A column full up to its roof has no surface: to the water beside it, it is as if dry.)
                     const bool wet = info.hasWater && !info.full;
-                    grounds[at] = wet ? floor : field.columnSupport(x0 + x, z0 + z);
+                    grounds[at] = wet ? floor : dryGround(x0 + x, z0 + z);
                     // (A lake column with water of its own has it in a tunnel under its bed: that is drawn.)
                     levels[at] = wet ? Field::surfaceMeters(surface) : info.lake ? info.lakeLevel : -1.0e9f;
                     // Water of its own far under the column's top, a flooded cave under the ground: at the top the column
                     // is dry ground like any other (a column holds one water, so none runs onto it up there).
-                    if (wet && !info.lake) {
-                        const float top = field.columnSupport(x0 + x, z0 + z);
+                    // (A column's bodies of water one over another are each drawn in a sheet of their own: none is roofed.)
+                    if ((false) && wet && !info.lake) {
+                        const float top = supports[at];
                         if (top > levels[at] + FallDrop) {
                             roofed[at] = true;
                             tops[at] = top;
@@ -10198,7 +10726,7 @@ namespace Tomulo {
                             const bool full = infos[at].hasWater && infos[at].full;
                             // (Onto a roofed column the water cannot run at all: the column's own water is elsewhere.)
                             if (level > best && (full ? level > infos[at].under
-                                                      : level > dryGround + 0.03f && (roofed[at] || !field.spillsInto(x0 + nx, z0 + nz, x0 + x, z0 + z, below)))) {
+                                                      : level > dryGround + 0.03f && (roofed[at] || !pickSpills(x0 + nx, z0 + nz, x0 + x, z0 + z, below)))) {
                                 best = level;
                                 drawFrom[at] = levelFloor;
                             }
@@ -10257,7 +10785,7 @@ namespace Tomulo {
                                 const bool overRoofed = caveLevel[next] > -1.0e8f;
                                 if (overRoofed ? !full && covered[next] > grounds[at] + 0.03f
                                                : infos[next].hasWater && infos[next].full && covered[next] > -1.0e8f &&
-                                                 (full ? covered[next] > infos[at].under : covered[next] > grounds[at] + 0.03f && !field.spillsInto(x0 + nx, z0 + nz, x0 + x, z0 + z, below))) {
+                                                 (full ? covered[next] > infos[at].under : covered[next] > grounds[at] + 0.03f && !pickSpills(x0 + nx, z0 + nz, x0 + x, z0 + z, below))) {
                                     covered[at] = covered[next];
                                     drawFrom[at] = drawFrom[next];
                                     more = true;
@@ -10300,6 +10828,25 @@ namespace Tomulo {
                                     drawFrom[at] = drawFrom[next];
                                 }
                             }
+                        }
+                    }
+                }
+                // (Not over a column with water of its own at that height, which another sheet draws: one under a ledge, in
+                // a pocket, and the pond lying on the ledge too.)
+                for (size_t at = 0; at < covered.size(); at++) {
+                    if (covered[at] == levels[at] || covered[at] < -1.0e8f) {
+                        continue;
+                    }
+                    const uint32_t level = static_cast<uint32_t>(std::max(0.0f, (covered[at] - OriginY) / VoxelSize * static_cast<float>(FullFill * WaterFine)));
+                    constexpr uint32_t Near = FullFill * WaterFine / 10;
+                    for (int i = 0; i < stacks[at].count; i++) {
+                        const WaterLayer& layer = stacks[at].layers[static_cast<size_t>(i)];
+                        // (Its own surface a little under that level counts: the cover would hide it.)
+                        constexpr uint32_t Under = static_cast<uint32_t>(FallDrop * static_cast<float>(FullFill * WaterFine) / VoxelSize);
+                        if (i != pick[at] && layer.floor <= level + Near && layer.surface + Under >= level) {
+                            covered[at] = levels[at];
+                            drawFrom[at] = grounds[at];
+                            break;
                         }
                     }
                 }
@@ -10346,16 +10893,19 @@ namespace Tomulo {
             std::array<float, Span * Span * 4> spillBelow;
             spills.fill(0);
             auto spillsUnder = [&](int x, int z, int dx, int dz, float from, float& below) {
-                if (infoAt(x + dx, z + dz).under >= from - FallDrop) {
+                // (Not over a column with more than one body of water: what comes over may go past the one at about this
+                // height, down into the one under it.)
+                const bool layered = inSpan(x + dx, z + dz) && stacks[static_cast<size_t>((z + dz - z0) * Span + (x + dx - x0))].count > 1;
+                if (!layered && infoAt(x + dx, z + dz).under >= from - FallDrop) {
                     return false;
                 }
                 if (!inSpan(x, z)) {
-                    return field.spillsInto(x, z, x + dx, z + dz, below) && below < from - FallDrop;
+                    return pickSpills(x, z, x + dx, z + dz, below) && below < from - FallDrop;
                 }
                 const size_t at = static_cast<size_t>((z - z0) * Span + (x - x0)) * 4 + static_cast<size_t>(dx > 0 ? 0 : dx < 0 ? 1 : dz > 0 ? 2 : 3);
                 if (spills[at] == 0) {
                     float landed = 0.0f;
-                    spills[at] = field.spillsInto(x, z, x + dx, z + dz, landed) ? 2 : 1;
+                    spills[at] = pickSpills(x, z, x + dx, z + dz, landed) ? 2 : 1;
                     spillBelow[at] = landed;
                 }
                 below = spillBelow[at];
@@ -10564,11 +11114,11 @@ namespace Tomulo {
                     if (next.lake || !next.runs) {
                         return false;
                     }
-                } else if (!own.runs && !(own.hasWater && next.hasWater)) {
-                    // (Thinner than FlowRunMin, it falls only onto water that has landed under it: a fall pouring off a
-                    // brink is that thin there, the water leaving as fast as it comes, and it was drawn as a stream that
-                    // stopped at the brink over a pool far down, no fall between. A film left on a ledge over a dry drop
-                    // stays and hangs no fall; over water, Field::flow runs it off.)
+                } else if (!own.hasWater) {
+                    // (Water of any depth falls over a brink it spills over: a fall pouring off a brink is thin there, the
+                    // water leaving as fast as it comes, and a stream drawn on down a slope stopped at the brink, the fall
+                    // missing under it (the water down there drawn in another sheet, or none yet where it lands). Field::flow
+                    // runs off any film left over a drop, so none hangs a fall for long.)
                     return false;
                 }
                 // (Nothing falls out of water full up to its roof, or into it: under water, it is all one.)
@@ -10658,6 +11208,10 @@ namespace Tomulo {
                     const Info& info = infos[static_cast<size_t>((z - z0) * Span + (x - x0))];
                     // (A full column has no surface of its own; one the pool beside it covers has the pool's, levels above.)
                     if (own < -1.0e8f || (info.lake && !info.hasWater)) {
+                        continue;
+                    }
+                    // (Its own water only by the sheet that draws it: another sheet may have it beside its own.)
+                    if (info.hasWater && !drawThis[static_cast<size_t>((z - z0) * Span + (x - x0))]) {
                         continue;
                     }
                     const size_t here = static_cast<size_t>((z - z0) * Span + (x - x0));
@@ -10821,6 +11375,113 @@ namespace Tomulo {
                         }
                     }
                 }
+            }
+            };
+            // The sheets, each from a body of water not drawn yet, out over the bodies of water beside it whose water reaches
+            // within FallDrop of its own (each column once).
+            constexpr uint32_t Join = static_cast<uint32_t>(FallDrop * static_cast<float>(FullFill * WaterFine) / VoxelSize);
+            auto interval = [&](size_t at, int which, uint32_t& bottom, uint32_t& top) {
+                if (which == LakePick) {
+                    bottom = static_cast<uint32_t>(std::max(0.0f, (supports[at] - OriginY) / VoxelSize * static_cast<float>(FullFill * WaterFine)));
+                    top = static_cast<uint32_t>(std::max(0.0f, (lakeLevels[at] - OriginY) / VoxelSize * static_cast<float>(FullFill * WaterFine)));
+                } else {
+                    bottom = stacks[at].layers[static_cast<size_t>(which)].floor;
+                    top = stacks[at].layers[static_cast<size_t>(which)].surface;
+                }
+            };
+            std::vector<size_t> queue;
+            for (int guard = 0; guard < Span * Span * MaxWaterLayers; guard++) {
+                size_t seed = 0;
+                int seedLayer = -1;
+                for (size_t at = 0; at < stacks.size() && seedLayer < 0; at++) {
+                    if (undrawn[at] != 0) {
+                        seed = at;
+                        for (int i = MaxWaterLayers - 1; i >= 0; i--) {
+                            if ((undrawn[at] >> i) & 1) {
+                                seedLayer = i;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (seedLayer < 0) {
+                    break;
+                }
+                pick.fill(-1);
+                drawThis.fill(false);
+                reference.fill(-1.0e9f);
+                pick[seed] = static_cast<int8_t>(seedLayer);
+                queue.clear();
+                queue.push_back(seed);
+                for (size_t head = 0; head < queue.size(); head++) {
+                    const size_t at = queue[head];
+                    uint32_t bottom = 0, top = 0;
+                    interval(at, pick[at], bottom, top);
+                    const int sx = static_cast<int>(at % Span), sz = static_cast<int>(at / Span);
+                    static const int around[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+                    for (const auto& side : around) {
+                        const int nx = sx + side[0], nz = sz + side[1];
+                        if (nx < 0 || nz < 0 || nx >= Span || nz >= Span) {
+                            continue;
+                        }
+                        const size_t next = static_cast<size_t>(nz * Span + nx);
+                        if (pick[next] != -1) {
+                            continue;
+                        }
+                        // (The one whose surface is nearest this one's, of those that reach it.)
+                        int best = -1;
+                        uint32_t bestGap = std::numeric_limits<uint32_t>::max();
+                        const int choices = stacks[next].count + (lakeColumn[next] ? 1 : 0);
+                        for (int c = 0; c < choices; c++) {
+                            const int which = c < stacks[next].count ? c : LakePick;
+                            uint32_t b = 0, t = 0;
+                            interval(next, which, b, t);
+                            if (b > top + Join || bottom > t + Join) {
+                                continue;
+                            }
+                            const uint32_t gap = t > top ? t - top : top - t;
+                            if (gap < bestGap) {
+                                bestGap = gap;
+                                best = which;
+                            }
+                        }
+                        if (best >= 0) {
+                            pick[next] = static_cast<int8_t>(best);
+                            queue.push_back(next);
+                        }
+                    }
+                }
+                for (size_t at = 0; at < stacks.size(); at++) {
+                    if (pick[at] >= 0 && pick[at] != LakePick && ((undrawn[at] >> pick[at]) & 1)) {
+                        drawThis[at] = true;
+                        undrawn[at] = static_cast<uint8_t>(undrawn[at] & ~(1u << pick[at]));
+                    }
+                }
+                // (The seed is drawn by this sheet whatever happens: never looked for again.)
+                undrawn[seed] = static_cast<uint8_t>(undrawn[seed] & ~(1u << seedLayer));
+                drawThis[seed] = true;
+                // (For every column: one in the sheet with no surface of its own, water full up to a cave's roof, meets the
+                // sheet as ground too.)
+                for (int z = 0; z < Span; z++) {
+                    for (int x = 0; x < Span; x++) {
+                        const size_t at = static_cast<size_t>(z * Span + x);
+                        for (int dz = -1; dz <= 1; dz++) {
+                            for (int dx = -1; dx <= 1; dx++) {
+                                const int nx = x + dx, nz = z + dz;
+                                if (nx < 0 || nz < 0 || nx >= Span || nz >= Span) {
+                                    continue;
+                                }
+                                const size_t next = static_cast<size_t>(nz * Span + nx);
+                                if (pick[next] >= 0) {
+                                    uint32_t b = 0, t = 0;
+                                    interval(next, pick[next], b, t);
+                                    reference[at] = std::max(reference[at], Field::surfaceMeters(t));
+                                }
+                            }
+                        }
+                    }
+                }
+                buildPass();
             }
             const float cornerY = OriginY + static_cast<float>(cy * ChunkVoxels) * VoxelSize;
             for (MeshVertex& vertex : vertices) {

@@ -1382,14 +1382,25 @@ namespace Tomulo {
                     water[kept++] = water[i];
                 }
                 water.resize(kept);
+                // Each column: its gap from the one before, how many layers, and each layer's floor (from the floor before
+                // it, the last column's lowest for the first) and depth.
                 w.var(static_cast<uint32_t>(water.size()));
                 Tomulo::Terrain::ColumnIndex column = 0;
-                uint32_t surface = 0;
+                uint32_t floor = 0;
                 for (const Tomulo::Terrain::WaterChange& change : water) {
                     w.var64(change.column - column);
-                    w.zigzag(static_cast<int32_t>(change.surface - surface));
+                    w.u8(change.stack.count);
+                    uint32_t previous = floor;
+                    for (int i = 0; i < change.stack.count; i++) {
+                        const Tomulo::Terrain::WaterLayer& layer = change.stack.layers[static_cast<size_t>(i)];
+                        w.zigzag(static_cast<int32_t>(layer.floor - previous));
+                        w.var(layer.depth());
+                        previous = layer.floor;
+                        if (i == 0) {
+                            floor = layer.floor;
+                        }
+                    }
                     column = change.column;
-                    surface = change.surface;
                 }
             }
             bool readWater(Reader& r, uint64_t limit, std::vector<Tomulo::Terrain::WaterChange>& water) {
@@ -1397,12 +1408,26 @@ namespace Tomulo {
                 if (!r.ok() || count > r.left()) return false;
                 water.resize(count);
                 Tomulo::Terrain::ColumnIndex column = 0;
-                uint32_t surface = 0;
+                uint32_t floor = 0;
                 for (uint32_t i = 0; i < count; i++) {
                     const uint64_t step = r.var64();
                     column += step;
-                    surface += static_cast<uint32_t>(r.zigzag());
-                    water[i] = {column, surface};
+                    Tomulo::Terrain::WaterChange change;
+                    change.column = column;
+                    const uint8_t layers = r.u8();
+                    if (!r.ok() || layers > Tomulo::Terrain::MaxWaterLayers) return false;
+                    change.stack.count = layers;
+                    uint32_t previous = floor;
+                    for (int k = 0; k < layers; k++) {
+                        const uint32_t at = previous + static_cast<uint32_t>(r.zigzag());
+                        const uint32_t depth = r.var();
+                        change.stack.layers[static_cast<size_t>(k)] = {at, at + depth};
+                        previous = at;
+                        if (k == 0) {
+                            floor = at;
+                        }
+                    }
+                    water[i] = change;
                     if (!r.ok() || column >= limit || (i > 0 && step == 0)) return false;
                 }
                 return true;

@@ -3408,15 +3408,31 @@ namespace {
                 message.changes.push_back(edit.changes[i]);
             }
         }
-        std::map<Terrain::ColumnIndex, uint32_t> water;
+        std::map<Terrain::ColumnIndex, Terrain::WaterStack> water;
         for (const Terrain::WaterChange& change : edit.water) {
-            water[change.column] = change.surface;
+            water[change.column] = change.stack;
         }
+        // (How far a column's water moved from what was told: as far as it is a step, if any layer came or went.)
+        auto movedFrom = [](const Terrain::WaterStack& now, const Terrain::WaterStack& told) {
+            if (now.count != told.count) {
+                return std::numeric_limits<uint32_t>::max();
+            }
+            uint32_t most = 0;
+            for (int i = 0; i < now.count; i++) {
+                const Terrain::WaterLayer& a = now.layers[static_cast<size_t>(i)];
+                const Terrain::WaterLayer& b = told.layers[static_cast<size_t>(i)];
+                if (a.floor != b.floor) {
+                    return std::numeric_limits<uint32_t>::max();
+                }
+                most = std::max(most, a.surface > b.surface ? a.surface - b.surface : b.surface - a.surface);
+            }
+            return most;
+        };
         // (Running: the columns left untold that have come to rest since, at their level now.)
         if (running) {
             for (auto it = waterUntold.begin(); it != waterUntold.end();) {
                 if (water.count(*it) == 0 && !terrain.waterMoving(*it)) {
-                    water[*it] = terrain.waterSurfaceUnits(static_cast<int>(*it % Terrain::SizeX), static_cast<int>(*it / Terrain::SizeX));
+                    water[*it] = terrain.waterStack(static_cast<int>(*it % Terrain::SizeX), static_cast<int>(*it / Terrain::SizeX));
                     it = waterUntold.erase(it);
                 } else {
                     ++it;
@@ -3426,8 +3442,8 @@ namespace {
         std::vector<Terrain::WaterChange> waterChanges;
         for (const auto& entry : water) {
             auto told = waterTold.find(entry.first);
-            if (running && told != waterTold.end() && entry.second != 0 && terrain.waterMoving(entry.first)
-                && (entry.second > told->second ? entry.second - told->second : told->second - entry.second) < waterToldStep) {
+            if (running && told != waterTold.end() && entry.second.count != 0 && terrain.waterMoving(entry.first)
+                && movedFrom(entry.second, told->second) < waterToldStep) {
                 waterUntold.insert(entry.first);
                 continue;
             }
@@ -3437,7 +3453,7 @@ namespace {
             if (told != waterTold.end() && told->second == entry.second && running) {
                 continue;
             }
-            if (entry.second == 0) {
+            if (entry.second.count == 0) {
                 if (told != waterTold.end()) waterTold.erase(told);
             } else if (told != waterTold.end()) {
                 told->second = entry.second;

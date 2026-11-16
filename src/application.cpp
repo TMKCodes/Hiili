@@ -12032,7 +12032,7 @@ void Application::reconcile() {
             }
         }
         terrainView->markVoxels(edit.changes);
-        terrainView->markWater(terrain, edit.water);
+        terrainView->markWater(terrain, edit.water, edit.waterPrevious);
         // Shown right away; the server's answer replaces it (applyTerrainEdit) or takes it back.
         PendingTerrainEdit pending;
         pending.requestId = net->sendTerrain(action, tool, material, target.point, target.normal, dumpTenths, levelLock);
@@ -12099,7 +12099,7 @@ void Application::reconcile() {
         for (auto it = pendingTerrain.rbegin(); it != pendingTerrain.rend(); ++it) {
             terrain.undo(it->edit);
             terrainView->markVoxels(it->edit.previous);
-            terrainView->markWater(terrain, it->edit.waterPrevious);
+            terrainView->markWater(terrain, it->edit.waterPrevious, it->edit.water);
         }
     }
 
@@ -12117,7 +12117,7 @@ void Application::reconcile() {
                 carrying.units[m] = static_cast<uint32_t>(std::max<int64_t>(0, static_cast<int64_t>(carrying.units[m]) + pending.edit.units[m]));
             }
             terrainView->markVoxels(pending.edit.changes);
-            terrainView->markWater(terrain, pending.edit.water);
+            terrainView->markWater(terrain, pending.edit.water, pending.edit.waterPrevious);
         }
     }
 
@@ -12158,9 +12158,10 @@ void Application::reconcile() {
         undoPendingTerrain();
         std::vector<Tomulo::Terrain::VoxelChange> marks;
         std::vector<Tomulo::Terrain::WaterChange> wet;
+        const std::vector<Tomulo::Terrain::WaterChange> wetBefore = terrain.waterIn(message.areaX, message.areaZ);
         terrain.replaceArea(message.areaX, message.areaZ, message.changes, message.water, marks, wet);
         terrainView->markVoxels(marks);
-        terrainView->markWater(terrain, wet);
+        terrainView->markWater(terrain, wet, wetBefore);
         redoPendingTerrain();
         terrainSecond.bytesReceived += event.bytes;
         if (syncedAreas.insert(Tomulo::Terrain::areaKey(message.areaX, message.areaZ)).second) {
@@ -12201,7 +12202,7 @@ void Application::reconcile() {
                 // (Near us first: the lava is looked for only there, not under every column a flow step lowered.)
                 const glm::dvec2 across(Tomulo::Terrain::OriginX + (x + 0.5) * Tomulo::Terrain::VoxelSize - eye.x,
                                         Tomulo::Terrain::OriginZ + (z + 0.5) * Tomulo::Terrain::VoxelSize - eye.z);
-                if (glm::length(across) >= 40.0 || change.surface >= terrain.waterSurfaceUnits(x, z) || !terrain.lavaTouches(x, z)) {
+                if (glm::length(across) >= 40.0 || change.surface() >= terrain.waterSurfaceUnits(x, z) || !terrain.lavaTouches(x, z)) {
                     continue;
                 }
                 const glm::dvec3 spot(Tomulo::Terrain::OriginX + (x + 0.5) * Tomulo::Terrain::VoxelSize,
@@ -12232,12 +12233,12 @@ void Application::reconcile() {
                 const int z = static_cast<int>(change.column / Tomulo::Terrain::SizeX);
                 // (Onto a dry column: as much as makes a splash.)
                 const uint32_t before = terrain.waterSurfaceUnits(x, z);
-                const int arrived = before > 0 ? static_cast<int>(change.surface) - static_cast<int>(before) : Tomulo::Terrain::FlowWetMin;
+                const int arrived = before > 0 ? static_cast<int>(change.surface()) - static_cast<int>(before) : Tomulo::Terrain::FlowWetMin;
                 if (arrived < Tomulo::Terrain::FlowWetMin / 2) {
                     continue;
                 }
                 const glm::dvec3 spot(Tomulo::Terrain::OriginX + (x + 0.5) * Tomulo::Terrain::VoxelSize,
-                                      Tomulo::Terrain::Field::surfaceMeters(change.surface),
+                                      Tomulo::Terrain::Field::surfaceMeters(change.surface()),
                                       Tomulo::Terrain::OriginZ + (z + 0.5) * Tomulo::Terrain::VoxelSize);
                 if (glm::distance(spot, eye) < 30.0f) {
                     digEffects->burst(spot, glm::vec3(0.0f, 1.0f, 0.0f), Tomulo::Terrain::Water, 3, 0.35f);
@@ -12245,9 +12246,14 @@ void Application::reconcile() {
                 }
             }
         }
+        std::vector<Tomulo::Terrain::WaterChange> waterBefore;
+        waterBefore.reserve(message.water.size());
+        for (const Tomulo::Terrain::WaterChange& change : message.water) {
+            waterBefore.push_back({change.column, terrain.waterStack(static_cast<int>(change.column % Tomulo::Terrain::SizeX), static_cast<int>(change.column / Tomulo::Terrain::SizeX))});
+        }
         terrain.applyWater(message.water);
         terrainView->markVoxels(message.changes);
-        terrainView->markWater(terrain, message.water);
+        terrainView->markWater(terrain, message.water, waterBefore);
         if (ours) {
             auto found = std::find_if(pendingTerrain.begin(), pendingTerrain.end(), [&](const PendingTerrainEdit& pending) { return pending.requestId == message.requestId; });
             if (found != pendingTerrain.end()) {

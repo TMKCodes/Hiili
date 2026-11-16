@@ -924,9 +924,9 @@ namespace Tomulo {
             uint32_t waterToldStep = 1632;
             // The running columns whose last change was not told (under waterToldStep): told exactly once they come to rest.
             std::unordered_set<Terrain::ColumnIndex> waterUntold;
-            // The water surface of each wet column as the players were last told it (TerrainEdit; a newcomer's AreaSync has
-            // it as it is), for running.
-            std::unordered_map<Terrain::ColumnIndex, uint32_t> waterTold;
+            // The water of each wet column as the players were last told it (TerrainEdit; a newcomer's AreaSync has it as it
+            // is), for running.
+            std::unordered_map<Terrain::ColumnIndex, Terrain::WaterStack> waterTold;
             // How many players have each area (Player::knownAreas): running water sleeps in the areas nobody has
             // (Field::flow's watched) and wakes when someone gets the area.
             std::unordered_map<uint32_t, uint32_t> areaWatchers;

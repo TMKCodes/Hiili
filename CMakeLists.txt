@@ -241,6 +241,12 @@ target_link_libraries(hiili_peopleprobe HiiliShared)
 # Water probe: water poured or run in from a lake, drawn without holes. See tools/waterprobe.cpp.
 add_executable(hiili_waterprobe tools/waterprobe.cpp)
 target_link_libraries(hiili_waterprobe HiiliShared)
+# Stuck water: water in a saved world that should run on but rests. See tools/waterstuck.cpp.
+add_executable(hiili_waterstuck tools/waterstuck.cpp)
+target_link_libraries(hiili_waterstuck HiiliShared)
+# Water view: the ground and the water round a point as a picture, no window. See tools/waterview.cpp.
+add_executable(hiili_waterview tools/waterview.cpp)
+target_link_libraries(hiili_waterview HiiliShared)
 
 # Lava probe: lava poured out oozes into a low pool, keeps its units, and is marked for the shader and lit. See tools/lavaprobe.cpp.
 add_executable(hiili_lavaprobe tools/lavaprobe.cpp)

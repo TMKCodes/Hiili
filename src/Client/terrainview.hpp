@@ -67,7 +67,9 @@ namespace Tomulo {
             // Water voxels changed (poured water running): only the water of the chunks around them is built again.
             // Water columns changed: the water of the chunks that draw them (and their neighbours, whose corners meet
             // them) is built again (those chunks are looked for in rebuild, a few thousand columns a frame).
-            void markWater(const Tomulo::Terrain::Field& field, const std::vector<Tomulo::Terrain::WaterChange>& changes);
+            // before: the same columns' water as it was (its chunks are drawn again too).
+            void markWater(const Tomulo::Terrain::Field& field, const std::vector<Tomulo::Terrain::WaterChange>& changes,
+                           const std::vector<Tomulo::Terrain::WaterChange>& before = {});
             // Streams chunks around center: has changed ones meshed again, missing ones meshed nearest
             // first, and unloads the far ones. The meshes finished since the last call are put on the
             // GPU until budgetMs is used up (at least one if there are any); a negative budget puts them

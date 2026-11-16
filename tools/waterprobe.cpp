@@ -247,7 +247,7 @@ int main(int argc, char** argv) {
                     told = true;
                     std::printf("  dig %d (x %.2f z %.2f, ground %.2f): water appeared at x %.2f z %.2f, surface %.3f\n", n, x, z, ground,
                                 OriginX + (static_cast<double>(change.column % SizeX) + 0.5) * VoxelSize, OriginZ + (fz + 0.5) * VoxelSize,
-                                Field::surfaceMeters(change.surface));
+                                Field::surfaceMeters(change.surface()));
                 }
             }
         }
@@ -330,7 +330,7 @@ int main(int argc, char** argv) {
             for (const WaterChange& change : field->allWater()) {
                 const int x = static_cast<int>(change.column % SizeX), z = static_cast<int>(change.column / SizeX);
                 if (std::abs(x - cx) > 40 || std::abs(z - cz) > 40 || field->waterDepth(x, z) == 0) continue;
-                const float surface = Field::surfaceMeters(change.surface);
+                const float surface = Field::surfaceMeters(change.surface());
                 lowest = std::min(lowest, surface), highest = std::max(highest, surface);
                 for (const auto& o : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
                     const int nx = x + o.first, nz = z + o.second;
@@ -369,7 +369,7 @@ int main(int argc, char** argv) {
                 rings[ring].second += depth;
                 if (ring >= 2 && shown++ < 8) {
                     std::printf("  wet x %.2f z %.2f: depth %.3f m, floor %.2f, support %.2f, surface %.3f\n", OriginX + (x + 0.5) * VoxelSize, OriginZ + (z + 0.5) * VoxelSize,
-                                depth, field->waterFloor(x, z), field->columnSupport(x, z), Field::surfaceMeters(change.surface));
+                                depth, field->waterFloor(x, z), field->columnSupport(x, z), Field::surfaceMeters(change.surface()));
                 }
             }
             for (const auto& [ring, v] : rings) std::printf("  %3d..%3d m out: %d wet columns, %.1f m3 of water\n", ring * 5, ring * 5 + 5, v.first, v.second * VoxelSize * VoxelSize);
@@ -465,10 +465,10 @@ int main(int argc, char** argv) {
     if (!fall && around == 0 && !still && field->activeWater() > 0) {
         // What keeps moving: the columns whose water changes over 20 more steps, and by how much.
         std::map<ColumnIndex, uint32_t> before;
-        for (const WaterChange& change : field->allWater()) before[change.column] = change.surface;
+        for (const WaterChange& change : field->allWater()) before[change.column] = change.surface();
         for (int step = 0; step < 20; step++) field->flow(FlowBudget, edit);
         std::map<ColumnIndex, uint32_t> after;
-        for (const WaterChange& change : field->allWater()) after[change.column] = change.surface;
+        for (const WaterChange& change : field->allWater()) after[change.column] = change.surface();
         int changed = 0, shown = 0;
         for (const auto& [column, surface] : after) {
             auto found = before.find(column);

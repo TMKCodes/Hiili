@@ -760,12 +760,43 @@ namespace Tomulo {
             uint8_t fill = 0;
             uint8_t material = Air;
         };
-        // New water of one column (z * SizeX + x): the height of its surface in fine units (see WaterFine) over the bottom
-        // of the grid, 0 when it is dry. The water lies on the first ground under that surface (Field::waterFloor): a
-        // cave's floor under a roof, not the roof.
+        // ---- Poured water in a column: up to MaxWaterLayers bodies of water, one over another with ground between (a pond on
+        // the land over a flooded cave, a ledge in a cave over the pool at its foot). Each lies on its floor and reaches up to
+        // its surface, both in fine units (see WaterFine) over the bottom of the grid; the floor is kept with it, so the water
+        // is exactly as much as was put there whatever the ground does inside it (a sliver of soil left floating in a pool
+        // used to lift the floor it was worked out from, and the water went with it). ----
+        constexpr int MaxWaterLayers = 4;
+        struct WaterLayer {
+            uint32_t floor = 0;
+            uint32_t surface = 0;
+            uint32_t depth() const { return surface > floor ? surface - floor : 0u; }
+            bool operator==(const WaterLayer& other) const { return floor == other.floor && surface == other.surface; }
+        };
+        // The layers of a column, lowest first, none of them empty, each one's surface no higher than the next one's floor.
+        struct WaterStack {
+            uint8_t count = 0;
+            std::array<WaterLayer, MaxWaterLayers> layers{};
+            // The top layer's surface, 0 when dry.
+            uint32_t top() const { return count > 0 ? layers[count - 1].surface : 0u; }
+            bool operator==(const WaterStack& other) const {
+                if (count != other.count) {
+                    return false;
+                }
+                for (int i = 0; i < count; i++) {
+                    if (!(layers[i] == other.layers[i])) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+            bool operator!=(const WaterStack& other) const { return !(*this == other); }
+        };
+        // New water of one column (z * SizeX + x): all of its layers (none: dry).
         struct WaterChange {
             ColumnIndex column = 0;
-            uint32_t surface = 0;
+            WaterStack stack;
+            // The top layer's surface (0: dry).
+            uint32_t surface() const { return stack.top(); }
         };
         // A lake that has lost water (run out through a channel dug from it): it stands dropMm under the lakes' level
         // (Field::lakeLevel). Its extent: the 2 m squares (4 x 4 columns) joined to it whose ground is under the lakes'
@@ -1142,9 +1173,12 @@ namespace Tomulo {
                 // The voxel as it is stored (get() shows the material Water, which older versions stored, as air).
                 Voxel getRaw(int x, int y, int z) const;
 
-                // ---- Poured water. Each column of the grid (x, z) holds a depth of water lying on its ground: the lowest
-                // point of the ground as it is drawn over the column. Its surface is ground + depth. Water runs to
-                // neighbours whose surface is lower until the surfaces are level; the lakes take what reaches them. ----
+                // ---- Poured water. Each column of the grid (x, z) holds up to MaxWaterLayers bodies of water (WaterStack),
+                // each lying on its floor (the first ground under it: a cave's floor, a ledge, the land) up to its surface.
+                // Water runs over the sides of a column to where it lands in the next (onto the water there in the same
+                // space, or onto the ground, which starts a body of water of its own there) until the surfaces are level;
+                // the lakes take what reaches them. The single-column calls below (waterSurfaceUnits, waterDepth,
+                // waterColumn, waterFloor, columnSurface, waterFull, spillsInto) are about the column's top layer. ----
                 // Water running: the server (and an offline game) turn it on. Then columns whose water may move are kept
                 // in a queue that flow() works through.
                 void setWaterFlow(bool on);
@@ -1174,6 +1208,22 @@ namespace Tomulo {
                 // waterSurfaceUnits, waterDepth and waterFloor of a wet column at once (its floor looked for once); false,
                 // and nothing set, when it is dry.
                 bool waterColumn(int x, int z, uint32_t& surface, uint32_t& depth, float& floor) const;
+                // All the water of a column (empty when dry or outside the grid).
+                WaterStack waterStack(int x, int z) const;
+                // The layer of a column that a point at height y (meters) is in, or over in the same space (no ground between
+                // the point and the water), if any. Swimming, the bucket and the koi go by this.
+                bool waterLayerAt(int x, int z, float y, WaterLayer& layer) const;
+                // waterFull and spillsInto for one layer of the column (x, z).
+                bool layerFull(int x, int z, const WaterLayer& layer) const;
+                bool layerSpillsInto(int x, int z, const WaterLayer& layer, int nx, int nz, float& below) const;
+                // The layer of column (x, z) lying in the space whose floor is floorUnits (fine units), if any.
+                bool layerOnFloor(int x, int z, int floorUnits, WaterLayer& layer) const;
+                // Are two floors (fine units) of a column the floor of one space in it: no voxel more than half full between
+                // them? (Ground dug rough gives a floor found from a little higher or lower another height in the same space.)
+                bool sameSpace(int x, int z, int a, int b) const;
+                // The first ground at or under height y in a column (meters; water is not ground), what water there would lie
+                // on: a cave's floor from inside the cave. columnSupport if there is none within 64 m.
+                float groundUnder(int x, int z, float y) const;
                 // Can the water of column (x, z) (a lake column: the lake's) come over its side into (nx, nz): is that side
                 // open between its floor and its surface? below: where it comes down there (the neighbour's water it lands
                 // in, or the ground). Running water, falls (Terrain::buildWaterMesh) and swimming in them all go by this.
@@ -1818,9 +1868,13 @@ namespace Tomulo {
                 void startFlood(Lake& lake);
                 void publishLakes();
                 void loadLakes(const std::string& path);
-                // Poured water: the surface of each wet column (fine units over the bottom of the grid; dry columns are not
-                // in it), and how many wet columns each tile has.
-                std::unordered_map<ColumnIndex, uint32_t> water;
+                // Poured water: the layers of each wet column (dry columns are not in it), and how many wet columns each tile
+                // has.
+                std::unordered_map<ColumnIndex, WaterStack> water;
+                // Wet columns whose ground changed (Field::groundChanged, with the water running): their layers are laid
+                // again on what is under them now (dug out under them, they come down; ground put into them lifts them) the
+                // next time flow() works on them.
+                std::unordered_set<ColumnIndex> waterGroundMoved;
                 std::unordered_map<TileIndex, int> waterTiles;
                 // Columns whose water may move (flow works on them, and drops the ones that came to rest).
                 std::deque<ColumnIndex> waterQueue;
@@ -1831,9 +1885,9 @@ namespace Tomulo {
                 // What one column taken off the queue cost a flow step lately (ms; the columns water reached on the way
                 // counted in), for FlowStepMs.
                 double flowColumnMs = 0.02;
-                // How fast water leaves each moving column toward x + 1, x - 1, z + 1 and z - 1 (fine units a second; from a
-                // lake into a column, negative). Dropped when the column comes to rest.
-                std::unordered_map<ColumnIndex, std::array<float, 4>> waterFlux;
+                // How fast water leaves each moving body of water toward x + 1, x - 1, z + 1 and z - 1 (fine units a second;
+                // from a lake into a column, negative), by waterCellKey. Dropped when it comes to rest.
+                std::unordered_map<uint64_t, std::array<float, 8>> waterFlux;
                 // Columns whose ground was changed (a lake may run into them).
                 std::unordered_set<ColumnIndex> dugColumns;
                 // The ground on the fine grid (latticeGround).
@@ -1855,8 +1909,12 @@ namespace Tomulo {
                 // Drops what was worked out from the voxels (the growth and ground caches): setEdits and clearEdits change
                 // them without write().
                 void forgetEditCaches();
-                // The water of a column as deep as depth over its floor (or its ground, if dry), or its surface at a height.
-                void setDepth(ColumnIndex column, int depth, Edit* edit);
+                // All the water of a column at once (sorted, empty layers dropped, layers that meet joined), told in edit.
+                void setStack(ColumnIndex column, WaterStack stack, Edit* edit);
+                // One layer of a column: the one on floor (fine units; the space it lies in) as deep as depth (0: gone),
+                // added if there is none there. False if the column has no room for one more.
+                bool setLayer(ColumnIndex column, int floor, int depth, Edit* edit);
+                // Water saved as a surface alone (older saves): one layer, on the first ground under it.
                 void setSurface(ColumnIndex column, int surface, Edit* edit);
                 // The top of the first solid voxel at or under a height in a column (fine units over the bottom of the grid),
                 // -1 if none within 64 m; and the floor under water whose surface is at a height.
@@ -1865,6 +1923,14 @@ namespace Tomulo {
                 // Is the side into column (nx, nz) open anywhere between floor and surface (fine units; over the ground in
                 // each voxel, its fill counted up from the bottom), and where does water coming through land there.
                 bool openSide(int nx, int nz, int floor, int surface, int& landing) const;
+                // The same, each way through that side into a space of its own (the lowest first; at most two: the lowest
+                // and the highest): where water coming through lands, and the sill it comes over (the top of the ground in
+                // the side there, or floor). How many.
+                struct Opening {
+                    int landing = 0;
+                    int sill = 0;
+                };
+                int openings(int nx, int nz, int floor, int surface, Opening* out) const;
                 // The top of the solid voxels of a column (columnSupport), with that voxel and its height (-1: none).
                 float supportAt(int x, int z, int& top, Voxel& voxel) const;
                 void wakeColumn(int x, int z);

@@ -586,7 +586,7 @@ namespace Tomulo {
         }
         for (const Terrain::WaterChange& change : link.waterBefore) {
             if (link.syncWater.count(change.column) == 0) {
-                revert.water.push_back({change.column, 0});
+                revert.water.push_back({change.column, Terrain::WaterStack{}});
             }
         }
         terrain.applyWater(revert.water);

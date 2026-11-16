@@ -1565,12 +1565,41 @@ namespace Tomulo {
         }
     }
 
-    void TerrainView::markWater(const Tomulo::Terrain::Field& field, const std::vector<Tomulo::Terrain::WaterChange>& changes) {
+    void TerrainView::markWater(const Tomulo::Terrain::Field& field, const std::vector<Tomulo::Terrain::WaterChange>& changes,
+                                const std::vector<Tomulo::Terrain::WaterChange>& before) {
+        using namespace Tomulo::Terrain;
         (void)field;
         // (Which chunks draw them is looked for in rebuild, a few thousand columns a frame: a flow step changes up to
         // FlowBudget columns, and looking for them all at once was a hitch each step.)
-        for (const Tomulo::Terrain::WaterChange& change : changes) {
+        for (const WaterChange& change : changes) {
             waterColumns.push_back(change.column);
+        }
+        // The chunks that drew the water as it was: built again at once (a pool in a cave that ran dry has no water left to
+        // find its chunk by, and its quads stayed there, hanging in the air).
+        ChunkIndex lastChunk = -1;
+        auto redraw = [&](ChunkIndex chunk) {
+            if (chunk == lastChunk) {
+                return;
+            }
+            lastChunk = chunk;
+            auto found = loaded.find(chunk);
+            if (found != loaded.end()) {
+                markWaterDirty(chunk, found->second);
+            }
+        };
+        for (const WaterChange& change : before) {
+            const int x = static_cast<int>(change.column % SizeX);
+            const int z = static_cast<int>(change.column / SizeX);
+            for (int i = 0; i < change.stack.count; i++) {
+                const float floor = Field::surfaceMeters(change.stack.layers[static_cast<size_t>(i)].floor);
+                const int y = std::clamp(static_cast<int>(std::floor((floor - OriginY) / VoxelSize)), 0, SizeY - 1);
+                redraw(Field::chunkOf(x, y, z));
+                const int inX = x % ChunkVoxels, inZ = z % ChunkVoxels;
+                if (inX == 0 && x > 0) redraw(Field::chunkOf(x - 1, y, z));
+                if (inX == ChunkVoxels - 1 && x + 1 < SizeX) redraw(Field::chunkOf(x + 1, y, z));
+                if (inZ == 0 && z > 0) redraw(Field::chunkOf(x, y, z - 1));
+                if (inZ == ChunkVoxels - 1 && z + 1 < SizeZ) redraw(Field::chunkOf(x, y, z + 1));
+            }
         }
     }
 
@@ -1605,20 +1634,24 @@ namespace Tomulo {
         std::unordered_set<ChunkIndex> around;
         ChunkIndex lastChunk = -1;
         auto drawnIn = [&](int x, int z) {
-            const float ground = field.waterFloor(x, z);
-            const int y = std::clamp(static_cast<int>(std::floor((ground - OriginY) / VoxelSize)), 0, SizeY - 1);
-            const ChunkIndex chunk = Field::chunkOf(x, y, z);
-            if (chunk != lastChunk) {
-                around.insert(chunk);
-                lastChunk = chunk;
+            // (Each body of water of the column, by the chunk its floor is in.)
+            const WaterStack stack = field.waterStack(x, z);
+            for (int i = 0; i < stack.count; i++) {
+                const float ground = Field::surfaceMeters(stack.layers[static_cast<size_t>(i)].floor);
+                const int y = std::clamp(static_cast<int>(std::floor((ground - OriginY) / VoxelSize)), 0, SizeY - 1);
+                const ChunkIndex chunk = Field::chunkOf(x, y, z);
+                if (chunk != lastChunk) {
+                    around.insert(chunk);
+                    lastChunk = chunk;
+                }
+                // (On the edge of its tile: the chunk beside it at that height draws the dry column next to it that this
+                // water covers, see buildWaterMesh's covered columns.)
+                const int inX = x % ChunkVoxels, inZ = z % ChunkVoxels;
+                if (inX == 0 && x > 0) around.insert(Field::chunkOf(x - 1, y, z));
+                if (inX == ChunkVoxels - 1 && x + 1 < SizeX) around.insert(Field::chunkOf(x + 1, y, z));
+                if (inZ == 0 && z > 0) around.insert(Field::chunkOf(x, y, z - 1));
+                if (inZ == ChunkVoxels - 1 && z + 1 < SizeZ) around.insert(Field::chunkOf(x, y, z + 1));
             }
-            // (On the edge of its tile: the chunk beside it at that height draws the dry column next to it that this water
-            // covers, see buildWaterMesh's covered columns.)
-            const int inX = x % ChunkVoxels, inZ = z % ChunkVoxels;
-            if (inX == 0 && x > 0) around.insert(Field::chunkOf(x - 1, y, z));
-            if (inX == ChunkVoxels - 1 && x + 1 < SizeX) around.insert(Field::chunkOf(x + 1, y, z));
-            if (inZ == 0 && z > 0) around.insert(Field::chunkOf(x, y, z - 1));
-            if (inZ == ChunkVoxels - 1 && z + 1 < SizeZ) around.insert(Field::chunkOf(x, y, z + 1));
         };
         for (size_t i = begin; i < end; i++) {
             firstTime(static_cast<int>(waterColumns[i] % SizeX), static_cast<int>(waterColumns[i] / SizeX));
