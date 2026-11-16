@@ -6012,12 +6012,43 @@ namespace Tomulo {
                 }
             }
             std::sort(layers, layers + count, [](const WaterLayer& a, const WaterLayer& b) { return a.floor < b.floor; });
+            const int x = static_cast<int>(column % SizeX);
+            const int z = static_cast<int>(column / SizeX);
+            // The roof over a floor: the bottom of the first voxel more than half full over it (the voxel the floor is in is
+            // its ground), as Field::flow's ceilingFor.
+            auto roofOver = [&](uint32_t floor) {
+                constexpr int PerVoxel = FullFill * WaterFine;
+                const int units = static_cast<int>(floor);
+                const int from = std::max(0, units % PerVoxel == 0 ? units / PerVoxel : units / PerVoxel + 1);
+                for (int y = from; y < SizeY && y <= from + 64 && columnInside(x, z); y++) {
+                    const Voxel voxel = read(x, y, z);
+                    if (voxel.fill > FullFill / 2 && voxel.material != Water) {
+                        return static_cast<uint32_t>(y * PerVoxel);
+                    }
+                }
+                return static_cast<uint32_t>(MaxDepth);
+            };
             int kept = 0;
             for (int i = 0; i < count; i++) {
-                if (kept > 0 && (layers[i].floor < layers[kept - 1].surface || sameWaterSpace(static_cast<int>(layers[i].floor), static_cast<int>(layers[kept - 1].floor)))) {
+                if (kept > 0) {
                     WaterLayer& below = layers[kept - 1];
-                    below.surface = std::min<uint32_t>(below.surface + layers[i].depth(), static_cast<uint32_t>(MaxDepth));
-                    continue;
+                    const bool overlaps = layers[i].floor < below.surface;
+                    if (sameWaterSpace(static_cast<int>(layers[i].floor), static_cast<int>(below.floor)) ||
+                        (overlaps && sameSpace(x, z, static_cast<int>(below.floor), static_cast<int>(layers[i].floor)))) {
+                        below.surface = std::min<uint32_t>(below.surface + layers[i].depth(), static_cast<uint32_t>(MaxDepth));
+                        continue;
+                    }
+                    if (overlaps) {
+                        // Water standing up through the ground over it (more than its space under that roof holds): what is
+                        // over the roof is the water on top, not more of the water under it. (Joined, every pour on top
+                        // went into the water under the ground, and it stood ever higher, a column of water into the sky.)
+                        const uint32_t roof = std::clamp(roofOver(below.floor), below.floor, layers[i].floor);
+                        layers[i].surface = std::min<uint32_t>(layers[i].surface + (below.surface - roof), static_cast<uint32_t>(MaxDepth));
+                        below.surface = roof;
+                        if (below.surface <= below.floor) {
+                            kept--;
+                        }
+                    }
                 }
                 layers[kept++] = layers[i];
             }
@@ -6033,8 +6064,6 @@ namespace Tomulo {
             if (stack == old) {
                 return;
             }
-            const int x = static_cast<int>(column % SizeX);
-            const int z = static_cast<int>(column / SizeX);
             const TileIndex tile = (z / ChunkVoxels) * ChunksX + x / ChunkVoxels;
             if (stack.count == 0) {
                 water.erase(found);
@@ -6774,7 +6803,7 @@ namespace Tomulo {
                 const WaterStack stack = stored->second;
                 for (int i = 0; i < stack.count; i++) {
                     int floor = static_cast<int>(stack.layers[i].floor);
-                    const int depth = static_cast<int>(stack.layers[i].depth());
+                    int depth = static_cast<int>(stack.layers[i].depth());
                     if (moved) {
                         // (Dug out from under it, it comes down as deep as it was; ground come into it lifts it.)
                         const int now = landingUnits(x, z, static_cast<int>(stack.layers[i].surface));
@@ -6793,6 +6822,38 @@ namespace Tomulo {
                     if (lifted != floor) {
                         floor = lifted;
                         record.rewritten = true;
+                    }
+                    // More than its space holds, standing up through its roof (ground come over it, older saves): what is
+                    // over the roof is out on the ground over it, where it runs off (as deep as it stood over the roof).
+                    {
+                        const int roof = ceilingFor(x, z, floor, floor + depth);
+                        if (roof < std::numeric_limits<int>::max() / 2 && floor + depth > std::max(roof, floor) + 2 * WaterFine) {
+                            int open = std::max(roof / PerVoxel, 0);
+                            while (open < SizeY && open - roof / PerVoxel < 64 && solidAt(x, open, z)) {
+                                open++;
+                            }
+                            if (open < SizeY && !solidAt(x, open, z)) {
+                                const int over = std::max(landingUnits(x, z, (open + 1) * PerVoxel), open * PerVoxel);
+                                const int excess = floor + depth - std::max(roof, floor);
+                                depth -= excess;
+                                record.rewritten = true;
+                                // (Into the water up there if there is some, else water of its own; the stack's layers up
+                                // there join it as they come, in the order of their floors.)
+                                int there = -1;
+                                for (int k = 0; k < record.count && there < 0; k++) {
+                                    if (sameSpace(x, z, cells[record.index[k]].ground, over)) {
+                                        there = static_cast<int>(record.index[k]);
+                                    }
+                                }
+                                if (there >= 0) {
+                                    cells[static_cast<size_t>(there)].depth += excess;
+                                } else if (record.count < 2 * MaxWaterLayers + 2) {
+                                    addCell(record, column, over, excess);
+                                } else {
+                                    depth += excess;
+                                }
+                            }
+                        }
                     }
                     // (Two layers in one space, a floor found a little off another's: one body of water, on the lower floor.)
                     bool joined = false;
@@ -7344,8 +7405,11 @@ namespace Tomulo {
         }
         int Field::openings(int nx, int nz, int floor, int surface, Opening* out) const {
             constexpr int PerVoxel = FullFill * WaterFine;
-            const int top = std::clamp((std::max(surface, 1) - 1) / PerVoxel, 0, SizeY - 1);
-            const int bottom = std::max(std::clamp(floor / PerVoxel, 0, SizeY - 1), top - 32);
+            // (From the floor up, 32 m at most: the lowest way out is found however deep the water stands. Looked for from
+            // 16 m under the top only, water standing higher than that over its floor found no way out at all, the ground
+            // beside lying more than 64 m under where it looked, and stood there for good.)
+            const int bottom = std::clamp(floor / PerVoxel, 0, SizeY - 1);
+            const int top = std::min(std::clamp((std::max(surface, 1) - 1) / PerVoxel, 0, SizeY - 1), bottom + 64);
             int count = 0;
             bool inRun = false;
             // From the bottom up, as openSide: each run of open voxels is a way through, into the space under it (the first

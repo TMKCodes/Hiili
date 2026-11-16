@@ -178,6 +178,9 @@ int main(int argc, char** argv) {
     bool before = false;
     std::vector<std::pair<double, double>> dumps;
     bool lavaReport = false;
+    double listX = 0.0, listZ = 0.0, listR = 0.0;
+    int rainN = 0, checkEvery = 0;
+    double rainX = 0.0, rainZ = 0.0, rainR = 0.0;
     double meshX = 0.0, meshZ = 0.0, meshR = 0.0;
     double pourX = 0.0, pourY = 0.0, pourZ = 0.0;
     bool pourTest = false;
@@ -190,6 +193,9 @@ int main(int argc, char** argv) {
         else if (!std::strcmp(argv[i], "--show") && i + 1 < argc) show = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--before")) before = true;
         else if (!std::strcmp(argv[i], "--dump") && i + 2 < argc) { dumps.push_back({std::atof(argv[i + 1]), std::atof(argv[i + 2])}); i += 2; }
+        else if (!std::strcmp(argv[i], "--list") && i + 3 < argc) { listX = std::atof(argv[i + 1]); listZ = std::atof(argv[i + 2]); listR = std::atof(argv[i + 3]); i += 3; }
+        else if (!std::strcmp(argv[i], "--rain") && i + 4 < argc) { rainN = std::atoi(argv[i + 1]); rainX = std::atof(argv[i + 2]); rainZ = std::atof(argv[i + 3]); rainR = std::atof(argv[i + 4]); i += 4; }
+        else if (!std::strcmp(argv[i], "--check") && i + 1 < argc) checkEvery = std::atoi(argv[++i]);
         else if (!std::strcmp(argv[i], "--lava")) lavaReport = true;
         else if (!std::strcmp(argv[i], "--wiretest")) wireTest = true;
         else if (!std::strcmp(argv[i], "--stream") && i + 3 < argc) {
@@ -263,6 +269,50 @@ int main(int argc, char** argv) {
         return 2;
     }
     field->setWaterFlow(true);
+    if (listR > 0.0) {
+        // The solid runs of the column at the point, top down, and of the highest solid voxel within listR.
+        auto runs = [&](int x, int z) {
+            std::printf("solid runs at column %d %d:", x, z);
+            int y = SizeY - 1;
+            while (y >= 0) {
+                while (y >= 0 && field->get(x, y, z).fill <= 127) y--;
+                if (y < 0) break;
+                const int top = y;
+                while (y >= 0 && field->get(x, y, z).fill > 127) y--;
+                std::printf(" [%.2f..%.2f]", Field::surfaceMeters(static_cast<uint32_t>((y + 1) * FullFill * WaterFine)), Field::surfaceMeters(static_cast<uint32_t>((top + 1) * FullFill * WaterFine)));
+            }
+            std::printf("\n");
+        };
+        const int lx = static_cast<int>(std::floor((listX - OriginX) / VoxelSize)), lz = static_cast<int>(std::floor((listZ - OriginZ) / VoxelSize));
+        runs(lx, lz);
+        const int reach = static_cast<int>(listR / VoxelSize);
+        int highX = lx, highZ = lz, highY = -1;
+        for (int z = lz - reach; z <= lz + reach; z++)
+            for (int x = lx - reach; x <= lx + reach; x++) {
+                if (!Field::inside(x, 0, z)) continue;
+                for (int y = SizeY - 1; y > highY; y--)
+                    if (field->get(x, y, z).fill > 127) { highY = y; highX = x; highZ = z; break; }
+            }
+        std::printf("highest solid within %.0f m: column %d %d (x %.2f z %.2f)\n", listR, highX, highZ, OriginX + (highX + 0.5) * VoxelSize, OriginZ + (highZ + 0.5) * VoxelSize);
+        runs(highX, highZ);
+        std::vector<SkyIsland> islands;
+        skyIslandsNear(listX, listZ, listR + 400.0, DefaultSeed, islands);
+        for (const SkyIsland& island : islands) {
+            std::printf("sky island at x %.1f z %.1f radius %.1f m, underside from %.1f m, top to %.1f m, distance %.1f m\n", island.xMm * 0.001, island.zMm * 0.001,
+                        island.radiusMm * 0.001, island.bottomMm * 0.001, island.topMm * 0.001, std::hypot(island.xMm * 0.001 - listX, island.zMm * 0.001 - listZ));
+        }
+        // Every water layer within listR of the point, as saved: floor, surface, depth, and the solid ground top of the column.
+        for (const WaterChange& change : field->allWater()) {
+            const int x = static_cast<int>(change.column % SizeX), z = static_cast<int>(change.column / SizeX);
+            const double wx = OriginX + (x + 0.5) * VoxelSize, wz = OriginZ + (z + 0.5) * VoxelSize;
+            if (std::hypot(wx - listX, wz - listZ) > listR) continue;
+            std::printf("list x %.2f z %.2f:", wx, wz);
+            for (int i = 0; i < change.stack.count; i++)
+                std::printf(" [%.3f..%.3f d %.3f]", Field::surfaceMeters(change.stack.layers[i].floor), Field::surfaceMeters(change.stack.layers[i].surface),
+                            (change.stack.layers[i].surface - change.stack.layers[i].floor) / 8160.0);
+            std::printf("\n");
+        }
+    }
     if (before) report(*field, findStuck(*field, tol, cx, cz, radius), show, "as saved");
     if (pourTest) {
         // One bucket's pour at the point (onto the ground under it), as the server does it, and the column after.
@@ -288,10 +338,57 @@ int main(int argc, char** argv) {
     auto fine = [](uint64_t units) { return units / 8160.0 * 250.0; };
     std::printf("as saved: %.0f L in %zu columns\n", liters(), field->allWater().size());
     int step = 0;
-    for (; step < steps && field->activeWater() > 0; step++) {
+    // --rain: streams at rainN spots picked within rainR of the point, poured every step on the ground there.
+    std::vector<glm::dvec3> rainSpots;
+    {
+        uint32_t seed = 12345u;
+        auto next = [&]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0; };
+        for (int n = 0; n < rainN; n++) {
+            const double x = rainX + (next() * 2.0 - 1.0) * rainR, z = rainZ + (next() * 2.0 - 1.0) * rainR;
+            const int cx = static_cast<int>(std::floor((x - OriginX) / VoxelSize)), cz = static_cast<int>(std::floor((z - OriginZ) / VoxelSize));
+            rainSpots.push_back({x, field->columnSupport(cx, cz) + 0.2, z});
+        }
+    }
+    // Water that cannot be: a layer whose surface stands over a solid voxel above its floor (through rock), or more
+    // than 1 m over every solid voxel of its column (in the air).
+    auto impossible = [&](int stepNow) {
+        int bad = 0;
+        for (const WaterChange& change : field->allWater()) {
+            const int x = static_cast<int>(change.column % SizeX), z = static_cast<int>(change.column / SizeX);
+            constexpr int PV = FullFill * WaterFine;
+            for (int i = 0; i < change.stack.count; i++) {
+                const WaterLayer& layer = change.stack.layers[i];
+                const int from = static_cast<int>(layer.floor) / PV + 1, to = (static_cast<int>(layer.surface) - 1) / PV;
+                int rock = -1;
+                for (int y = from; y < to && y < SizeY; y++) {
+                    const Voxel v = field->get(x, y, z);
+                    if (v.fill > FullFill / 2 && v.material != Water) { rock = y; break; }
+                }
+                const float floorM = Field::surfaceMeters(layer.floor);
+                const float air = floorM - field->groundUnder(x, z, floorM + 0.2f);
+                if (rock >= 0 || air > 0.5f) {
+                    if (bad++ < 60) {
+                        std::printf("  IMPOSSIBLE step %d x %.2f z %.2f layer %d/%d [%.3f..%.3f]%s, column top %.3f\n", stepNow, OriginX + (x + 0.5) * VoxelSize,
+                                    OriginZ + (z + 0.5) * VoxelSize, i, change.stack.count, Field::surfaceMeters(layer.floor), Field::surfaceMeters(layer.surface),
+                                    rock >= 0 ? " through rock" : " floor in the air", field->groundUnder(x, z, floorM + 0.2f));
+                    }
+                }
+            }
+        }
+        if (bad > 0) std::printf("  step %d: %d impossible layers\n", stepNow, bad);
+        return bad;
+    };
+    for (; step < steps && (field->activeWater() > 0 || !rainSpots.empty()); step++) {
         if (stream) {
             Edit poured;
             field->place(Water, PlaceRadius, glm::dvec3(pourX, pourY, pourZ), glm::vec3(0.0f, 1.0f, 0.0f), 1u << 24, poured);
+        }
+        for (const glm::dvec3& spot : rainSpots) {
+            Edit poured;
+            field->place(Water, PlaceRadius, spot, glm::vec3(0.0f, 1.0f, 0.0f), 1u << 24, poured);
+        }
+        if (checkEvery > 0 && (step + 1) % checkEvery == 0) {
+            impossible(step + 1);
         }
         field->flow(FlowBudget, edit);
         Edit slump;
@@ -384,6 +481,52 @@ int main(int argc, char** argv) {
             int cx, cy, cz;
             Field::chunkCoords(chunk, cx, cy, cz);
             const float cornerY = OriginY + static_cast<float>(cy * ChunkVoxels) * VoxelSize;
+            {
+                // Water drawn far over any ground: a vertex more than 2 m over the first ground under it in every column it
+                // touches (a fall's top hangs at a brink, a surface over its floor).
+                static int floating = 0;
+                if (const char* watch = std::getenv("WATCHXZ")) {
+                    double wx = 0.0, wz = 0.0;
+                    static bool stacksShown = false;
+                    if (std::sscanf(watch, "%lf %lf", &wx, &wz) == 2 && !stacksShown) {
+                        stacksShown = true;
+                        const int qx = static_cast<int>(std::floor((wx - OriginX) / VoxelSize)), qz = static_cast<int>(std::floor((wz - OriginZ) / VoxelSize));
+                        for (int dz = -1; dz <= 1; dz++) {
+                            for (int dx = -1; dx <= 1; dx++) {
+                                const WaterStack stack = field->waterStack(qx + dx, qz + dz);
+                                std::printf("WATCH column x %.2f z %.2f support %.3f:", OriginX + (qx + dx + 0.5) * VoxelSize, OriginZ + (qz + dz + 0.5) * VoxelSize, field->columnSupport(qx + dx, qz + dz));
+                                for (int i = 0; i < stack.count; i++) std::printf(" [%.3f..%.3f]", Field::surfaceMeters(stack.layers[i].floor), Field::surfaceMeters(stack.layers[i].surface));
+                                std::printf("\n");
+                            }
+                        }
+                    }
+                    if (std::sscanf(watch, "%lf %lf", &wx, &wz) == 2) {
+                        for (size_t v = 0; v < vertices.size(); v++) {
+                            const double px = OriginX + (cx * ChunkVoxels) * VoxelSize + vertices[v].position.x, pz = OriginZ + (cz * ChunkVoxels) * VoxelSize + vertices[v].position.z;
+                            if (std::fabs(px - wx) < 0.8 && std::fabs(pz - wz) < 0.8) {
+                                std::printf("WATCH v%zu (%.2f %.2f %.2f) uv %.2f %.2f colour %.2f\n", v, px, vertices[v].position.y + cornerY, pz, vertices[v].uv.x, vertices[v].uv.y, vertices[v].color.x);
+                            }
+                        }
+                    }
+                }
+                for (const MeshVertex& vertex : vertices) {
+                    const float wy = vertex.position.y + cornerY;
+                    const float gx = static_cast<float>(cx * ChunkVoxels) + vertex.position.x / VoxelSize;
+                    const float gz = static_cast<float>(cz * ChunkVoxels) + vertex.position.z / VoxelSize;
+                    float nearest = 1.0e9f;
+                    for (int dz = -1; dz <= 0; dz++) {
+                        for (int dx = -1; dx <= 0; dx++) {
+                            const int qx = static_cast<int>(std::floor(gx + 0.01f)) + dx, qz = static_cast<int>(std::floor(gz + 0.01f)) + dz;
+                            nearest = std::min(nearest, wy - field->groundUnder(qx, qz, wy + 0.05f));
+                        }
+                    }
+                    const bool fallTop = vertex.uv.x == 0.5f && vertex.uv.y == 0.0f;
+                    if (nearest > (fallTop ? 2.0f : 10.0f) && floating++ < 10) {
+                        std::printf("FLOATING vertex at x %.2f y %.2f z %.2f, %.2f m over the ground (uv %.2f %.2f)\n", OriginX + gx * VoxelSize, wy, OriginZ + gz * VoxelSize,
+                                    nearest, vertex.uv.x, vertex.uv.y);
+                    }
+                }
+            }
             for (size_t v = 0; v + 3 < vertices.size(); v++) {
                 if (vertices[v].uv != glm::vec2(0.0f, 0.0f) || vertices[v + 1].uv != glm::vec2(1.0f, 0.0f) || vertices[v + 2].uv != glm::vec2(0.0f, 1.0f) ||
                     vertices[v + 3].uv != glm::vec2(1.0f, 1.0f)) {
