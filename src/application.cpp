@@ -2390,7 +2390,8 @@ namespace Tomulo {
 
     void Application::updateMobLabels() {
         // Shown this close to the camera (meters to the label): further off a flock's labels would hide the field.
-        constexpr float Range = 28.0f;
+        // Zoomed out (Application::followDistance past its 7 m default) the range grows with it, so as many round us show.
+        const float range = 28.0f + (cameraMode == CameraMode::ThirdPerson ? std::max(0.0f, followDistance - 7.0f) : 0.0f);
         const glm::vec3 front = camera->getFront();
         const glm::vec3 right = camera->getRight();
         const glm::vec3 up = glm::normalize(glm::cross(right, front));
@@ -2428,7 +2429,10 @@ namespace Tomulo {
         for (const Tomulo::ChickenView::Living& animal : chickenView->living()) {
             seen.insert(animal.id);
             const glm::dvec3 anchor = animal.position + glm::dvec3(0.0f, Tomulo::Chickens::bodyHeight(animal.species) * animal.size + 0.35f, 0.0f);
-            const bool near = glm::distance(eye, anchor) < Range;
+            const float distance = static_cast<float>(glm::distance(eye, anchor));
+            const bool near = distance < range;
+            // Its size in the world past 7 m grows with the distance (up to 3.2 times), so it stays readable zoomed out.
+            const float scale = std::clamp(distance / 7.0f, 1.0f, 3.2f);
             auto found = mobLabels.find(animal.id);
             if (!near) {
                 if (found != mobLabels.end()) {
@@ -2465,17 +2469,17 @@ namespace Tomulo {
             const int left = animal.health == 0 ? 0 : std::clamp(static_cast<int>(std::ceil(Tomulo::Skills::hitpoints(share * full) - 0.01f)), 1, total);
             const std::string hp = std::to_string(left) + "/" + std::to_string(total);
             // Under the name the bar: a dark frame, the track and the red of what is left; the numbers over it.
-            constexpr float BarWidth = 1.0f;
-            constexpr float BarHeight = 0.13f;
+            const float BarWidth = 1.0f * scale;
+            const float BarHeight = 0.13f * scale;
             const glm::dvec3 barCenter = anchor;
-            layoutText(label.name, label.nameText, name, anchor + glm::dvec3(up * 0.2f), 0.16f, true);
+            layoutText(label.name, label.nameText, name, anchor + glm::dvec3(up * (0.2f * scale)), 0.16f * scale, true);
             struct Piece {
                 const char* colour;
                 float middle;
                 float width;
                 float height;
             };
-            std::vector<Piece> pieces = {{"14161c", 0.0f, BarWidth + 0.05f, BarHeight + 0.05f}, {"3b2224", 0.0f, BarWidth, BarHeight}};
+            std::vector<Piece> pieces = {{"14161c", 0.0f, BarWidth + 0.05f * scale, BarHeight + 0.05f * scale}, {"3b2224", 0.0f, BarWidth, BarHeight}};
             if (share > 0.0f) {
                 pieces.push_back({share > 0.5f ? "c0392b" : share > 0.25f ? "a5281f" : "7d1d17", -BarWidth * 0.5f + BarWidth * share * 0.5f, BarWidth * share, BarHeight});
             }
@@ -2505,7 +2509,7 @@ namespace Tomulo {
                 object->transform = Tomulo::Transform(at, facing, glm::vec3(pieces[i].width, pieces[i].height, 1.0f));
                 object->snap();
             }
-            layoutText(label.hp, label.hpText, hp, barCenter - glm::dvec3(front * 0.04f), 0.1f, true);
+            layoutText(label.hp, label.hpText, hp, barCenter - glm::dvec3(front * 0.04f), 0.1f * scale, true);
         }
         // Dead or gone: no label.
         for (auto it = mobLabels.begin(); it != mobLabels.end();) {
@@ -3860,7 +3864,8 @@ namespace Tomulo {
                 }
             }
 
-            // The name floats above the head, facing the camera, at a fixed size in the world.
+            // The name floats above the head, facing the camera: a fixed size in the world up to 7 m, growing past that (up to 3.2
+            // times) so it stays readable zoomed out, as an animal's label does (Application::updateMobLabels).
             if (!rig.nameGlyphs.empty()) {
                 glm::vec3 front = camera->getFront();
                 glm::vec3 right = camera->getRight();
@@ -5072,7 +5077,7 @@ void Application::reconcile() {
             Tomulo::Assets* assets = renderer->getAssets();
             // A statue draws nothing itself: its preview is the sculpture on the hotbar (its picture fills the unit cube
             // the statue's transform scales to its box).
-            std::string ghostModel = asset->model;
+            std::string ghostModel = Tomulo::Building::sceneModel(*asset, rotation);
             const size_t at = hotbar.getSelectedIndex();
             if (Tomulo::Building::isStatue(asset->id)) {
                 std::string ghostMaterial;
