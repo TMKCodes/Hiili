@@ -7,6 +7,7 @@ shaders/*.spv
 # Build output and binaries
 build/
 build-server/
+build-client/
 build-debug/
 build-prof/
 build-friends/
