@@ -1193,9 +1193,15 @@ namespace Tomulo {
                 SquareGrid obstacleGrid;
                 uint64_t obstacleRevision = ~0ull;
                 // Would a body (radius, height) with its feet there be inside an object's box? A box that low (a step) does
-                // not count for a walker. One it is already in does not hold it (so it can get out).
+                // not count for a walker.
                 bool inObstacle(const glm::dvec3& feet, float radius, float height, float stepUp) const;
+                // Does an object stop the animal going there? Tested along the way (no thin wall slips between two steps).
+                // One it is already in does not hold it, but it only gets out of it: it may not go deeper in, so it cannot
+                // walk through it either.
                 bool blockedByObject(const Chicken& chicken, const glm::dvec3& to) const;
+                // The top of the highest upright object box under (x, z) no higher than top (a floor, a roof, a crate: the
+                // animals stand on them), or NoGroundBelow less a metre where there is none.
+                float objectFloor(double x, double z, float top) const;
                 void step(Chicken& chicken, float deltaTime, const std::vector<Target>& players, std::vector<Ram>& rams);
 
                 // The boss (boss.cpp). Seconds on the flock's clock, when each lair (Lair::key) may have its boss again, and

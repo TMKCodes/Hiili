@@ -1424,7 +1424,8 @@ namespace Tomulo {
             // its feet where the animal stood), and getting off (it goes back to the flock where it is now, the player
             // down beside it). Nothing if the player rides none.
             void mountAnimal(Player& player, Tomulo::GameObject& body, uint32_t animal);
-            void dismount(Player& player, Tomulo::GameObject& body);
+            // where: off right where the rider is (E), not set down on the ground below a flying mount first.
+            void dismount(Player& player, Tomulo::GameObject& body, bool where = false);
             // The World::Mount of what the player rides (Mount::None on foot).
             static Tomulo::World::Mount mountKind(const Player& player);
             void handleTrade(Player& player, const Net::TradeRequestMessage& request);

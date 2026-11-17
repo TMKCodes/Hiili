@@ -7717,13 +7717,8 @@ namespace {
         if (request.object == 0 || player.boatWood >= 0 || player.passengerOf != 0 || player.riding) {
             // E gets up (in a boat: out of it; on horseback: off it).
             if (player.riding) {
-                const double ground = terrain.groundHeight(self->transform.position.x, self->transform.position.z, static_cast<float>(self->transform.position.y));
-                if (Tomulo::Chickens::mountFlies(player.mount.species, player.mount.tag.wings) && ground > Tomulo::Terrain::NoGroundBelow
-                    && self->transform.position.y - ground > Tomulo::World::FlightDismountHeight) {
-                    petChat(player, std::string("Land the ") + Tomulo::Chickens::speciesName(player.mount.species) + " first");
-                } else {
-                    dismount(player, *self);
-                }
+                // Off wherever the rider is: on a roof or a wall top, or out of the sky (falling from there, as from any height).
+                dismount(player, *self, true);
             } else if (player.passengerOf != 0) {
                 leavePassenger(player, *self);
             } else if (player.boatWood >= 0) {
@@ -8039,7 +8034,7 @@ namespace {
         player.fallSpeed = 0.0f;
         std::cout << "[server] " << player.name << " got on a " << Tomulo::Chickens::speciesName(taken.species) << std::endl;
     }
-    void Server::dismount(Player& player, Tomulo::GameObject& body) {
+    void Server::dismount(Player& player, Tomulo::GameObject& body, bool where) {
         if (!player.riding) {
             return;
         }
@@ -8047,9 +8042,10 @@ namespace {
         // The animal stays where it is, the way it faces; the rider gets down on its left side (else its right, else
         // wherever the body fits nearest).
         glm::dvec3 at = body.transform.position;
-        // (Off in the air, as on a disconnect or a death: down on the ground below.)
+        // (Off in the air, as on a disconnect or a death: down on the ground below. Got off there by choice (where), the rider
+        // falls from there and a winged mount comes down by itself: Flock::step.)
         const float groundBelow = terrain.groundHeight(at.x, at.z, static_cast<float>(at.y));
-        if (Tomulo::Chickens::mountFlies(player.mount.species, player.mount.tag.wings) && groundBelow > Tomulo::Terrain::NoGroundBelow && at.y - groundBelow > 0.5) {
+        if (!where && Tomulo::Chickens::mountFlies(player.mount.species, player.mount.tag.wings) && groundBelow > Tomulo::Terrain::NoGroundBelow && at.y - groundBelow > 0.5) {
             at.y = groundBelow;
         }
         const float yaw = body.transform.rotation.y;

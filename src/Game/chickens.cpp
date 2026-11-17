@@ -1422,6 +1422,13 @@ namespace Tomulo {
 
         bool Flock::standable(double x, double z, float fromY, float& ground) const {
             ground = terrain.groundHeight(x, z, fromY + 1.0f);
+            // On a placed object (a floor, a roof) higher than the land there, it stands on that. (No higher than a step up:
+            // one under a roof walks under it.)
+            const float floor = objectFloor(x, z, fromY + 0.45f);
+            if (floor > ground) {
+                ground = floor;
+                return std::fabs(ground - fromY) <= 0.45f;
+            }
             // No ground (a hole), a step it cannot take, or water over it.
             if (ground < Tomulo::Terrain::NoGroundBelow || std::fabs(ground - fromY) > 0.45f) {
                 return false;
@@ -1957,11 +1964,69 @@ namespace Tomulo {
             return inside;
         }
         bool Flock::blockedByObject(const Chicken& chicken, const glm::dvec3& to) const {
+            if (obstacleGrid.empty()) {
+                return false;
+            }
             // (A raid's beast squeezes through the doorways past the furnishings.)
             const float radius = flying(chicken) ? 0.4f : chicken.raid != 0 ? std::min(0.5f, bodyRadius(chicken.species)) : bodyRadius(chicken.species);
             const float height = flying(chicken) ? 0.5f : bodyHeight(chicken.species);
             const float stepUp = flying(chicken) ? 0.0f : 0.35f;
-            return inObstacle(to, radius, height, stepUp) && !inObstacle(chicken.position, radius, height, stepUp);
+            // How far the body with its feet there is inside the box (along the axis it is least in; > 0: inside).
+            auto depth = [&](const Tomulo::World::Box& box, const glm::dvec3& feet) {
+                const double top = box.center.y + std::fabs(box.axes[0].y) * box.half.x + std::fabs(box.axes[1].y) * box.half.y + std::fabs(box.axes[2].y) * box.half.z;
+                if (top <= feet.y + stepUp) {
+                    return -1.0f;
+                }
+                const glm::vec3 d(feet + glm::dvec3(0.0, height * 0.5f, 0.0) - box.center);
+                return std::min({box.half.x + radius - std::fabs(glm::dot(d, box.axes[0])), box.half.y + height * 0.5f - std::fabs(glm::dot(d, box.axes[1])),
+                                 box.half.z + radius - std::fabs(glm::dot(d, box.axes[2]))});
+            };
+            // Along the way in pieces no longer than the body is wide (a quick one's step would pass a plank wall).
+            const glm::dvec3 from = chicken.position;
+            const double length = glm::length(glm::dvec2(to.x - from.x, to.z - from.z));
+            const int pieces = std::clamp(static_cast<int>(std::ceil(length / std::max(radius, 0.1f))), 1, 16);
+            for (int piece = 1; piece <= pieces; piece++) {
+                const glm::dvec3 at = from + (to - from) * (static_cast<double>(piece) / pieces);
+                bool blocked = false;
+                obstacleGrid.each(squareKey(static_cast<int>(std::floor(at.x / ObstacleCell)), static_cast<int>(std::floor(at.z / ObstacleCell))), [&](uint32_t i) {
+                    if (blocked) {
+                        return;
+                    }
+                    const Tomulo::World::Box& box = obstacles[i];
+                    const float there = depth(box, at);
+                    if (there <= 0.0f) {
+                        return;
+                    }
+                    const float here = depth(box, from);
+                    blocked = here <= 0.0f || there > here + 1.0e-4f;
+                });
+                if (blocked) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        float Flock::objectFloor(double x, double z, float top) const {
+            float floor = Tomulo::Terrain::NoGroundBelow - 1.0f;
+            if (obstacleGrid.empty()) {
+                return floor;
+            }
+            obstacleGrid.each(squareKey(static_cast<int>(std::floor(x / ObstacleCell)), static_cast<int>(std::floor(z / ObstacleCell))), [&](uint32_t i) {
+                const Tomulo::World::Box& box = obstacles[i];
+                // (Only one standing upright has a flat top to stand on.)
+                if (std::fabs(box.axes[1].y) < 0.9999f) {
+                    return;
+                }
+                const float boxTop = static_cast<float>(box.center.y) + box.half.y;
+                if (boxTop > top || boxTop <= floor) {
+                    return;
+                }
+                const glm::vec3 d(static_cast<float>(x - box.center.x), 0.0f, static_cast<float>(z - box.center.z));
+                if (std::fabs(glm::dot(d, box.axes[0])) <= box.half.x && std::fabs(glm::dot(d, box.axes[2])) <= box.half.z) {
+                    floor = boxTop;
+                }
+            });
+            return floor;
         }
         bool Flock::move(Chicken& chicken, glm::vec2 direction, float distance) {
             const glm::dvec2 here(chicken.position.x, chicken.position.z);
@@ -2594,8 +2659,11 @@ namespace Tomulo {
                            && [&] {
                                   // A tagged one that was in the air (a griffin, or a winged mount let go in flight, or still up where
                                   // it was when its owner logged out) comes down first, then walks like any pet.
-                                  const float ground = tileMade(chicken.position.x, chicken.position.z) ? terrain.groundHeight(chicken.position.x, chicken.position.z, chicken.position.y + 1.0f)
-                                                                                                        : Tomulo::Terrain::NoGroundBelow - 1.0f;
+                                  // (Down onto a roof or a floor where one is under it, not through it.)
+                                  const float ground = tileMade(chicken.position.x, chicken.position.z)
+                                                           ? std::max(terrain.groundHeight(chicken.position.x, chicken.position.z, chicken.position.y + 1.0f),
+                                                                      objectFloor(chicken.position.x, chicken.position.z, static_cast<float>(chicken.position.y) + 0.05f))
+                                                           : Tomulo::Terrain::NoGroundBelow - 1.0f;
                                   if (ground <= Tomulo::Terrain::NoGroundBelow || chicken.position.y - ground <= 0.05f) {
                                       return false;
                                   }
