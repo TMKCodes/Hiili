@@ -3873,8 +3873,8 @@ namespace Tomulo {
                 glm::mat3 facing(right, up, -front);
                 const glm::dvec3 anchor = position + glm::dvec3(0.0, glm::mix(glm::mix(2.3f, 1.75f, swimming01), 1.3f, rig.lie) + bob, 0.0);
                 const float distance = static_cast<float>(glm::distance(camera->getPosition(), anchor));
-                float size = 0.2f;
-                float width = size * 0.75f;
+                const float size = 0.2f * std::clamp(distance / 7.0f, 1.0f, 3.2f);
+                const float width = size * 0.75f;
                 float count = static_cast<float>(rig.nameGlyphs.size());
                 for (size_t g = 0; g < rig.nameGlyphs.size(); g++) {
                     Tomulo::GameObject* glyph = rig.nameGlyphs[g];
