@@ -1,5 +1,33 @@
 # Changelog
 
+## 1.4.0 (17.11.2026)
+
+Network protocol 182, as in 1.3.0: 1.3.0 clients and servers play with 1.4.0 ones. The smoother towns, the names and the roofs are on the client; getting off a mount anywhere, animals on objects and the water fix take hold when the server is updated.
+
+### Big towns stay smooth
+- On a town of about 110,000 placed pieces the client ran at 11 to 17 fps, most of it spent walking over every object every frame. Placed pieces are now kept in 32 m squares: each square's pieces are drawn together, a square is redrawn only when something in it changes, and small pieces far off are left out. Collisions, aiming and the systems that went over every plank look only in the squares near them.
+- Areas arriving (a join, a teleport, flying over a town) come in over a few frames instead of stopping one, and the client makes an area's ground on several threads. Pieces turned by quarter turns are fitted into the ground much faster.
+- Where the ground is still on its way, the far land stands in for it instead of a hole to the sky.
+- A town's planks no longer each build a mesh that was made already.
+
+### Off a mount anywhere
+- E gets you off wherever you are: on a roof, on top of an object, or in the air (a flying mount no longer has to land first). Off in the air you fall from there, and a winged mount comes down by itself. A disconnect, a death, a teleport or a hard blow still sets you down on the ground below.
+
+### Animals and objects
+- Animals stand on the flat tops of placed objects (floors, roofs, crates) no higher than a step, and a pet let go in the air comes down onto a roof instead of through it.
+- An animal that was already a little inside one object could walk through every object; now it may only get out of the one it is in. A fast animal no longer slips through a thin wall.
+
+### Roofs
+- Roof gables carry the plank lines of the walls, untinted.
+- A roof board turned upside down (the half that fills a gable square under an upper course) has its grain running the same way as the boards beside it.
+
+### Names readable from afar
+- Past 7 m from the camera, animal labels and player names grow with the distance, up to 3.2 times their size. Zoomed out in third person, animal labels show as much further off as the camera pulled back.
+
+### Water
+- Water no longer climbs into the sky. A hollow under a cap of ground, with its water standing over the cap's top, took in every pour on the cap and rose into a column of water 120 m tall on the live server. Water under ground and water on top now stay apart, and water standing over its roof is pushed out onto the ground above, which mends saved worlds when the server starts.
+- Water more than 16 m deep finds its ways out.
+
 ## 1.3.0 (16.11.2026)
 
 Network protocol 182: old clients cannot connect to a new server, nor new clients to an old one. Water changes now carry each column's layers, which an old client would misread. Region files are written as TFREGN11; TFREGN10 files still load.
