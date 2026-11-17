@@ -249,7 +249,9 @@ namespace Tomulo {
             // UVs expect textures/crafting_table.png: oak planks on the left, brushed steel on the right.
             static void craftingTable(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A crafted wooden piece fitted to the unit cube. form is Terrain::WoodPiece. The texture is that wood's picture.
-            static void woodForm(int form, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // turned is for a roof board placed upside down (Building::sceneModel): the same shape, its ends' grain
+            // mapped the other way so that, once turned, it reads the same as the upright boards beside it.
+            static void woodForm(int form, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool turned = false);
             // A roof board in the unit cube: planks slope up toward local +Z, from the bottom of the box at -Z to the
             // top at +Z. The gable end is one board for a house of that width (3 or 11): local X runs eave to eave,
             // local Y from the wall top to the peak, local Z is the thickness.

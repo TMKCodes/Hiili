@@ -1257,15 +1257,21 @@ namespace Tomulo {
         }
         static const std::string WoodModelPrefix = "primitive:wood_";
         if (name.rfind(WoodModelPrefix, 0) == 0) {
-            const std::string piece = name.substr(WoodModelPrefix.size());
+            std::string piece = name.substr(WoodModelPrefix.size());
+            // A roof board turned upside down (Building::sceneModel).
+            const std::string turnedSuffix = Tomulo::Building::RoofTurnedSuffix;
+            const bool turned = piece.size() > turnedSuffix.size() && piece.compare(piece.size() - turnedSuffix.size(), turnedSuffix.size(), turnedSuffix) == 0;
+            if (turned) {
+                piece.resize(piece.size() - turnedSuffix.size());
+            }
             int form = -1;
             for (int i = 0; i < Tomulo::Terrain::WoodPieceCount; i++) {
                 if (piece == Tomulo::Terrain::woodPieceName(i)) {
                     form = i;
                 }
             }
-            if (form >= 0) {
-                Tomulo::Primitives::woodForm(form, vertices, indices);
+            if (form >= 0 && (!turned || form == Tomulo::Terrain::PieceRoof)) {
+                Tomulo::Primitives::woodForm(form, vertices, indices, turned);
                 return assets->createModel(name, vertices, indices);
             }
         }

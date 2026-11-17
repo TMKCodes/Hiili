@@ -288,6 +288,11 @@ namespace Tomulo {
         bool boatSpot(const Tomulo::Terrain::Field& terrain, const Asset& asset, double x, double z, glm::dvec3& center);
         // A placed piece's own axes in the world (columns: local X, Y, Z) for its rotation.
         glm::mat3 pieceAxes(const glm::vec3& rotation);
+        // The model a piece is drawn with at this rotation: the asset's, except a roof board turned upside down (its
+        // local up points down, as the pitch-180 half that fills a gable square), which has its own model
+        // (RoofTurnedSuffix) with the ends' grain mapped the other way, so it lines up with the boards beside it.
+        constexpr const char* RoofTurnedSuffix = "_turned";
+        std::string sceneModel(const Asset& asset, const glm::vec3& rotation);
 
         // The editable part of the world: objects players placed, on top of the static world from
         // World::build. Keeps the scene objects in sync and loads/saves the world file.

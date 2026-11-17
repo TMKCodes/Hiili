@@ -1296,7 +1296,7 @@ namespace Tomulo {
             const Asset* asset = findAsset(source.asset);
             Tomulo::Transform transform = asset != nullptr ? transformFor(*asset, source.position, source.rotation) : Tomulo::Transform(source.position);
             Tomulo::GameObject& sceneObject = scene.addObject("placed:" + source.asset, nullptr, nullptr, transform);
-            sceneObject.modelName = asset != nullptr ? asset->model : CubeModel;
+            sceneObject.modelName = asset != nullptr ? sceneModel(*asset, source.rotation) : CubeModel;
             sceneObject.materialName = asset != nullptr ? asset->material : "textures/tomulo.png";
             sceneObject.open = source.open;
             // Something dropped lies there for anyone to pick up: nothing bumps into it or aims at it.
@@ -4653,6 +4653,12 @@ namespace Tomulo {
         }
         glm::mat3 pieceAxes(const glm::vec3& rotation) {
             return cleanAxes(rotation);
+        }
+        std::string sceneModel(const Asset& asset, const glm::vec3& rotation) {
+            if (asset.woodPiece == Tomulo::Terrain::PieceRoof && cleanAxes(rotation)[1].y < -0.5f) {
+                return asset.model + RoofTurnedSuffix;
+            }
+            return asset.model;
         }
         bool isBoat(const Asset& asset) {
             return asset.woodPiece == Tomulo::Terrain::PieceBoat;

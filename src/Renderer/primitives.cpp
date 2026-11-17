@@ -3743,7 +3743,10 @@ namespace Tomulo {
     // the board thickens toward local +Z, where it meets the next course. Bands lie flush, so the slope has no
     // gaps and the ends of a stack of courses close the gable. A copy pitched 180 degrees is the other half of
     // the square under an upper course.
-    static void addSolidRoof(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    static void addSolidRoof(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool turned) {
+        // Turned upside down, a local point (y, z) on an end lands where an upright board has (-y, -z) (a 180 degree
+        // roll also moves the end to the other side, which is the across-flip again), so both axes of the map flip.
+        const float flip = turned ? -1.0f : 1.0f;
         constexpr int bands = 4;
         const float x0 = -0.5f;
         const float x1 = 0.5f;
@@ -3774,10 +3777,10 @@ namespace Tomulo {
             // Untinted, so the gable is one even wall and not the stripes of the slope's bands.
             auto cap = [&](const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2, const glm::vec3& p3, float alongZ) {
                 const glm::vec2 uv[4] = {
-                    {alongZ * p0.z + 0.5f, -0.5f * p0.y},
-                    {alongZ * p1.z + 0.5f, -0.5f * p1.y},
-                    {alongZ * p2.z + 0.5f, -0.5f * p2.y},
-                    {alongZ * p3.z + 0.5f, -0.5f * p3.y},
+                    {flip * alongZ * p0.z + 0.5f, -0.5f * flip * p0.y},
+                    {flip * alongZ * p1.z + 0.5f, -0.5f * flip * p1.y},
+                    {flip * alongZ * p2.z + 0.5f, -0.5f * flip * p2.y},
+                    {flip * alongZ * p3.z + 0.5f, -0.5f * flip * p3.y},
                 };
                 addWoodQuad(vertices, indices, p0, p1, p2, p3, glm::vec3(1.0f), uv);
             };
@@ -3789,7 +3792,7 @@ namespace Tomulo {
             }
         }
     }
-    void Primitives::woodForm(int form, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    void Primitives::woodForm(int form, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, bool turned) {
         vertices.clear();
         indices.clear();
         auto box = [&](glm::vec3 center, glm::vec3 size) {
@@ -3997,7 +4000,7 @@ namespace Tomulo {
                 }
                 break;
             case Tomulo::Terrain::PieceRoof:
-                addSolidRoof(vertices, indices);
+                addSolidRoof(vertices, indices, turned);
                 break;
             case Tomulo::Terrain::PieceCloner: {
                 // A wooden cabinet with an iron band and a front plate, under a clear chamber of glassy posts and a
