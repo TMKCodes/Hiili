@@ -56,6 +56,13 @@ namespace Tomulo {
                 // nearest first): its shadow's, or the ground's under it. A pixel that far from the camera or less looks at it;
                 // at the first that is further the shaders stop (Renderer::drawFrame, shader.frag's skyBudget).
                 glm::vec4 skyReach[MaxSkyIslands / 4] = {};
+                // The columns of chunks around the camera whose ground is not drawn yet (TerrainView::holeMask; shader.frag's
+                // terrainHole): the land far off is drawn there, not left out, so a chunk still on its way is no hole to the sky.
+                // holeInfo xz the corner of the first column (from the pattern origin), y a column's size (meters), w the
+                // columns a side (0: none); holeBits a bit for each column, row by row, 128 to an entry.
+                static constexpr int HoleSide = 64;
+                glm::vec4 holeInfo = glm::vec4(0.0f);
+                glm::uvec4 holeBits[HoleSide * HoleSide / 128] = {};
             };
             void UpdateUniformBuffer(const UniformBufferObject& ubo, uint32_t currentFrame);
             VkBuffer get(uint32_t currentFrame);

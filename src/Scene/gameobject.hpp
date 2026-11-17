@@ -72,6 +72,8 @@ namespace Tomulo {
             bool castShadow = true;
             // Constant rotation speed in degrees per second around each axis.
             glm::vec3 spin = glm::vec3(0.0f);
+            // Kept by Scene::setFixed (out of Scene::getObjects, in its squares). Read only: set it through the scene.
+            bool fixed = false;
             // A door standing open (Building::PlacedObjects::setDoorOpen): players walk through its opening.
             bool open = false;
             // A point light, for a torch. 0 means this object gives none. The light sits at

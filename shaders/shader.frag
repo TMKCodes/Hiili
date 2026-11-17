@@ -36,6 +36,10 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     // How near the camera each island's reach comes (meters across, four to an entry; they are in this order, nearest
     // first): see shader.frag's skyBudget.
     vec4 skyReach[4];
+    // The columns of chunks around the camera whose ground is not drawn yet (TerrainView::holeMask): holeInfo xz the corner of
+    // the first (from the pattern origin), y a column's size, w the columns a side (0: none); a bit each, row by row.
+    vec4 holeInfo;
+    uvec4 holeBits[32];
 } ubo;
 
 // The shadow map of the sun or the moon, looked up with a depth to compare to.
@@ -445,6 +449,22 @@ bool onSkyIsland(vec3 world) {
 // Where the terrain's voxels are drawn round the camera (TerrainView::scan's view, a chunk and a half less): the chunks
 // round the line from the camera down to the bottom of the view, reaching four times as far up. An island's far mesh is
 // left out there (its voxels are drawn), but not past 700 m, where the far mesh is drawn nearer than it is.
+// Is the ground of this column not drawn yet (on its way: being meshed, or its area not told by the server)? The land far
+// off is drawn there whole, so what is loading is no hole to the sky.
+bool terrainHole(vec3 world) {
+    float side = ubo.holeInfo.w;
+    if (side < 0.5) {
+        return false;
+    }
+    vec2 cell = floor((world.xz - ubo.holeInfo.xz) / ubo.holeInfo.y);
+    if (cell.x < 0.0 || cell.y < 0.0 || cell.x >= side || cell.y >= side) {
+        return false;
+    }
+    int index = int(cell.y) * int(side) + int(cell.x);
+    uint word = ubo.holeBits[index / 128][(index / 32) % 4];
+    return ((word >> uint(index % 32)) & 1u) != 0u;
+}
+
 bool inTerrainView(vec3 world) {
     vec3 d = world - ubo.camera.xyz;
     if (dot(d, d) > 700.0 * 700.0) {
@@ -601,6 +621,10 @@ void main() {
         float noise = fract(52.9829189 * fract(dot(gl_FragCoord.xy + vec2(31.0, 17.0), vec2(0.06711056, 0.00583715))));
         if (fragSky > 1.5) {
             float edge = viewEdge(fragWorld) * (1.0 - ubo.sun.w);
+            // Where the voxels are still on their way, the far land stands in for them (not under a roof: see above).
+            if (ubo.sun.w < 0.5 && terrainHole(fragWorld)) {
+                edge = 1.0;
+            }
             if (edge <= 0.0 || noise >= edge * 1.5 + 0.05 || length(fragWorld.xz - ubo.camera.xz) > ubo.skyInfo.z) {
                 discard;
             }

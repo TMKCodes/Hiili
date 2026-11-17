@@ -524,6 +524,14 @@ namespace Tomulo {
                 return reach;
             }
         }
+        // The pieces whose position is within radius (horizontally) of a point, through the grid (no drops), in the order of
+        // their ids: what a walk over every piece that keeps only those near meets, in the same order (so ties go the same way
+        // on the server and the clients), without walking a town.
+        static void piecesNear(const PlacedObjects& world, const glm::dvec3& at, float radius, std::vector<const PlacedObject*>& found) {
+            found.clear();
+            world.within(at.x, at.z, radius + 0.01f, found);
+            std::sort(found.begin(), found.end(), [](const PlacedObject* a, const PlacedObject* b) { return a->id < b->id; });
+        }
         void PlacedObjects::takeChangedBoxes(std::vector<uint32_t>& sceneIds, bool& all) {
             sceneIds.swap(changedBoxes);
             changedBoxes.clear();
@@ -1182,6 +1190,72 @@ namespace Tomulo {
             const int y1 = static_cast<int>(std::floor((high.y - Tomulo::Terrain::OriginY) / VoxelSize));
             const int z0 = static_cast<int>(std::floor((low.z - Tomulo::Terrain::OriginZ) / VoxelSize));
             const int z1 = static_cast<int>(std::floor((high.z - Tomulo::Terrain::OriginZ) / VoxelSize));
+            // Turned by quarter turns only (nearly every piece): each of the piece's axes is one of the world's, so a sample is
+            // inside when it is inside along each world axis on its own, and the 64 samples of a voxel inside are the samples
+            // inside along x times along y times along z. Counted once per row, column and layer: the same counts as the
+            // samples one by one below (the same float sums, to the bit), without the 64 tests for every voxel (a town of
+            // pieces took seconds to arrive).
+            {
+                int axisOf[3] = {-1, -1, -1};
+                bool square = true;
+                for (int k = 0; k < 3 && square; k++) {
+                    int nonzero = 0;
+                    for (int j = 0; j < 3; j++) {
+                        if (axes[k][j] != 0.0f) {
+                            nonzero++;
+                            square = square && std::fabs(axes[k][j]) == 1.0f && axisOf[j] < 0;
+                            axisOf[j] = k;
+                        }
+                    }
+                    square = square && nonzero == 1;
+                }
+                if (square) {
+                    const int sizes[3] = {x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1};
+                    const int starts[3] = {x0, y0, z0};
+                    std::vector<uint8_t> counts[3];
+                    for (int j = 0; j < 3; j++) {
+                        counts[j].resize(static_cast<size_t>(std::max(0, sizes[j])));
+                        const float limit = half[axisOf[j]];
+                        for (int i = 0; i < sizes[j]; i++) {
+                            glm::ivec3 cell(x0, y0, z0);
+                            cell[j] = starts[j] + i;
+                            const float center = static_cast<float>(Field::voxelCenter(cell.x, cell.y, cell.z)[j] - object.position[j]);
+                            uint8_t inside = 0;
+                            for (int o = 0; o < 4; o++) {
+                                const float offset = (static_cast<float>(o) - 1.5f) * 0.25f;
+                                if (std::fabs(center + offset * VoxelSize) <= limit) {
+                                    inside++;
+                                }
+                            }
+                            counts[j][static_cast<size_t>(i)] = inside;
+                        }
+                    }
+                    for (int y = y0; y <= y1; y++) {
+                        const int cy = counts[1][static_cast<size_t>(y - y0)];
+                        if (cy == 0) {
+                            continue;
+                        }
+                        for (int z = z0; z <= z1; z++) {
+                            const int cz = counts[2][static_cast<size_t>(z - z0)];
+                            if (cz == 0) {
+                                continue;
+                            }
+                            for (int x = x0; x <= x1; x++) {
+                                const int insideCount = counts[0][static_cast<size_t>(x - x0)] * cy * cz;
+                                if (insideCount == 0 || !Field::inside(x, y, z)) {
+                                    continue;
+                                }
+                                const Tomulo::Terrain::VoxelIndex index = Field::index(x, y, z);
+                                if (insideCount >= 32) {
+                                    terrain->blockVoxel(index, delta);
+                                }
+                                terrain->capVoxel(index, static_cast<uint8_t>(Tomulo::Terrain::FullFill * (64 - insideCount) / 64), delta);
+                            }
+                        }
+                    }
+                    return;
+                }
+            }
             for (int y = y0; y <= y1; y++) {
                 for (int z = z0; z <= z1; z++) {
                     for (int x = x0; x <= x1; x++) {
@@ -1254,6 +1328,19 @@ namespace Tomulo {
             }
             PlacedObject& stored = objects[object.id];
             stored = object;
+            for (std::set<uint32_t>& kind : fittings) {
+                kind.erase(stored.id);
+            }
+            if (asset != nullptr) {
+                const int piece = asset->woodPiece;
+                if (piece == Tomulo::Terrain::PieceDoor || piece == Tomulo::Terrain::PieceFenceGate) {
+                    fittings[static_cast<int>(Fitting::Door)].insert(stored.id);
+                } else if (piece == Tomulo::Terrain::PieceWindow) {
+                    fittings[static_cast<int>(Fitting::Window)].insert(stored.id);
+                } else if (piece == Tomulo::Terrain::PieceSign) {
+                    fittings[static_cast<int>(Fitting::Sign)].insert(stored.id);
+                }
+            }
             sceneIds[stored.sceneId] = stored.id;
             uidIndex[stored.uid] = stored.id;
             touchObject(stored.uid);
@@ -1277,6 +1364,7 @@ namespace Tomulo {
             if (Tomulo::GameObject* sceneObject = scene.findById(object.sceneId)) {
                 sceneObject->transform = Tomulo::Transform(center, object.rotation, size);
                 sceneObject->snap();
+                scene.touch(*sceneObject);
                 revision++;
                 boxChanged(object.sceneId);
             }
@@ -1296,6 +1384,7 @@ namespace Tomulo {
             if (Tomulo::GameObject* sceneObject = scene.findById(it->second.sceneId)) {
                 if (sceneObject->open != open) {
                     sceneObject->open = open;
+                    scene.touch(*sceneObject);
                     revision++;
                     boxChanged(it->second.sceneId);
                 }
@@ -1337,6 +1426,9 @@ namespace Tomulo {
             touchObject(it->second.uid);
             uidIndex.erase(it->second.uid);
             sceneIds.erase(it->second.sceneId);
+            for (std::set<uint32_t>& kind : fittings) {
+                kind.erase(id);
+            }
             objects.erase(it);
             revision++;
             dirty = true;
@@ -1349,6 +1441,9 @@ namespace Tomulo {
                 touchObject(entry.second.uid);
             }
             objects.clear();
+            for (std::set<uint32_t>& kind : fittings) {
+                kind.clear();
+            }
             uidIndex.clear();
             sceneIds.clear();
             grid.clear();
@@ -3467,13 +3562,9 @@ namespace Tomulo {
             }
             // The unit cube of each solid piece, in its own axes. A piece whose center cannot meet the
             // ray is skipped before its name or its rotation is tested, so another village does not get tested.
-            for (const Tomulo::GameObject* objectPtr : scene.getObjects()) {
-                if (objectPtr == nullptr) {
-                    continue;
-                }
-                const Tomulo::GameObject& object = *objectPtr;
+            const auto test = [&](const Tomulo::GameObject& object) {
                 if (!object.visible || !object.solid || object.id == ignoreSceneId) {
-                    continue;
+                    return;
                 }
                 const glm::vec3 scale = object.transform.scale;
                 const float extent = 0.5f * (std::fabs(scale.x) + std::fabs(scale.y) + std::fabs(scale.z));
@@ -3482,10 +3573,19 @@ namespace Tomulo {
                 const glm::dvec3 high = glm::max(origin, farPoint) + glm::dvec3(extent);
                 const glm::dvec3& center = object.transform.position;
                 if (center.x < low.x || center.x > high.x || center.y < low.y || center.y > high.y || center.z < low.z || center.z > high.z) {
-                    continue;
+                    return;
+                }
+                // Farther from the ray than its extent (a long ray's box above holds a town): it cannot be met.
+                {
+                    const glm::vec3 apart(center - origin);
+                    const float along = std::clamp(glm::dot(apart, direction), 0.0f, best);
+                    const glm::vec3 off = apart - direction * along;
+                    if (glm::dot(off, off) > extent * extent) {
+                        return;
+                    }
                 }
                 if (!isBox(object)) {
-                    continue;
+                    return;
                 }
                 const glm::mat3& axes = object.rotationAxes();
                 const glm::vec3 half = glm::abs(scale) * 0.5f;
@@ -3520,12 +3620,44 @@ namespace Tomulo {
                 }
                 // tMin <= 0 means the ray starts inside the box: ignore it.
                 if (miss || entryAxis < 0 || tMin <= 0.0f || tMin >= best) {
-                    continue;
+                    return;
                 }
                 const glm::vec3 normal = glm::normalize(axes[entryAxis] * faceSign);
                 best = tMin;
                 hit = RayHit{object.id, false, origin + glm::dvec3(direction * tMin), normal, tMin};
                 found = true;
+            };
+            for (const Tomulo::GameObject* objectPtr : scene.getObjects()) {
+                if (objectPtr != nullptr) {
+                    test(*objectPtr);
+                }
+            }
+            // The fixed ones (Scene::setFixed) in the squares the ray goes over (a piece is filed by its middle, which is
+            // within its extent of the ray: a margin as big as the biggest piece).
+            if (scene.fixedCount() > 0) {
+                constexpr double Margin = 8.0;
+                const glm::dvec3 farPoint = origin + glm::dvec3(direction * best);
+                const int32_t x0 = Tomulo::Scene::fixedCoord(std::min(origin.x, farPoint.x) - Margin), x1 = Tomulo::Scene::fixedCoord(std::max(origin.x, farPoint.x) + Margin);
+                const int32_t z0 = Tomulo::Scene::fixedCoord(std::min(origin.z, farPoint.z) - Margin), z1 = Tomulo::Scene::fixedCoord(std::max(origin.z, farPoint.z) + Margin);
+                if (static_cast<int64_t>(x1 - x0 + 1) * (z1 - z0 + 1) > static_cast<int64_t>(scene.getFixedCells().size())) {
+                    for (const auto& entry : scene.getFixedCells()) {
+                        if (entry.second.x >= x0 && entry.second.x <= x1 && entry.second.z >= z0 && entry.second.z <= z1) {
+                            for (const Tomulo::Scene::FixedEntry& fixed : entry.second.entries) {
+                                test(*fixed.object);
+                            }
+                        }
+                    }
+                } else {
+                    for (int32_t z = z0; z <= z1; z++) {
+                        for (int32_t x = x0; x <= x1; x++) {
+                            if (const Tomulo::Scene::FixedCell* cell = scene.findFixedCell(x, z)) {
+                                for (const Tomulo::Scene::FixedEntry& fixed : cell->entries) {
+                                    test(*fixed.object);
+                                }
+                            }
+                        }
+                    }
+                }
             }
             return found;
         }
@@ -3814,7 +3946,10 @@ namespace Tomulo {
                 const glm::vec3 dir = axes[along];
                 float best = 1e9f;
                 bool found = false;
-                for (const auto& entry : world.getObjects()) {
+                std::vector<const PlacedObject*> nearPieces;
+                piecesNear(world, at(local[along]), largestReach() + 0.5f * glm::length(asset.size), nearPieces);
+                for (const PlacedObject* nearPiece : nearPieces) {
+                    const std::pair<uint32_t, const PlacedObject&> entry(nearPiece->id, *nearPiece);
                     const PlacedObject& piece = entry.second;
                     const Asset* pieceAsset = findAsset(piece.asset);
                     if (&piece == &neighbour || pieceAsset == nullptr || !occupiesBox(pieceAsset->model) || isFurniture(*pieceAsset)) {
@@ -3855,7 +3990,10 @@ namespace Tomulo {
             }
             const PlacedObject* best = nullptr;
             float bestDistance = 0.5f;
-            for (const auto& entry : world.getObjects()) {
+            std::vector<const PlacedObject*> nearPieces;
+            piecesNear(world, hit.point, largestReach() + 0.5f, nearPieces);
+            for (const PlacedObject* nearPiece : nearPieces) {
+                const std::pair<uint32_t, const PlacedObject&> entry(nearPiece->id, *nearPiece);
                 const PlacedObject& below = entry.second;
                 const Asset* belowAsset = findAsset(below.asset);
                 if (belowAsset == nullptr || (belowAsset->woodPiece != Tomulo::Terrain::PieceWall && belowAsset->woodPiece != Tomulo::Terrain::PieceDoor
@@ -3937,7 +4075,10 @@ namespace Tomulo {
             if (local.y / aimedAsset.size.y < local.z / aimedAsset.size.z - 0.02f) {
                 return false;
             }
-            for (const auto& entry : world.getObjects()) {
+            std::vector<const PlacedObject*> nearPieces;
+            piecesNear(world, aimed.position, 0.02f, nearPieces);
+            for (const PlacedObject* nearPiece : nearPieces) {
+                const std::pair<uint32_t, const PlacedObject&> entry(nearPiece->id, *nearPiece);
                 const PlacedObject& piece = entry.second;
                 if (&piece == &aimed || glm::distance(piece.position, aimed.position) > 0.01f) {
                     continue;
@@ -4061,7 +4202,10 @@ namespace Tomulo {
                 const float reach = hit != nullptr ? std::min(hit->distance + 0.05f, AssistReach) : AssistReach;
                 float best = reach;
                 bool found = false;
-                for (const auto& entry : world.getObjects()) {
+                std::vector<const PlacedObject*> nearPieces;
+                piecesNear(world, origin, AssistReach + 2.0f, nearPieces);
+                for (const PlacedObject* nearPiece : nearPieces) {
+                    const std::pair<uint32_t, const PlacedObject&> entry(nearPiece->id, *nearPiece);
                     const Asset* other = findAsset(entry.second.asset);
                     glm::vec3 stairTurn;
                     glm::dvec3 stairPosition;
@@ -4086,7 +4230,10 @@ namespace Tomulo {
                     return true;
                 }
             }
-            for (const auto& entry : world.getObjects()) {
+            std::vector<const PlacedObject*> nearPieces;
+            piecesNear(world, origin, AssistReach + 2.0f * largestReach(), nearPieces);
+            for (const PlacedObject* nearPiece : nearPieces) {
+                const std::pair<uint32_t, const PlacedObject&> entry(nearPiece->id, *nearPiece);
                 if (aimsAtBox) {
                     break;
                 }
@@ -4381,7 +4528,20 @@ namespace Tomulo {
             const float limit = hasHit && hit != nullptr ? hit->distance + 0.05f : MaxReach;
             const PlacedObject* best = nullptr;
             float bestOff = ThinAimRadius;
-            for (const auto& entry : world.getObjects()) {
+            std::vector<const PlacedObject*> nearPieces;
+            piecesNear(world, origin, limit + largestReach() + ThinAimRadius, nearPieces);
+            for (const PlacedObject* nearPiece : nearPieces) {
+                const std::pair<uint32_t, const PlacedObject&> entry(nearPiece->id, *nearPiece);
+                // Farther from the ray than any piece reaches: not looked up at all.
+                {
+                    const glm::vec3 apart(entry.second.position - origin);
+                    const float along = std::clamp(glm::dot(apart, direction), 0.0f, limit);
+                    const glm::vec3 off = apart - direction * along;
+                    const float reach = largestReach() + ThinAimRadius;
+                    if (glm::dot(off, off) > reach * reach) {
+                        continue;
+                    }
+                }
                 const Asset* asset = findAsset(entry.second.asset);
                 // (A drop is picked up with F, not aimed at.)
                 if (asset == nullptr || std::min(asset->size.x, asset->size.z) > 0.35f || Tomulo::Drops::isDrop(entry.second.asset)) {

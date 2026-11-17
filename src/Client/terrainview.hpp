@@ -128,6 +128,14 @@ namespace Tomulo {
             void setDetailRings(int full, int half);
             // How far the grass goes, as a share of its 60 m (Renderer::setGrassReach), and 0 for none: the options menu.
             void setGrassReach(float reach);
+            // The columns of chunks (16 m) around the camera's, HoleSide a side with the camera's in the middle, that are in the
+            // view but have no ground drawn yet: none of their chunks has a mesh on the GPU (being meshed, or its area not told
+            // by the server yet). A bit each, row by row from the corner (column x + HoleSide * z is bit i % 32 of word i / 32).
+            // corner: the first column's corner (world x, z). The shaders draw the land far off there (Renderer::setTerrainHoles),
+            // so what is still loading shows the land as it is far off, not a hole to the sky. Made again only when chunks come
+            // or go or the camera goes into another column.
+            static constexpr int HoleSide = 64;
+            const std::vector<uint32_t>& holeMask(glm::dvec2& corner);
             // How far the drawn ground reaches around the camera, meters (the fog ends there: shaders/shader.frag).
             float getViewDistance() const;
             // The bottom of the view, meters: high over the ground the view reaches down to it (the chunks around the line from
@@ -248,6 +256,13 @@ namespace Tomulo {
             std::vector<ChunkIndex> waiting;
             int viewChunks = DefaultViewChunks;
             ChunkIndex centerChunk = -1;
+            // holeMask's: the camera's column at the last rebuild, the mask and the column it was made around.
+            int viewCx = -1;
+            int viewCz = -1;
+            bool holesDirty = true;
+            int holeCx = -1;
+            int holeCz = -1;
+            std::vector<uint32_t> holeBits;
             // The chunk layer of the ground under the camera, and the bottom of the view in meters (getViewFloor).
             int centerFloor = -1;
             float viewFloor = 0.0f;

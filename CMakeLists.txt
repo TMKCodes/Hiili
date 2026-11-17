@@ -405,6 +405,8 @@ if (HIILI_BUILD_CLIENT)
   list(FILTER SOURCES EXCLUDE REGEX "/src/(Scene|Simulation|Game|Terrain|Net|Server)/")
   # (The price sources the server follows, for noting what a sale was worth: applicationsales.cpp.)
   list(APPEND SOURCES ${PROJECT_SOURCE_DIR}/src/Server/pricefeed.cpp)
+  # (The server's pool of threads: the client makes the generated ground of an area's chunks with it, Field::setParallelRunner.)
+  list(APPEND SOURCES ${PROJECT_SOURCE_DIR}/src/Server/workers.cpp)
 
   add_executable(${PROJECT_NAME} ${SOURCES})
   # (Client/crashlog: which build a crash report is from.)

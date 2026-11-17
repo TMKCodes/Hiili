@@ -1,5 +1,7 @@
 #include "scene.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <new>
 
@@ -20,6 +22,11 @@ namespace Tomulo {
         for (GameObject* object : ordered) {
             if (object != nullptr) {
                 object->~GameObject();
+            }
+        }
+        for (auto& entry : fixedCells) {
+            for (FixedEntry& fixed : entry.second.entries) {
+                fixed.object->~GameObject();
             }
         }
     }
@@ -94,6 +101,12 @@ namespace Tomulo {
         GameObject* object = it->second.object;
         const uint32_t index = it->second.order;
         objectsById.erase(it);
+        if (index == FixedOrder) {
+            fixedErase(id);
+            releaseSlot(object);
+            object->~GameObject();
+            return true;
+        }
         ordered[index] = nullptr;
         holes++;
         releaseSlot(object);
@@ -126,5 +139,156 @@ namespace Tomulo {
     }
     const std::vector<GameObject*>& Scene::getObjects() const {
         return ordered;
+    }
+
+    namespace {
+        constexpr uint8_t FixedVisible = 1;
+        constexpr uint8_t FixedSolid = 2;
+        constexpr uint8_t FixedOpen = 4;
+        uint8_t fixedFlags(const GameObject& object) {
+            return static_cast<uint8_t>((object.visible ? FixedVisible : 0) | (object.solid ? FixedSolid : 0) | (object.open ? FixedOpen : 0));
+        }
+    }
+    int32_t Scene::fixedCoord(double meters) {
+        return static_cast<int32_t>(std::floor(meters / FixedCellSize));
+    }
+    const Scene::FixedCell* Scene::findFixedCell(int32_t x, int32_t z) const {
+        auto it = fixedCells.find(fixedKey(x, z));
+        return it != fixedCells.end() ? &it->second : nullptr;
+    }
+    void Scene::fixedSnapshot(FixedEntry& entry) {
+        const GameObject& object = *entry.object;
+        entry.position = object.transform.position;
+        entry.rotation = object.transform.rotation;
+        entry.scale = object.transform.scale;
+        entry.model = object.model;
+        entry.material = object.material;
+        entry.flags = fixedFlags(object);
+    }
+    bool Scene::fixedSame(const FixedEntry& entry) {
+        const GameObject& object = *entry.object;
+        return entry.position == object.transform.position && entry.rotation == object.transform.rotation && entry.scale == object.transform.scale
+            && entry.model == object.model && entry.material == object.material && entry.flags == fixedFlags(object);
+    }
+    void Scene::fixedInsert(GameObject& object) {
+        const int32_t x = fixedCoord(object.transform.position.x);
+        const int32_t z = fixedCoord(object.transform.position.z);
+        const int64_t key = fixedKey(x, z);
+        auto found = fixedCells.find(key);
+        if (found == fixedCells.end()) {
+            found = fixedCells.emplace(key, FixedCell{}).first;
+            found->second.x = x;
+            found->second.z = z;
+            fixedLayout++;
+        }
+        FixedCell& cell = found->second;
+        FixedEntry entry;
+        entry.object = &object;
+        fixedSnapshot(entry);
+        fixedPlaces[object.id] = FixedPlace{key, static_cast<uint32_t>(cell.entries.size())};
+        cell.entries.push_back(entry);
+        cell.revision = ++fixedRevisions;
+        fixedTotal++;
+    }
+    void Scene::fixedErase(uint32_t id) {
+        auto place = fixedPlaces.find(id);
+        if (place == fixedPlaces.end()) {
+            return;
+        }
+        auto found = fixedCells.find(place->second.cell);
+        const uint32_t index = place->second.index;
+        fixedPlaces.erase(place);
+        if (found == fixedCells.end()) {
+            return;
+        }
+        FixedCell& cell = found->second;
+        if (index + 1 < cell.entries.size()) {
+            cell.entries[index] = cell.entries.back();
+            fixedPlaces[cell.entries[index].object->id].index = index;
+        }
+        cell.entries.pop_back();
+        cell.revision = ++fixedRevisions;
+        fixedTotal--;
+        if (cell.entries.empty()) {
+            fixedCells.erase(found);
+            fixedLayout++;
+        }
+    }
+    void Scene::setFixed(GameObject& object, bool fixed) {
+        auto it = objectsById.find(object.id);
+        if (it == objectsById.end() || it->second.object != &object || object.fixed == fixed) {
+            return;
+        }
+        object.snap();
+        if (fixed) {
+            ordered[it->second.order] = nullptr;
+            holes++;
+            it->second.order = FixedOrder;
+            object.fixed = true;
+            fixedInsert(object);
+            if (holes >= 64 && static_cast<size_t>(holes) * 8 >= ordered.size()) {
+                reclaim();
+            }
+        } else {
+            fixedErase(object.id);
+            object.fixed = false;
+            it->second.order = static_cast<uint32_t>(ordered.size());
+            ordered.push_back(&object);
+        }
+    }
+    void Scene::touch(GameObject& object) {
+        if (!object.fixed) {
+            return;
+        }
+        auto place = fixedPlaces.find(object.id);
+        if (place == fixedPlaces.end()) {
+            return;
+        }
+        const int64_t key = fixedKey(fixedCoord(object.transform.position.x), fixedCoord(object.transform.position.z));
+        if (key != place->second.cell) {
+            fixedErase(object.id);
+            fixedInsert(object);
+            return;
+        }
+        auto found = fixedCells.find(key);
+        if (found != fixedCells.end()) {
+            fixedSnapshot(found->second.entries[place->second.index]);
+            found->second.revision = ++fixedRevisions;
+        }
+    }
+    void Scene::auditFixed(size_t count) {
+        count = std::min(count, fixedTotal);
+        // (Bounded: a step past the end of a square counts too, so an odd map never keeps it here.)
+        size_t steps = count + fixedCells.size() + 1;
+        while (count > 0 && steps-- > 0 && !fixedCells.empty()) {
+            auto found = fixedCells.find(auditCell);
+            if (found == fixedCells.end() || auditIndex >= found->second.entries.size()) {
+                // On to the next square (in the map's order; when this one is gone, from the first).
+                if (found == fixedCells.end()) {
+                    found = fixedCells.begin();
+                } else {
+                    ++found;
+                    if (found == fixedCells.end()) {
+                        found = fixedCells.begin();
+                    }
+                }
+                auditCell = found->first;
+                auditIndex = 0;
+                continue;
+            }
+            FixedEntry& entry = found->second.entries[auditIndex];
+            count--;
+            if (fixedSame(entry)) {
+                auditIndex++;
+                continue;
+            }
+            GameObject& object = *entry.object;
+            touch(object);
+            // touch may have moved it into another square: then this place holds another one, looked at next.
+            auto place = fixedPlaces.find(object.id);
+            if (place != fixedPlaces.end() && place->second.cell == auditCell) {
+                auditIndex++;
+            }
+        }
     }
 }

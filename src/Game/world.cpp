@@ -216,6 +216,70 @@ namespace Tomulo {
             return cache.flat;
         }
 
+        namespace {
+            struct FixedSquareBoxes {
+                uint64_t revision = 0;
+                std::vector<Box> boxes;
+            };
+            struct FixedBoxCache {
+                std::unordered_map<int64_t, FixedSquareBoxes> squares;
+            };
+            std::unordered_map<const Tomulo::Scene*, FixedBoxCache>& fixedBoxCaches() {
+                static std::unordered_map<const Tomulo::Scene*, FixedBoxCache> caches;
+                return caches;
+            }
+            // How far past its square a fixed object's box may reach (it is filed by its middle).
+            constexpr double FixedBoxMargin = 8.0;
+            bool boxWithin(const Box& box, const glm::dvec3& at, float radius) {
+                const double reach = static_cast<double>(radius) + glm::length(box.half);
+                const glm::dvec3 apart = box.center - at;
+                return std::fabs(apart.x) <= reach && std::fabs(apart.y) <= reach && std::fabs(apart.z) <= reach;
+            }
+        }
+        void collidersNear(Tomulo::Scene& scene, const glm::dvec3& at, float radius, std::vector<Box>& out) {
+            out.clear();
+            for (const Box& box : collidersFor(scene, true)) {
+                if (boxWithin(box, at, radius)) {
+                    out.push_back(box);
+                }
+            }
+            if (scene.fixedCount() == 0) {
+                return;
+            }
+            FixedBoxCache& cache = fixedBoxCaches()[&scene];
+            const double around = static_cast<double>(radius) + FixedBoxMargin;
+            const int32_t x0 = Tomulo::Scene::fixedCoord(at.x - around), x1 = Tomulo::Scene::fixedCoord(at.x + around);
+            const int32_t z0 = Tomulo::Scene::fixedCoord(at.z - around), z1 = Tomulo::Scene::fixedCoord(at.z + around);
+            for (int32_t z = z0; z <= z1; z++) {
+                for (int32_t x = x0; x <= x1; x++) {
+                    const Tomulo::Scene::FixedCell* cell = scene.findFixedCell(x, z);
+                    if (cell == nullptr) {
+                        continue;
+                    }
+                    FixedSquareBoxes& square = cache.squares[Tomulo::Scene::fixedKey(x, z)];
+                    if (square.revision != cell->revision) {
+                        square.revision = cell->revision;
+                        square.boxes.clear();
+                        for (const Tomulo::Scene::FixedEntry& entry : cell->entries) {
+                            objectColliders(*entry.object, square.boxes);
+                        }
+                    }
+                    for (const Box& box : square.boxes) {
+                        if (boxWithin(box, at, radius)) {
+                            out.push_back(box);
+                        }
+                    }
+                }
+            }
+            // Squares that are gone (their revisions never come back, so a stale one is only memory).
+            if (cache.squares.size() > scene.getFixedCells().size() + 256) {
+                for (auto it = cache.squares.begin(); it != cache.squares.end();) {
+                    const auto found = scene.getFixedCells().find(it->first);
+                    it = found == scene.getFixedCells().end() || found->second.revision != it->second.revision ? cache.squares.erase(it) : std::next(it);
+                }
+            }
+        }
+
         bool raycastBoxes(const std::vector<Box>& boxes, const glm::dvec3& origin, const glm::vec3& direction, float maxDistance, float& distance) {
             bool hit = false;
             float best = maxDistance;

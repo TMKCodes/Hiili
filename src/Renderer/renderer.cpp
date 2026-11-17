@@ -1,4 +1,5 @@
 #include "renderer.hpp"
+#include "Scene/frameprofile.hpp"
 
 #include <algorithm>
 #include <array>
@@ -413,6 +414,11 @@ namespace Tomulo {
         shelterCell = cell;
         shelterTops = tops;
     }
+    void Renderer::setTerrainHoles(const glm::dvec2& corner, float cell, const std::vector<uint32_t>& bits) {
+        holeCorner = corner;
+        holeCell = cell;
+        holeBits = bits;
+    }
     void Renderer::setSkyIslands(const std::vector<SkyShade>& islands, float viewChunks) {
         skyShades = islands;
         skyViewChunks = viewChunks;
@@ -434,7 +440,9 @@ namespace Tomulo {
         sun = glm::vec4(direction, sun.w);
     }
     void Renderer::drawFrame(Tomulo::Camera& camera, Tomulo::Scene& scene, float alpha) {
+        Tomulo::FrameProfile::Laps laps;
         vkWaitForFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame], VK_TRUE, UINT64_MAX);
+        laps.lap("draw:fence-wait");
         collectCapture(currentFrame);
         // Meshes replaced at runtime are freed once no submitted frame can use them anymore.
         assets->collectRetired(submittedFrames);
@@ -446,6 +454,7 @@ namespace Tomulo {
         } else if(result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) {
             throw std::runtime_error(std::string("Failed to acquire swap chain image! (") + string_VkResult(result) + ")");
         }
+        laps.lap("draw:acquire");
         VkExtent2D extent = swapchain->getSwapchainExtent();
         Tomulo::UniformBuffers::UniformBufferObject ubo{};
         // Drawn relative to the camera (CommandBuffers::record): the view only turns. The shaders' world positions are
@@ -472,6 +481,14 @@ namespace Tomulo {
                 for (int i = 0; i < Cells * Cells; i++) {
                     ubo.rainTops[i / 4][i % 4] = static_cast<float>(shelterTops[static_cast<size_t>(i)] - patternOrigin.y);
                 }
+            }
+        }
+        {
+            constexpr int Side = Tomulo::UniformBuffers::UniformBufferObject::HoleSide;
+            if (holeCell > 0.0f && holeBits.size() == static_cast<size_t>(Side * Side / 32)) {
+                ubo.holeInfo = glm::vec4(static_cast<float>(holeCorner.x - patternOrigin.x), holeCell, static_cast<float>(holeCorner.y - patternOrigin.z),
+                                         static_cast<float>(Side));
+                std::memcpy(ubo.holeBits, holeBits.data(), holeBits.size() * sizeof(uint32_t));
             }
         }
         {
@@ -556,8 +573,10 @@ namespace Tomulo {
             captureRequest = 0;
             captureBuffer = slot.buffer->getBuffer();
         }
+        laps.lap("draw:uniforms+lights");
         const glm::mat4 viewProj = ubo.proj * ubo.view;
         commandbuffers->record(sceneFramebuffers[currentFrame], sceneExtent, sceneColor[currentFrame]->getImage(), swapchain->getSwapchainImages()[imageIndex], extent, scene, alpha, descriptorsets, currentFrame, shadows, lightViewProj, viewProj, eye, shadowsEnabled, captureBuffer, captureOverlays);
+        laps.lap("draw:record");
 
         VkSubmitInfo submitInfo{};
         submitInfo.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -599,6 +618,7 @@ namespace Tomulo {
             throw std::runtime_error(std::string("Failed to submit draw command buffer! (") + string_VkResult(result) + ")");
         }
         submittedFrames++;
+        laps.lap("draw:submit");
 
         VkPresentInfoKHR presentInfo{};
         presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
@@ -619,6 +639,7 @@ namespace Tomulo {
         } else if(result != VK_SUCCESS) {
             throw std::runtime_error(std::string("Failed to present swapchain image! (") + string_VkResult(result) + ")");
         }
+        laps.lap("draw:present");
         currentFrame = (currentFrame + 1) % MAX_FRAMES_IN_FLIGHT;
     }
 }

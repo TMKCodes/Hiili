@@ -59,6 +59,9 @@ namespace Tomulo {
             // the top of what shelters each of the cells (UniformBufferObject::ShelterCells a side, row by row; world y).
             // cells 0: none.
             void setRainShelter(const glm::dvec2& corner, float cell, const std::vector<float>& tops);
+            // The columns whose ground is not drawn yet (TerrainView::holeMask): the corner of the first (world x, z), a column's
+            // size (meters) and the bits (UniformBufferObject::HoleSide a side, row by row). Empty bits: none.
+            void setTerrainHoles(const glm::dvec2& corner, float cell, const std::vector<uint32_t>& bits);
             // The sky islands the shaders shade the land by and haze apart from it (UniformBufferObject::MaxSkyIslands at
             // most; Client/skyislandview.hpp picks them), and how far the terrain is drawn (TerrainView's chunks): an
             // island's far mesh is left out where its voxels are drawn. Each: its middle at its rim's height, its radius,
@@ -172,6 +175,9 @@ namespace Tomulo {
             glm::dvec2 shelterCorner = glm::dvec2(0.0);
             float shelterCell = 0.0f;
             std::vector<float> shelterTops;
+            glm::dvec2 holeCorner = glm::dvec2(0.0);
+            float holeCell = 0.0f;
+            std::vector<uint32_t> holeBits;
             std::vector<SkyShade> skyShades;
             float skyViewChunks = 0.0f;
             float farGroundReach = 0.0f;

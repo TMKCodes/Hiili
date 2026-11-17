@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "buffer.hpp"
+#include "Scene/frameprofile.hpp"
 
 namespace Tomulo {
     struct DrawInstance {
@@ -130,10 +131,8 @@ namespace Tomulo {
                 buffer = nullptr;
                 capacity = 0;
             }
-            VkBuffer upload(const void* data, VkDeviceSize bytes) {
-                if (bytes == 0 || data == nullptr) {
-                    return VK_NULL_HANDLE;
-                }
+            // The mapped memory with room for bytes (more than 0), to be written by the caller: buffer then holds it.
+            void* reserve(VkDeviceSize bytes) {
                 if (buffer == nullptr || bytes > capacity) {
                     const VkDeviceSize grown = std::max(bytes, capacity * 2);
                     destroy();
@@ -146,8 +145,7 @@ namespace Tomulo {
                     mapped = mappedTry;
                     capacity = grown;
                 }
-                std::memcpy(mapped, data, static_cast<size_t>(bytes));
-                return buffer->getBuffer();
+                return mapped;
             }
         };
     }
@@ -172,11 +170,98 @@ namespace Tomulo {
         std::unordered_map<MeshKey, std::vector<DrawInstance>, MeshKeyHash> batches;
         std::unordered_map<Model*, std::vector<glm::mat4>> shadowItems;
         std::vector<Single> singles;
-        std::vector<DrawInstance> color;
-        std::vector<glm::mat4> shadowMatrices;
         InstanceStream colorStream[MAX_FRAMES_IN_FLIGHT];
         InstanceStream shadowStream[MAX_FRAMES_IN_FLIGHT];
+        // What a square of fixed objects (Scene::setFixed) draws, made again when its revision changes: its lit pieces
+        // batched by mesh, their matrices moved from the square's origin (only that is added each frame), and the rest
+        // (unlit, see-through) looked at one by one as the objects that are not fixed.
+        struct FixedBatch {
+            MeshKey key;
+            // The biggest of them (bounds radius, meters): far off, small things are left out (FixedSmallCull).
+            float radius = 0.0f;
+            std::vector<DrawInstance> instances;
+        };
+        struct FixedShadow {
+            Model* model = nullptr;
+            float radius = 0.0f;
+            std::vector<glm::mat4> matrices;
+        };
+        struct FixedSquare {
+            uint64_t revision = 0;
+            uint64_t seen = 0;
+            glm::dvec3 origin{0.0};
+            // Around the batched pieces, from origin.
+            glm::vec3 low{0.0f};
+            glm::vec3 high{0.0f};
+            bool any = false;
+            std::vector<FixedBatch> batches;
+            std::vector<FixedShadow> shadows;
+            std::vector<GameObject*> loose;
+        };
+        std::unordered_map<int64_t, FixedSquare> fixedSquares;
+        uint64_t fixedStamp = 0;
+        void makeSquare(const Scene::FixedCell& cell, FixedSquare& square);
     };
+
+    namespace {
+        // A batch of fixed pieces is left out where its biggest is farther than this many times its radius (a 0.3 m lantern
+        // past 150 m, a chest past 250 m: a pixel or two by then); a wall or a roof is drawn as far as anything is.
+        constexpr float FixedSmallCull = 500.0f;
+    }
+
+    void DrawGather::makeSquare(const Scene::FixedCell& cell, FixedSquare& square) {
+        square.revision = cell.revision;
+        square.batches.clear();
+        square.shadows.clear();
+        square.loose.clear();
+        square.any = false;
+        square.origin = glm::dvec3(cell.x * Scene::FixedCellSize, cell.entries.empty() ? 0.0 : std::floor(cell.entries.front().object->transform.position.y), cell.z * Scene::FixedCellSize);
+        glm::vec3 low(1.0e30f), high(-1.0e30f);
+        std::unordered_map<MeshKey, size_t, MeshKeyHash> batchOf;
+        std::unordered_map<Model*, size_t> shadowOf;
+        for (const Scene::FixedEntry& entry : cell.entries) {
+            GameObject& object = *entry.object;
+            if (!object.visible || object.model == nullptr) {
+                continue;
+            }
+            if (object.material == nullptr || object.overlay || object.transparent || object.veil || object.faraway || object.skyFar || object.farGround || object.grass
+                || object.fade != 0.0f || !object.model->isLit()) {
+                square.loose.push_back(&object);
+                continue;
+            }
+            DrawInstance instance{};
+            instance.model = object.poseModelMatrix();
+            instance.normal = object.poseNormalMatrix();
+            instance.model[3] = glm::vec4(glm::vec3(object.transform.position - square.origin), 1.0f);
+            const glm::vec3 scale = glm::abs(object.transform.scale);
+            const float radius = object.model->boundsRadius() * std::max(scale.x, std::max(scale.y, scale.z));
+            const glm::vec3 center(instance.model * glm::vec4(object.model->boundsCenter(), 1.0f));
+            low = glm::min(low, center - glm::vec3(radius));
+            high = glm::max(high, center + glm::vec3(radius));
+            const MeshKey key{object.model, object.material};
+            auto found = batchOf.find(key);
+            if (found == batchOf.end()) {
+                found = batchOf.emplace(key, square.batches.size()).first;
+                square.batches.push_back(FixedBatch{key, 0.0f, {}});
+            }
+            FixedBatch& batch = square.batches[found->second];
+            batch.radius = std::max(batch.radius, radius);
+            batch.instances.push_back(instance);
+            if (object.castShadow) {
+                auto shadow = shadowOf.find(object.model);
+                if (shadow == shadowOf.end()) {
+                    shadow = shadowOf.emplace(object.model, square.shadows.size()).first;
+                    square.shadows.push_back(FixedShadow{object.model, 0.0f, {}});
+                }
+                FixedShadow& group = square.shadows[shadow->second];
+                group.radius = std::max(group.radius, radius);
+                group.matrices.push_back(instance.model);
+            }
+            square.any = true;
+        }
+        square.low = square.any ? low : glm::vec3(0.0f);
+        square.high = square.any ? high : glm::vec3(0.0f);
+    }
 
     void DrawGather::build(Scene& scene, float alpha, const glm::mat4& viewProj, const glm::mat4& lightViewProj, const glm::dvec3& eye, float shadowRadius, bool shadowsEnabled, uint32_t frame) {
         for (auto& entry : batches) {
@@ -186,28 +271,22 @@ namespace Tomulo {
             entry.second.clear();
         }
         singles.clear();
-        color.clear();
         opaqueDraws.clear();
         otherDraws.clear();
         grassDraws.clear();
-        shadowMatrices.clear();
         shadowDraws.clear();
 
         const Frustum frustum(viewProj);
-        for (GameObject* objectPtr : scene.getObjects()) {
-            if (objectPtr == nullptr) {
-                continue;
-            }
-            GameObject& object = *objectPtr;
+        const auto consider = [&](GameObject& object) {
             if (!object.visible || object.model == nullptr) {
-                continue;
+                return;
             }
             if (object.grass) {
                 // From its nearest point: how many of its blades (in order of their rank), with how many segments. The
                 // shader looks at each blade's own distance; these are only as many as it can want. (A column is 16 m.)
                 const glm::vec3 corner(object.transform.position - eye);
                 if (!frustum.contains(corner + object.model->boundsCenter(), object.model->boundsRadius())) {
-                    continue;
+                    return;
                 }
                 const glm::vec2 nearest = glm::max(glm::abs(glm::vec2(corner.x + 8.0f, corner.z + 8.0f)) - glm::vec2(8.0f), glm::vec2(0.0f));
                 const float distance = std::hypot(glm::length(nearest), object.model->boundsCenter().y + corner.y);
@@ -218,7 +297,7 @@ namespace Tomulo {
                     const float segments = distance < 12.0f ? 4.0f : distance < 28.0f ? 2.0f : 1.0f;
                     grassDraws.push_back(GrassDraw{object.model, glm::vec4(corner, segments), blades});
                 }
-                continue;
+                return;
             }
             const bool still = object.previous.position == object.transform.position && object.previous.rotation == object.transform.rotation && object.previous.scale == object.transform.scale;
             // Column lengths of a translate-rotate-scale are the absolute scales. Enough to reject a hamlet
@@ -245,7 +324,7 @@ namespace Tomulo {
                     keepShadow = std::fabs(clip.x) <= limit && std::fabs(clip.y) <= limit;
                 }
                 if (!keepShadow) {
-                    continue;
+                    return;
                 }
             }
             DrawInstance instance{};
@@ -271,7 +350,7 @@ namespace Tomulo {
                 inShadow = std::fabs(clip.x) <= limit && std::fabs(clip.y) <= limit;
             }
             if (!inColor && !inShadow) {
-                continue;
+                return;
             }
             if (inColor) {
                 if (object.overlay) {
@@ -294,8 +373,89 @@ namespace Tomulo {
             if (inShadow) {
                 shadowItems[object.model].push_back(instance.model);
             }
+        };
+        Tomulo::FrameProfile::Laps gatherLaps;
+        for (GameObject* objectPtr : scene.getObjects()) {
+            if (objectPtr != nullptr) {
+                consider(*objectPtr);
+            }
+        }
+        gatherLaps.lap("gather:moving");
+
+        // The fixed objects, a square at a time: one test for its box, and its batches as they were made.
+        fixedStamp++;
+        const bool shadowing = shadowsEnabled && shadowRadius > 0.0f;
+        for (const auto& entry : scene.getFixedCells()) {
+            FixedSquare& square = fixedSquares[entry.first];
+            if (square.revision != entry.second.revision || square.seen == 0) {
+                makeSquare(entry.second, square);
+            }
+            square.seen = fixedStamp;
+            for (GameObject* object : square.loose) {
+                consider(*object);
+            }
+            if (!square.any) {
+                continue;
+            }
+            const glm::vec3 offset(square.origin - eye);
+            const glm::vec3 center = offset + 0.5f * (square.low + square.high);
+            const glm::vec3 half = 0.5f * (square.high - square.low);
+            const float radius = glm::length(half);
+            const bool inColor = frustum.contains(center, radius);
+            bool inShadow = false;
+            if (shadowing) {
+                const glm::vec4 clip = lightViewProj * glm::vec4(center, 1.0f);
+                const float limit = 1.0f + radius / shadowRadius;
+                inShadow = std::fabs(clip.x) <= limit && std::fabs(clip.y) <= limit;
+            }
+            if (!inColor && !inShadow) {
+                continue;
+            }
+            // How near the camera the square's box comes.
+            const float nearest = glm::length(glm::max(glm::abs(center) - half, glm::vec3(0.0f)));
+            const glm::vec4 move(offset, 0.0f);
+            if (inColor) {
+                for (const FixedBatch& batch : square.batches) {
+                    if (nearest > batch.radius * FixedSmallCull) {
+                        continue;
+                    }
+                    std::vector<DrawInstance>& out = batches[batch.key];
+                    const size_t at = out.size();
+                    out.insert(out.end(), batch.instances.begin(), batch.instances.end());
+                    for (size_t i = at; i < out.size(); i++) {
+                        out[i].model[3] += move;
+                    }
+                }
+            }
+            if (inShadow) {
+                for (const FixedShadow& group : square.shadows) {
+                    if (nearest > group.radius * FixedSmallCull) {
+                        continue;
+                    }
+                    std::vector<glm::mat4>& out = shadowItems[group.model];
+                    const size_t at = out.size();
+                    out.insert(out.end(), group.matrices.begin(), group.matrices.end());
+                    for (size_t i = at; i < out.size(); i++) {
+                        out[i][3] += move;
+                    }
+                }
+            }
+        }
+        if (fixedSquares.size() > scene.getFixedCells().size()) {
+            for (auto it = fixedSquares.begin(); it != fixedSquares.end();) {
+                it = it->second.seen != fixedStamp ? fixedSquares.erase(it) : std::next(it);
+            }
         }
 
+        gatherLaps.lap("gather:fixed");
+        // Each batch's place in the instance buffer, then the batches copied straight into it (the mapped memory: no list
+        // of all of them in between).
+        struct Placed {
+            const std::vector<DrawInstance>* instances;
+            uint32_t first;
+        };
+        std::vector<Placed> colorParts;
+        uint32_t colorCount = 0;
         for (auto it = batches.begin(); it != batches.end();) {
             if (it->second.empty()) {
                 it = batches.erase(it);
@@ -305,14 +465,17 @@ namespace Tomulo {
             draw.model = it->first.model;
             draw.material = it->first.material;
             draw.pass = 0;
-            draw.first = static_cast<uint32_t>(color.size());
+            draw.first = colorCount;
             draw.count = static_cast<uint32_t>(it->second.size());
-            draw.nearest = 1.0e30f;
+            // (From where each one is: the bounds' middle is near it, and this only orders the draws.)
+            float nearest2 = 1.0e30f;
             for (const DrawInstance& instance : it->second) {
-                draw.nearest = std::min(draw.nearest, glm::length(glm::vec3(instance.model * glm::vec4(draw.model->boundsCenter(), 1.0f))));
+                const glm::vec3 at(instance.model[3]);
+                nearest2 = std::min(nearest2, glm::dot(at, at));
             }
-            draw.nearest -= draw.model->boundsRadius();
-            color.insert(color.end(), it->second.begin(), it->second.end());
+            draw.nearest = std::sqrt(nearest2) - draw.model->boundsRadius() - glm::length(draw.model->boundsCenter());
+            colorParts.push_back(Placed{&it->second, colorCount});
+            colorCount += draw.count;
             opaqueDraws.push_back(draw);
             ++it;
         }
@@ -327,14 +490,14 @@ namespace Tomulo {
             }
             return a.model < b.model;
         });
+        const uint32_t singlesFirst = colorCount;
         for (const Single& single : singles) {
             ColorDraw draw;
             draw.model = single.model;
             draw.material = single.material;
             draw.pass = single.pass;
-            draw.first = static_cast<uint32_t>(color.size());
+            draw.first = colorCount++;
             draw.count = 1;
-            color.push_back(single.instance);
             // Unlit pass 0 (the form, the font) was not sorted above, so it is drawn after the lit
             // batches and in the order the scene listed it.
             if (single.pass == 0) {
@@ -344,6 +507,12 @@ namespace Tomulo {
             }
         }
 
+        struct ShadowPart {
+            const std::vector<glm::mat4>* matrices;
+            uint32_t first;
+        };
+        std::vector<ShadowPart> shadowParts;
+        uint32_t shadowCount = 0;
         for (auto it = shadowItems.begin(); it != shadowItems.end();) {
             if (it->second.empty()) {
                 it = shadowItems.erase(it);
@@ -351,9 +520,10 @@ namespace Tomulo {
             }
             Shadows::ShadowDraw draw;
             draw.model = it->first;
-            draw.first = static_cast<uint32_t>(shadowMatrices.size());
+            draw.first = shadowCount;
             draw.count = static_cast<uint32_t>(it->second.size());
-            shadowMatrices.insert(shadowMatrices.end(), it->second.begin(), it->second.end());
+            shadowParts.push_back(ShadowPart{&it->second, shadowCount});
+            shadowCount += draw.count;
             shadowDraws.push_back(draw);
             ++it;
         }
@@ -364,8 +534,29 @@ namespace Tomulo {
         if (frame >= MAX_FRAMES_IN_FLIGHT) {
             throw std::runtime_error("Instance buffer frame is out of range");
         }
-        colorBuffer = colorStream[frame].upload(color.empty() ? nullptr : color.data(), static_cast<VkDeviceSize>(color.size() * sizeof(DrawInstance)));
-        shadowBuffer = shadowStream[frame].upload(shadowMatrices.empty() ? nullptr : shadowMatrices.data(), static_cast<VkDeviceSize>(shadowMatrices.size() * sizeof(glm::mat4)));
+        gatherLaps.lap("gather:batches");
+        Tomulo::FrameProfile::Laps uploadLaps;
+        colorBuffer = VK_NULL_HANDLE;
+        if (colorCount > 0) {
+            DrawInstance* out = static_cast<DrawInstance*>(colorStream[frame].reserve(static_cast<VkDeviceSize>(colorCount) * sizeof(DrawInstance)));
+            for (const Placed& part : colorParts) {
+                std::memcpy(out + part.first, part.instances->data(), part.instances->size() * sizeof(DrawInstance));
+            }
+            for (size_t i = 0; i < singles.size(); i++) {
+                out[singlesFirst + i] = singles[i].instance;
+            }
+            colorBuffer = colorStream[frame].buffer->getBuffer();
+        }
+        shadowBuffer = VK_NULL_HANDLE;
+        if (shadowCount > 0) {
+            glm::mat4* out = static_cast<glm::mat4*>(shadowStream[frame].reserve(static_cast<VkDeviceSize>(shadowCount) * sizeof(glm::mat4)));
+            for (const ShadowPart& part : shadowParts) {
+                std::memcpy(out + part.first, part.matrices->data(), part.matrices->size() * sizeof(glm::mat4));
+            }
+            shadowBuffer = shadowStream[frame].buffer->getBuffer();
+        }
+        uploadLaps.lap("gather:upload");
+        Tomulo::FrameProfile::add("instances(thousands)", static_cast<double>(colorCount + shadowCount) * 0.001);
     }
 
     CommandBuffers::CommandBuffers(Tomulo::Device* device, Tomulo::Renderpass* renderpass, Tomulo::Renderpass* overlayRenderpass, Tomulo::Pipeline* pipeline, Tomulo::CommandPool* commandpool) : device{device}, renderpass{renderpass}, overlayRenderpass{overlayRenderpass}, pipeline{pipeline}, commandpool{commandpool} {
@@ -394,7 +585,9 @@ namespace Tomulo {
     }
     void CommandBuffers::record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, const glm::mat4& viewProj, const glm::dvec3& eye, bool shadowsEnabled, VkBuffer captureBuffer, bool captureOverlays) {
         const bool drawShadows = shadowsEnabled && shadows != nullptr;
+        Tomulo::FrameProfile::Laps laps;
         gather->build(scene, alpha, viewProj, lightViewProj, eye, drawShadows ? shadows->getRadius() : 0.0f, drawShadows, currentFrame);
+        laps.lap("record:gather");
 
         VkCommandBufferBeginInfo beginInfo{};
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;

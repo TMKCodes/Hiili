@@ -35,6 +35,11 @@ namespace Tomulo {
             Tomulo::Model* loadModel(const std::string& filename);
             // Generated meshes are cached by name. Creating an existing name returns the cached model.
             Tomulo::Model* createModel(const std::string& name, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
+            // The model loadModel or createModel made under this name, null when there is none yet (nothing is made).
+            Tomulo::Model* findModel(const std::string& name) const {
+                auto found = models.find(name);
+                return found != models.end() ? found->second : nullptr;
+            }
             // A glTF file's geometry, skeleton and animation clips (Tomulo::Rig), cached by path: parsed
             // once no matter how many Rig instances share it.
             Tomulo::GltfAsset* loadGltfAsset(const std::string& filename);

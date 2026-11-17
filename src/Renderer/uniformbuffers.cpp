@@ -4,7 +4,8 @@
 
 namespace Tomulo {
     static_assert(offsetof(UniformBuffers::UniformBufferObject, pointCount) == 240, "point lights must follow the shader block");
-    static_assert(sizeof(UniformBuffers::UniformBufferObject) == 768 + 16 + 16 + 576 * 16 + 16 + 3 * 16 * 16 + 4 * 16, "uniform block size must match shader.frag");
+    static_assert(sizeof(UniformBuffers::UniformBufferObject) == 768 + 16 + 16 + 576 * 16 + 16 + 3 * 16 * 16 + 4 * 16 + 16 + 32 * 16, "uniform block size must match shader.frag");
+    static_assert(offsetof(UniformBuffers::UniformBufferObject, holeBits) == offsetof(UniformBuffers::UniformBufferObject, holeInfo) + 16, "hole bits follow their info");
     UniformBuffers::UniformBuffers(Tomulo::Device* device) : device{device} {
         VkDeviceSize bufferSize = sizeof(UniformBufferObject);
         uniformBuffers.resize(MAX_FRAMES_IN_FLIGHT);

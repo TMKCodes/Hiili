@@ -42,8 +42,10 @@ namespace Tomulo {
     }
 
     TerrainView::TerrainView(Tomulo::Assets* assets, Tomulo::Scene* scene) : assets{assets}, scene{scene} {
-        // A quarter of the machine: the frame, the driver and the network want the rest of it.
-        workers = std::make_unique<Tomulo::TerrainWorkers>(std::max(1, Tomulo::hardwareThreads() / 4));
+        // Half the machine (eight at most: each keeps a field of its own, some 40 MB): they work below the frame's priority
+        // (TerrainWorkers::work), and a far, detailed view is thousands of chunks to mesh, which a quarter of the machine made
+        // the ground arrive tens of seconds after the town on it.
+        workers = std::make_unique<Tomulo::TerrainWorkers>(std::clamp(Tomulo::hardwareThreads() / 2, 1, 8));
     }
 
     TerrainView::Made::~Made() {
@@ -1033,6 +1035,48 @@ namespace Tomulo {
         return viewChunks;
     }
 
+    const std::vector<uint32_t>& TerrainView::holeMask(glm::dvec2& corner) {
+        constexpr double ColumnMeters = Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize;
+        const int x0 = viewCx - HoleSide / 2;
+        const int z0 = viewCz - HoleSide / 2;
+        corner = glm::dvec2(Tomulo::Terrain::OriginX + x0 * ColumnMeters, Tomulo::Terrain::OriginZ + z0 * ColumnMeters);
+        if (viewCx < 0) {
+            holeBits.clear();
+            return holeBits;
+        }
+        if (!holesDirty && holeCx == viewCx && holeCz == viewCz) {
+            return holeBits;
+        }
+        holesDirty = false;
+        holeCx = viewCx;
+        holeCz = viewCz;
+        holeBits.assign(HoleSide * HoleSide / 32, 0u);
+        // Every column in the view (as scan has it: chunks a side within viewChunks of the camera's)...
+        const int radius = std::min(viewChunks, HoleSide / 2 - 1);
+        for (int dz = -radius; dz <= radius; dz++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                if (dx * dx + dz * dz <= radius * radius) {
+                    const int bit = (dz + HoleSide / 2) * HoleSide + dx + HoleSide / 2;
+                    holeBits[static_cast<size_t>(bit / 32)] |= 1u << (bit % 32);
+                }
+            }
+        }
+        // ...but those with a chunk drawn.
+        for (const auto& entry : loaded) {
+            if (entry.second.model == nullptr) {
+                continue;
+            }
+            int cx, cy, cz;
+            Tomulo::Terrain::Field::chunkCoords(entry.first, cx, cy, cz);
+            const int x = cx - x0, z = cz - z0;
+            if (x >= 0 && x < HoleSide && z >= 0 && z < HoleSide) {
+                const int bit = z * HoleSide + x;
+                holeBits[static_cast<size_t>(bit / 32)] &= ~(1u << (bit % 32));
+            }
+        }
+        return holeBits;
+    }
+
     float TerrainView::getViewDistance() const {
         return static_cast<float>(viewChunks) * Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize;
     }
@@ -1047,6 +1091,7 @@ namespace Tomulo {
             return;
         }
         viewChunks = chunks;
+        holesDirty = true;
         // Forces scan() to run again on the next rebuild, as if the camera had just moved: it
         // unloads what fell outside the new radius and queues what is newly inside it.
         centerChunk = -1;
@@ -1289,6 +1334,7 @@ namespace Tomulo {
     }
 
     void TerrainView::unload(std::unordered_map<ChunkIndex, Loaded>::iterator it) {
+        holesDirty = true;
         endFade(it->second.objectId);
         if (it->second.model != nullptr) {
             // Frames in flight may still draw it; Assets frees it later.
@@ -1509,6 +1555,9 @@ namespace Tomulo {
         }
         Tomulo::Model* old = entry.model;
         entry.model = made.adopt(assets);
+        if ((old == nullptr) != (entry.model == nullptr)) {
+            holesDirty = true;
+        }
         Tomulo::GameObject* object = entry.objectId != 0 ? scene->findById(entry.objectId) : nullptr;
         if (object == nullptr) {
             object = &scene->addObject("terrain:" + std::to_string(chunk), nullptr, material);
@@ -1684,6 +1733,8 @@ namespace Tomulo {
         int cy = std::clamp(static_cast<int>(std::floor((center.y - Tomulo::Terrain::OriginY) / (Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize))), 0, Tomulo::Terrain::ChunksY - 1);
         int cz = std::clamp<int>(static_cast<int>(std::floor((center.z - Tomulo::Terrain::OriginZ) / (Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize))), 0, Tomulo::Terrain::ChunksZ - 1);
         ChunkIndex here = (cy * Tomulo::Terrain::ChunksZ + cz) * Tomulo::Terrain::ChunksX + cx;
+        viewCx = cx;
+        viewCz = cz;
         // The ground as generated under the camera (edits do not count: a tower built up from it must not hold the view up).
         // Under it (a cave, a dungeon) the floor is the camera's own layer.
         float ground = static_cast<float>(center.y);

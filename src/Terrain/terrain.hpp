@@ -1609,6 +1609,10 @@ namespace Tomulo {
                 // in water (dry elsewhere). The edits it had are written over in place, in one go, the caches forgotten once.
                 // marks gets voxels around each chunk that may look different now (for TerrainView::markVoxels), wet the
                 // columns whose water may have changed (markWater).
+                // How replaceArea makes the generated voxels of its chunks on several threads: runner(count, job) calls job(i) for
+                // each i once, on any thread, with the field between beginParallel and endParallel. Unset: one by one here.
+                using ParallelRunner = std::function<void(size_t, const std::function<void(size_t)>&)>;
+                void setParallelRunner(ParallelRunner runner) { parallelRunner = std::move(runner); }
                 void replaceArea(int areaX, int areaZ, const std::vector<VoxelChange>& changes, const std::vector<WaterChange>& water,
                                  std::vector<VoxelChange>& marks, std::vector<WaterChange>& wet);
                 // Puts the ground within radius meters of a point back to what the generator makes there (caves and all), over
@@ -1657,6 +1661,11 @@ namespace Tomulo {
                 mutable std::unordered_map<uint64_t, std::unique_ptr<Dungeon>> dungeons;
                 // Voxels of the chunks that were edited; the others are null and read as generated.
                 std::unordered_map<ChunkIndex, std::unique_ptr<Chunk>> chunks;
+                ParallelRunner parallelRunner;
+                // Fills a chunk's voxels as generated (what materialize puts in a new one); reads only.
+                void generateChunk(ChunkIndex chunk, Chunk& data) const;
+                // job(i) for each i, through parallelRunner when there is more than one and it is set.
+                void forEachParallel(size_t count, const std::function<void(size_t)>& job) const;
                 // What modified() found in each of those, kept until the chunk is written again: finding it generates the
                 // whole chunk, and every join's terrain sync and every save ask for all of it. (modifiedMutex: the save
                 // thread asks too.)

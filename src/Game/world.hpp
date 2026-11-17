@@ -118,8 +118,14 @@ namespace Tomulo {
         // reuse returns that vector without walking the scene, and does not replace it. The client drops the
         // reused result once a frame (invalidateColliders) so the first query walks and the later ones share it.
         // The server does not reuse: nothing there invalidates, and a stale walk would stick.
+        // Only the objects in Scene::getObjects: not the fixed ones (Scene::setFixed; a server fixes none). collidersNear has
+        // both.
         const std::vector<Box>& collidersFor(Tomulo::Scene& scene, bool reuse = false);
         void invalidateColliders(Tomulo::Scene& scene);
+        // The boxes that may be within radius meters of a point (out is cleared first): those of collidersFor (reused as
+        // the frame has them) and those of the fixed objects in the squares around it, kept for each square while its
+        // revision stays the same. A body moving about there, a ray of that length from there, meets no other box.
+        void collidersNear(Tomulo::Scene& scene, const glm::dvec3& at, float radius, std::vector<Box>& out);
         // The boxes of one scene object, as collidersFor takes them (false: it is no obstacle: not solid, spinning, or no
         // box shape).
         bool objectColliders(const Tomulo::GameObject& object, std::vector<Box>& boxes);

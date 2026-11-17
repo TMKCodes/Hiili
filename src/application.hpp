@@ -21,6 +21,7 @@
 #include "Scene/scene.hpp"
 #include "Simulation/simulation.hpp"
 #include "Game/world.hpp"
+#include "Server/workers.hpp"
 #include "Game/building.hpp"
 #include "Game/items.hpp"
 #include "Game/crafting.hpp"
@@ -112,6 +113,10 @@ namespace Tomulo {
             // CorrectionSeconds, unless it is bigger than SnapDistance, then it jumps.
             static constexpr float CorrectionSeconds = 0.1f;
             static constexpr float SnapDistance = 2.0f;
+            // How far around a point the boxes are gathered (World::collidersNear): for what stands there (a rig's feet), and
+            // for a step of our own body (a fast mount goes a meter or two a step).
+            static constexpr float NearBoxReach = 4.0f;
+            static constexpr float StepBoxReach = 16.0f;
 
             Application(const ApplicationConfig& config = ApplicationConfig());
             ~Application();
@@ -274,6 +279,9 @@ namespace Tomulo {
             // The terrain: the server's, plus our own digs shown right away (predicted) until the server confirms
             // or rejects them.
             Tomulo::Terrain::Field terrain;
+            // Threads that make the generated ground of the chunks an area's edits go into (Field::setParallelRunner), with
+            // the frame's own: a town's area brings tens of chunks, each 32768 voxels to make.
+            std::unique_ptr<Tomulo::Workers> terrainWorkers;
             Tomulo::TerrainView* terrainView = nullptr;
             Tomulo::DigEffects* digEffects = nullptr;
             // The chickens of the world, and when the hint about looting one was last shown (glfw seconds).
@@ -1047,6 +1055,12 @@ namespace Tomulo {
             std::unordered_set<uint32_t> dropIds;
             uint32_t dropHinted = 0;
             void dressDrop(const Tomulo::Building::PlacedObject& object);
+            // A placed piece that stands still (not a drop, a boat, a light) and is drawn as the lit pieces are, is fixed in
+            // the scene (Scene::setFixed): walks over every object leave it out. Call once its render resources are bound.
+            void fixPlaced(const Tomulo::Building::PlacedObject& object);
+            // The boxes near a point (World::collidersNear, NearBoxReach), in a buffer the next call refills.
+            const std::vector<Tomulo::World::Box>& nearBoxes(const glm::dvec3& at);
+            std::vector<Tomulo::World::Box> nearBoxBuffer;
             void updateDrops();
             uint32_t dropNear();
             // What we last asked to pick up and how many of it we had then (the Inventory after says how many came), and
@@ -1084,9 +1098,13 @@ namespace Tomulo {
             struct DoorView {
                 uint32_t leafId = 0;
                 float angle = 0.0f;
+                // The leaf stands where it belongs for this frame (scene id) and this open: it is fixed in the scene
+                // (Scene::setFixed) and left alone until either changes.
+                uint32_t settledFrame = 0;
+                bool settledOpen = false;
             };
             std::map<uint32_t, DoorView> doorViews;
-            // placed.getRevision() last time the door list was collected. The swing still runs every frame.
+            // placed.getRevision() last time the door list was collected. The swing runs while a leaf moves.
             uint64_t doorRevision = ~uint64_t{0};
             void updateDoors(float deltaTime);
             // Windows (Building::isWindow): the frame is the placed object, the glass a see-through pane object over it
@@ -1469,6 +1487,10 @@ namespace Tomulo {
             // Network part of a frame: world edits, reconciliation, remote players.
             void updateNetwork(double frameSeconds);
             void processWorldEvents();
+            // World events not applied yet: areas wait here for the next frame once a frame has spent AreaFrameBudget
+            // seconds on them (processWorldEvents).
+            std::deque<Tomulo::NetClient::WorldEvent> pendingWorldEvents;
+            static constexpr double AreaFrameBudget = 0.008;
             void syncNetObjects();
             void removeNetObjects();
             Tomulo::GameObject* ownPlayerObject();

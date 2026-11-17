@@ -4467,19 +4467,31 @@ namespace Tomulo {
                 chunkEpoch++;
                 slot = std::make_unique<Chunk>();
                 chunkAdded(chunk);
-                int cx, cy, cz;
-                chunkCoords(chunk, cx, cy, cz);
-                // Up each column, which shares its caves (CaveColumn).
-                for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
-                    for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
-                        CaveColumn caves(x, z, seed);
-                        for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
-                            slot->voxels[static_cast<size_t>(localIndex(x, y, z))] = generateVoxel(x, y, z, caves);
-                        }
+                generateChunk(chunk, *slot);
+            }
+            return *slot;
+        }
+        void Field::generateChunk(ChunkIndex chunk, Chunk& data) const {
+            int cx, cy, cz;
+            chunkCoords(chunk, cx, cy, cz);
+            // Up each column, which shares its caves (CaveColumn).
+            for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
+                for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
+                    CaveColumn caves(x, z, seed);
+                    for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
+                        data.voxels[static_cast<size_t>(localIndex(x, y, z))] = generateVoxel(x, y, z, caves);
                     }
                 }
             }
-            return *slot;
+        }
+        void Field::forEachParallel(size_t count, const std::function<void(size_t)>& job) const {
+            if (count > 1 && parallelRunner) {
+                parallelRunner(count, job);
+                return;
+            }
+            for (size_t i = 0; i < count; i++) {
+                job(i);
+            }
         }
         void Field::write(VoxelIndex voxelIndex, Voxel voxel) {
             int x, y, z;
@@ -8810,29 +8822,53 @@ namespace Tomulo {
             marks.clear();
             wet.clear();
             // The chunks of the area that hold edits go back to the generated ground (in place: a mesher may be reading them).
+            // Generating a chunk is 32768 voxels: they are made on several threads (setParallelRunner), each its own chunk.
             std::unordered_set<ChunkIndex> touched;
-            for (int cz = areaZ * AreaChunks; cz < (areaZ + 1) * AreaChunks; cz++) {
-                for (int cx = areaX * AreaChunks; cx < (areaX + 1) * AreaChunks; cx++) {
-                    for (int cy : editedChunkLevels(cx, cz)) {
-                        const ChunkIndex chunk = (cy * ChunksZ + cz) * ChunksX + cx;
-                        auto found = chunks.find(chunk);
-                        if (found == chunks.end()) {
-                            continue;
-                        }
-                        Chunk& data = *found->second;
-                        for (int z = cz * ChunkVoxels; z < (cz + 1) * ChunkVoxels; z++) {
-                            for (int x = cx * ChunkVoxels; x < (cx + 1) * ChunkVoxels; x++) {
-                                CaveColumn caves(x, z, seed);
-                                for (int y = cy * ChunkVoxels; y < (cy + 1) * ChunkVoxels; y++) {
-                                    data.voxels[static_cast<size_t>(localIndex(x, y, z))] = generateVoxel(x, y, z, caves);
-                                }
+            {
+                std::vector<std::pair<ChunkIndex, Chunk*>> regenerate;
+                for (int cz = areaZ * AreaChunks; cz < (areaZ + 1) * AreaChunks; cz++) {
+                    for (int cx = areaX * AreaChunks; cx < (areaX + 1) * AreaChunks; cx++) {
+                        for (int cy : editedChunkLevels(cx, cz)) {
+                            const ChunkIndex chunk = (cy * ChunksZ + cz) * ChunksX + cx;
+                            auto found = chunks.find(chunk);
+                            if (found != chunks.end()) {
+                                regenerate.emplace_back(chunk, found->second.get());
                             }
                         }
-                        touched.insert(chunk);
                     }
                 }
+                forEachParallel(regenerate.size(), [&](size_t i) {
+                    generateChunk(regenerate[i].first, *regenerate[i].second);
+                });
+                for (const auto& entry : regenerate) {
+                    touched.insert(entry.first);
+                }
             }
-            // Then the server's changes.
+            // Then the server's changes. The chunks they go into that are not kept yet are generated first (on several threads),
+            // and kept only when a change differs from them: as materialize would, one change at a time.
+            std::unordered_map<ChunkIndex, std::unique_ptr<Chunk>> fresh;
+            {
+                std::vector<ChunkIndex> needed;
+                for (const VoxelChange& change : changes) {
+                    if (change.index >= VoxelCount) {
+                        continue;
+                    }
+                    int x, y, z;
+                    coords(change.index, x, y, z);
+                    const ChunkIndex chunk = chunkOf(x, y, z);
+                    if (chunkPtr(chunk) == nullptr && fresh.emplace(chunk, nullptr).second) {
+                        needed.push_back(chunk);
+                    }
+                }
+                std::vector<std::unique_ptr<Chunk>> made(needed.size());
+                forEachParallel(needed.size(), [&](size_t i) {
+                    made[i] = std::make_unique<Chunk>();
+                    generateChunk(needed[i], *made[i]);
+                });
+                for (size_t i = 0; i < needed.size(); i++) {
+                    fresh[needed[i]] = std::move(made[i]);
+                }
+            }
             for (const VoxelChange& change : changes) {
                 if (change.index >= VoxelCount) {
                     continue;
@@ -8841,10 +8877,27 @@ namespace Tomulo {
                 coords(change.index, x, y, z);
                 const ChunkIndex chunk = chunkOf(x, y, z);
                 const Voxel voxel{change.fill, change.fill == 0 ? static_cast<uint8_t>(Air) : change.material};
-                if (chunkPtr(chunk) == nullptr && voxel == generated(x, y, z)) {
-                    continue;
+                const size_t local = static_cast<size_t>(localIndex(x, y, z));
+                if (chunkPtr(chunk) == nullptr) {
+                    auto made = fresh.find(chunk);
+                    if (made == fresh.end() || !made->second) {
+                        // (Not made ahead: as it always was.)
+                        if (voxel == generated(x, y, z)) {
+                            continue;
+                        }
+                        materialize(chunk).voxels[local] = voxel;
+                        touched.insert(chunk);
+                        continue;
+                    }
+                    if (voxel == made->second->voxels[local]) {
+                        continue;
+                    }
+                    // What materialize does, with the voxels made already.
+                    chunkEpoch++;
+                    chunks[chunk] = std::move(made->second);
+                    chunkAdded(chunk);
                 }
-                materialize(chunk).voxels[static_cast<size_t>(localIndex(x, y, z))] = voxel;
+                chunks[chunk]->voxels[local] = voxel;
                 touched.insert(chunk);
             }
             for (ChunkIndex chunk : touched) {

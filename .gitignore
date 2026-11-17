@@ -33,4 +33,5 @@ build-dist/
 build-dist-linux/
 dist/
 server-data/
+server-data-before-objects/
 hiili-inventory-*.txt

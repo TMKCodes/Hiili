@@ -333,6 +333,10 @@ namespace Tomulo {
                 const PlacedObject* find(uint32_t id) const;
                 const PlacedObject* findBySceneId(uint32_t sceneId) const;
                 const std::map<uint32_t, PlacedObject>& getObjects() const;
+                // The ids of the doors (and fence gates), windows or signs: the pieces a client dresses with more than their
+                // own mesh (a leaf, panes, letters). A few among tens of thousands of planks, so these are walked, not getObjects.
+                enum class Fitting { Door, Window, Sign, Count };
+                const std::set<uint32_t>& getFittings(Fitting kind) const { return fittings[static_cast<int>(kind)]; }
                 // Is any object's position closer than radius (horizontally) to the point (not counting drops, Game/drops.hpp)?
                 // Through a grid, not all the objects: the trees ask it for every spot they might grow on.
                 bool anyWithin(double x, double z, float radius) const;
@@ -591,6 +595,7 @@ namespace Tomulo {
                 // Marks (delta 1) or clears (-1) the voxels under an object's box in the terrain.
                 void blockTerrain(const PlacedObject& object, int delta);
                 std::map<uint32_t, PlacedObject> objects;
+                std::set<uint32_t> fittings[static_cast<int>(Fitting::Count)];
                 // scene object id -> network id. Aim asks this every frame; walking the map does not scale.
                 std::unordered_map<uint32_t, uint32_t> sceneIds;
                 // The objects by GridCell square of their position (ids), so a question about one place looks at the

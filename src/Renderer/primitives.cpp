@@ -3768,15 +3768,18 @@ namespace Tomulo {
             // The ends are the gable. Grain matches a wall: across with the run of the slope, up the same way on
             // both ends. The +X end is seen from the other side, so its across-axis is flipped or the two slopes
             // of one gable would show the picture turned. The first band is a triangle (the eave is sharp).
-            const float rise = Tomulo::Building::StairRise * 0.5f;
+            // The wood pictures are four planks with the gaps at v = 0, 0.25, 0.5, 0.75. A board's end is two
+            // planks tall, centred on a gap: stacked courses carry the plank lines on, and the pitch-180 copy that
+            // fills the other half of a square (its end turned upside down) puts its gaps on the same lines.
+            // Untinted, so the gable is one even wall and not the stripes of the slope's bands.
             auto cap = [&](const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2, const glm::vec3& p3, float alongZ) {
                 const glm::vec2 uv[4] = {
-                    {alongZ * p0.z + 0.5f, (0.5f - p0.y) * rise},
-                    {alongZ * p1.z + 0.5f, (0.5f - p1.y) * rise},
-                    {alongZ * p2.z + 0.5f, (0.5f - p2.y) * rise},
-                    {alongZ * p3.z + 0.5f, (0.5f - p3.y) * rise},
+                    {alongZ * p0.z + 0.5f, -0.5f * p0.y},
+                    {alongZ * p1.z + 0.5f, -0.5f * p1.y},
+                    {alongZ * p2.z + 0.5f, -0.5f * p2.y},
+                    {alongZ * p3.z + 0.5f, -0.5f * p3.y},
                 };
-                addWoodQuad(vertices, indices, p0, p1, p2, p3, tint, uv);
+                addWoodQuad(vertices, indices, p0, p1, p2, p3, glm::vec3(1.0f), uv);
             };
             cap(u0, u3, s3, s0, 1.0f);
             if (i == 0) {

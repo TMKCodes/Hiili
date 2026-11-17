@@ -1,4 +1,5 @@
 #include "application.hpp"
+#include "Scene/frameprofile.hpp"
 #include "Client/ankle.hpp"
 #include "Client/strikes.hpp"
 #include "Client/tumble.hpp"
@@ -24,6 +25,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <thread>
 #include <fstream>
 #include <sstream>
 #include <set>
@@ -900,6 +902,16 @@ namespace Tomulo {
         terrain.generate(net->getTerrainSeed());
         forgetFire();
         terrain.startPreparing(1);
+        {
+            const unsigned hardware = std::thread::hardware_concurrency();
+            terrainWorkers = std::make_unique<Tomulo::Workers>(static_cast<int>(std::clamp(hardware > 2 ? hardware - 2 : 1u, 1u, 8u)));
+            terrain.setParallelRunner([this](size_t count, const std::function<void(size_t)>& job) {
+                terrain.beginParallel();
+                // (A chunk is a few milliseconds: one at a time.)
+                terrainWorkers->run(count, job, 1);
+                terrain.endParallel();
+            });
+        }
         placed.setTerrain(&terrain);
         // Someone else's parcel is not ours to dig (the same guard as the server's, so our predictions match).
         terrain.setColumnParcel([this](int column, int row) { return parcelMap.columnParcel(column, row); });
@@ -991,6 +1003,11 @@ namespace Tomulo {
 
     Tomulo::Model* Application::resolveModel(const std::string& name) {
         Tomulo::Assets* assets = renderer->getAssets();
+        // Every model below is kept under its name (createModel, loadModel): one made already is that one. (Not asking first
+        // made a town's every plank build its mesh again only to be handed the one made before.)
+        if (Tomulo::Model* made = assets->findModel(name)) {
+            return made;
+        }
         std::vector<Tomulo::Vertex> vertices;
         std::vector<uint32_t> indices;
         // What another body holds far off has "~" after its name (updateRigs, as the body's far parts have): the same item with
@@ -1457,15 +1474,19 @@ namespace Tomulo {
         updateTitle();
         while(!renderer->shouldClose()) {
             glfwPollEvents();
+            Tomulo::FrameProfile::Laps frameLaps;
 
             auto currentTime = Clock::now();
             double frameSeconds = std::chrono::duration<double>(currentTime - lastTime).count();
             lastTime = currentTime;
 
             net->service();
+            frameLaps.lap("net");
             // Movement, the camera and the rigs each ask for the solid boxes. One walk per frame fills them;
             // doors and villagers move after that walk, and the next frame sees them.
             Tomulo::World::invalidateColliders(*scene);
+            scene->auditFixed(2048);
+            frameLaps.lap("colliders-invalidate+audit");
             if (!net->isConnected()) {
                 // The game is played on the server: without it there is nothing to do.
                 std::cout << "Lost the connection (" << net->getDisconnectReason() << "), closing." << std::endl;
@@ -1474,6 +1495,7 @@ namespace Tomulo {
             // Before the simulation steps, so they continue from the corrected prediction.
             processWorldEvents();
             reconcile();
+            frameLaps.lap("events+reconcile");
             // An open notice board, or someone's trades, take Enter and Esc before the chat and the menu do.
             if (npcOpen && !chatOpen && !menuOpen) {
                 handleNpcKeys();
@@ -1491,6 +1513,7 @@ namespace Tomulo {
                 handleReportKeys();
             }
             handleChatKeys();
+            frameLaps.lap("keys");
             // V: first/third person.
             if (cameraController->pressed(Keys::CameraMode)) {
                 cameraMode = cameraMode == CameraMode::ThirdPerson ? CameraMode::FirstPerson : CameraMode::ThirdPerson;
@@ -1521,12 +1544,18 @@ namespace Tomulo {
 
             // The world advances in fixed steps (our player's prediction included), then is drawn
             // interpolated between the last two.
+            frameLaps.lap("input+autoraid+cameractl");
             simulation->advance(frameSeconds);
+            frameLaps.lap("simulation");
             updateNetwork(frameSeconds);
+            frameLaps.lap("updateNetwork");
             updateSales();
             updatePlayerCamera();
+            frameLaps.lap("sales+camera");
             updateInteraction();
+            frameLaps.lap("interaction");
             updateSculpts(frameSeconds);
+            frameLaps.lap("sculpts");
             // Edits from the server, our own digs and slumping all just marked chunks; rebuild them
             // once per frame.
             // Until the ground around you is there (just started, or teleported: most of the view is missing) putting it
@@ -1552,9 +1581,11 @@ namespace Tomulo {
                 }
             }
             terrainView->rebuild(terrain, camera->getPosition(), arriving ? 60.0 : Tomulo::TerrainView::FrameBudgetMs);
+            frameLaps.lap("terrain-rebuild");
             terrainView->update(static_cast<float>(std::min(frameSeconds, 0.1)));
             terrain.setTreeClock(glfwGetTime());
             updateTreeGrowth(static_cast<float>(std::min(frameSeconds, 0.1)));
+            frameLaps.lap("terrain-update+trees");
             // The shake moves the camera for this frame only; the HUD is placed after it, so it
             // stays steady on screen.
             glm::vec3 shake = updateFeel(frameSeconds);
@@ -1567,33 +1598,45 @@ namespace Tomulo {
                 sky->snap();
             }
             updateRigs(frameSeconds);
+            frameLaps.lap("rigs");
             updateHeldTool();
             updateArrows(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateSplats(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateSpellFlashes(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateCooking();
             updateDrops();
+            frameLaps.lap("held/arrows/cooking/drops");
             updateBowZoom(static_cast<float>(std::min(frameSeconds, 0.1)));
             updateBoats();
+            frameLaps.lap("zoom+boats");
             updateDoors(static_cast<float>(std::min(frameSeconds, 0.1)));
+            frameLaps.lap("doors");
             updateWindows();
+            frameLaps.lap("windows");
             updateSigns();
+            frameLaps.lap("signs");
             updateChickens(frameSeconds);
+            frameLaps.lap("chickens");
             updatePeople(frameSeconds);
+            frameLaps.lap("people");
             updateTowns();
+            frameLaps.lap("towns");
             if (waterLife != nullptr) {
                 const float day = dayFraction();
                 waterLife->update(terrain, camera->getPosition(), day < 0.24f || day > 0.76f, static_cast<float>(frameSeconds));
             }
             walletTick();
             parcelTick();
+            frameLaps.lap("waterlife+wallet+parcels");
             updateHud(frameSeconds);
+            frameLaps.lap("hud");
             updateHands(frameSeconds);
             updatePourStreams();
             updateFishing();
             updateHerbPlants();
             updateFarmSeeds();
             updateInventory();
+            frameLaps.lap("hands..inventory");
             updateTrade();
             updateCraft();
             updateMenu();
@@ -1601,9 +1644,17 @@ namespace Tomulo {
             updateWaypointHud();
             updateVolcanoSmoke();
             updateTooltip();
+            frameLaps.lap("menus+tooltip");
             renderer->setTimeOfDay(dayFraction());
             renderer->setCloudDrift(cloudDrift());
             renderer->setViewRange(terrainView->getViewDistance(), terrainView->getViewFloor());
+            {
+                // The columns whose ground is still on its way: the land far off fills them (no hole to the sky).
+                static_assert(Tomulo::TerrainView::HoleSide == Tomulo::UniformBuffers::UniformBufferObject::HoleSide, "the hole mask's size");
+                glm::dvec2 holeCorner;
+                const std::vector<uint32_t>& holes = terrainView->holeMask(holeCorner);
+                renderer->setTerrainHoles(holeCorner, static_cast<float>(Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize), holes);
+            }
             const glm::dvec3 eye = camera->getPosition();
             if (skyIslandView != nullptr) {
                 skyIslandView->update(terrain.getSeed(), eye, renderer->getLightDirection(), static_cast<float>(terrainView->getViewChunks()), *renderer);
@@ -1622,6 +1673,7 @@ namespace Tomulo {
                     renderer->setFarGround(0.0f);
                 }
             }
+            frameLaps.lap("sky/far views");
             {
                 // Is there ground over the camera? Then it is dark (the light comes in through holes only).
                 // Any ground straight up within 40 m (also when the camera itself is in the ground, close to a ceiling:
@@ -1671,7 +1723,9 @@ namespace Tomulo {
                 }
             }
             updateRecording(frameSeconds);
+            frameLaps.lap("roof/water/rain");
             renderer->drawFrame(*camera, *scene, simulation->interpolationAlpha());
+            frameLaps.lap("drawFrame");
             collectRecordedFrames();
             camera->setPosition(cameraPosition);
 
@@ -1684,6 +1738,7 @@ namespace Tomulo {
                 interpolationHoldsTotal += interpolationHoldsSecond;
                 if (config.printStats) {
                     printStats(statsSeconds, statsFrames, statsWorstFrame, simulation->getTick() - statsTick, simulation->getDroppedSteps() - statsDropped);
+                    std::cout << "frame ms: " << Tomulo::FrameProfile::take(statsFrames) << std::endl;
                 }
                 displayFps = statsFrames / statsSeconds;
                 predictionSecond = PredictionStats();
@@ -1745,7 +1800,23 @@ namespace Tomulo {
     }
 
     void Application::processWorldEvents() {
-        for (const Tomulo::NetClient::WorldEvent& event : net->takeWorldEvents()) {
+        for (Tomulo::NetClient::WorldEvent& arrived : net->takeWorldEvents()) {
+            pendingWorldEvents.push_back(std::move(arrived));
+        }
+        // An area (AreaSync: a town's pieces and dug ground, some milliseconds each) waits for the next frame once this one
+        // has spent AreaFrameBudget on events, and what came after it waits behind it (in order). One always goes: a crowd
+        // of areas arriving (a join, a teleport, flying over a town) comes in over a few frames instead of stopping one.
+        const double started = glfwGetTime();
+        bool areaTaken = false;
+        while (!pendingWorldEvents.empty()) {
+            if (pendingWorldEvents.front().type == Tomulo::NetClient::WorldEvent::Type::AreaSync) {
+                if (areaTaken && glfwGetTime() - started > AreaFrameBudget) {
+                    break;
+                }
+                areaTaken = true;
+            }
+            const Tomulo::NetClient::WorldEvent event = std::move(pendingWorldEvents.front());
+            pendingWorldEvents.pop_front();
             switch (event.type) {
                 case Tomulo::NetClient::WorldEvent::Type::ObjectAdded: {
                     Tomulo::Building::PlacedObject object;
@@ -1761,6 +1832,7 @@ namespace Tomulo {
                     if (sceneObject != nullptr) {
                         bindRenderResources(*sceneObject);
                     }
+                    fixPlaced(added);
                     // Our own place already sounded when we asked. The first second is the saved world arriving. Something
                     // dropped only falls softly.
                     if (object.owner != config.playerName && glfwGetTime() >= buildSoundsAt) {
@@ -2753,7 +2825,8 @@ namespace Tomulo {
             }
         }
         const uint32_t ownId = net ? net->getPlayerId() : 0;
-        const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene, true);
+        // Each rig's: the boxes near it (filled where its position is known).
+        std::vector<Tomulo::World::Box> colliders;
         // Water around our own body. Written once, after the loop, so the wash does not pump.
         float swimWash = 0.0f;
         for (const auto& entry : netObjects) {
@@ -2920,6 +2993,7 @@ namespace Tomulo {
             // Where the body is drawn: interpolated between simulation steps (others are already
             // interpolated between snapshots, so previous equals the current there).
             const glm::dvec3 position = Tomulo::Transform::lerpPosition(root->previous, root->transform, simulation->interpolationAlpha());
+            Tomulo::World::collidersNear(*scene, position, NearBoxReach, colliders);
             float yaw = root->transform.rotation.y;
             if (own) {
                 // Our body follows where we look, every frame: the player object only turns once per
@@ -3865,13 +3939,15 @@ namespace Tomulo {
         if (rowing) {
             Tomulo::World::rowBoat(predicted, input, deltaTime, terrain, Tomulo::World::boatSpeed(net->ownBoat(), skills.level(Tomulo::Skills::Sailing)));
         } else if (mount != Tomulo::World::Mount::None) {
-            const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene, true);
+            std::vector<Tomulo::World::Box> colliders;
+            Tomulo::World::collidersNear(*scene, predicted.position, StepBoxReach, colliders);
             const std::vector<glm::dvec3> others = remotePositions();
             const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
             Tomulo::World::ride(predicted, predictedVerticalSpeed, input, deltaTime, mount, &terrain, &colliders, &others, &predictedPush, &animals, mountFlying(mount));
             predictedCrouched = false;
         } else {
-            const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene, true);
+            std::vector<Tomulo::World::Box> colliders;
+            Tomulo::World::collidersNear(*scene, predicted.position, StepBoxReach, colliders);
             const std::vector<glm::dvec3> others = remotePositions();
             const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
             // Swiftness and leaping potions and a frost spell's chill, as the server steps us.
@@ -3980,7 +4056,8 @@ void Application::reconcile() {
         const std::vector<Tomulo::World::Body> animals = chickenView != nullptr ? chickenView->solidBodies() : std::vector<Tomulo::World::Body>();
         float stepSeconds = static_cast<float>(simulation->getStepSeconds());
         beginConfirmedTerrain();
-        const std::vector<Tomulo::World::Box>& colliders = Tomulo::World::collidersFor(*scene, true);
+        std::vector<Tomulo::World::Box> colliders;
+        Tomulo::World::collidersNear(*scene, server.position, StepBoxReach + StepBoxReach * 0.25f * static_cast<float>(pendingInputs.size()), colliders);
         const Tomulo::World::Mount mount = Tomulo::World::mountOf(net->ownMount());
         for (const PendingInput& pending : pendingInputs) {
             if (rowing) {
@@ -4019,7 +4096,7 @@ void Application::reconcile() {
         QuickMove& move = quickMove;
         if (move.kind != 0 && (!canStart || move.steps >= Tomulo::World::quickMoveSteps(move.kind, deltaTime)
                                || (move.kind == PlayerInput::Leap && move.steps >= 2 && predictedVerticalSpeed <= 0.0f
-                                   && Tomulo::World::onGround(terrain, &Tomulo::World::collidersFor(*scene, true), predicted.position)))) {
+                                   && Tomulo::World::onGround(terrain, &nearBoxes(predicted.position), predicted.position)))) {
             move.kind = 0;
         }
         move.cooldown = std::max(0.0f, move.cooldown - deltaTime);
@@ -4042,7 +4119,7 @@ void Application::reconcile() {
         }
         if (move.kind == 0 && move.waiting > 0.0f && move.cooldown <= 0.0f && canStart && predictedVerticalSpeed == 0.0f
             && terrain.waterTopAt(predicted.position.x, static_cast<float>(predicted.position.y) + 0.1f, predicted.position.z) - predicted.position.y <= Tomulo::World::SwimDepth
-            && Tomulo::World::onGround(terrain, &Tomulo::World::collidersFor(*scene, true), predicted.position)) {
+            && Tomulo::World::onGround(terrain, &nearBoxes(predicted.position), predicted.position)) {
             move.kind = move.waitingKind;
             move.takeOff = move.kind == PlayerInput::Leap;
             move.keys = input.buttons & Keys;
@@ -4162,7 +4239,9 @@ void Application::reconcile() {
                 nearest = std::min(nearest, hitDistance - 0.4f);
                 blocked = true;
             }
-            if (Tomulo::World::raycastBoxes(Tomulo::World::collidersFor(*scene, true), target, direction, wanted + 0.4f, hitDistance)) {
+            std::vector<Tomulo::World::Box> cameraBoxes;
+            Tomulo::World::collidersNear(*scene, target, wanted + 1.0f, cameraBoxes);
+            if (Tomulo::World::raycastBoxes(cameraBoxes, target, direction, wanted + 0.4f, hitDistance)) {
                 nearest = std::min(nearest, hitDistance - 0.4f);
                 blocked = true;
             }
@@ -4249,7 +4328,11 @@ void Application::reconcile() {
         }
         // The placed pieces near: the top of each one's box over the cells whose middles it covers (a roof, a floor above,
         // the top of a wall).
-        for (const auto& entry : placed.getObjects()) {
+        // Through the grid (PlacedObjects::within): only what is within reach, not every piece of a town.
+        std::vector<const Tomulo::Building::PlacedObject*> nearPlaced;
+        placed.within(eye.x, eye.z, static_cast<float>((Box * 0.5 + 8.0) * 1.4143), nearPlaced);
+        for (const Tomulo::Building::PlacedObject* nearOne : nearPlaced) {
+            const std::pair<uint32_t, const Tomulo::Building::PlacedObject&> entry(nearOne->id, *nearOne);
             const Tomulo::Building::PlacedObject& piece = entry.second;
             if (std::fabs(piece.position.x - eye.x) > Box * 0.5 + 8.0 || std::fabs(piece.position.z - eye.z) > Box * 0.5 + 8.0) {
                 continue;
@@ -4476,7 +4559,13 @@ void Application::reconcile() {
                     const Tomulo::GameObject* self = ownPlayerObject();
                     const bool cellHit = sculpture != 0;
                     float nearest = Tomulo::Building::MaxReach;
-                    for (const auto& entry : placed.getObjects()) {
+                    // Through the grid (PlacedObjects::within): only what is within reach, not every piece of a town.
+                    std::vector<const Tomulo::Building::PlacedObject*> nearPlaced;
+                    if (self != nullptr) {
+                        placed.within(self->transform.position.x, self->transform.position.z, Tomulo::Sculpt::Reach + 0.01f, nearPlaced);
+                    }
+                    for (const Tomulo::Building::PlacedObject* nearOne : nearPlaced) {
+                        const std::pair<uint32_t, const Tomulo::Building::PlacedObject&> entry(nearOne->id, *nearOne);
                         const Tomulo::Building::PlacedObject& statue = entry.second;
                         auto view = sculpts.find(entry.first);
                         if (cellHit || self == nullptr || !Tomulo::Building::isStatue(statue.asset) || view == sculpts.end() || !view->second.state.usesE()
@@ -5470,6 +5559,7 @@ void Application::reconcile() {
         }
         if (Tomulo::GameObject* previous = hoveredSceneId != 0 ? scene->findById(hoveredSceneId) : nullptr) {
             previous->material = hoveredMaterial;
+            scene->touch(*previous);
         }
         hoveredSceneId = newSceneId;
         hoveredId = object != nullptr ? object->id : 0;
@@ -5477,6 +5567,7 @@ void Application::reconcile() {
         if (Tomulo::GameObject* current = newSceneId != 0 ? scene->findById(newSceneId) : nullptr) {
             hoveredMaterial = current->material;
             current->material = renderer->getAssets()->loadMaterial(TargetMaterial);
+            scene->touch(*current);
         }
     }
 
@@ -5938,7 +6029,13 @@ void Application::reconcile() {
         bestFilled = -1;
         bestEmpty = -1;
         float bestDistance = Tomulo::Building::MaxReach;
-        for (const auto& entry : placed.getObjects()) {
+        // Through the grid (PlacedObjects::within): only what is within reach, not every piece of a town.
+        std::vector<const Tomulo::Building::PlacedObject*> nearPlaced;
+        if (self != nullptr) {
+            placed.within(self->transform.position.x, self->transform.position.z, Tomulo::Sculpt::Reach + 0.01f, nearPlaced);
+        }
+        for (const Tomulo::Building::PlacedObject* nearOne : nearPlaced) {
+            const std::pair<uint32_t, const Tomulo::Building::PlacedObject&> entry(nearOne->id, *nearOne);
             const Tomulo::Building::PlacedObject& table = entry.second;
             const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(table.asset);
             const bool kind = asset != nullptr && (asset->woodPiece == Tomulo::Terrain::PieceSculptTable || (statuesToo && Tomulo::Building::isStatue(asset->id)));
@@ -6934,6 +7031,24 @@ void Application::reconcile() {
             }
             ++it;
         }
+    }
+
+    void Application::fixPlaced(const Tomulo::Building::PlacedObject& object) {
+        Tomulo::GameObject* sceneObject = scene->findById(object.sceneId);
+        if (sceneObject == nullptr || sceneObject->model == nullptr || sceneObject->material == nullptr || Tomulo::Drops::isDrop(object.asset)) {
+            return;
+        }
+        const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(object.asset);
+        if (asset == nullptr || Tomulo::Building::isBoat(*asset) || sceneObject->lightRadius > 0.0f || sceneObject->spin != glm::vec3(0.0f)
+            || sceneObject->transparent || sceneObject->veil || !sceneObject->model->isLit()) {
+            return;
+        }
+        // (The highlighted one keeps its own material until it is let go: setHovered puts it back and touches it.)
+        scene->setFixed(*sceneObject, true);
+    }
+    const std::vector<Tomulo::World::Box>& Application::nearBoxes(const glm::dvec3& at) {
+        Tomulo::World::collidersNear(*scene, at, NearBoxReach, nearBoxBuffer);
+        return nearBoxBuffer;
     }
 
     void Application::dressDrop(const Tomulo::Building::PlacedObject& object) {
@@ -9547,7 +9662,13 @@ void Application::reconcile() {
         if (doorRevision != placed.getRevision()) {
             doorRevision = placed.getRevision();
             std::set<uint32_t> seen;
-            for (const auto& entry : placed.getObjects()) {
+            // Only the fittings (PlacedObjects::getFittings): walking every plank was most of a big town's frame.
+            for (uint32_t fittingId : placed.getFittings(Tomulo::Building::PlacedObjects::Fitting::Door)) {
+                const Tomulo::Building::PlacedObject* fitting = placed.find(fittingId);
+                if (fitting == nullptr) {
+                    continue;
+                }
+                const std::pair<uint32_t, const Tomulo::Building::PlacedObject&> entry(fittingId, *fitting);
                 const Tomulo::Building::PlacedObject& door = entry.second;
                 if (!Tomulo::Building::isDoor(door.asset)) {
                     continue;
@@ -9601,6 +9722,12 @@ void Application::reconcile() {
             if (door == nullptr || frame == nullptr || leaf == nullptr) {
                 continue;
             }
+            if (view.settledFrame == door->sceneId && view.settledOpen == door->open && leaf->fixed) {
+                continue;
+            }
+            // Moving: back among the objects that change (a fixed one would wait for its square to be made again each frame).
+            scene->setFixed(*leaf, false);
+            view.settledFrame = 0;
             const float target = door->open ? Tomulo::Building::DoorSwing : 0.0f;
             view.angle = std::fabs(target - view.angle) <= step ? target : view.angle + (target > view.angle ? step : -step);
             const Tomulo::Building::Asset* doorAsset = Tomulo::Building::findAsset(door->asset);
@@ -9613,6 +9740,11 @@ void Application::reconcile() {
             leaf->transform = Tomulo::Transform(frame->transform.position + glm::dvec3(axes * local), eulerYXZ(axes * swing), leafSize);
             leaf->visible = frame->visible;
             leaf->snap();
+            if (view.angle == target && leaf->model != nullptr && leaf->material != nullptr && leaf->model->isLit()) {
+                scene->setFixed(*leaf, true);
+                view.settledFrame = door->sceneId;
+                view.settledOpen = door->open;
+            }
         }
     }
 
@@ -9623,7 +9755,13 @@ void Application::reconcile() {
         }
         windowRevision = placed.getRevision();
         std::set<uint32_t> seen;
-        for (const auto& entry : placed.getObjects()) {
+        // Only the fittings (PlacedObjects::getFittings): walking every plank was most of a big town's frame.
+        for (uint32_t fittingId : placed.getFittings(Tomulo::Building::PlacedObjects::Fitting::Window)) {
+            const Tomulo::Building::PlacedObject* fitting = placed.find(fittingId);
+            if (fitting == nullptr) {
+                continue;
+            }
+            const std::pair<uint32_t, const Tomulo::Building::PlacedObject&> entry(fittingId, *fitting);
             const Tomulo::Building::PlacedObject& window = entry.second;
             if (!Tomulo::Building::isWindow(window.asset)) {
                 continue;
@@ -9671,7 +9809,13 @@ void Application::reconcile() {
         constexpr size_t Columns = Tomulo::Building::SignTextLineLength;
         constexpr size_t Rows = Tomulo::Building::SignTextLines;
         std::set<uint32_t> seen;
-        for (const auto& entry : placed.getObjects()) {
+        // Only the fittings (PlacedObjects::getFittings): walking every plank was most of a big town's frame.
+        for (uint32_t fittingId : placed.getFittings(Tomulo::Building::PlacedObjects::Fitting::Sign)) {
+            const Tomulo::Building::PlacedObject* fitting = placed.find(fittingId);
+            if (fitting == nullptr) {
+                continue;
+            }
+            const std::pair<uint32_t, const Tomulo::Building::PlacedObject&> entry(fittingId, *fitting);
             const Tomulo::Building::PlacedObject& sign = entry.second;
             if (!Tomulo::Building::isSign(sign.asset)) {
                 continue;
@@ -9776,7 +9920,11 @@ void Application::reconcile() {
         }
         uint32_t nearest = 0;
         float best = Tomulo::Storage::ChestReach;
-        for (const auto& entry : placed.getObjects()) {
+        // Through the grid (PlacedObjects::within): only what is within reach, not every piece of a town.
+        std::vector<const Tomulo::Building::PlacedObject*> nearPlaced;
+        placed.within(self->transform.position.x, self->transform.position.z, Tomulo::Storage::ChestReach + 0.01f, nearPlaced);
+        for (const Tomulo::Building::PlacedObject* nearOne : nearPlaced) {
+            const std::pair<uint32_t, const Tomulo::Building::PlacedObject&> entry(nearOne->id, *nearOne);
             if (!Tomulo::Storage::isChest(entry.second.asset)) {
                 continue;
             }
@@ -9823,7 +9971,11 @@ void Application::reconcile() {
         }
         uint32_t nearest = 0;
         float best = Tomulo::Crafting::TableReach;
-        for (const auto& entry : placed.getObjects()) {
+        // Through the grid (PlacedObjects::within): only what is within reach, not every piece of a town.
+        std::vector<const Tomulo::Building::PlacedObject*> nearPlaced;
+        placed.within(self->transform.position.x, self->transform.position.z, Tomulo::Crafting::TableReach + 0.01f, nearPlaced);
+        for (const Tomulo::Building::PlacedObject* nearOne : nearPlaced) {
+            const std::pair<uint32_t, const Tomulo::Building::PlacedObject&> entry(nearOne->id, *nearOne);
             if (entry.second.asset != Tomulo::Crafting::TableAsset) {
                 continue;
             }
@@ -12123,6 +12275,11 @@ void Application::reconcile() {
 
     void Application::applyAreaSync(const Tomulo::NetClient::WorldEvent& event) {
         const Net::AreaSyncMessage& message = event.area;
+        Tomulo::FrameProfile::Laps areaLaps;
+        Tomulo::FrameProfile::count("areas");
+        Tomulo::FrameProfile::count("area kB", event.bytes / 1024.0);
+        Tomulo::FrameProfile::count("area objects", static_cast<double>(message.objects.size()));
+        Tomulo::FrameProfile::count("area voxels", static_cast<double>(message.changes.size()));
         // The objects: the ones we had in the area go, the server's come (no sounds: nobody built them just now).
         std::vector<const Tomulo::Building::PlacedObject*> had;
         placed.objectsIn(Tomulo::Terrain::areaKey(message.areaX, message.areaZ), had);
@@ -12153,7 +12310,9 @@ void Application::reconcile() {
             if (entry.open) {
                 placed.setDoorOpen(*scene, entry.id, true);
             }
+            fixPlaced(added);
         }
+        areaLaps.lap("area:objects");
         // The ground and the water, under our own edits the server has not answered yet.
         undoPendingTerrain();
         std::vector<Tomulo::Terrain::VoxelChange> marks;
@@ -12163,6 +12322,7 @@ void Application::reconcile() {
         terrainView->markVoxels(marks);
         terrainView->markWater(terrain, wet, wetBefore);
         redoPendingTerrain();
+        areaLaps.lap("area:terrain");
         terrainSecond.bytesReceived += event.bytes;
         if (syncedAreas.insert(Tomulo::Terrain::areaKey(message.areaX, message.areaZ)).second) {
             terrainView->requestScan();
