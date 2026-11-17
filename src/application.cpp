@@ -9800,6 +9800,11 @@ void Application::reconcile() {
             pane->transform = frame->transform;
             pane->visible = frame->visible;
             pane->snap();
+            // It stands still with its window: out of the walks over every object (Scene::setFixed), drawn with its square.
+            scene->touch(*pane);
+            if (pane->model != nullptr && pane->material != nullptr) {
+                scene->setFixed(*pane, true);
+            }
         }
         for (auto it = windowPanes.begin(); it != windowPanes.end();) {
             if (seen.count(it->first) == 0) {

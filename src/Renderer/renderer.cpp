@@ -575,6 +575,18 @@ namespace Tomulo {
         }
         laps.lap("draw:uniforms+lights");
         const glm::mat4 viewProj = ubo.proj * ubo.view;
+        {
+            ViewCull cull;
+            cull.end = viewDistance;
+            cull.floor = viewFloor;
+            // (Going under a roof or out, the fog and the dithering trade places: everything is drawn meanwhile.)
+            cull.steady = sun.w <= 0.001f || sun.w >= 0.999f;
+            for (const SkyShade& island : skyShades) {
+                cull.islands.push_back(ViewCull::Island{glm::dvec2(island.middle.x, island.middle.z), static_cast<double>(island.radius) * 1.3, island.bottom - 2.0,
+                                                        island.top + 30.0});
+            }
+            commandbuffers->setViewCull(cull);
+        }
         commandbuffers->record(sceneFramebuffers[currentFrame], sceneExtent, sceneColor[currentFrame]->getImage(), swapchain->getSwapchainImages()[imageIndex], extent, scene, alpha, descriptorsets, currentFrame, shadows, lightViewProj, viewProj, eye, shadowsEnabled, captureBuffer, captureOverlays);
         laps.lap("draw:record");
 

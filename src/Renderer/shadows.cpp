@@ -1,4 +1,5 @@
 #include "shadows.hpp"
+#include "Scene/frameprofile.hpp"
 
 #include <algorithm>
 #include <array>
@@ -338,6 +339,7 @@ namespace Tomulo {
             vkCmdBindVertexBuffers(commandBuffer, 1, 1, &instanceBuffer, &offset);
             vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(lightViewProj), &lightViewProj);
             Tomulo::Model* bound = nullptr;
+            double triangles = 0.0;
             for (uint32_t i = 0; i < drawCount; i++) {
                 Tomulo::Model* model = draws[i].model;
                 if (model == nullptr || draws[i].count == 0) {
@@ -348,7 +350,9 @@ namespace Tomulo {
                     bound = model;
                 }
                 model->draw(commandBuffer, draws[i].count, draws[i].first);
+                triangles += static_cast<double>(model->indexCount() / 3) * draws[i].count;
             }
+            Tomulo::FrameProfile::add("tris-shadow(M)", triangles * 1.0e-6);
         }
         vkCmdEndRenderPass(commandBuffer);
     }

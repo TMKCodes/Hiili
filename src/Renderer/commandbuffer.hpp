@@ -16,8 +16,26 @@
 
 namespace Tomulo {
     struct DrawGather;
+    // Where the drawn world ends (the shaders' viewEdge and fogAmount): past end meters from the line from the camera down to
+    // floor (world y), what is solid is dithered out (the land far off stands there) or lost in the fog, so the fixed objects'
+    // squares that lie wholly past it are not drawn at all. Not on or under the sky islands (their pieces stay in view far off,
+    // shader.frag's onSkyIsland), nor while the camera goes under a roof or out (the fog and the dithering trade places then).
+    struct ViewCull {
+        float end = 0.0f;
+        double floor = 1.0e9;
+        bool steady = true;
+        struct Island {
+            glm::dvec2 middle{0.0};
+            double reach = 0.0;
+            double low = 0.0;
+            double high = 0.0;
+        };
+        std::vector<Island> islands;
+    };
     class CommandBuffers {
         public:
+            // For the next record (Renderer::drawFrame sets it every frame). end 0: nothing is left out.
+            void setViewCull(const ViewCull& cull);
             // overlayRenderpass: renderpass's twin that keeps the color (Renderpass keepColor), for the HUD drawn after a video
             // frame was copied without it.
             CommandBuffers(Tomulo::Device* device, Tomulo::Renderpass* renderpass, Tomulo::Renderpass* overlayRenderpass, Tomulo::Pipeline* pipeline, Tomulo::CommandPool* commandpool);

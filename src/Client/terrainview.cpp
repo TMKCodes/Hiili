@@ -45,7 +45,10 @@ namespace Tomulo {
         // Half the machine (eight at most: each keeps a field of its own, some 40 MB): they work below the frame's priority
         // (TerrainWorkers::work), and a far, detailed view is thousands of chunks to mesh, which a quarter of the machine made
         // the ground arrive tens of seconds after the town on it.
-        workers = std::make_unique<Tomulo::TerrainWorkers>(std::clamp(Tomulo::hardwareThreads() / 2, 1, 8));
+        // On a small machine (under eight threads: two cores with two threads each) one, as it always was: the two threads of a
+        // core share it whatever their priority, and the frame's would lose half of it.
+        const int hardware = Tomulo::hardwareThreads();
+        workers = std::make_unique<Tomulo::TerrainWorkers>(hardware >= 8 ? std::min(hardware / 2, 8) : 1);
     }
 
     TerrainView::Made::~Made() {
