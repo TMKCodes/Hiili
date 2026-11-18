@@ -422,8 +422,14 @@ bool submitTransaction(const std::string& transactionJson, std::string& txid, st
             continue;
         }
         if (status < 200 || status >= 300) {
-            last = clip("the Kaspa API answered " + std::to_string(status) + (body.empty() ? "" : ": " + body));
-            std::cout << "[kas] submit " << url << " HTTP " << status << ": " << clip(body) << std::endl;
+            // A Kaspa node's refusal puts the reason last ("Rejected transaction <id>: transaction <id> <reason>"), so the
+            // screen shows the end of it and the log all of it.
+            std::string reason = body;
+            const size_t lastId = reason.rfind("transaction ");
+            if (lastId != std::string::npos && reason.size() > lastId + 12 + 64) reason = reason.substr(lastId + 12 + 64);
+            while (!reason.empty() && (reason[0] == ' ' || reason[0] == ':')) reason.erase(0, 1);
+            last = clip("the Kaspa API answered " + std::to_string(status) + (reason.empty() ? "" : ": " + reason));
+            std::cout << "[kas] submit " << url << " HTTP " << status << ": " << body << std::endl;
             continue;
         }
         if (!body.empty() && (body[0] == '<' || body.compare(0, 9, "<!DOCTYPE") == 0 || body.compare(0, 9, "<!doctype") == 0)) {
