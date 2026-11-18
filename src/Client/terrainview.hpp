@@ -152,6 +152,8 @@ namespace Tomulo {
                 Tomulo::Model* waterModel = nullptr;
                 bool waterDirty = true;
                 double waterSince = 0.0;
+                // When its water was last built (steady clock seconds): far off, running water is built again only so often.
+                double waterBuilt = 0.0;
                 // The detail (detailOf) of the newest mesh asked for.
                 int detail = 0;
             };

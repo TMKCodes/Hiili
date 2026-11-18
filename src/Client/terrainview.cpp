@@ -789,7 +789,7 @@ namespace Tomulo {
         if (waterIndices.empty()) {
             return;
         }
-        entry.waterModel = assets->createDynamicModel(waterVertices, waterIndices);
+        entry.waterModel = assets->createPooledModel(waterVertices, waterIndices);
         Tomulo::GameObject& object = scene->addObject("water:" + std::to_string(column), entry.waterModel, material);
         object.materialName = Material;
         object.solid = false;
@@ -1618,6 +1618,7 @@ namespace Tomulo {
     // The poured water of a chunk: blocks as high as the water, drawn blended (see Terrain::buildWaterMesh).
     void TerrainView::buildWater(const Tomulo::Terrain::Field& field, ChunkIndex chunk, Loaded& entry) {
         entry.waterDirty = false;
+        entry.waterBuilt = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         std::vector<Tomulo::Terrain::MeshVertex> source;
         std::vector<uint32_t> waterIndices;
         Tomulo::Terrain::buildWaterMesh(field, chunk, source, waterIndices);
@@ -1631,7 +1632,7 @@ namespace Tomulo {
             for (size_t i = 0; i < source.size(); i++) {
                 waterVertices[i] = Tomulo::Vertex{source[i].position, source[i].color, source[i].uv, source[i].normal};
             }
-            entry.waterModel = assets->createDynamicModel(waterVertices, waterIndices);
+            entry.waterModel = assets->createPooledModel(waterVertices, waterIndices);
             if (object == nullptr) {
                 object = &scene->addObject("water:" + std::to_string(chunk), nullptr, material);
                 object->materialName = Material;
@@ -1869,6 +1870,11 @@ namespace Tomulo {
         if (!waterPending.empty()) {
             constexpr double WaterBudgetMs = 1.0;
             constexpr double WaterAgeing = 100.0;
+            // Within WaterNearChunks (64 m) at once; past it a wait since the last build growing by WaterWaitPerChunk a chunk,
+            // up to WaterWaitMost.
+            constexpr double WaterNearChunks = 4.0;
+            constexpr double WaterWaitPerChunk = 0.25;
+            constexpr double WaterWaitMost = 2.0;
             const double now = std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
             std::vector<std::pair<double, ChunkIndex>> waterQueue;
             for (auto it = waterPending.begin(); it != waterPending.end();) {
@@ -1884,7 +1890,14 @@ namespace Tomulo {
                     const int z = static_cast<int>((chunk / Tomulo::Terrain::ChunksX) % Tomulo::Terrain::ChunksZ);
                     const int y = static_cast<int>(chunk / (Tomulo::Terrain::ChunksX * Tomulo::Terrain::ChunksZ));
                     const double distance = static_cast<double>((x - cx) * (x - cx) + (y - cy) * (y - cy) + (z - cz) * (z - cz));
-                    waterQueue.push_back({distance - (now - found->second.waterSince) * WaterAgeing, chunk});
+                    // Far off, running water is built again only every so often (it waits, marked): a flow step changes it
+                    // some 14 times a second, which is not seen from there, and nearly all of what a stream or a flood
+                    // across the view had built a frame was far.
+                    const double apart = std::sqrt(distance);
+                    const double wait = std::clamp((apart - WaterNearChunks) * WaterWaitPerChunk, 0.0, WaterWaitMost);
+                    if (now - found->second.waterBuilt >= wait) {
+                        waterQueue.push_back({distance - (now - found->second.waterSince) * WaterAgeing, chunk});
+                    }
                 }
                 ++it;
             }

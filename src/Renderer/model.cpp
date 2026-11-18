@@ -29,6 +29,11 @@ namespace Tomulo {
     Model::Model(Tomulo::Device* device, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices, std::vector<PendingUpload>& pending) {
         upload(device, nullptr, vertices, indices, &pending);
     }
+    Model::Model(Tomulo::Device* device, const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices, PendingUpload& upload, Pooled) {
+        std::vector<PendingUpload> pending;
+        this->upload(device, nullptr, vertices, indices, &pending, true);
+        upload = pending.front();
+    }
     Model::Model(Tomulo::Device* device, const std::vector<GrassBlade>& blades, const glm::vec3& boundsCenter, float boundsRadius, std::vector<PendingUpload>& pending) {
         if (blades.empty()) {
             throw std::runtime_error("Grass needs at least one blade!");
@@ -43,10 +48,10 @@ namespace Tomulo {
         memcpy(data, blades.data(), static_cast<size_t>(total));
         vkUnmapMemory(device->logical(), staging->getMemory());
         buffer = new Tomulo::Buffer(device, total, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
-        pending.push_back({staging, buffer->getBuffer(), total});
+        pending.push_back({staging, buffer->getBuffer(), total, 0, this});
     }
     void Model::upload(Tomulo::Device* device, Tomulo::CommandPool* commandpool, const std::vector<Vertex>& vertexData, const std::vector<uint32_t>& indexData,
-                       std::vector<PendingUpload>* pending) {
+                       std::vector<PendingUpload>* pending, bool pool) {
         if (vertexData.empty() || indexData.empty()) {
             throw std::runtime_error("A model needs at least one vertex and one index!");
         }
@@ -68,6 +73,8 @@ namespace Tomulo {
         VkDeviceSize indexBytes = sizeof(indexData[0]) * indexData.size();
         indexOffset = vertexBytes;
         VkDeviceSize total = vertexBytes + indexBytes;
+        bytes = total;
+        pooled = pool;
 
         Tomulo::Buffer* staging = new Tomulo::Buffer(device, total, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
         void* data;
@@ -76,9 +83,14 @@ namespace Tomulo {
         memcpy(static_cast<char*>(data) + vertexBytes, indexData.data(), static_cast<size_t>(indexBytes));
         vkUnmapMemory(device->logical(), staging->getMemory());
 
+        if (pool) {
+            // (Its place, and so the copy's target, is given by Assets::adoptModel.)
+            pending->push_back({staging, VK_NULL_HANDLE, total, 0, this});
+            return;
+        }
         buffer = new Tomulo::Buffer(device, total, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
         if (pending != nullptr) {
-            pending->push_back({staging, buffer->getBuffer(), total});
+            pending->push_back({staging, buffer->getBuffer(), total, 0, this});
             return;
         }
         SingleTimeCommands commands(device, commandpool);
@@ -92,22 +104,42 @@ namespace Tomulo {
         delete buffer;
     }
     void Model::bind(VkCommandBuffer commandBuffer) {
-        VkBuffer vertexBuffers[] = {buffer->getBuffer()};
+        // (A pooled one: the whole block, its own place given in draw.)
+        VkBuffer vertexBuffers[] = {bindingBuffer()};
         VkDeviceSize offsets[] = {0};
         vkCmdBindVertexBuffers(commandBuffer, 0, 1, vertexBuffers, offsets);
-        vkCmdBindIndexBuffer(commandBuffer, buffer->getBuffer(), indexOffset, VK_INDEX_TYPE_UINT32);
+        vkCmdBindIndexBuffer(commandBuffer, vertexBuffers[0], placed ? 0 : indexOffset, VK_INDEX_TYPE_UINT32);
     }
     void Model::draw(VkCommandBuffer commandBuffer) {
         draw(commandBuffer, 1, 0);
     }
     void Model::draw(VkCommandBuffer commandBuffer, uint32_t instanceCount, uint32_t firstInstance) {
-        vkCmdDrawIndexed(commandBuffer, indices, instanceCount, 0, 0, firstInstance);
+        vkCmdDrawIndexed(commandBuffer, indices, instanceCount, firstIndex, vertexOffset, firstInstance);
     }
     uint32_t Model::vertexCount() {
         return vertices;
     }
     VkBuffer Model::getBuffer() {
-        return buffer->getBuffer();
+        return bindingBuffer();
+    }
+    VkBuffer Model::bindingBuffer() const {
+        return placed ? shared : (buffer != nullptr ? buffer->getBuffer() : VK_NULL_HANDLE);
+    }
+    void Model::placeInPool(VkBuffer poolBuffer, uint32_t block, VkDeviceSize offset) {
+        placed = true;
+        shared = poolBuffer;
+        poolBlock = block;
+        poolOffset = offset;
+        vertexOffset = static_cast<int32_t>(offset / sizeof(Vertex));
+        firstIndex = static_cast<uint32_t>((offset + indexOffset) / sizeof(uint32_t));
+    }
+    bool Model::inPool(uint32_t& block, VkDeviceSize& offset) const {
+        block = poolBlock;
+        offset = poolOffset;
+        return placed;
+    }
+    void Model::makeOwnBuffer(Tomulo::Device* device) {
+        buffer = new Tomulo::Buffer(device, bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     }
     glm::vec3 Model::boundsCenter() const {
         return center;

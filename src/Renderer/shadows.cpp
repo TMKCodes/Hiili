@@ -338,16 +338,17 @@ namespace Tomulo {
             VkDeviceSize offset = 0;
             vkCmdBindVertexBuffers(commandBuffer, 1, 1, &instanceBuffer, &offset);
             vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(lightViewProj), &lightViewProj);
-            Tomulo::Model* bound = nullptr;
+            VkBuffer bound = VK_NULL_HANDLE;
             double triangles = 0.0;
             for (uint32_t i = 0; i < drawCount; i++) {
                 Tomulo::Model* model = draws[i].model;
                 if (model == nullptr || draws[i].count == 0) {
                     continue;
                 }
-                if (model != bound) {
+                // (The terrain's meshes share a few buffers: bound once for all of them.)
+                if (model->bindingBuffer() != bound) {
                     model->bind(commandBuffer);
-                    bound = model;
+                    bound = model->bindingBuffer();
                 }
                 model->draw(commandBuffer, draws[i].count, draws[i].first);
                 triangles += static_cast<double>(model->indexCount() / 3) * draws[i].count;

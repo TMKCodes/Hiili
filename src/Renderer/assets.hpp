@@ -4,6 +4,7 @@
 #include <GLFW/glfw3.h>
 #include <condition_variable>
 #include <functional>
+#include <map>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -54,6 +55,9 @@ namespace Tomulo {
             // The same for a column's blades of grass (Model's constructor for them).
             Tomulo::Model* makeGrass(const std::vector<GrassBlade>& blades, const glm::vec3& boundsCenter, float boundsRadius, Tomulo::Model::PendingUpload& upload) const;
             void adoptModel(Tomulo::Model* model, const Tomulo::Model::PendingUpload& upload);
+            // makeModel and adoptModel at once, on the render thread: a mesh made again often (running water) is put in the pool
+            // instead of getting buffers and memory of its own each time.
+            Tomulo::Model* createPooledModel(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices);
             static void discardModel(Tomulo::Model* model, const Tomulo::Model::PendingUpload& upload);
             // Records the copies of the models and textures made since the last call into commandBuffer, and a barrier after
             // them; false if there were none. frameNumber: the frame it goes with (its staging buffers are freed once it
@@ -91,5 +95,16 @@ namespace Tomulo {
             bool reapStopping = false;
             void reap();
             uint64_t currentFrame = 0;
+            // The pool the terrain's meshes are put in (Model::Pooled): big device buffers, each with its free ranges (offset to
+            // size, in bytes, all multiples of sizeof(Vertex)), first fit. A mesh's range is free again once no frame in flight
+            // draws it (collectRetired; here, on the render thread).
+            struct PoolBlock {
+                Tomulo::Buffer* buffer = nullptr;
+                std::map<VkDeviceSize, VkDeviceSize> free;
+            };
+            std::vector<PoolBlock> poolBlocks;
+            static constexpr VkDeviceSize PoolBlockBytes = (VkDeviceSize(64) << 20) / sizeof(Vertex) * sizeof(Vertex);
+            bool poolTake(VkDeviceSize bytes, uint32_t& block, VkDeviceSize& offset);
+            void poolGive(Tomulo::Model* model);
     };
 }

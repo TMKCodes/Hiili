@@ -62,6 +62,64 @@ namespace Tomulo {
         for (auto& entry : gltfAssets) {
             delete entry.second;
         }
+        for (PoolBlock& block : poolBlocks) {
+            delete block.buffer;
+        }
+    }
+    bool Assets::poolTake(VkDeviceSize bytes, uint32_t& block, VkDeviceSize& offset) {
+        const VkDeviceSize need = (bytes + sizeof(Vertex) - 1) / sizeof(Vertex) * sizeof(Vertex);
+        if (need > PoolBlockBytes / 4) {
+            return false;
+        }
+        for (int attempt = 0; attempt < 2; attempt++) {
+            for (uint32_t b = 0; b < poolBlocks.size(); b++) {
+                std::map<VkDeviceSize, VkDeviceSize>& free = poolBlocks[b].free;
+                for (auto it = free.begin(); it != free.end(); ++it) {
+                    if (it->second < need) {
+                        continue;
+                    }
+                    block = b;
+                    offset = it->first;
+                    const VkDeviceSize left = it->second - need;
+                    free.erase(it);
+                    if (left > 0) {
+                        free.emplace(offset + need, left);
+                    }
+                    return true;
+                }
+            }
+            // None had room: another block.
+            PoolBlock made;
+            made.buffer = new Tomulo::Buffer(device, PoolBlockBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+                                             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+            made.free.emplace(0, PoolBlockBytes);
+            poolBlocks.push_back(std::move(made));
+        }
+        return false;
+    }
+    void Assets::poolGive(Tomulo::Model* model) {
+        uint32_t block = 0;
+        VkDeviceSize offset = 0;
+        if (!model->inPool(block, offset) || block >= poolBlocks.size()) {
+            return;
+        }
+        model->leavePool();
+        const VkDeviceSize size = (model->pooledBytes() + sizeof(Vertex) - 1) / sizeof(Vertex) * sizeof(Vertex);
+        std::map<VkDeviceSize, VkDeviceSize>& free = poolBlocks[block].free;
+        auto it = free.emplace(offset, size).first;
+        // Joined with the free ranges right after and right before it.
+        auto next = std::next(it);
+        if (next != free.end() && it->first + it->second == next->first) {
+            it->second += next->second;
+            free.erase(next);
+        }
+        if (it != free.begin()) {
+            auto before = std::prev(it);
+            if (before->first + before->second == it->first) {
+                before->second += it->second;
+                free.erase(it);
+            }
+        }
     }
     Tomulo::Model* Assets::createDynamicModel(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices) {
         Tomulo::Model* model = new Tomulo::Model(device, vertices, indices, pendingUploads);
@@ -69,10 +127,8 @@ namespace Tomulo {
         return model;
     }
     Tomulo::Model* Assets::makeModel(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices, Tomulo::Model::PendingUpload& upload) const {
-        std::vector<Tomulo::Model::PendingUpload> pending;
-        Tomulo::Model* model = new Tomulo::Model(device, vertices, indices, pending);
-        upload = pending.front();
-        return model;
+        // (Its place in the pool is given in adoptModel, on the render thread.)
+        return new Tomulo::Model(device, vertices, indices, upload, Tomulo::Model::Pooled{});
     }
     Tomulo::Model* Assets::makeGrass(const std::vector<GrassBlade>& blades, const glm::vec3& boundsCenter, float boundsRadius, Tomulo::Model::PendingUpload& upload) const {
         std::vector<Tomulo::Model::PendingUpload> pending;
@@ -81,8 +137,28 @@ namespace Tomulo {
         return model;
     }
     void Assets::adoptModel(Tomulo::Model* model, const Tomulo::Model::PendingUpload& upload) {
+        Tomulo::Model::PendingUpload copy = upload;
+        if (model->isPooled()) {
+            uint32_t block = 0;
+            VkDeviceSize offset = 0;
+            if (poolTake(model->pooledBytes(), block, offset)) {
+                model->placeInPool(poolBlocks[block].buffer->getBuffer(), block, offset);
+                copy.target = poolBlocks[block].buffer->getBuffer();
+                copy.targetOffset = offset;
+            } else {
+                model->makeOwnBuffer(device);
+                copy.target = model->getBuffer();
+                copy.targetOffset = 0;
+            }
+        }
         dynamicModels.push_back(model);
-        pendingUploads.push_back(upload);
+        pendingUploads.push_back(copy);
+    }
+    Tomulo::Model* Assets::createPooledModel(const std::vector<Vertex>& vertices, const std::vector<uint32_t>& indices) {
+        Tomulo::Model::PendingUpload upload;
+        Tomulo::Model* model = makeModel(vertices, indices, upload);
+        adoptModel(model, upload);
+        return model;
     }
     void Assets::discardModel(Tomulo::Model* model, const Tomulo::Model::PendingUpload& upload) {
         // Never on the GPU: nothing to wait for.
@@ -105,6 +181,7 @@ namespace Tomulo {
         for (const Tomulo::Model::PendingUpload& upload : pendingUploads) {
             VkBufferCopy region{};
             region.size = upload.size;
+            region.dstOffset = upload.targetOffset;
             vkCmdCopyBuffer(commandBuffer, upload.staging->getBuffer(), upload.target, 1, &region);
             uploadedStaging.emplace_back(upload.staging, frameNumber);
         }
@@ -126,11 +203,11 @@ namespace Tomulo {
         // Made and retired between two frames, its copy not recorded yet: it never reached the GPU, so it and its staging
         // buffer go now and no frame copies into it. (Waiting as below would not do: the copy would go with the next frame,
         // and the model be freed one frame after its retirement's, while that frame may still run.)
-        const VkBuffer target = model->getBuffer();
-        auto pending = std::find_if(pendingUploads.begin(), pendingUploads.end(), [target](const Tomulo::Model::PendingUpload& upload) {
-            return upload.target == target;
+        auto pending = std::find_if(pendingUploads.begin(), pendingUploads.end(), [model](const Tomulo::Model::PendingUpload& upload) {
+            return upload.model == model;
         });
         if (pending != pendingUploads.end()) {
+            poolGive(model);
             {
                 std::lock_guard<std::mutex> lock(reapMutex);
                 reapModels.push_back(model);
@@ -152,6 +229,7 @@ namespace Tomulo {
         std::vector<Tomulo::Buffer*> buffers;
         for (auto it = retiredModels.begin(); it != retiredModels.end();) {
             if (frameNumber >= it->second + MAX_FRAMES_IN_FLIGHT) {
+                poolGive(it->first);
                 models.push_back(it->first);
                 it = retiredModels.erase(it);
             } else {

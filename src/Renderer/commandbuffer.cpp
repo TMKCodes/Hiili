@@ -682,7 +682,12 @@ namespace Tomulo {
             shadowDraws.push_back(draw);
             ++it;
         }
+        // (By the buffer they are in first: the terrain's share a few, each bound once.)
         std::sort(shadowDraws.begin(), shadowDraws.end(), [](const Shadows::ShadowDraw& a, const Shadows::ShadowDraw& b) {
+            const VkBuffer bufferA = a.model->bindingBuffer(), bufferB = b.model->bindingBuffer();
+            if (bufferA != bufferB) {
+                return bufferA < bufferB;
+            }
             return a.model < b.model;
         });
 
@@ -800,7 +805,8 @@ namespace Tomulo {
             // Material (set 1) and mesh only when they change. Opaque objects that share a mesh are one draw;
             // their matrices are in the instance buffer. Water, veils and the HUD stay in scene order.
             Tomulo::Material* boundMaterial = nullptr;
-            Tomulo::Model* boundModel = nullptr;
+            // (By buffer: the terrain's meshes share a few, Assets' pool, and are bound once for all of them.)
+            VkBuffer boundBuffer = VK_NULL_HANDLE;
             const VkBuffer instances = gather->colorBuffer;
             VkDeviceSize instanceOffset = 0;
             auto bindInstances = [&]() {
@@ -811,6 +817,7 @@ namespace Tomulo {
             // (What was drawn, for --stats: FrameProfile.)
             double drawnTriangles = 0.0;
             double drawCalls = 0.0;
+            double meshBinds = 0.0;
             auto drawPass = [&](int pass) {
                 const std::vector<ColorDraw>& draws = pass == 0 ? gather->opaqueDraws : gather->otherDraws;
                 for (const ColorDraw& draw : draws) {
@@ -822,9 +829,10 @@ namespace Tomulo {
                         vkCmdBindDescriptorSets(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getLayout(), 1, 1, &materialSet, 0, nullptr);
                         boundMaterial = draw.material;
                     }
-                    if (draw.model != boundModel) {
+                    if (draw.model->bindingBuffer() != boundBuffer) {
                         draw.model->bind(commandBuffers[currentFrame]);
-                        boundModel = draw.model;
+                        boundBuffer = draw.model->bindingBuffer();
+                        meshBinds += 1.0;
                     }
                     draw.model->draw(commandBuffers[currentFrame], draw.count, draw.first);
                     drawnTriangles += static_cast<double>(draw.model->indexCount() / 3) * draw.count;
@@ -872,7 +880,7 @@ namespace Tomulo {
                 vkCmdBindDescriptorSets(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getLayout(), 0, 1, &frameSet, 0, nullptr);
                 bindInstances();
                 boundMaterial = nullptr;
-                boundModel = nullptr;
+                boundBuffer = VK_NULL_HANDLE;
             }
             if (pass == 3) {
                 vkCmdBindPipeline(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->get());
@@ -905,13 +913,14 @@ namespace Tomulo {
                 vkCmdBindDescriptorSets(commandBuffers[currentFrame], VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline->getLayout(), 0, 1, &frameSet, 0, nullptr);
                 bindInstances();
                 boundMaterial = nullptr;
-                boundModel = nullptr;
+                boundBuffer = VK_NULL_HANDLE;
             }
             drawPass(pass);
             }
         vkCmdEndRenderPass(commandBuffers[currentFrame]);
         Tomulo::FrameProfile::add("tris-color(M)", drawnTriangles * 1.0e-6);
         Tomulo::FrameProfile::add("draws-color", drawCalls);
+        Tomulo::FrameProfile::add("binds-color", meshBinds);
 
         // Render scale: the scene above was drawn at sceneExtent (Renderer::setRenderScale), not the window's
         // real size, so it still has to reach the swapchain image presentExtent is actually sized to. A blit
