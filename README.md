@@ -832,8 +832,8 @@ min-kas-per-m2 0       # optional limits of the KAS price per m2 (0: none)
 max-kas-per-m2 0
 price-source nonkyc https://api.nonkyc.io/api/v2/ticker/KAS_USDT last_price
 price-source coinpaprika https://api.coinpaprika.com/v1/tickers/kas-kaspa quotes.USD.price
-kas-per-m2 1000        # with follow-price 0: area x this, rounded up to round-to
-round-to 1000
+kas-per-m2 0.5         # with follow-price 0: area x this, rounded up to round-to
+round-to 1   
 radii 8 16 32          # 1 to 6 sizes
 confirmations 200      # DAA score a payment must be deep (about 20 s)
 api https://api.kaspa.org

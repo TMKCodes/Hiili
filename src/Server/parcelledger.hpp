@@ -63,8 +63,8 @@ namespace Tomulo {
         uint64_t maxSompiPerSquareMeter = 0;
         uint32_t priceDigits = 2;
         // The fixed price per square meter (without USD pricing) and the step prices are rounded up to (sompi).
-        uint64_t sompiPerSquareMeter = 1000ull * Parcels::SompiPerKas;
-        uint64_t roundTo = 1000ull * Parcels::SompiPerKas;
+        uint64_t sompiPerSquareMeter = Parcels::SompiPerKas / 2; // 0.5 KAS
+        uint64_t roundTo = 1ull * Parcels::SompiPerKas;
         // The sizes on sale (radius in meters).
         std::vector<float> radii{8.0f, 16.0f, 32.0f};
         // Coins (Terrain::CoinLoot) for sale, paid the same way: coin packs (coins in a pack, up to Net::MaxCoinPacks), the
@@ -73,8 +73,8 @@ namespace Tomulo {
         // Lots on market stalls can be bought (market-enabled).
         bool marketEnabled = true;
         std::vector<uint32_t> coinPacks{10000, 50000, 250000};
-        double usdPerCoin = 0.0;
-        uint64_t sompiPerCoin = 1ull * Parcels::SompiPerKas;
+        double usdPerCoin = 0.00002; // 10000 coins for about 0.20 USD
+        uint64_t sompiPerCoin = Parcels::SompiPerKas / 1000; // 0.001 KAS
         bool usdCoinPricing() const { return usdPricing() && usdPerCoin > 0.0; }
         // count coins at perCoin sompi, rounded up to priceDigits significant digits in whole KAS when significant; 0: out of range.
         uint64_t coinPrice(uint32_t count, uint64_t perCoin, bool significant) const;

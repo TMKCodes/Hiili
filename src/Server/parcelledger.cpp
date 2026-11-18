@@ -456,7 +456,7 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
            "# this in KAS, rounded up to price-digits significant digits.\n"
            "usd-per-coin 0\n"
            "# With follow-price 0 (or usd-per-coin 0, the default): price of one coin in KAS; a pack costs exactly its coins times\n"
-           "# this (1: a 10000 coin pack costs 10000 KAS).\n"
+           "# this (0.001: a 10000 coin pack costs 10 KAS).\n"
            "kas-per-coin 1\n";
     out.flush();
     if (!out) {
