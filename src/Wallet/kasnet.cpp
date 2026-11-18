@@ -95,12 +95,12 @@ bool httpRequest(const std::string& url, const wchar_t* method, const std::strin
     parts.lpszUrlPath = path;
     parts.dwUrlPathLength = 4096;
     if (!WinHttpCrackUrl(wide.c_str(), 0, 0, &parts)) {
-        error = "the Hoosat network did not answer";
+        error = "the Kaspa API did not answer";
         return false;
     }
     HINTERNET session = WinHttpOpen(L"Hiili", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (session == nullptr) {
-        error = "the Hoosat network did not answer";
+        error = "the Kaspa API did not answer";
         return false;
     }
     DWORD protocols = 0x00000800UL | 0x00002000UL;
@@ -112,7 +112,7 @@ bool httpRequest(const std::string& url, const wchar_t* method, const std::strin
     HINTERNET connection = WinHttpConnect(session, host, parts.nPort, 0);
     if (connection == nullptr) {
         WinHttpCloseHandle(session);
-        error = "the Hoosat network did not answer";
+        error = "the Kaspa API did not answer";
         return false;
     }
     DWORD flags = parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0;
@@ -120,7 +120,7 @@ bool httpRequest(const std::string& url, const wchar_t* method, const std::strin
     if (request == nullptr) {
         WinHttpCloseHandle(connection);
         WinHttpCloseHandle(session);
-        error = "the Hoosat network did not answer";
+        error = "the Kaspa API did not answer";
         return false;
     }
     BOOL sent;
@@ -134,7 +134,7 @@ bool httpRequest(const std::string& url, const wchar_t* method, const std::strin
         WinHttpCloseHandle(request);
         WinHttpCloseHandle(connection);
         WinHttpCloseHandle(session);
-        error = "the Hoosat network did not answer";
+        error = "the Kaspa API did not answer";
         return false;
     }
     DWORD code = 0;
@@ -149,7 +149,7 @@ bool httpRequest(const std::string& url, const wchar_t* method, const std::strin
             WinHttpCloseHandle(request);
             WinHttpCloseHandle(connection);
             WinHttpCloseHandle(session);
-            error = "the Hoosat network sent too much";
+            error = "the Kaspa API sent too much";
             return false;
         }
         size_t at = response.size();
@@ -159,7 +159,7 @@ bool httpRequest(const std::string& url, const wchar_t* method, const std::strin
             WinHttpCloseHandle(request);
             WinHttpCloseHandle(connection);
             WinHttpCloseHandle(session);
-            error = "the Hoosat network did not answer";
+            error = "the Kaspa API did not answer";
             return false;
         }
         response.resize(at + read);
@@ -175,7 +175,7 @@ bool httpRequest(const std::string& url, const wchar_t* method, const std::strin
     const std::string verb = method != nullptr && method[0] == L'P' ? "POST" : "GET";
     std::string reason;
     if (!Net::httpRequest(verb, url, body, 12, status, response, reason)) {
-        error = "the Hoosat network did not answer";
+        error = "the Kaspa API did not answer";
         return false;
     }
     return true;
@@ -191,7 +191,7 @@ bool rejected(const Json& json, std::string& error) {
             const Json* data = json.find("data");
             if (data != nullptr) message = data->fieldText("message");
         }
-        error = message.empty() ? "the Hoosat network refused the request" : clip(message);
+        error = message.empty() ? "the Kaspa API refused the request" : clip(message);
         return true;
     }
     return false;
@@ -238,13 +238,13 @@ bool oneBalance(const Site& site, const std::string& address, uint64_t& balance,
         return true;
     }
     if (status < 200 || status >= 300) {
-        error = clip("the Hoosat network answered " + std::to_string(status));
+        error = clip("the Kaspa API answered " + std::to_string(status));
         return false;
     }
     Json json;
     std::string parseError;
     if (!parseJson(body, json, parseError)) {
-        error = clip("the Hoosat network sent an unexpected answer" + (body.empty() ? "" : ": " + body));
+        error = clip("the Kaspa API sent an unexpected answer" + (body.empty() ? "" : ": " + body));
         return false;
     }
     if (rejected(json, error)) return false;
@@ -298,13 +298,13 @@ bool oneUtxoCall(const std::string& url, const wchar_t* method, const std::strin
     if (!httpRequest(url, method, body, status, response, error)) return false;
     if (status == 404) return true;
     if (status < 200 || status >= 300) {
-        error = clip("the Hoosat network answered " + std::to_string(status));
+        error = clip("the Kaspa API answered " + std::to_string(status));
         return false;
     }
     Json json;
     std::string parseError;
     if (!parseJson(response, json, parseError)) {
-        error = clip("the Hoosat network sent an unexpected answer" + (response.empty() ? "" : ": " + response));
+        error = clip("the Kaspa API sent an unexpected answer" + (response.empty() ? "" : ": " + response));
         return false;
     }
     if (rejected(json, error)) return false;
@@ -364,7 +364,7 @@ bool fetchCoins(const std::string& receive, const std::string& change, const std
                 std::string& error) {
     const std::string receiveHex = hexEncode(receiveScript.data(), receiveScript.size());
     const std::string changeHex = hexEncode(changeScript.data(), changeScript.size());
-    std::string last = "the Hoosat network did not answer";
+    std::string last = "the Kaspa API did not answer";
     bool haveBalance = false;
     uint64_t savedBalance = 0;
     uint64_t savedDaa = 0;
@@ -404,12 +404,12 @@ bool fetchCoins(const std::string& receive, const std::string& change, const std
         virtualDaa = savedDaa;
         return true;
     }
-    error = last.empty() ? "the Hoosat network did not answer" : last;
+    error = last.empty() ? "the Kaspa API did not answer" : last;
     return false;
 }
 
 bool submitTransaction(const std::string& transactionJson, std::string& txid, std::string& error) {
-    std::string last = "the Hoosat network did not answer";
+    std::string last = "the Kaspa API did not answer";
     for (const Site& site : sites()) {
         std::string url = site.base + (site.proxy ? "/transaction/submit" : "/transactions");
         int status = 0;
@@ -422,19 +422,19 @@ bool submitTransaction(const std::string& transactionJson, std::string& txid, st
             continue;
         }
         if (status < 200 || status >= 300) {
-            last = clip("the Hoosat network answered " + std::to_string(status) + (body.empty() ? "" : ": " + body));
+            last = clip("the Kaspa API answered " + std::to_string(status) + (body.empty() ? "" : ": " + body));
             std::cout << "[kas] submit " << url << " HTTP " << status << ": " << clip(body) << std::endl;
             continue;
         }
         if (!body.empty() && (body[0] == '<' || body.compare(0, 9, "<!DOCTYPE") == 0 || body.compare(0, 9, "<!doctype") == 0)) {
-            last = clip("the Hoosat network sent a web page instead of an API answer (wrong address?)");
+            last = clip("the Kaspa API sent a web page instead of an API answer (wrong address?)");
             std::cout << "[kas] submit " << url << " got HTML, not JSON" << std::endl;
             continue;
         }
         Json json;
         std::string parseError;
         if (!parseJson(body, json, parseError)) {
-            last = clip("the Hoosat network sent an unexpected answer" + (body.empty() ? "" : ": " + body));
+            last = clip("the Kaspa API sent an unexpected answer" + (body.empty() ? "" : ": " + body));
             std::cout << "[kas] submit " << url << " bad JSON (" << parseError << "): " << clip(body) << std::endl;
             continue;
         }
