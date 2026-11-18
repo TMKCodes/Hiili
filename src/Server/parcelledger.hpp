@@ -42,7 +42,7 @@ namespace Tomulo {
     // buyer spent the change too within those 40 seconds, which the game's own client does not do while a purchase is running.
     struct ParcelConfig {
         static constexpr const char* DefaultAddress = "hoosat:qpjg8leev2djeu3rjwjy9sfjgtmtd4edu63fh8rsfttz779dchsax2ju2r4fu";
-        static constexpr const char* DefaultApi = "https://proxy.hoosat.net/api/v1";
+        static constexpr const char* DefaultApi = "https://api.kaspa.org";
         bool enabled = true;
         std::string address = DefaultAddress;
         // Price per square meter in US dollars: the KAS price follows the KAS/USD rate from priceSources (ParcelLedger::setRate).

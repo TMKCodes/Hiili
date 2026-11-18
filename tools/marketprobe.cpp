@@ -82,20 +82,21 @@ namespace {
                 return "{\"success\":false,\"error\":\"busy\"}";
             }
             std::lock_guard<std::mutex> guard(lock);
-            if (method == "GET" && path.find("/blockchain/dag-info") != std::string::npos) {
+            if (method == "GET" && path.find("/info/network") != std::string::npos) {
                 return "{\"virtualDaaScore\":\"" + std::to_string(daa) + "\"}";
             }
-            if (method == "GET" && path.find("/mempool/entry/") != std::string::npos) {
-                const std::string txid = path.substr(path.rfind('/') + 1);
+            if (method == "GET" && path.find("/transactions/") != std::string::npos) {
+                const size_t from = path.find("/transactions/") + 14;
+                const std::string txid = path.substr(from, path.find('?', from) - from);
                 if (mempool.count(txid) != 0) {
                     return "{\"transaction\":{}}";
                 }
                 status = 404;
                 return "{\"success\":false,\"error\":\"not found\"}";
             }
-            if (method == "POST" && path.find("/address/utxos") != std::string::npos) {
-                const size_t start = body.find("hoosat:");
-                const std::string address = start == std::string::npos ? std::string() : body.substr(start, body.find('"', start) - start);
+            if (method == "GET" && path.find("/addresses/") != std::string::npos && path.find("/utxos") != std::string::npos) {
+                const size_t start = path.find("/addresses/") + 11;
+                const std::string address = path.substr(start, path.find("/utxos", start) - start);
                 std::ostringstream out;
                 out << "{\"utxos\":[";
                 bool first = true;

@@ -68,7 +68,7 @@ class RestBackend : public Backend {
         bool virtualDaa(uint64_t& daa, std::string& error) override {
             int status = 0;
             std::string body;
-            if (!Net::httpRequest("GET", base + "/blockchain/dag-info", nullptr, Timeout, status, body, error)) return false;
+            if (!Net::httpRequest("GET", base + "/info/network", nullptr, Timeout, status, body, error)) return false;
             if (status < 200 || status >= 300) {
                 error = "the node answered " + std::to_string(status);
                 return false;
@@ -80,16 +80,23 @@ class RestBackend : public Backend {
             if (!virtualDaa(result.virtualDaa, result.error)) return result;
             int status = 0;
             std::string body;
-            const std::string request = "{\"addresses\":[\"" + address + "\"]}";
-            if (!Net::httpRequest("POST", base + "/address/utxos", &request, Timeout, status, body, result.error)) return result;
-            if (status < 200 || status >= 300) {
+            if (!Net::httpRequest("GET", base + "/addresses/" + address + "/utxos", nullptr, Timeout, status, body, result.error)) return result;
+            if (status == 404) body = "[]";
+            else if (status < 200 || status >= 300) {
                 result.error = "the node answered " + std::to_string(status);
                 return result;
             }
             result.answer = parseUtxos(body, txid, address, result.outputs, result.error);
             if (result.answer != Answer::NotFound) return result;
-            if (!Net::httpRequest("GET", base + "/mempool/entry/" + txid, nullptr, Timeout, status, body, result.error)) {
+            // The Kaspa REST API has no mempool lookup: a transaction it already knows (but whose outputs to address are not
+            // listed yet) counts as seen and is asked again; 404 is not there.
+            if (!Net::httpRequest("GET", base + "/transactions/" + txid + "?resolve_previous_outpoints=no", nullptr, Timeout, status, body,
+                                  result.error)) {
                 result.answer = Answer::Error;
+                return result;
+            }
+            if (status == 404) {
+                result.answer = Answer::NotFound;
                 return result;
             }
             result.answer = parseMempool(body, status, result.error);

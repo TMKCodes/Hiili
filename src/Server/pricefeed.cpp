@@ -28,7 +28,7 @@ namespace Prices {
 std::vector<Source> defaultSources() {
     return {
         Source{"nonkyc", "https://api.nonkyc.io/api/v2/ticker/KAS_USDT", "last_price"},
-        Source{"coinpaprika", "https://api.coinpaprika.com/v1/tickers/kas-hoosat-network", "quotes.USD.price"},
+        Source{"coinpaprika", "https://api.coinpaprika.com/v1/tickers/kas-kaspa", "quotes.USD.price"},
     };
 }
 

@@ -43,8 +43,8 @@ namespace Tomulo {
                 virtual Lookup lookup(const std::string& txid, const std::string& address) = 0;
         };
 
-        // A Hoosat REST API: the public proxy (https://proxy.hoosat.net/api/v1, POST /address/utxos, GET /mempool/entry/<txid>,
-        // GET /blockchain/dag-info) or a node of your own with the same API.
+        // A Kaspa REST API: the public one (https://api.kaspa.org, GET /addresses/<address>/utxos, GET /transactions/<txid>,
+        // GET /info/network, see https://api.kaspa.org/docs) or a server of your own with the same API.
         std::unique_ptr<Backend> makeRestBackend(const std::string& baseUrl);
         // Exposed for tests: reading the API's answers.
         bool parseDaa(const std::string& body, uint64_t& daa, std::string& error);

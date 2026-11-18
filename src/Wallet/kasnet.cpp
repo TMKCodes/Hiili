@@ -71,12 +71,12 @@ std::vector<Site> sites() {
     if (env != nullptr && env[0] != '\0') {
         std::string base = env;
         while (!base.empty() && base.back() == '/') base.pop_back();
-        list.push_back(Site{base, true});
+        // A ".../api/v1" base is the old proxy style; anything else is the Kaspa REST API style.
+        list.push_back(Site{base, base.find("/api/v1") != std::string::npos});
         return list;
     }
-    // Only the public REST proxy. network.hoosat.fi/api returns an HTML homepage (HTTP 200), which
-    // used to show up as "the Hoosat network sent an unexpected answer" after a proxy failure.
-    list.push_back(Site{"https://proxy.hoosat.net/api/v1", true});
+    // The public Kaspa REST API (https://api.kaspa.org/docs).
+    list.push_back(Site{"https://api.kaspa.org", false});
     return list;
 }
 
@@ -414,7 +414,9 @@ bool submitTransaction(const std::string& transactionJson, std::string& txid, st
         std::string url = site.base + (site.proxy ? "/transaction/submit" : "/transactions");
         int status = 0;
         std::string body;
-        if (!httpRequest(url, L"POST", &transactionJson, status, body, error)) {
+        // The Kaspa REST API wants {"transaction": {...}, "allowOrphan": false}.
+        const std::string request = site.proxy ? transactionJson : "{\"transaction\":" + transactionJson + ",\"allowOrphan\":false}";
+        if (!httpRequest(url, L"POST", &request, status, body, error)) {
             last = error;
             std::cout << "[kas] submit " << url << " failed: " << error << std::endl;
             continue;

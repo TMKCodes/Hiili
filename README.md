@@ -831,12 +831,12 @@ price-digits 2         # KAS prices rounded up to 2 significant digits
 min-kas-per-m2 0       # optional limits of the KAS price per m2 (0: none)
 max-kas-per-m2 0
 price-source nonkyc https://api.nonkyc.io/api/v2/ticker/KAS_USDT last_price
-price-source coinpaprika https://api.coinpaprika.com/v1/tickers/kas-hoosat-network quotes.USD.price
+price-source coinpaprika https://api.coinpaprika.com/v1/tickers/kas-kaspa quotes.USD.price
 kas-per-m2 1000        # with follow-price 0: area x this, rounded up to round-to
 round-to 1000
 radii 8 16 32          # 1 to 6 sizes
 confirmations 200      # DAA score a payment must be deep (about 40 s)
-api https://proxy.hoosat.net/api/v1
+api https://api.kaspa.org
 invoice-minutes 10     # how long a quoted price holds
 claim-pending-minutes 5  # drop a claim never seen on the chain (failed broadcast) so a retry works
 claim-hours 24         # how long a seen payment is looked for
