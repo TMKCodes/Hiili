@@ -86,7 +86,7 @@ namespace Tomulo {
         bool registerAccount = config.registerAccount;
         // A lost password: the fourth field takes the code e-mailed to the account's address (the third, the new password).
         bool forgot = false;
-        // A new account's date of birth, typed as digits DDMMYYYY (shown DD.MM.YYYY): the server keeps it, and the HTN
+        // A new account's date of birth, typed as digits DDMMYYYY (shown DD.MM.YYYY): the server keeps it, and the KAS
         // wallet opens from age 18.
         std::string birthDigits;
         std::string status;

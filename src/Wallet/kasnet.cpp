@@ -19,7 +19,7 @@
 #endif
 
 namespace Tomulo {
-namespace Htn {
+namespace Kas {
 namespace {
 
 std::string clip(std::string text) {
@@ -67,7 +67,7 @@ struct Site {
 
 std::vector<Site> sites() {
     std::vector<Site> list;
-    const char* env = std::getenv("HIILI_HTN_API");
+    const char* env = std::getenv("HIILI_KAS_API");
     if (env != nullptr && env[0] != '\0') {
         std::string base = env;
         while (!base.empty() && base.back() == '/') base.pop_back();
@@ -416,29 +416,29 @@ bool submitTransaction(const std::string& transactionJson, std::string& txid, st
         std::string body;
         if (!httpRequest(url, L"POST", &transactionJson, status, body, error)) {
             last = error;
-            std::cout << "[htn] submit " << url << " failed: " << error << std::endl;
+            std::cout << "[kas] submit " << url << " failed: " << error << std::endl;
             continue;
         }
         if (status < 200 || status >= 300) {
             last = clip("the Hoosat network answered " + std::to_string(status) + (body.empty() ? "" : ": " + body));
-            std::cout << "[htn] submit " << url << " HTTP " << status << ": " << clip(body) << std::endl;
+            std::cout << "[kas] submit " << url << " HTTP " << status << ": " << clip(body) << std::endl;
             continue;
         }
         if (!body.empty() && (body[0] == '<' || body.compare(0, 9, "<!DOCTYPE") == 0 || body.compare(0, 9, "<!doctype") == 0)) {
             last = clip("the Hoosat network sent a web page instead of an API answer (wrong address?)");
-            std::cout << "[htn] submit " << url << " got HTML, not JSON" << std::endl;
+            std::cout << "[kas] submit " << url << " got HTML, not JSON" << std::endl;
             continue;
         }
         Json json;
         std::string parseError;
         if (!parseJson(body, json, parseError)) {
             last = clip("the Hoosat network sent an unexpected answer" + (body.empty() ? "" : ": " + body));
-            std::cout << "[htn] submit " << url << " bad JSON (" << parseError << "): " << clip(body) << std::endl;
+            std::cout << "[kas] submit " << url << " bad JSON (" << parseError << "): " << clip(body) << std::endl;
             continue;
         }
         if (rejected(json, error)) {
             last = error;
-            std::cout << "[htn] submit " << url << " refused: " << error << std::endl;
+            std::cout << "[kas] submit " << url << " refused: " << error << std::endl;
             continue;
         }
         txid = nestedId(json);
@@ -449,5 +449,5 @@ bool submitTransaction(const std::string& transactionJson, std::string& txid, st
     return false;
 }
 
-} // namespace Htn
+} // namespace Kas
 } // namespace Tomulo

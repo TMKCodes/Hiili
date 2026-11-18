@@ -15,7 +15,7 @@
 #endif
 
 namespace Tomulo {
-namespace Htn {
+namespace Kas {
 namespace {
 
 uint32_t rotr32(uint32_t value, int bits) { return (value >> bits) | (value << (32 - bits)); }
@@ -397,5 +397,5 @@ void wipe(std::string& text) {
     text.clear();
 }
 
-} // namespace Htn
+} // namespace Kas
 } // namespace Tomulo

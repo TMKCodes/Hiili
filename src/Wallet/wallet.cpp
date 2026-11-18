@@ -24,11 +24,11 @@
 namespace Tomulo {
 namespace {
 
-void wipeText(std::string& text) { Htn::wipe(text); }
+void wipeText(std::string& text) { Kas::wipe(text); }
 
 } // namespace
 
-struct HtnWallet::Core {
+struct KasWallet::Core {
     enum Job { JobSave, JobUnlock, JobRefresh, JobSubmit };
 
     std::atomic<int> phase;
@@ -44,8 +44,8 @@ struct HtnWallet::Core {
 
     bool resultOk = false;
     std::string resultError;
-    Htn::Account resultAccount;
-    std::vector<Htn::Coin> resultCoins;
+    Kas::Account resultAccount;
+    std::vector<Kas::Coin> resultCoins;
     uint64_t resultBalance = 0;
     uint64_t resultDaa = 0;
     std::string resultTxid;
@@ -58,8 +58,8 @@ struct HtnWallet::Core {
     std::string changeAddress;
     std::vector<uint8_t> receiveScript;
     std::vector<uint8_t> changeScript;
-    std::vector<Htn::Coin> coins;
-    Htn::ExtendedKey secret;
+    std::vector<Kas::Coin> coins;
+    Kas::ExtendedKey secret;
     std::string words;
     std::string lastError;
     std::string lastTxid;
@@ -110,7 +110,7 @@ struct HtnWallet::Core {
 
     bool acquireLock(std::string& error) {
         if (lockHeld) return true;
-        std::string path = std::string(HtnWallet::fileName) + ".lock";
+        std::string path = std::string(KasWallet::fileName) + ".lock";
 #ifdef _WIN32
         lockHandle = CreateFileA(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (lockHandle == INVALID_HANDLE_VALUE) {
@@ -160,7 +160,7 @@ struct HtnWallet::Core {
         submitJson.clear();
     }
 
-    void finishUnlocked(Htn::Account& account) {
+    void finishUnlocked(Kas::Account& account) {
         secret.wipeSecret();
         secret = account.key;
         receiveAddress = account.receive;
@@ -178,33 +178,33 @@ struct HtnWallet::Core {
         resultCoins.clear();
         resultTxid.clear();
         if (job == JobSave) {
-            if (Htn::fileExists(fileName)) resultError = "a wallet file is already on this computer";
+            if (Kas::fileExists(fileName)) resultError = "a wallet file is already on this computer";
             else if (!acquireLock(resultError)) {
-            } else if (!Htn::deriveAccount(requestWords, resultAccount, resultError)) {
+            } else if (!Kas::deriveAccount(requestWords, resultAccount, resultError)) {
                 releaseLock();
             } else {
-                Htn::KeysDocument document;
+                Kas::KeysDocument document;
                 document.version = 1;
                 document.threads = 8;
                 document.xpub = resultAccount.xpub;
                 document.lastUsedExternal = 1;
                 document.lastUsedInternal = 1;
-                if (!Htn::encryptMnemonic(requestWords, password, document.cipher, document.salt, resultError) ||
-                    !Htn::writeKeysDocument(fileName, document, resultError)) {
+                if (!Kas::encryptMnemonic(requestWords, password, document.cipher, document.salt, resultError) ||
+                    !Kas::writeKeysDocument(fileName, document, resultError)) {
                     resultAccount.wipe();
                     releaseLock();
                 } else resultOk = true;
             }
         } else if (job == JobUnlock) {
-            Htn::KeysDocument document;
+            Kas::KeysDocument document;
             std::string opened;
-            if (!Htn::fileExists(fileName)) resultError = "there is no wallet on this computer";
+            if (!Kas::fileExists(fileName)) resultError = "there is no wallet on this computer";
             else if (!acquireLock(resultError)) {
-            } else if (!Htn::readKeysDocument(fileName, document, resultError)) {
+            } else if (!Kas::readKeysDocument(fileName, document, resultError)) {
                 releaseLock();
-            } else if (!Htn::decryptMnemonic(document, password, opened, resultError)) {
+            } else if (!Kas::decryptMnemonic(document, password, opened, resultError)) {
                 releaseLock();
-            } else if (!Htn::deriveAccount(opened, resultAccount, resultError)) {
+            } else if (!Kas::deriveAccount(opened, resultAccount, resultError)) {
                 wipeText(opened);
                 releaseLock();
             } else if (resultAccount.xpub != document.xpub) {
@@ -217,10 +217,10 @@ struct HtnWallet::Core {
                 resultOk = true;
             }
         } else if (job == JobRefresh) {
-            resultOk = Htn::fetchCoins(requestReceive, requestChange, requestReceiveScript, requestChangeScript, resultCoins,
+            resultOk = Kas::fetchCoins(requestReceive, requestChange, requestReceiveScript, requestChangeScript, resultCoins,
                                        resultBalance, resultDaa, resultError);
         } else if (job == JobSubmit) {
-            resultOk = Htn::submitTransaction(submitJson, resultTxid, resultError);
+            resultOk = Kas::submitTransaction(submitJson, resultTxid, resultError);
         }
         clearRequest();
     }
@@ -249,8 +249,8 @@ struct HtnWallet::Core {
     }
 };
 
-HtnWallet::HtnWallet() : core(new Core()) {
-    Htn::initSecp();
+KasWallet::KasWallet() : core(new Core()) {
+    Kas::initSecp();
 #ifdef _WIN32
     core->wake = CreateEventA(nullptr, FALSE, FALSE, nullptr);
     core->thread = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, Core::threadMain, core, 0, nullptr));
@@ -264,7 +264,7 @@ HtnWallet::HtnWallet() : core(new Core()) {
 #endif
 }
 
-HtnWallet::~HtnWallet() {
+KasWallet::~KasWallet() {
     if (core == nullptr) return;
     core->stop.store(1, std::memory_order_release);
     core->signal();
@@ -285,26 +285,26 @@ HtnWallet::~HtnWallet() {
     wipeText(core->password);
     wipeText(core->requestWords);
     core->resultAccount.wipe();
-    Htn::shutdownSecp();
+    Kas::shutdownSecp();
     delete core;
     core = nullptr;
 }
 
-bool HtnWallet::fileExists() const { return Htn::fileExists(fileName); }
-bool HtnWallet::unlocked() const { return core->isUnlocked; }
-bool HtnWallet::busy() const { return core->phase.load(std::memory_order_acquire) != 0; }
-bool HtnWallet::balanceKnown() const { return core->known; }
-uint64_t HtnWallet::balanceSompi() const { return core->shownBalance; }
-std::string HtnWallet::balanceText() const { return Htn::formatSompi(core->shownBalance); }
-const std::string& HtnWallet::address() const { return core->receiveAddress; }
-const std::string& HtnWallet::mnemonic() const { return core->words; }
-const std::string& HtnWallet::status() const { return core->lastError; }
-const std::string& HtnWallet::txid() const { return core->lastTxid; }
+bool KasWallet::fileExists() const { return Kas::fileExists(fileName); }
+bool KasWallet::unlocked() const { return core->isUnlocked; }
+bool KasWallet::busy() const { return core->phase.load(std::memory_order_acquire) != 0; }
+bool KasWallet::balanceKnown() const { return core->known; }
+uint64_t KasWallet::balanceSompi() const { return core->shownBalance; }
+std::string KasWallet::balanceText() const { return Kas::formatSompi(core->shownBalance); }
+const std::string& KasWallet::address() const { return core->receiveAddress; }
+const std::string& KasWallet::mnemonic() const { return core->words; }
+const std::string& KasWallet::status() const { return core->lastError; }
+const std::string& KasWallet::txid() const { return core->lastTxid; }
 
-std::string HtnWallet::makeMnemonic() {
+std::string KasWallet::makeMnemonic() {
     std::string words;
     std::string error;
-    if (!Htn::makeMnemonic(words, error)) {
+    if (!Kas::makeMnemonic(words, error)) {
         core->lastError = error;
         return std::string();
     }
@@ -313,28 +313,28 @@ std::string HtnWallet::makeMnemonic() {
     return core->words;
 }
 
-void HtnWallet::discardMnemonic() { wipeText(core->words); }
+void KasWallet::discardMnemonic() { wipeText(core->words); }
 
-std::string HtnWallet::startSave(const std::string& words, const std::string& password) {
+std::string KasWallet::startSave(const std::string& words, const std::string& password) {
     if (core->phase.load(std::memory_order_acquire) != 0) return "still working";
     if (fileExists()) return "a wallet file is already on this computer";
     if (password.size() < 8) return "password must be at least 8 characters";
     std::string phrase = words;
     std::string error;
-    if (!Htn::normalizeMnemonic(phrase, error)) return error.empty() ? "those words are not a Hoosat recovery phrase" : error;
+    if (!Kas::normalizeMnemonic(phrase, error)) return error.empty() ? "those words are not a Hoosat recovery phrase" : error;
     core->requestWords.swap(phrase);
     core->password = password;
     return core->post(Core::JobSave);
 }
 
-std::string HtnWallet::startUnlock(const std::string& password) {
+std::string KasWallet::startUnlock(const std::string& password) {
     if (core->phase.load(std::memory_order_acquire) != 0) return "still working";
     if (password.size() < 8) return "password must be at least 8 characters";
     core->password = password;
     return core->post(Core::JobUnlock);
 }
 
-void HtnWallet::lock() {
+void KasWallet::lock() {
     if (core->phase.load(std::memory_order_acquire) != 0) {
         core->lastError = "still working";
         return;
@@ -355,7 +355,7 @@ void HtnWallet::lock() {
     core->releaseLock();
 }
 
-std::string HtnWallet::startRefresh() {
+std::string KasWallet::startRefresh() {
     if (!core->isUnlocked) return "the wallet is locked";
     if (core->phase.load(std::memory_order_acquire) != 0) return "still working";
     core->requestReceive = core->receiveAddress;
@@ -365,49 +365,49 @@ std::string HtnWallet::startRefresh() {
     return core->post(Core::JobRefresh);
 }
 
-std::string HtnWallet::send(const std::string& toAddress, const std::string& amountText) {
+std::string KasWallet::send(const std::string& toAddress, const std::string& amountText) {
     if (!core->isUnlocked) return "the wallet is locked";
     if (core->phase.load(std::memory_order_acquire) != 0) return "still working";
     bool sendAll = false;
     uint64_t amount = 0;
     std::string error;
-    if (!Htn::parseHtnAmount(amountText, sendAll, amount, error)) return error;
-    Htn::SignedTransaction transaction;
-    if (!Htn::signPayment(core->secret, core->coins, core->virtualDaa, toAddress, sendAll, amount, transaction, error)) return error;
+    if (!Kas::parseKasAmount(amountText, sendAll, amount, error)) return error;
+    Kas::SignedTransaction transaction;
+    if (!Kas::signPayment(core->secret, core->coins, core->virtualDaa, toAddress, sendAll, amount, transaction, error)) return error;
     core->submitJson = transaction.json;
     core->lastTxid = transaction.txid;
     core->submittedSpends.clear();
     return core->post(Core::JobSubmit);
 }
 
-std::string HtnWallet::signLink(const uint8_t challenge[32], const std::string& playerName, std::string& receive, std::string& change,
+std::string KasWallet::signLink(const uint8_t challenge[32], const std::string& playerName, std::string& receive, std::string& change,
                                 uint8_t receiveSignature[64], uint8_t changeSignature[64]) {
     if (!core->isUnlocked) return "the wallet is locked";
     std::string error;
-    if (!Htn::signParcelLink(core->secret, challenge, playerName, receive, change, receiveSignature, changeSignature, error)) return error;
+    if (!Kas::signParcelLink(core->secret, challenge, playerName, receive, change, receiveSignature, changeSignature, error)) return error;
     return std::string();
 }
 
-std::string HtnWallet::prepareParcelPayment(const std::string& address, uint64_t sompi, uint64_t minChange, uint64_t uniqueSompi,
+std::string KasWallet::prepareParcelPayment(const std::string& address, uint64_t sompi, uint64_t minChange, uint64_t uniqueSompi,
                                             std::string& txid, Net::ParcelTx& parts) {
     if (!core->isUnlocked) return "the wallet is locked";
     if (core->phase.load(std::memory_order_acquire) != 0) return "still working";
     if (!core->known) return "the balance is not known yet (refresh)";
-    Htn::SignedTransaction transaction;
+    Kas::SignedTransaction transaction;
     std::string error;
-    if (!Htn::signParcelPayment(core->secret, core->coins, core->virtualDaa, address, sompi, minChange, uniqueSompi, transaction, parts, error))
+    if (!Kas::signParcelPayment(core->secret, core->coins, core->virtualDaa, address, sompi, minChange, uniqueSompi, transaction, parts, error))
         return error;
     core->preparedJson = transaction.json;
     core->preparedTxid = transaction.txid;
     core->preparedSpends.clear();
     for (const Net::ParcelTx::Input& input : parts.inputs) {
-        core->preparedSpends.emplace_back(Htn::hexEncode(input.txid.data(), 32), input.index);
+        core->preparedSpends.emplace_back(Kas::hexEncode(input.txid.data(), 32), input.index);
     }
     txid = transaction.txid;
     return std::string();
 }
 
-std::string HtnWallet::submitPrepared() {
+std::string KasWallet::submitPrepared() {
     if (core->preparedJson.empty()) return "no payment is waiting";
     if (core->phase.load(std::memory_order_acquire) != 0) return "still working";
     core->submitJson = core->preparedJson;
@@ -419,15 +419,15 @@ std::string HtnWallet::submitPrepared() {
     return core->post(Core::JobSubmit);
 }
 
-void HtnWallet::discardPrepared() {
+void KasWallet::discardPrepared() {
     core->preparedJson.clear();
     core->preparedTxid.clear();
     core->preparedSpends.clear();
 }
 
-bool HtnWallet::hasPrepared() const { return !core->preparedJson.empty(); }
+bool KasWallet::hasPrepared() const { return !core->preparedJson.empty(); }
 
-HtnWallet::Event HtnWallet::tick() {
+KasWallet::Event KasWallet::tick() {
     if (core->phase.load(std::memory_order_acquire) != 2) return None;
     const bool ok = core->resultOk;
     const Core::Job job = core->job;
@@ -447,9 +447,9 @@ HtnWallet::Event HtnWallet::tick() {
     } else if (ok && job == Core::JobSubmit) {
         if (!core->resultTxid.empty()) core->lastTxid = core->resultTxid;
         // Those coins are spent now: not offered again before the next refresh.
-        std::vector<Htn::Coin> left;
-        for (Htn::Coin& coin : core->coins) {
-            const std::string id = Htn::hexEncode(coin.txid, 32);
+        std::vector<Kas::Coin> left;
+        for (Kas::Coin& coin : core->coins) {
+            const std::string id = Kas::hexEncode(coin.txid, 32);
             bool spent = false;
             for (const auto& spend : core->submittedSpends) spent = spent || (spend.first == id && spend.second == coin.index);
             if (!spent) left.push_back(coin);

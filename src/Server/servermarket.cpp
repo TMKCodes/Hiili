@@ -11,7 +11,7 @@
 #include "Game/parcels.hpp"
 #include "Game/storage.hpp"
 
-// Market stalls (Game/market.hpp): lots of goods sold for HTN. The goods wait on the stall in the world file; the payment goes
+// Market stalls (Game/market.hpp): lots of goods sold for KAS. The goods wait on the stall in the world file; the payment goes
 // straight from the buyer's wallet to the seller's and the ledger follows it on the chain (Server/parcelledger.hpp). A lot is
 // held while its invoice or claim stands; when it is paid its goods go from the stall to the buyer's mail, and from there into
 // the bag whenever there is room. The ledger is saved first, and the world keeps which payments were handed over, in the same
@@ -265,7 +265,7 @@ namespace Tomulo {
                 world.setMail(grant.buyer, parcels);
                 world.markCoinsDelivered(grant.buyer, grant.txid);
                 std::cout << "[server] market: " << grant.sale.seller << " sold " << grant.sale.count << " " << Crafting::kindName(grant.sale.kind) << " to " << grant.buyer << " for "
-                          << Parcels::formatHtn(grant.price) << " HTN (payment " << grant.txid << ")" << std::endl;
+                          << Parcels::formatKas(grant.price) << " KAS (payment " << grant.txid << ")" << std::endl;
                 if (Player* seller = findPlayerByName(grant.sale.seller)) {
                     Net::MarketSoldMessage sold;
                     sold.kind = grant.sale.kind;
@@ -274,7 +274,7 @@ namespace Tomulo {
                     sold.price = grant.price;
                     if (seller->peer != nullptr) send(seller->peer, Net::encode(sold), Net::ReliableChannel, true);
                     marketSay(*seller, "Sold " + std::to_string(grant.sale.count) + " " + Crafting::kindName(grant.sale.kind) + " to " + grant.buyer + ": "
-                                           + Parcels::formatHtn(grant.price) + " HTN came to your wallet");
+                                           + Parcels::formatKas(grant.price) + " KAS came to your wallet");
                 }
                 if (const Building::PlacedObject* stall = world.findByUid(grant.sale.stall)) {
                     sendStall(stall->id);

@@ -147,13 +147,13 @@ void Application::noteWallet(const std::string& text, bool error, bool toast) {
 
 void Application::walletTick() {
     const double now = glfwGetTime();
-    const HtnWallet::Event event = htnWallet.tick();
+    const KasWallet::Event event = kasWallet.tick();
     parcelWalletEvent(event);
-    if (event == HtnWallet::Failed) {
-        noteWallet(htnWallet.status().empty() ? "the wallet could not finish" : htnWallet.status(), true, !walletQuietRefresh);
+    if (event == KasWallet::Failed) {
+        noteWallet(kasWallet.status().empty() ? "the wallet could not finish" : kasWallet.status(), true, !walletQuietRefresh);
         walletQuietRefresh = false;
         walletNextRefresh = now + 20.0;
-    } else if (event == HtnWallet::Saved) {
+    } else if (event == KasWallet::Saved) {
         wipeWalletEntry();
         menuPage = 2;
         walletField = 0;
@@ -161,8 +161,8 @@ void Application::walletTick() {
         walletStatusError = false;
         walletQuietRefresh = false;
         showMessage("Wallet saved on this computer");
-        if (htnWallet.startRefresh().empty()) walletNextRefresh = now + 15.0;
-    } else if (event == HtnWallet::Unlocked) {
+        if (kasWallet.startRefresh().empty()) walletNextRefresh = now + 15.0;
+    } else if (event == KasWallet::Unlocked) {
         wipeWalletEntry();
         menuPage = 2;
         walletField = 0;
@@ -170,32 +170,32 @@ void Application::walletTick() {
         walletStatusError = false;
         walletQuietRefresh = false;
         showMessage("Wallet unlocked");
-        if (htnWallet.startRefresh().empty()) walletNextRefresh = now + 15.0;
-    } else if (event == HtnWallet::Refreshed) {
+        if (kasWallet.startRefresh().empty()) walletNextRefresh = now + 15.0;
+    } else if (event == KasWallet::Refreshed) {
         walletQuietRefresh = false;
         if (walletStatusError) {
             walletStatus.clear();
             walletStatusError = false;
         }
         walletNextRefresh = now + 15.0;
-    } else if (event == HtnWallet::Sent) {
+    } else if (event == KasWallet::Sent) {
         walletAmount.clear();
         walletStatus = "sent";
-        if (!htnWallet.txid().empty()) {
-            std::string id = htnWallet.txid();
+        if (!kasWallet.txid().empty()) {
+            std::string id = kasWallet.txid();
             if (id.size() > 18) id.resize(18);
             walletStatus = "sent " + id;
         }
         walletStatusError = false;
         walletQuietRefresh = false;
-        showMessage("HTN sent");
-        if (htnWallet.startRefresh().empty()) {
+        showMessage("KAS sent");
+        if (kasWallet.startRefresh().empty()) {
             walletQuietRefresh = true;
             walletNextRefresh = now + 15.0;
         }
     }
-    if (htnWallet.unlocked() && !htnWallet.busy() && now >= walletNextRefresh) {
-        if (htnWallet.startRefresh().empty()) {
+    if (kasWallet.unlocked() && !kasWallet.busy() && now >= walletNextRefresh) {
+        if (kasWallet.startRefresh().empty()) {
             walletQuietRefresh = true;
             walletNextRefresh = now + 15.0;
         } else {
@@ -289,7 +289,7 @@ void Application::updateWalletMenu() {
         }
     };
 
-    // 250000 -> 250,000 (like Parcels::formatHtn writes HTN).
+    // 250000 -> 250,000 (like Parcels::formatKas writes KAS).
     auto grouped = [](const std::string& number) {
         const size_t end = std::min(number.find('.'), number.size());
         std::string out;
@@ -307,7 +307,7 @@ void Application::updateWalletMenu() {
     std::string* field = nullptr;
     if (askBirth) field = &walletBirth;
     else if (walletBlocked) field = nullptr;
-    else if (menuPage == 2 && htnWallet.fileExists() && !htnWallet.unlocked()) field = &walletPassword;
+    else if (menuPage == 2 && kasWallet.fileExists() && !kasWallet.unlocked()) field = &walletPassword;
     else if (menuPage == 3) field = walletField == 0 ? &walletPassword : &walletPassword2;
     else if (menuPage == 5) field = walletField == 0 ? &walletWords : &walletPassword;
     else if (menuPage == 6) field = walletField == 0 ? &walletTo : &walletAmount;
@@ -358,7 +358,7 @@ void Application::updateWalletMenu() {
     };
 
     auto beginSave = [&](const std::string& words) {
-        if (htnWallet.busy()) {
+        if (kasWallet.busy()) {
             walletStatus = "still working";
             return;
         }
@@ -367,7 +367,7 @@ void Application::updateWalletMenu() {
             return;
         }
         std::string phrase = words;
-        const std::string err = htnWallet.startSave(phrase, walletPassword);
+        const std::string err = kasWallet.startSave(phrase, walletPassword);
         wipeSecret(phrase);
         if (!err.empty()) noteWallet(err, true, true);
         else {
@@ -376,11 +376,11 @@ void Application::updateWalletMenu() {
         }
     };
     auto beginUnlock = [&]() {
-        if (htnWallet.busy()) {
+        if (kasWallet.busy()) {
             walletStatus = "still working";
             return;
         }
-        const std::string err = htnWallet.startUnlock(walletPassword);
+        const std::string err = kasWallet.startUnlock(walletPassword);
         if (!err.empty()) noteWallet(err, true, true);
         else {
             walletStatus = "checking password";
@@ -389,11 +389,11 @@ void Application::updateWalletMenu() {
     };
     auto beginSend = [&](bool everything) {
         if (everything) walletAmount = "all";
-        if (htnWallet.busy()) {
+        if (kasWallet.busy()) {
             noteWallet("still working", true, true);
             return;
         }
-        const std::string err = htnWallet.send(walletTo, walletAmount);
+        const std::string err = kasWallet.send(walletTo, walletAmount);
         if (!err.empty()) noteWallet(err, true, true);
         else {
             walletStatus = "sending";
@@ -438,7 +438,7 @@ void Application::updateWalletMenu() {
     } else if (menuPage == 4) {
         label(0.0f, 0.72f, 0.055f, "WRITE THESE 24 WORDS DOWN", true);
         label(0.0f, 0.62f, 0.03f, "THEY OPEN THE WALLET. THIS SCREEN SHOWS THEM ONCE.", true);
-        const std::vector<std::string> lines = phraseLines(htnWallet.mnemonic());
+        const std::vector<std::string> lines = phraseLines(kasWallet.mnemonic());
         for (size_t i = 0; i < lines.size() && i < 6; i++) {
             label(0.0f, 0.46f - 0.11f * static_cast<float>(i), 0.04f, lines[i], true);
         }
@@ -461,11 +461,11 @@ void Application::updateWalletMenu() {
         label(0.15f, 0.12f, 0.04f, std::string(std::min(walletPassword2.size(), size_t{28}), '*'), true);
         if (button(0.0f, -0.16f, 0.7f, 0.1f, "SAVE", 0.05f)) {
             mouseActed = true;
-            beginSave(htnWallet.mnemonic());
+            beginSave(kasWallet.mnemonic());
         }
         if (button(0.0f, -0.34f, 0.7f, 0.1f, "BACK", 0.05f)) {
             mouseActed = true;
-            menuPage = htnWallet.mnemonic().empty() ? 2 : 4;
+            menuPage = kasWallet.mnemonic().empty() ? 2 : 4;
         }
         label(0.0f, -0.58f, 0.028f, "ESC: BACK TO THE WORDS", true);
     } else if (menuPage == 5) {
@@ -505,22 +505,22 @@ void Application::updateWalletMenu() {
             label(0.0f, y, 0.03f, parcelOffer.reason.empty() ? "PARCELS ARE NOT SOLD HERE" : parcelOffer.reason, true);
             y -= 0.12f;
         } else {
-            std::string perSquareMeter = Tomulo::Parcels::formatHtn(parcelOffer.sompiPerSquareMeter) + " HTN PER M2";
+            std::string perSquareMeter = Tomulo::Parcels::formatKas(parcelOffer.sompiPerSquareMeter) + " KAS PER M2";
             if (parcelOffer.usdMicroPerSquareMeter > 0) {
                 char usd[32];
                 std::snprintf(usd, sizeof(usd), "$%.4g", parcelOffer.usdMicroPerSquareMeter * 1.0e-6);
-                perSquareMeter = std::string(usd) + " PER M2 (" + Tomulo::Parcels::formatHtn(parcelOffer.sompiPerSquareMeter) + " HTN NOW)";
+                perSquareMeter = std::string(usd) + " PER M2 (" + Tomulo::Parcels::formatKas(parcelOffer.sompiPerSquareMeter) + " KAS NOW)";
             }
             label(0.0f, y + 0.035f, 0.024f, perSquareMeter + ", PAID FROM THIS WALLET", true);
             y -= 0.04f;
             for (size_t i = 0; i < parcelOffer.tiers.size(); i++) {
                 const Net::ParcelTierInfo& tier = parcelOffer.tiers[i];
                 const std::string text = "RADIUS " + meters(tier.radius) + " M, " + std::to_string(std::lround(Tomulo::Parcels::area(tier.radius)))
-                                         + " M2: " + Tomulo::Parcels::formatHtn(tier.price) + " HTN"
-                                         + (parcelOffer.usdPicoPerHtn > 0 ? " (" + Tomulo::Parcels::usdText(tier.price, parcelOffer.usdPicoPerHtn) + ")" : std::string());
+                                         + " M2: " + Tomulo::Parcels::formatKas(tier.price) + " KAS"
+                                         + (parcelOffer.usdPicoPerKas > 0 ? " (" + Tomulo::Parcels::usdText(tier.price, parcelOffer.usdPicoPerKas) + ")" : std::string());
                 if (button(0.0f, y, 1.45f, 0.095f, text, 0.032f)) {
                     mouseActed = true;
-                    if (!htnWallet.unlocked()) noteParcel("unlock the wallet first", true, true);
+                    if (!kasWallet.unlocked()) noteParcel("unlock the wallet first", true, true);
                     else {
                         parcelChoice = static_cast<int>(i);
                         menuPage = 8;
@@ -529,7 +529,7 @@ void Application::updateWalletMenu() {
                 y -= 0.115f;
             }
         }
-        if (parcelOfferKnown && parcelOffer.enabled && !htnWallet.unlocked()) {
+        if (parcelOfferKnown && parcelOffer.enabled && !kasWallet.unlocked()) {
             label(0.0f, y + 0.03f, 0.024f, "UNLOCK THE WALLET TO BUY", true);
             y -= 0.04f;
         }
@@ -586,7 +586,7 @@ void Application::updateWalletMenu() {
         }
         label(0.0f, -0.60f, 0.026f, "ESC: BACK", true);
     } else if (menuPage == 12) {
-        // Coins (the game's money; beasts and monsters drop them too), bought with HTN on their own page: it works where
+        // Coins (the game's money; beasts and monsters drop them too), bought with KAS on their own page: it works where
         // parcels are not sold too.
         label(0.0f, 0.74f, 0.06f, "BUY COINS", true);
         label(0.0f, 0.65f, 0.026f, "COINS FOR YOUR PURSE. BEASTS AND MONSTERS DROP THEM TOO", true);
@@ -602,11 +602,11 @@ void Application::updateWalletMenu() {
             y -= 0.05f;
             for (size_t i = 0; i < parcelOffer.coinPacks.size(); i++) {
                 const Net::CoinPackInfo& pack = parcelOffer.coinPacks[i];
-                const std::string text = grouped(std::to_string(pack.coins)) + " COINS: " + Tomulo::Parcels::formatHtn(pack.price) + " HTN"
-                                         + (parcelOffer.usdPicoPerHtn > 0 ? " (" + Tomulo::Parcels::usdText(pack.price, parcelOffer.usdPicoPerHtn) + ")" : std::string());
+                const std::string text = grouped(std::to_string(pack.coins)) + " COINS: " + Tomulo::Parcels::formatKas(pack.price) + " KAS"
+                                         + (parcelOffer.usdPicoPerKas > 0 ? " (" + Tomulo::Parcels::usdText(pack.price, parcelOffer.usdPicoPerKas) + ")" : std::string());
                 if (button(0.0f, y, 1.45f, 0.095f, text, 0.032f)) {
                     mouseActed = true;
-                    if (!htnWallet.unlocked()) noteParcel("unlock the wallet first", true, true);
+                    if (!kasWallet.unlocked()) noteParcel("unlock the wallet first", true, true);
                     else {
                         parcelChoice = static_cast<int>(Net::CoinTierBase) + static_cast<int>(i);
                         menuPage = 8;
@@ -614,7 +614,7 @@ void Application::updateWalletMenu() {
                 }
                 y -= 0.115f;
             }
-            if (!htnWallet.unlocked()) {
+            if (!kasWallet.unlocked()) {
                 label(0.0f, y + 0.03f, 0.024f, "UNLOCK THE WALLET TO BUY", true);
                 y -= 0.04f;
             }
@@ -632,18 +632,18 @@ void Application::updateWalletMenu() {
             const Net::CoinPackInfo& pack = parcelOffer.coinPacks[index];
             label(0.0f, 0.72f, 0.06f, "BUY COINS", true);
             label(0.0f, 0.56f, 0.04f, grouped(std::to_string(pack.coins)) + " COINS", true);
-            label(0.0f, 0.42f, 0.06f, Tomulo::Parcels::formatHtn(pack.price) + " HTN", true);
-            if (parcelOffer.usdPicoPerHtn > 0) {
+            label(0.0f, 0.42f, 0.06f, Tomulo::Parcels::formatKas(pack.price) + " KAS", true);
+            if (parcelOffer.usdPicoPerKas > 0) {
                 char rate[48];
-                std::snprintf(rate, sizeof(rate), "1 HTN = $%.3g", parcelOffer.usdPicoPerHtn * 1.0e-12);
-                label(0.0f, 0.355f, 0.024f, "ABOUT " + Tomulo::Parcels::usdText(pack.price, parcelOffer.usdPicoPerHtn).substr(1) + " (" + rate + ", THE PRICE HOLDS WHILE YOU PAY)", true);
+                std::snprintf(rate, sizeof(rate), "1 KAS = $%.3g", parcelOffer.usdPicoPerKas * 1.0e-12);
+                label(0.0f, 0.355f, 0.024f, "ABOUT " + Tomulo::Parcels::usdText(pack.price, parcelOffer.usdPicoPerKas).substr(1) + " (" + rate + ", THE PRICE HOLDS WHILE YOU PAY)", true);
             }
             label(0.0f, 0.30f, 0.028f, "PAID FROM THIS WALLET TO", true);
             std::string first, second;
             splitHalf(parcelOffer.address, first, second);
             label(0.0f, 0.22f, 0.028f, first, true);
             label(0.0f, 0.15f, 0.028f, second, true);
-            label(0.0f, 0.04f, 0.032f, htnWallet.balanceKnown() ? "BALANCE " + htnWallet.balanceText() + " HTN" : "BALANCE ...", true);
+            label(0.0f, 0.04f, 0.032f, kasWallet.balanceKnown() ? "BALANCE " + kasWallet.balanceText() + " KAS" : "BALANCE ...", true);
             label(0.0f, -0.06f, 0.024f, "THE COINS GO INTO YOUR PURSE WHEN THE PAYMENT IS " + std::to_string(parcelOffer.confirmations) + " DAA DEEP", true);
             label(0.0f, -0.12f, 0.024f, "(THE PURSE TAKES NO BAG SLOT: A FULL BAG IS FINE)", true);
             label(0.0f, -0.165f, 0.024f, "PAY NOW ASKS FOR THEM AT ONCE: ONCE THEY ARE IN YOUR PURSE,", true);
@@ -666,18 +666,18 @@ void Application::updateWalletMenu() {
             const Net::ParcelTierInfo& tier = parcelOffer.tiers[static_cast<size_t>(parcelChoice)];
             label(0.0f, 0.72f, 0.06f, "BUY A PARCEL", true);
             label(0.0f, 0.56f, 0.04f, "RADIUS " + meters(tier.radius) + " M, " + std::to_string(std::lround(Tomulo::Parcels::area(tier.radius))) + " M2", true);
-            label(0.0f, 0.42f, 0.06f, Tomulo::Parcels::formatHtn(tier.price) + " HTN", true);
-            if (parcelOffer.usdPicoPerHtn > 0) {
+            label(0.0f, 0.42f, 0.06f, Tomulo::Parcels::formatKas(tier.price) + " KAS", true);
+            if (parcelOffer.usdPicoPerKas > 0) {
                 char rate[48];
-                std::snprintf(rate, sizeof(rate), "1 HTN = $%.3g", parcelOffer.usdPicoPerHtn * 1.0e-12);
-                label(0.0f, 0.355f, 0.024f, "ABOUT " + Tomulo::Parcels::usdText(tier.price, parcelOffer.usdPicoPerHtn).substr(1) + " (" + rate + ", THE PRICE HOLDS WHILE YOU PAY)", true);
+                std::snprintf(rate, sizeof(rate), "1 KAS = $%.3g", parcelOffer.usdPicoPerKas * 1.0e-12);
+                label(0.0f, 0.355f, 0.024f, "ABOUT " + Tomulo::Parcels::usdText(tier.price, parcelOffer.usdPicoPerKas).substr(1) + " (" + rate + ", THE PRICE HOLDS WHILE YOU PAY)", true);
             }
             label(0.0f, 0.30f, 0.028f, "PAID FROM THIS WALLET TO", true);
             std::string first, second;
             splitHalf(parcelOffer.address, first, second);
             label(0.0f, 0.22f, 0.028f, first, true);
             label(0.0f, 0.15f, 0.028f, second, true);
-            label(0.0f, 0.04f, 0.032f, htnWallet.balanceKnown() ? "BALANCE " + htnWallet.balanceText() + " HTN" : "BALANCE ...", true);
+            label(0.0f, 0.04f, 0.032f, kasWallet.balanceKnown() ? "BALANCE " + kasWallet.balanceText() + " KAS" : "BALANCE ...", true);
             label(0.0f, -0.06f, 0.024f, "YOURS WHEN THE PAYMENT IS " + std::to_string(parcelOffer.confirmations) + " DAA DEEP. THEN ACTIVATE IT", true);
             label(0.0f, -0.12f, 0.024f, "WHERE YOU STAND. IT CAN'T BE MOVED AFTER THAT", true);
             label(0.0f, -0.18f, 0.024f, "ACTIVATING IT ENDS YOUR 14-DAY RIGHT TO CANCEL", true);
@@ -693,8 +693,8 @@ void Application::updateWalletMenu() {
             label(0.0f, -0.58f, 0.026f, "ESC: BACK", true);
         }
     } else if (menuPage == 6) {
-        label(0.0f, 0.72f, 0.06f, "SEND HTN", true);
-        const std::string balance = htnWallet.balanceKnown() ? "BALANCE " + htnWallet.balanceText() : "BALANCE ...";
+        label(0.0f, 0.72f, 0.06f, "SEND KAS", true);
+        const std::string balance = kasWallet.balanceKnown() ? "BALANCE " + kasWallet.balanceText() : "BALANCE ...";
         label(0.0f, 0.58f, 0.04f, balance, true);
         label(-0.72f, 0.42f, 0.032f, "TO", false);
         if (focusField(0, 0.0f, 0.24f, 1.45f, 0.2f)) mouseActed = true;
@@ -726,18 +726,18 @@ void Application::updateWalletMenu() {
     } else {
         label(0.0f, 0.72f, 0.06f, "HOOSAT WALLET", true);
         label(0.0f, 0.60f, 0.028f, "KEYS STAY ON THIS COMPUTER", true);
-        label(0.0f, 0.54f, 0.028f, "THE GAME NEVER HOLDS YOUR HTN", true);
-        if (htnWallet.unlocked()) {
-            const std::string balance = htnWallet.balanceKnown() ? htnWallet.balanceText() + " HTN" : "HTN ...";
+        label(0.0f, 0.54f, 0.028f, "THE GAME NEVER HOLDS YOUR KAS", true);
+        if (kasWallet.unlocked()) {
+            const std::string balance = kasWallet.balanceKnown() ? kasWallet.balanceText() + " KAS" : "KAS ...";
             label(0.0f, 0.38f, 0.07f, balance, true);
             std::string first, second;
-            splitHalf(htnWallet.address(), first, second);
+            splitHalf(kasWallet.address(), first, second);
             label(0.0f, 0.22f, 0.03f, first, true);
             label(0.0f, 0.14f, 0.03f, second, true);
             if (button(-0.38f, -0.02f, 0.55f, 0.09f, "COPY", 0.045f)) {
                 mouseActed = true;
-                if (!htnWallet.address().empty()) {
-                    glfwSetClipboardString(renderer->getWindow(), htnWallet.address().c_str());
+                if (!kasWallet.address().empty()) {
+                    glfwSetClipboardString(renderer->getWindow(), kasWallet.address().c_str());
                     walletStatus = "address copied";
                     walletStatusError = false;
                 }
@@ -749,7 +749,7 @@ void Application::updateWalletMenu() {
             }
             if (button(-0.38f, -0.18f, 0.55f, 0.09f, "REFRESH", 0.04f)) {
                 mouseActed = true;
-                const std::string err = htnWallet.startRefresh();
+                const std::string err = kasWallet.startRefresh();
                 if (!err.empty()) noteWallet(err, true, true);
                 else {
                     walletQuietRefresh = false;
@@ -768,16 +768,16 @@ void Application::updateWalletMenu() {
             }
             if (button(0.38f, -0.18f, 0.55f, 0.09f, "LOCK", 0.045f)) {
                 mouseActed = true;
-                if (htnWallet.busy()) walletStatus = "still working";
+                if (kasWallet.busy()) walletStatus = "still working";
                 else {
-                    htnWallet.lock();
+                    kasWallet.lock();
                     wipeWalletEntry();
                     walletField = 0;
                     walletStatus = "locked";
                     walletStatusError = false;
                 }
             }
-        } else if (htnWallet.fileExists()) {
+        } else if (kasWallet.fileExists()) {
             label(0.0f, 0.34f, 0.04f, "PASSWORD", true);
             if (focusField(0, 0.0f, 0.18f, 1.1f, 0.1f)) mouseActed = true;
             label(0.0f, 0.18f, 0.045f, std::string(std::min(walletPassword.size(), size_t{32}), '*'), true);
@@ -796,8 +796,8 @@ void Application::updateWalletMenu() {
         } else {
             if (button(0.0f, 0.22f, 0.9f, 0.11f, "CREATE WALLET", 0.05f)) {
                 mouseActed = true;
-                std::string made = htnWallet.makeMnemonic();
-                if (made.empty()) noteWallet(htnWallet.status().empty() ? "could not make a phrase" : htnWallet.status(), true, true);
+                std::string made = kasWallet.makeMnemonic();
+                if (made.empty()) noteWallet(kasWallet.status().empty() ? "could not make a phrase" : kasWallet.status(), true, true);
                 else {
                     wipeSecret(made);
                     wipeWalletEntry();
@@ -849,10 +849,10 @@ void Application::updateWalletMenu() {
             walletField = 0;
             walletStatus = "choose a password of at least 8 characters";
             walletStatusError = false;
-        } else if (menuPage == 3) beginSave(htnWallet.mnemonic());
+        } else if (menuPage == 3) beginSave(kasWallet.mnemonic());
         else if (menuPage == 5) beginSave(walletWords);
         else if (menuPage == 6) beginSend(false);
-        else if (menuPage == 2 && htnWallet.fileExists() && !htnWallet.unlocked()) beginUnlock();
+        else if (menuPage == 2 && kasWallet.fileExists() && !kasWallet.unlocked()) beginUnlock();
     }
     if (mouseActed) Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
 

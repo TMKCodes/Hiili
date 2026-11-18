@@ -59,10 +59,10 @@ bool parseFloat(const std::string& text, float& value) {
     return true;
 }
 
-bool parseHtn(const std::string& text, uint64_t& sompi) {
+bool parseKas(const std::string& text, uint64_t& sompi) {
     bool all = false;
     std::string error;
-    return Htn::parseHtnAmount(text, all, sompi, error) && !all;
+    return Kas::parseKasAmount(text, all, sompi, error) && !all;
 }
 
 std::string floatText(float value) {
@@ -91,7 +91,7 @@ bool validAddress(const std::string& address) {
     std::vector<uint8_t> script;
     uint16_t version = 0;
     std::string error;
-    return address.size() < 128 && Htn::addressScript(address, script, version, error);
+    return address.size() < 128 && Kas::addressScript(address, script, version, error);
 }
 
 // The one output paying script (at least price): its index, or -1 (none, or more than one).
@@ -125,11 +125,11 @@ uint64_t ParcelConfig::priceAt(float radius, uint64_t perSquareMeter, bool signi
     if (!(radius >= Parcels::MinRadius && radius <= Parcels::MaxRadius) || perSquareMeter == 0) return 0;
     long double raw = static_cast<long double>(Parcels::area(radius)) * static_cast<long double>(perSquareMeter);
     if (significant && priceDigits > 0 && raw > 0.0L) {
-        // Up to the leading digits, in whole HTN at least.
-        const long double htn = raw / static_cast<long double>(Parcels::SompiPerHtn);
-        const int digits = static_cast<int>(std::floor(std::log10(static_cast<double>(htn)))) + 1;
+        // Up to the leading digits, in whole KAS at least.
+        const long double kas = raw / static_cast<long double>(Parcels::SompiPerKas);
+        const int digits = static_cast<int>(std::floor(std::log10(static_cast<double>(kas)))) + 1;
         const long double unit = std::pow(10.0L, static_cast<long double>(std::max(0, digits - static_cast<int>(priceDigits))));
-        raw = std::ceil(htn / unit - 1.0e-9L) * unit * static_cast<long double>(Parcels::SompiPerHtn);
+        raw = std::ceil(kas / unit - 1.0e-9L) * unit * static_cast<long double>(Parcels::SompiPerKas);
     }
     const long double step = roundTo == 0 ? 1.0L : static_cast<long double>(roundTo);
     const long double total = std::ceil(raw / step - 1.0e-9L) * step;
@@ -141,10 +141,10 @@ uint64_t ParcelConfig::coinPrice(uint32_t count, uint64_t perCoin, bool signific
     if (count == 0 || perCoin == 0) return 0;
     long double raw = static_cast<long double>(count) * static_cast<long double>(perCoin);
     if (significant && priceDigits > 0) {
-        const long double htn = raw / static_cast<long double>(Parcels::SompiPerHtn);
-        const int digits = htn >= 1.0L ? static_cast<int>(std::floor(std::log10(static_cast<double>(htn)))) + 1 : 1;
+        const long double kas = raw / static_cast<long double>(Parcels::SompiPerKas);
+        const int digits = kas >= 1.0L ? static_cast<int>(std::floor(std::log10(static_cast<double>(kas)))) + 1 : 1;
         const long double unit = std::pow(10.0L, static_cast<long double>(std::max(0, digits - static_cast<int>(priceDigits))));
-        raw = std::ceil(htn / unit - 1.0e-9L) * unit * static_cast<long double>(Parcels::SompiPerHtn);
+        raw = std::ceil(kas / unit - 1.0e-9L) * unit * static_cast<long double>(Parcels::SompiPerKas);
     }
     const long double total = std::ceil(raw - 1.0e-9L);
     if (!(total > 0.0L) || total > 9.0e18L) return 0;
@@ -223,17 +223,17 @@ bool ParcelConfig::load(const std::string& file, std::string& error) {
                 return false;
             }
             usdPerCoin = number;
-        } else if (key == "htn-per-coin") {
+        } else if (key == "kas-per-coin") {
             if (!one(text)) return false;
-            if (!parseHtn(text, number64) || number64 == 0 || number64 > 1000000000ull * Parcels::SompiPerHtn) {
-                error = where + "htn-per-coin is an HTN amount above 0 (up to 8 decimals)";
+            if (!parseKas(text, number64) || number64 == 0 || number64 > 1000000000ull * Parcels::SompiPerKas) {
+                error = where + "kas-per-coin is an KAS amount above 0 (up to 8 decimals)";
                 return false;
             }
             sompiPerCoin = number64;
         } else if (key == "follow-price") {
             if (!one(text)) return false;
             if (text != "0" && text != "1") {
-                error = where + "follow-price is 0 (fixed htn-per-m2) or 1 (follow the HTN/USD price)";
+                error = where + "follow-price is 0 (fixed kas-per-m2) or 1 (follow the KAS/USD price)";
                 return false;
             }
             followPrice = text == "1" ? 1 : 0;
@@ -244,23 +244,23 @@ bool ParcelConfig::load(const std::string& file, std::string& error) {
                 return false;
             }
             address = text;
-        } else if (key == "htn-per-m2" || key == "round-to" || key == "binding-change") {
+        } else if (key == "kas-per-m2" || key == "round-to" || key == "binding-change") {
             if (!one(text)) return false;
-            if (!parseHtn(text, number64) || number64 > 1000000000ull * Parcels::SompiPerHtn) {
-                error = where + key + " is an HTN amount (up to 8 decimals)";
+            if (!parseKas(text, number64) || number64 > 1000000000ull * Parcels::SompiPerKas) {
+                error = where + key + " is an KAS amount (up to 8 decimals)";
                 return false;
             }
-            if (key == "htn-per-m2") {
+            if (key == "kas-per-m2") {
                 if (number64 == 0) {
-                    error = where + "htn-per-m2 can't be 0";
+                    error = where + "kas-per-m2 can't be 0";
                     return false;
                 }
                 sompiPerSquareMeter = number64;
             } else if (key == "round-to") {
                 roundTo = number64;
             } else {
-                if (number64 < Parcels::SompiPerHtn / 1000) {
-                    error = where + "binding-change must be at least 0.001 HTN";
+                if (number64 < Parcels::SompiPerKas / 1000) {
+                    error = where + "binding-change must be at least 0.001 KAS";
                     return false;
                 }
                 bindingChange = number64;
@@ -337,14 +337,14 @@ bool ParcelConfig::load(const std::string& file, std::string& error) {
                 return false;
             }
             priceSources.push_back(Prices::Source{values[0], values[1], values[2]});
-        } else if (key == "min-htn-per-m2" || key == "max-htn-per-m2") {
+        } else if (key == "min-kas-per-m2" || key == "max-kas-per-m2") {
             if (!one(text)) return false;
             if (text == "0") number64 = 0;
-            else if (!parseHtn(text, number64) || number64 > 1000000000ull * Parcels::SompiPerHtn) {
-                error = where + key + " is an HTN amount (0: no limit)";
+            else if (!parseKas(text, number64) || number64 > 1000000000ull * Parcels::SompiPerKas) {
+                error = where + key + " is an KAS amount (0: no limit)";
                 return false;
             }
-            (key == "min-htn-per-m2" ? minSompiPerSquareMeter : maxSompiPerSquareMeter) = number64;
+            (key == "min-kas-per-m2" ? minSompiPerSquareMeter : maxSompiPerSquareMeter) = number64;
         } else if (key == "price-digits") {
             if (!one(text)) return false;
             if (!parseU64(text, number64) || number64 < 1 || number64 > 9) {
@@ -358,7 +358,7 @@ bool ParcelConfig::load(const std::string& file, std::string& error) {
         }
     }
     if (minSompiPerSquareMeter > 0 && maxSompiPerSquareMeter > 0 && maxSompiPerSquareMeter < minSompiPerSquareMeter) {
-        error = file + ": max-htn-per-m2 is below min-htn-per-m2";
+        error = file + ": max-kas-per-m2 is below min-kas-per-m2";
         return false;
     }
     if (!checkFollowPrice(error)) {
@@ -393,7 +393,7 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
         return false;
     }
     ParcelConfig defaults;
-    out << "# Hiili land parcels, bought with HTN (Hoosat). Players pay this address from their own wallet in the game;\n"
+    out << "# Hiili land parcels, bought with KAS (Hoosat). Players pay this address from their own wallet in the game;\n"
            "# the server only reads the chain to see the payment. Restart the server after changing this file.\n"
            "#\n"
            "# 1 to sell parcels, 0 not to.\n"
@@ -401,11 +401,11 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
            "# Where the payments go. Don't spend what arrives here while purchases are still being checked (the server looks\n"
            "# for the unspent payment until it is deep enough).\n"
            "payment-address " << defaults.address << "\n"
-           "# 1: the price follows the HTN/USD price (usd-per-m2 and the price sources below). 0: the fixed htn-per-m2 further\n"
+           "# 1: the price follows the KAS/USD price (usd-per-m2 and the price sources below). 0: the fixed kas-per-m2 further\n"
            "# down, and the server fetches no prices at all. --follow-price 0 or 1 on the server's command line overrides this.\n"
            "follow-price 1\n"
            "# Price per square meter of land in US dollars (0.015: a radius 8 parcel, 201 m2, about $3). The server turns it\n"
-           "# into HTN with the HTN price it reads every price-refresh-minutes from the price sources (the median of those that\n"
+           "# into KAS with the KAS price it reads every price-refresh-minutes from the price sources (the median of those that\n"
            "# answer and agree within 30 %), rounded up to price-digits significant digits. If no source answers it keeps the\n"
            "# last good price, and starts no new purchase once that is older than price-max-age-minutes. One fetch moves the\n"
            "# price by at most price-max-jump percent.\n"
@@ -414,15 +414,15 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
            "price-max-age-minutes 60\n"
            "price-max-jump 50\n"
            "price-digits 2\n"
-           "# Optional limits of the HTN price per square meter (0: none).\n"
-           "min-htn-per-m2 0\n"
-           "max-htn-per-m2 0\n"
-           "# Where the HTN price comes from: <name> <address> <field in the JSON answer>, read only. Lines here replace these\n"
+           "# Optional limits of the KAS price per square meter (0: none).\n"
+           "min-kas-per-m2 0\n"
+           "max-kas-per-m2 0\n"
+           "# Where the KAS price comes from: <name> <address> <field in the JSON answer>, read only. Lines here replace these\n"
            "# defaults; \"price-source none\" turns USD pricing off.\n";
     for (const Prices::Source& source : defaults.priceSources) out << "price-source " << source.name << " " << source.url << " " << source.path << "\n";
-    out << "# With follow-price 0: price per square meter in HTN. A parcel's price is its area times this, rounded up to round-to HTN\n"
-           "# (8 16 32 cost 202,000, 805,000 and 3,217,000 HTN at 1000).\n"
-           "htn-per-m2 1000\n"
+    out << "# With follow-price 0: price per square meter in KAS. A parcel's price is its area times this, rounded up to round-to KAS\n"
+           "# (8 16 32 cost 202,000, 805,000 and 3,217,000 KAS at 1000).\n"
+           "kas-per-m2 1000\n"
            "round-to 1000\n"
            "# The sizes on sale: radius in meters (1 to 6 sizes, increasing, 2 to 128).\n"
            "radii 8 16 32\n"
@@ -438,12 +438,12 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
            "claim-hours " << defaults.claimHours << "\n"
            "# No parcel within this many meters of the middle of the world (where players start and come back after dying).\n"
            "spawn-exclusion 48\n"
-           "# HTN a payment must send back to the payer's own (linked) address: it ties the payment to the player.\n"
+           "# KAS a payment must send back to the payer's own (linked) address: it ties the payment to the player.\n"
            "binding-change 0.1\n"
            "# 1: parcels only with accounts (--no-accounts lets anyone use any name, so anyone could claim as anyone).\n"
            "require-accounts 1\n"
            "#\n"
-           "# Market stalls: players sell lots of goods for HTN, paid from the buyer's wallet straight to the seller's. 1 to allow it\n"
+           "# Market stalls: players sell lots of goods for KAS, paid from the buyer's wallet straight to the seller's. 1 to allow it\n"
            "# (whatever enabled says). The server only checks the payments on the chain, and needs accounts like the parcels.\n"
            "market-enabled 1\n"
            "#\n"
@@ -452,12 +452,12 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
            "coins-enabled 1\n"
            "# The packs on sale: coins in each (1 to 6 packs, increasing).\n"
            "coin-packs 10000 50000 250000\n"
-           "# With follow-price 1: price of one coin in US dollars (0: use htn-per-coin even then). A pack costs its coins times\n"
-           "# this in HTN, rounded up to price-digits significant digits.\n"
+           "# With follow-price 1: price of one coin in US dollars (0: use kas-per-coin even then). A pack costs its coins times\n"
+           "# this in KAS, rounded up to price-digits significant digits.\n"
            "usd-per-coin 0\n"
-           "# With follow-price 0 (or usd-per-coin 0, the default): price of one coin in HTN; a pack costs exactly its coins times\n"
-           "# this (1: a 10000 coin pack costs 10000 HTN).\n"
-           "htn-per-coin 1\n";
+           "# With follow-price 0 (or usd-per-coin 0, the default): price of one coin in KAS; a pack costs exactly its coins times\n"
+           "# this (1: a 10000 coin pack costs 10000 KAS).\n"
+           "kas-per-coin 1\n";
     out.flush();
     if (!out) {
         error = "failed writing " + file;
@@ -470,7 +470,7 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
 
 ParcelLedger::ParcelLedger(const ParcelConfig& config, const std::string& path) : config(config), path(path) {
     std::string error;
-    if (!Htn::addressScript(config.address, paymentScript, paymentVersion, error)) {
+    if (!Kas::addressScript(config.address, paymentScript, paymentVersion, error)) {
         paymentScript.clear();
         this->config.enabled = false;
         this->config.coinsEnabled = false;
@@ -540,8 +540,8 @@ bool ParcelLedger::load(std::string& error) {
             r = std::strtod(v[1].c_str(), &end);
             ok = end != nullptr && *end == '\0' && std::isfinite(r) && r > 0.0 && parseI64(v[2], at);
             if (ok) {
-                usdPerHtn = r;
-                usdPerHtnAt = at;
+                usdPerKas = r;
+                usdPerKasAt = at;
             }
         } else if (v[0] == "merged" && v.size() == 3 && parseU64(v[1], a) && parseU64(v[2], b)) {
             // After the parcel lines (save writes them so).
@@ -660,22 +660,22 @@ bool ParcelLedger::save(std::string& error) {
             return false;
         }
         out << "tomulo-parcels 1\n"
-               "# Land parcels bought with HTN (see parcels.cfg). Written by the server: don't edit it while the server runs.\n"
+               "# Land parcels bought with KAS (see parcels.cfg). Written by the server: don't edit it while the server runs.\n"
                "# parcel <id> <tier> <radius> <active> <x> <z> <granted> <shirt> <txid> <owner>, spent <txid> (a payment that\n"
                "# counted), link <receive> <change> <player>, claim <invoice> <tier> <radius> <price> <txid> <output> <amount>\n"
                "# <floor daa> <created> <deadline> <player> [seen|pending] (a payment being checked), merged <parcel> <into> (a\n"
-               "# extending the active parcel into: its area is in that one's radius), rate <usd per htn> <unix time> (the last\n"
-               "# good HTN price, for usd-per-m2), coins <invoice> <coins> <granted> <txid> <player> (coins bought; a coin\n"
+               "# extending the active parcel into: its area is in that one's radius), rate <usd per kas> <unix time> (the last\n"
+               "# good KAS price, for usd-per-m2), coins <invoice> <coins> <granted> <txid> <player> (coins bought; a coin\n"
                "# pack's claim ends in coins:<n>), sale <invoice> <granted> <txid> <buyer> <price> <stall uid> <lot> <kind> <count>\n"
                "# <seller> (a lot paid for at a market stall), sale-claim <invoice> <price> <txid> <output> <amount> <floor daa> <created>\n"
                "# <deadline> <buyer> <seen|pending> <paid address> <buyer's address> <its output> <its amount> <stall uid> <lot> <kind>\n"
                "# <count> <seller> (one being checked).\n";
         out << "next-parcel " << nextParcel << "\n";
         out << "next-invoice " << nextInvoice << "\n";
-        if (usdPerHtn > 0.0) {
+        if (usdPerKas > 0.0) {
             char rateText[64];
-            std::snprintf(rateText, sizeof(rateText), "%.12g", usdPerHtn);
-            out << "rate " << rateText << " " << usdPerHtnAt << "\n";
+            std::snprintf(rateText, sizeof(rateText), "%.12g", usdPerKas);
+            out << "rate " << rateText << " " << usdPerKasAt << "\n";
         }
         for (const Link& link : links) out << "link " << link.receive << " " << link.change << " " << link.owner << "\n";
         for (const Record& r : parcels) {
@@ -731,8 +731,8 @@ bool ParcelLedger::link(const std::string& owner, const uint8_t challenge[32], c
         error = "this name can't own land";
         return false;
     }
-    if (!Htn::verifyParcelLink(challenge, owner, message.receive, message.receiveSignature.data(), error) ||
-        !Htn::verifyParcelLink(challenge, owner, message.change, message.changeSignature.data(), error)) {
+    if (!Kas::verifyParcelLink(challenge, owner, message.receive, message.receiveSignature.data(), error) ||
+        !Kas::verifyParcelLink(challenge, owner, message.change, message.changeSignature.data(), error)) {
         error = "the wallet could not be linked: " + error;
         return false;
     }
@@ -903,12 +903,12 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
         return false;
     }
     uint8_t id[32];
-    Htn::parcelTransactionId(message.tx, id);
+    Kas::parcelTransactionId(message.tx, id);
     if (std::memcmp(id, message.txid.data(), 32) != 0) {
         error = "the payment does not match its id";
         return false;
     }
-    const std::string txid = Htn::hexEncode(id, 32);
+    const std::string txid = Kas::hexEncode(id, 32);
     if (spentIds.count(txid) != 0) {
         error = "that payment was used already";
         return false;
@@ -923,7 +923,7 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
     // A sale pays the seller's address, everything else the server's.
     std::vector<uint8_t> payScript = paymentScript;
     uint16_t payVersion = paymentVersion;
-    if (invoice.sale.any() && !Htn::addressScript(invoice.sale.payTo, payScript, payVersion, error)) {
+    if (invoice.sale.any() && !Kas::addressScript(invoice.sale.payTo, payScript, payVersion, error)) {
         error = "the seller's address can't be paid: " + error;
         return false;
     }
@@ -933,7 +933,7 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
         return false;
     }
     if (index < 0) {
-        error = "the payment does not pay " + Parcels::formatHtn(invoice.price) + (invoice.sale.any() ? " HTN to the seller" : " HTN to the parcel address");
+        error = "the payment does not pay " + Parcels::formatKas(invoice.price) + (invoice.sale.any() ? " KAS to the seller" : " KAS to the parcel address");
         return false;
     }
     // The binding: an output to one of this player's linked addresses.
@@ -947,7 +947,7 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
             std::vector<uint8_t> script;
             uint16_t version = 0;
             std::string scriptError;
-            if (!Htn::addressScript(address, script, version, scriptError)) continue;
+            if (!Kas::addressScript(address, script, version, scriptError)) continue;
             for (size_t i = 0; i < message.tx.outputs.size(); i++) {
                 const Net::ParcelTx::Output& output = message.tx.outputs[i];
                 if (static_cast<int>(i) == index || output.version != version || output.script != script || output.amount < config.bindingChange) continue;
@@ -961,7 +961,7 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
         }
     }
     if (!bound) {
-        error = "the payment must send at least " + Parcels::formatHtn(config.bindingChange) + " HTN back to your linked wallet";
+        error = "the payment must send at least " + Parcels::formatKas(config.bindingChange) + " KAS back to your linked wallet";
         return false;
     }
     // Only after the payment checks out: drop this owner's never-seen claims (failed broadcast) and any unsighted claim
@@ -1132,14 +1132,14 @@ void ParcelLedger::writePurchases(size_t count, double rate, int64_t rateAt, boo
     }
     std::ofstream out(file, std::ios::app);
     if (out) {
-        if (header) out << "time,kind,invoice,txid,player,sompi_paid,htn_paid,usd_per_htn,usd_per_htn_at,usd_value,rate_source\n";
+        if (header) out << "time,kind,invoice,txid,player,sompi_paid,kas_paid,usd_per_kas,usd_per_kas_at,usd_value,rate_source\n";
         for (size_t i = 0; i < count; i++) {
             const PurchaseLog& p = purchaseLog[i];
             char rateText[64], usdText[64];
             std::snprintf(rateText, sizeof(rateText), "%.12g", rate);
-            const double htn = static_cast<double>(p.amount) / static_cast<double>(Parcels::SompiPerHtn);
-            std::snprintf(usdText, sizeof(usdText), "%.4f", htn * rate);
-            out << p.time << "," << p.kind << "," << p.invoice << "," << p.txid << "," << p.owner << "," << p.amount << "," << htn << "," << rateText << ","
+            const double kas = static_cast<double>(p.amount) / static_cast<double>(Parcels::SompiPerKas);
+            std::snprintf(usdText, sizeof(usdText), "%.4f", kas * rate);
+            out << p.time << "," << p.kind << "," << p.invoice << "," << p.txid << "," << p.owner << "," << p.amount << "," << kas << "," << rateText << ","
                 << rateAt << "," << usdText << "," << (live ? "live" : "last") << "\n";
         }
         out.flush();
@@ -1148,12 +1148,12 @@ void ParcelLedger::writePurchases(size_t count, double rate, int64_t rateAt, boo
 }
 
 void ParcelLedger::flushPurchases(size_t count, bool live, double rate, int64_t rateAt) {
-    writePurchases(count, live ? rate : usdPerHtn, live ? rateAt : usdPerHtnAt, live);
+    writePurchases(count, live ? rate : usdPerKas, live ? rateAt : usdPerKasAt, live);
 }
 
 ParcelLedger::~ParcelLedger() {
     // The server stops before a price round answered: the last good rate is all there is.
-    writePurchases(purchaseLog.size(), usdPerHtn, usdPerHtnAt, false);
+    writePurchases(purchaseLog.size(), usdPerKas, usdPerKasAt, false);
 }
 
 void ParcelLedger::grant(const Claim& claim, int64_t now, std::vector<Notice>& notices) {
@@ -1339,10 +1339,10 @@ void ParcelLedger::setRate(double rateNow, int64_t now, std::string& note) {
         note = "not a rate";
         return;
     }
-    const bool fresh = usdPerHtn > 0.0 && now - usdPerHtnAt <= static_cast<int64_t>(config.priceMaxAgeMinutes * 60.0);
+    const bool fresh = usdPerKas > 0.0 && now - usdPerKasAt <= static_cast<int64_t>(config.priceMaxAgeMinutes * 60.0);
     if (fresh && config.priceMaxJump > 0.0) {
         const double limit = 1.0 + config.priceMaxJump;
-        const double held = std::min(std::max(rateNow, usdPerHtn / limit), usdPerHtn * limit);
+        const double held = std::min(std::max(rateNow, usdPerKas / limit), usdPerKas * limit);
         if (held != rateNow) {
             char text[160];
             std::snprintf(text, sizeof(text), "moved only to %.10g of %.10g (at most x%.2f a fetch)", held, rateNow, limit);
@@ -1350,8 +1350,8 @@ void ParcelLedger::setRate(double rateNow, int64_t now, std::string& note) {
         }
         rateNow = held;
     }
-    usdPerHtn = rateNow;
-    usdPerHtnAt = now;
+    usdPerKas = rateNow;
+    usdPerKasAt = now;
     changed = true;
 }
 
@@ -1360,15 +1360,15 @@ bool ParcelLedger::sompiPerSquareMeter(int64_t now, uint64_t& perSquareMeter, st
         perSquareMeter = config.sompiPerSquareMeter;
         return true;
     }
-    if (!(usdPerHtn > 0.0)) {
-        error = "the server doesn't know the HTN price yet. Try again in a few minutes";
+    if (!(usdPerKas > 0.0)) {
+        error = "the server doesn't know the KAS price yet. Try again in a few minutes";
         return false;
     }
-    if (now - usdPerHtnAt > static_cast<int64_t>(config.priceMaxAgeMinutes * 60.0)) {
-        error = "the server's HTN price is out of date (no price source answers). Try again later";
+    if (now - usdPerKasAt > static_cast<int64_t>(config.priceMaxAgeMinutes * 60.0)) {
+        error = "the server's KAS price is out of date (no price source answers). Try again later";
         return false;
     }
-    long double sompi = static_cast<long double>(config.usdPerSquareMeter) / static_cast<long double>(usdPerHtn) * static_cast<long double>(Parcels::SompiPerHtn);
+    long double sompi = static_cast<long double>(config.usdPerSquareMeter) / static_cast<long double>(usdPerKas) * static_cast<long double>(Parcels::SompiPerKas);
     if (config.minSompiPerSquareMeter > 0) sompi = std::max(sompi, static_cast<long double>(config.minSompiPerSquareMeter));
     if (config.maxSompiPerSquareMeter > 0) sompi = std::min(sompi, static_cast<long double>(config.maxSompiPerSquareMeter));
     if (!(sompi >= 1.0L) || sompi > 1.0e17L) {
@@ -1384,15 +1384,15 @@ bool ParcelLedger::sompiPerCoin(int64_t now, uint64_t& perCoin, std::string& err
         perCoin = config.sompiPerCoin;
         return true;
     }
-    if (!(usdPerHtn > 0.0)) {
-        error = "the server doesn't know the HTN price yet. Try again in a few minutes";
+    if (!(usdPerKas > 0.0)) {
+        error = "the server doesn't know the KAS price yet. Try again in a few minutes";
         return false;
     }
-    if (now - usdPerHtnAt > static_cast<int64_t>(config.priceMaxAgeMinutes * 60.0)) {
-        error = "the server's HTN price is out of date (no price source answers). Try again later";
+    if (now - usdPerKasAt > static_cast<int64_t>(config.priceMaxAgeMinutes * 60.0)) {
+        error = "the server's KAS price is out of date (no price source answers). Try again later";
         return false;
     }
-    const long double sompi = static_cast<long double>(config.usdPerCoin) / static_cast<long double>(usdPerHtn) * static_cast<long double>(Parcels::SompiPerHtn);
+    const long double sompi = static_cast<long double>(config.usdPerCoin) / static_cast<long double>(usdPerKas) * static_cast<long double>(Parcels::SompiPerKas);
     if (!(sompi >= 1.0L) || sompi > 1.0e17L) {
         error = "no price right now";
         return false;

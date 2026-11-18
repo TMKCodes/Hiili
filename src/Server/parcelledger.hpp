@@ -10,16 +10,16 @@
 #include "Game/parcels.hpp"
 #include "Net/parcelprotocol.hpp"
 #include "Terrain/terrain.hpp"
-#include "htnchain.hpp"
+#include "kaschain.hpp"
 #include "pricefeed.hpp"
 
 namespace Tomulo {
-    // Selling land parcels for HTN. The server never holds HTN or a key: the player's own wallet pays the payment address and
+    // Selling land parcels for KAS. The server never holds KAS or a key: the player's own wallet pays the payment address and
     // the server only reads the chain.
     //
     // How a payment is tied to the player who claims it (so nobody can claim someone else's payment):
     //  1. Link: the wallet signs a one-time challenge of this connection, the player's name and its receive and change
-    //     addresses with their keys (Schnorr, Htn::parcelLinkDigest). The server checks the signatures against the keys in the
+    //     addresses with their keys (Schnorr, Kas::parcelLinkDigest). The server checks the signatures against the keys in the
     //     addresses. From then on those addresses belong to this player here.
     //  2. Invoice: the player picks a size; the server answers with the price and the payment address.
     //  3. Claim, before anything is paid: the wallet builds and signs the payment but does not send it. It sends the server the
@@ -35,7 +35,7 @@ namespace Tomulo {
     // id, so a claimed input signature could not be checked against the chain.
     //
     // A lot on a market stall (Game/market.hpp) is paid the same way, but to the seller's own linked address, so the server
-    // never has the HTN at all. The seller can spend what is paid at once, and a spent output is no longer in the unspent
+    // never has the KAS at all. The seller can spend what is paid at once, and a spent output is no longer in the unspent
     // outputs of the address: looking only there, a seller could spend the payment before it is deep enough and keep the goods
     // as well. So a sale's claim also keeps the output that goes back to the buyer (the binding above) and accepts either of
     // the two: both exist only if the transaction is in the chain, and each side controls only its own. Both gone means the
@@ -45,11 +45,11 @@ namespace Tomulo {
         static constexpr const char* DefaultApi = "https://proxy.hoosat.net/api/v1";
         bool enabled = true;
         std::string address = DefaultAddress;
-        // Price per square meter in US dollars: the HTN price follows the HTN/USD rate from priceSources (ParcelLedger::setRate).
+        // Price per square meter in US dollars: the KAS price follows the KAS/USD rate from priceSources (ParcelLedger::setRate).
         // 0 (or no sources): the fixed sompiPerSquareMeter below.
         double usdPerSquareMeter = 0.015;
         std::vector<Prices::Source> priceSources = Prices::defaultSources();
-        // follow-price in parcels.cfg (or --follow-price): 1 follow the HTN/USD rate (usd-per-m2), 0 the fixed htn-per-m2 (no
+        // follow-price in parcels.cfg (or --follow-price): 1 follow the KAS/USD rate (usd-per-m2), 0 the fixed kas-per-m2 (no
         // price fetching at all), -1 (key missing) as before: follow when usd-per-m2 > 0 and there is a price source.
         int followPrice = -1;
         // How often the rate is fetched; how old it may get before no new purchase is started (the last good rate is kept and
@@ -57,26 +57,26 @@ namespace Tomulo {
         double priceRefreshMinutes = 10.0;
         double priceMaxAgeMinutes = 60.0;
         double priceMaxJump = 0.5;
-        // Optional limits of the HTN price per square meter (sompi, 0: none), and the significant digits USD prices are
-        // rounded up to (2: 177,412 HTN -> 180,000).
+        // Optional limits of the KAS price per square meter (sompi, 0: none), and the significant digits USD prices are
+        // rounded up to (2: 177,412 KAS -> 180,000).
         uint64_t minSompiPerSquareMeter = 0;
         uint64_t maxSompiPerSquareMeter = 0;
         uint32_t priceDigits = 2;
         // The fixed price per square meter (without USD pricing) and the step prices are rounded up to (sompi).
-        uint64_t sompiPerSquareMeter = 1000ull * Parcels::SompiPerHtn;
-        uint64_t roundTo = 1000ull * Parcels::SompiPerHtn;
+        uint64_t sompiPerSquareMeter = 1000ull * Parcels::SompiPerKas;
+        uint64_t roundTo = 1000ull * Parcels::SompiPerKas;
         // The sizes on sale (radius in meters).
         std::vector<float> radii{8.0f, 16.0f, 32.0f};
         // Coins (Terrain::CoinLoot) for sale, paid the same way: coin packs (coins in a pack, up to Net::MaxCoinPacks), the
-        // price of a coin in US dollars (with follow-price, like usd-per-m2; rounded up to price-digits) or fixed in HTN.
+        // price of a coin in US dollars (with follow-price, like usd-per-m2; rounded up to price-digits) or fixed in KAS.
         bool coinsEnabled = true;
         // Lots on market stalls can be bought (market-enabled).
         bool marketEnabled = true;
         std::vector<uint32_t> coinPacks{10000, 50000, 250000};
         double usdPerCoin = 0.0;
-        uint64_t sompiPerCoin = 1ull * Parcels::SompiPerHtn;
+        uint64_t sompiPerCoin = 1ull * Parcels::SompiPerKas;
         bool usdCoinPricing() const { return usdPricing() && usdPerCoin > 0.0; }
-        // count coins at perCoin sompi, rounded up to priceDigits significant digits in whole HTN when significant; 0: out of range.
+        // count coins at perCoin sompi, rounded up to priceDigits significant digits in whole KAS when significant; 0: out of range.
         uint64_t coinPrice(uint32_t count, uint64_t perCoin, bool significant) const;
         // DAA score a payment must be deep (about 5 per second on Hoosat): 200 is about 40 seconds.
         uint32_t confirmations = 200;
@@ -93,8 +93,8 @@ namespace Tomulo {
         float spawnExclusion = 48.0f;
         // Parcels only on a server with accounts: without them anyone can join under any name.
         bool requireAccounts = true;
-        // The payment must send at least this much back to the payer's linked address (0.1 HTN, more than the dust limit).
-        uint64_t bindingChange = Parcels::SompiPerHtn / 10;
+        // The payment must send at least this much back to the payer's linked address (0.1 KAS, more than the dust limit).
+        uint64_t bindingChange = Parcels::SompiPerKas / 10;
 
         bool usdPricing() const { return followPrice != 0 && usdPerSquareMeter > 0.0 && !priceSources.empty(); }
         // follow-price 1 needs usd-per-m2 > 0 and a price source; false with the reason otherwise.
@@ -267,12 +267,12 @@ namespace Tomulo {
                         const std::function<bool(float, float, float)>& othersBuilt, Parcels::Parcel& grown, std::string& error);
             std::vector<Parcels::Parcel> active() const;
 
-            // USD pricing: a new HTN/USD rate (US dollars per HTN, now in unix seconds). A jump larger than priceMaxJump from
+            // USD pricing: a new KAS/USD rate (US dollars per KAS, now in unix seconds). A jump larger than priceMaxJump from
             // a rate that is still fresh is limited to it (note says so). Saved with the parcels.
-            void setRate(double usdPerHtn, int64_t now, std::string& note);
-            double rate() const { return usdPerHtn; }
-            int64_t rateTime() const { return usdPerHtnAt; }
-            // The HTN price per square meter now (sompi); false (and why) if the rate is missing or older than priceMaxAge.
+            void setRate(double usdPerKas, int64_t now, std::string& note);
+            double rate() const { return usdPerKas; }
+            int64_t rateTime() const { return usdPerKasAt; }
+            // The KAS price per square meter now (sompi); false (and why) if the rate is missing or older than priceMaxAge.
             bool sompiPerSquareMeter(int64_t now, uint64_t& perSquareMeter, std::string& error) const;
             // The sizes on sale and their prices now; empty (and why) when no price can be given.
             std::vector<Net::ParcelTierInfo> tiers(int64_t now, std::string& error) const;
@@ -314,11 +314,11 @@ namespace Tomulo {
             // many of theirs are being checked.
             bool canStart(const std::string& owner, uint64_t daa, double daaAge, int64_t now, size_t& pendingClaims, std::string& error) const;
             std::set<std::string> spentIds;
-            double usdPerHtn = 0.0;
-            int64_t usdPerHtnAt = 0;
+            double usdPerKas = 0.0;
+            int64_t usdPerKasAt = 0;
             Claim* findClaim(uint32_t invoice);
             void grant(const Claim& claim, int64_t now, std::vector<Notice>& notices);
-            // A purchase waits here for a live HTN/USD rate (the server asks the price sources when it is granted), then goes
+            // A purchase waits here for a live KAS/USD rate (the server asks the price sources when it is granted), then goes
             // to "<ledger file>.purchases.csv" (for taxes). That file is only appended to, so it keeps every purchase even if the
             // ledger file is rewritten.
             struct PurchaseLog {

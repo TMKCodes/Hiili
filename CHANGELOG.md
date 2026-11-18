@@ -280,7 +280,7 @@ Network protocol 175: clients and servers of 0.42.0 do not talk to this one: a l
 Network protocol 174: clients and servers of 0.41.0 do not talk to this one (nor the servers of a cluster): a client that knew nothing of fire would burn in flames it cannot see. Worlds saved by 0.41.0 load as they are.
 
 ### Game
-- Market stalls. Craft one (`LLL / W W / WWW`: leather over any wood), put it up, and sell up to 12 lots of your goods, each so many of one item for a price in HTN. Anyone near buys a lot whole, from their own wallet straight into yours: the server never has the HTN and takes no cut. The goods wait on the stall and come into the buyer's bag when the payment is 200 DAA deep, also if the buyer is away, and what does not fit waits for room. From age 18, on servers with accounts (`market-enabled` in `parcels.cfg`). In a cluster only players on server 0 can buy.
+- Market stalls. Craft one (`LLL / W W / WWW`: leather over any wood), put it up, and sell up to 12 lots of your goods, each so many of one item for a price in KAS. Anyone near buys a lot whole, from their own wallet straight into yours: the server never has the KAS and takes no cut. The goods wait on the stall and come into the buyer's bag when the payment is 200 DAA deep, also if the buyer is away, and what does not fit waits for room. From age 18, on servers with accounts (`market-enabled` in `parcels.cfg`). In a cluster only players on server 0 can buy.
 - A seller can't keep the goods by spending the payment before it is deep: the server accepts either the seller's output of the payment or the buyer's own change, which only exist if the payment is in the chain.
 - Fire. With a torch in hand, crouch (Ctrl) and left click: grass, a tree or anything wooden catches. It spreads from square to square of a meadow, from the grass to trees and buildings and from tree to tree, but one touch goes only so far: it burns a patch some 10 m across and dies out by itself, unless you touch it again or water puts it out first. A burning tree goes black and crumbles away where it stands, wooden pieces burn away, and herbs, bushes, ferns, flowers, hay, bales, logs and stumps burn with the grass (you can walk where they stood). Burnt ground heals by itself over about 20 minutes, greening in patches: black ash, then bare soil with thin young grass, then grass, with the herbs, and a new tree can come up where one burnt. Rain makes it go four times as fast, and pouring water on it brings it to young grass at once. Lava that runs onto something sets it alight, and so do the fire spells where they land.
 - The bucket pours with the left button when aimed at the ground, and scoops with it when aimed at water or lava, so the right button only turns the view, as with anything else (a short right click still pours, into a lake too).
@@ -550,7 +550,7 @@ Network protocol 130: clients and servers of 0.33.0 do not talk to this one. A w
 - 106 new land animals and chimeras, levels 1 to 600, from the hedgehog and the rabbit to the Worldspine: each lives in hotspots on its own kind of land (grass, forest, heights, snow, hot ground, lowland or caves) and comes in herds or packs. The higher its level, the further from the spawn it lives. They fight back, defend their herd and drop what they are made of (meat, leather, feathers or wool, bones) and, by their level, uncut gems, bars, arrows, healing potions and now and then a weapon.
 - Two new bows: the wyrmbone bow (x1.9, Ranged 70), dropped now and then by the beasts of level 300 and over, and the Krikken talon bow (x2.0, Ranged 80), from Krikkenkakkelkookel's hoard.
 - Krikkenkakkelkookel is level 1000: a fight for a group of the highest levels. It still sleeps in the deepest room of every dungeon.
-- Coins: beasts and monsters drop gold coins by their level, and they can be bought with HTN (optional) on the wallet's own COINS page: packs of 10,000, 50,000 and 250,000 coins at 1 HTN a coin (10,000, 50,000 and 250,000 HTN; servers set the packs and price with coin-packs, htn-per-coin and usd-per-coin in parcels.cfg). Coins go in a purse: they take no bag or chest slot, have no stack limit and are never lost to a full bag.
+- Coins: beasts and monsters drop gold coins by their level, and they can be bought with KAS (optional) on the wallet's own COINS page: packs of 10,000, 50,000 and 250,000 coins at 1 KAS a coin (10,000, 50,000 and 250,000 KAS; servers set the packs and price with coin-packs, kas-per-coin and usd-per-coin in parcels.cfg). Coins go in a purse: they take no bag or chest slot, have no stack limit and are never lost to a full bag.
 - All 40 bag cells can be filled: the stacks on the hotbar no longer count against the bag (the bag said 40 / 40 SLOTS and refused more with cells still empty). You carry up to 48 stacks between the bag and the hotbar; the purse keeps its own cell and still takes no slot. The title counts the bag's own cells.
 - The wallet asks your date of birth (once, for an existing account) and is only open from age 18.
 - Sculpture blueprints and a cloning machine: lifting a sculpture off its table also gives its blueprint, a tradeable item with its design, behaviours and bill of materials. A cloning machine (a crafted wood piece) makes a copy of the sculpture from a blueprint, taking the materials from your bag, or draws the blueprint of a sculpture. The bill shows in the bag.
@@ -745,7 +745,7 @@ Network protocol 91: clients and servers of 0.28.0 do not talk to this one (snap
 Network protocol 87: clients and servers of 0.26.0 do not talk to this one (the animals now carry their health, cooking and eating are new requests, experience is now synced, snapshots carry what a player rides, birds fly, and a character's look carries its body).
 
 ### Hiili
-- The game is now called Hiili (it was TerraForge): the window, the login screen, `Hiili.exe` and `HiiliServer.exe`, the scripts (`hiili-linux.sh`, `hiili-server-linux.sh`), the CMake option `HIILI_BUILD_CLIENT` and the environment variables `HIILI_PASSWORD`, `HIILI_HTN_API` and `HIILI_DATA`. The files next to the game have the new name too (`hiili-wallet.json`, `hiili-login.txt`, `hiili-options.txt`, `hiili-inventory-*.txt`): the old `terraforge-` ones are renamed when the game starts, so wallets and settings carry over.
+- The game is now called Hiili (it was TerraForge): the window, the login screen, `Hiili.exe` and `HiiliServer.exe`, the scripts (`hiili-linux.sh`, `hiili-server-linux.sh`), the CMake option `HIILI_BUILD_CLIENT` and the environment variables `HIILI_PASSWORD`, `HIILI_KAS_API` and `HIILI_DATA`. The files next to the game have the new name too (`hiili-wallet.json`, `hiili-login.txt`, `hiili-options.txt`, `hiili-inventory-*.txt`): the old `terraforge-` ones are renamed when the game starts, so wallets and settings carry over.
 - A loading screen after the login: HIILI, and a bar for how much of the ground around you is ready, instead of the login screen standing still.
 
 ### Caves and monsters
@@ -859,8 +859,8 @@ Network protocol 65: clients and servers of 0.25.0 do not talk to this one. Worl
 - Floating water rests on the voxels below it; chips of ground with nothing under them fall.
 
 ### Land parcels
-- Land parcels bought with HTN from your own wallet: the server checks the payment on the chain, and only the owner digs and builds inside. Nobody fights in a parcel.
-- Parcels are priced in USD (following the HTN/USDT price, can be turned off in parcels.cfg); a bought parcel can extend your active one, and your own circles can be joined into one area.
+- Land parcels bought with KAS from your own wallet: the server checks the payment on the chain, and only the owner digs and builds inside. Nobody fights in a parcel.
+- Parcels are priced in USD (following the KAS/USDT price, can be turned off in parcels.cfg); a bought parcel can extend your active one, and your own circles can be joined into one area.
 
 ### Controls and feel
 - Crouch on Left Ctrl, sprint on Shift while moving.
@@ -877,7 +877,7 @@ Network protocol 65: clients and servers of 0.25.0 do not talk to this one. Worl
 
 ## 0.25.0 (6.10.2026)
 
-- Non-custodial HTN wallet (keys, BIP39, chain and network client).
+- Non-custodial KAS wallet (keys, BIP39, chain and network client).
 - Crafting, with new textures (crafting table, pillar).
 - Face-to-face placement snapping.
 - Smoother terrain: softer small hills, rock outcrops, broad soil swells.

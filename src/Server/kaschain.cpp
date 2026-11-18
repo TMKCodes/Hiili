@@ -1,4 +1,4 @@
-#include "htnchain.hpp"
+#include "kaschain.hpp"
 
 #include "Net/http.hpp"
 #include "Wallet/wallet_internal.hpp"
@@ -44,9 +44,9 @@ std::string lower(std::string text) {
 }
 
 // The API wraps answers as {"success": true, "data": ...}. False (and the error) when it says no.
-bool succeeded(const Htn::Json& json, std::string& error) {
-    const Htn::Json* success = json.find("success");
-    if (success != nullptr && success->kind == Htn::Json::Bool && !success->boolean) {
+bool succeeded(const Kas::Json& json, std::string& error) {
+    const Kas::Json* success = json.find("success");
+    if (success != nullptr && success->kind == Kas::Json::Bool && !success->boolean) {
         error = json.fieldText("error");
         if (error.empty()) error = json.fieldText("message");
         if (error.empty()) error = "refused";
@@ -55,8 +55,8 @@ bool succeeded(const Htn::Json& json, std::string& error) {
     return true;
 }
 
-const Htn::Json& data(const Htn::Json& json) {
-    const Htn::Json* inner = json.find("data");
+const Kas::Json& data(const Kas::Json& json) {
+    const Kas::Json* inner = json.find("data");
     return inner != nullptr ? *inner : json;
 }
 
@@ -105,10 +105,10 @@ class RestBackend : public Backend {
 std::unique_ptr<Backend> makeRestBackend(const std::string& baseUrl) { return std::unique_ptr<Backend>(new RestBackend(baseUrl)); }
 
 bool parseDaa(const std::string& body, uint64_t& daa, std::string& error) {
-    Htn::Json json;
-    if (!Htn::parseJson(body, json, error)) return false;
+    Kas::Json json;
+    if (!Kas::parseJson(body, json, error)) return false;
     if (!succeeded(json, error)) return false;
-    const Htn::Json& inner = data(json);
+    const Kas::Json& inner = data(json);
     std::string text = inner.fieldText("virtualDaaScore");
     if (text.empty()) text = inner.fieldText("virtualDAAScore");
     if (!parseU64(text, daa) || daa == 0) {
@@ -121,31 +121,31 @@ bool parseDaa(const std::string& body, uint64_t& daa, std::string& error) {
 Answer parseUtxos(const std::string& body, const std::string& txid, const std::string& address, std::vector<Output>& outputs,
                   std::string& error) {
     outputs.clear();
-    Htn::Json json;
-    if (!Htn::parseJson(body, json, error)) return Answer::Error;
+    Kas::Json json;
+    if (!Kas::parseJson(body, json, error)) return Answer::Error;
     if (!succeeded(json, error)) return Answer::Error;
-    const Htn::Json& inner = data(json);
-    const Htn::Json* list = inner.kind == Htn::Json::Array ? &inner : inner.find("utxos");
-    if (list == nullptr || list->kind != Htn::Json::Array) {
+    const Kas::Json& inner = data(json);
+    const Kas::Json* list = inner.kind == Kas::Json::Array ? &inner : inner.find("utxos");
+    if (list == nullptr || list->kind != Kas::Json::Array) {
         error = "no utxo list in the answer";
         return Answer::Error;
     }
     std::vector<uint8_t> script;
     uint16_t scriptVersion = 0;
-    if (!Htn::addressScript(address, script, scriptVersion, error)) return Answer::Error;
-    const std::string scriptHex = Htn::hexEncode(script.data(), script.size());
+    if (!Kas::addressScript(address, script, scriptVersion, error)) return Answer::Error;
+    const std::string scriptHex = Kas::hexEncode(script.data(), script.size());
     const std::string wanted = lower(txid);
-    for (const Htn::Json& entry : list->array) {
-        if (entry.kind != Htn::Json::Object) continue;
-        const Htn::Json* outpoint = entry.find("outpoint");
-        const Htn::Json* utxo = entry.find("utxoEntry");
-        if (outpoint == nullptr || utxo == nullptr || outpoint->kind != Htn::Json::Object || utxo->kind != Htn::Json::Object) continue;
+    for (const Kas::Json& entry : list->array) {
+        if (entry.kind != Kas::Json::Object) continue;
+        const Kas::Json* outpoint = entry.find("outpoint");
+        const Kas::Json* utxo = entry.find("utxoEntry");
+        if (outpoint == nullptr || utxo == nullptr || outpoint->kind != Kas::Json::Object || utxo->kind != Kas::Json::Object) continue;
         if (lower(outpoint->fieldText("transactionId")) != wanted) continue;
         // Only outputs that really pay the address (the script says so; the address field too when there is one).
         const std::string entryAddress = entry.fieldText("address");
         if (!entryAddress.empty() && lower(entryAddress) != lower(address)) continue;
-        const Htn::Json* key = utxo->find("scriptPublicKey");
-        if (key == nullptr || key->kind != Htn::Json::Object) continue;
+        const Kas::Json* key = utxo->find("scriptPublicKey");
+        if (key == nullptr || key->kind != Kas::Json::Object) continue;
         if (lower(key->fieldText("scriptPublicKey")) != scriptHex) continue;
         uint64_t keyVersion = 0;
         if (!parseU64(key->fieldText("version"), keyVersion) || keyVersion != scriptVersion) continue;
@@ -154,8 +154,8 @@ Answer parseUtxos(const std::string& body, const std::string& txid, const std::s
         if (!parseU64(outpoint->fieldText("index"), index) || index > 0xffffffffull) continue;
         if (!parseU64(utxo->fieldText("amount"), output.amount)) continue;
         if (!parseU64(utxo->fieldText("blockDaaScore"), output.daa)) continue;
-        const Htn::Json* coinbase = utxo->find("isCoinbase");
-        if (coinbase != nullptr && coinbase->kind == Htn::Json::Bool && coinbase->boolean) continue;
+        const Kas::Json* coinbase = utxo->find("isCoinbase");
+        if (coinbase != nullptr && coinbase->kind == Kas::Json::Bool && coinbase->boolean) continue;
         output.index = static_cast<uint32_t>(index);
         outputs.push_back(output);
     }
@@ -163,9 +163,9 @@ Answer parseUtxos(const std::string& body, const std::string& txid, const std::s
 }
 
 Answer parseMempool(const std::string& body, int status, std::string& error) {
-    Htn::Json json;
+    Kas::Json json;
     std::string parseError;
-    if (!Htn::parseJson(body, json, parseError)) {
+    if (!Kas::parseJson(body, json, parseError)) {
         error = "broken mempool answer (" + std::to_string(status) + ")";
         return Answer::Error;
     }

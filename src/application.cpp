@@ -680,7 +680,7 @@ namespace Tomulo {
     static const size_t HudBagGlyphs = HudBagRowGlyphs * HudBagRows;
     static const size_t HudCoordGlyphs = 56;
     static const size_t HudBossGlyphs = 64;
-    static const size_t HudHtnGlyphs = 32;
+    static const size_t HudKasGlyphs = 32;
     static const size_t HudFpsGlyphs = 16;
     // Chat: lines kept on screen, characters per line (longer messages wrap), and seconds a line stays.
     static const size_t ChatLineCount = 8;
@@ -10477,13 +10477,13 @@ void Application::reconcile() {
         if (menuOpen) {
             if (menuPage == 4) {
                 // Leaving the phrase screen drops it. Saving happens from the password page.
-                htnWallet.discardMnemonic();
+                kasWallet.discardMnemonic();
                 wipeWalletEntry();
                 walletStatus.clear();
                 walletStatusError = false;
                 menuPage = 2;
             } else if (menuPage == 3) {
-                if (htnWallet.mnemonic().empty()) {
+                if (kasWallet.mnemonic().empty()) {
                     wipeWalletEntry();
                     menuPage = 2;
                 } else {
@@ -10693,7 +10693,7 @@ void Application::reconcile() {
                 menuPage = 2;
                 walletField = 0;
                 opened = true;
-                if (htnWallet.unlocked() && !htnWallet.busy() && htnWallet.startRefresh().empty()) {
+                if (kasWallet.unlocked() && !kasWallet.busy() && kasWallet.startRefresh().empty()) {
                     walletQuietRefresh = true;
                     walletNextRefresh = glfwGetTime() + 15.0;
                 }
@@ -11272,14 +11272,14 @@ void Application::reconcile() {
             bindRenderResources(glyph);
             coordGlyphIds.push_back(glyph.id);
         }
-        for (size_t i = 0; i < HudHtnGlyphs; i++) {
-            Tomulo::GameObject& glyph = scene->addObject("hud:htn", nullptr, nullptr);
+        for (size_t i = 0; i < HudKasGlyphs; i++) {
+            Tomulo::GameObject& glyph = scene->addObject("hud:kas", nullptr, nullptr);
             glyph.modelName = "primitive:glyph_0";
             glyph.materialName = FontMaterial;
             glyph.solid = false;
             glyph.visible = false;
             bindRenderResources(glyph);
-            htnGlyphIds.push_back(glyph.id);
+            kasGlyphIds.push_back(glyph.id);
         }
         for (size_t i = 0; i < HudFpsGlyphs; i++) {
             Tomulo::GameObject& glyph = scene->addObject("hud:fps", nullptr, nullptr);
@@ -11837,13 +11837,13 @@ void Application::reconcile() {
             const float glyphHeight = glyphWidth * (32.0f / 24.0f);
             const float halfWidth = halfHeight * static_cast<float>(width) / static_cast<float>(height);
             const float margin = 2.0f * halfHeight * 0.025f;
-            std::string line = "HTN --";
-            if (htnWallet.unlocked()) line = htnWallet.balanceKnown() ? "HTN " + htnWallet.balanceText() : "HTN ...";
-            else if (htnWallet.fileExists()) line = "HTN LOCKED";
-            const size_t length = std::min(line.size(), htnGlyphIds.size());
+            std::string line = "KAS --";
+            if (kasWallet.unlocked()) line = kasWallet.balanceKnown() ? "KAS " + kasWallet.balanceText() : "KAS ...";
+            else if (kasWallet.fileExists()) line = "KAS LOCKED";
+            const size_t length = std::min(line.size(), kasGlyphIds.size());
             const glm::vec3 topRight = glm::vec3(0.0f) + front * distance + up * (halfHeight - margin - glyphHeight * 1.7f) + right * (halfWidth - margin);
-            for (size_t g = 0; g < htnGlyphIds.size(); g++) {
-                Tomulo::GameObject* glyph = scene->findById(htnGlyphIds[g]);
+            for (size_t g = 0; g < kasGlyphIds.size(); g++) {
+                Tomulo::GameObject* glyph = scene->findById(kasGlyphIds[g]);
                 if (glyph == nullptr) continue;
                 glyph->visible = g < length;
                 if (g >= length) continue;

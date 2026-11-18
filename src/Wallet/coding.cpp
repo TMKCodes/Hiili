@@ -4,7 +4,7 @@
 #include <cstring>
 
 namespace Tomulo {
-namespace Htn {
+namespace Kas {
 namespace {
 
 const char* kBase58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -277,7 +277,7 @@ std::string formatSompi(uint64_t sompi) {
     return whole + "." + frac;
 }
 
-bool parseHtnAmount(const std::string& text, bool& sendAll, uint64_t& sompi, std::string& error) {
+bool parseKasAmount(const std::string& text, bool& sendAll, uint64_t& sompi, std::string& error) {
     sendAll = false;
     sompi = 0;
     std::string trimmed;
@@ -311,7 +311,7 @@ bool parseHtnAmount(const std::string& text, bool& sendAll, uint64_t& sompi, std
         else whole.push_back(c);
     }
     if (frac.size() > 8) {
-        error = "HTN amounts use at most 8 decimal places";
+        error = "KAS amounts use at most 8 decimal places";
         return false;
     }
     if (whole.empty()) whole = "0";
@@ -467,5 +467,5 @@ bool parseJson(const std::string& text, Json& out, std::string& error) {
     return true;
 }
 
-} // namespace Htn
+} // namespace Kas
 } // namespace Tomulo

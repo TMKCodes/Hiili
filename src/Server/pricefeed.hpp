@@ -8,7 +8,7 @@
 #include <vector>
 
 namespace Tomulo {
-    // The HTN price in US dollars for land parcel prices (Server/parcelledger.hpp, usd-per-m2 in parcels.cfg): public tickers
+    // The KAS price in US dollars for land parcel prices (Server/parcelledger.hpp, usd-per-m2 in parcels.cfg): public tickers
     // read over HTTPS, read only. Several sources give one value (the median of the sane ones), so one broken or rigged
     // ticker can't set the price.
     namespace Prices {
@@ -18,7 +18,7 @@ namespace Tomulo {
             // Where the price is in the JSON answer: field names separated by dots ("quotes.USD.price").
             std::string path;
         };
-        // The sources parcels.cfg starts with: NonKYC's HTN/USDT market (the exchange that trades HTN) and CoinPaprika.
+        // The sources parcels.cfg starts with: NonKYC's KAS/USDT market (the exchange that trades KAS) and CoinPaprika.
         std::vector<Source> defaultSources();
         // The number (or number in a string) at path in a JSON text. False if it is missing or not a finite number above 0.
         bool extract(const std::string& body, const std::string& path, double& value, std::string& error);

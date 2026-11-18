@@ -142,7 +142,7 @@ rotating axis per node, which is also simply easier to read as an animator.
 - **Headless**: `tools/gltf_selftest.cpp` loads `models/demo_rig.gltf` through `Tomulo::GltfAsset`
   directly -- no Vulkan, no GLFW, no GPU -- and checks the node/mesh/animation counts, samples the `Swing`
   clip at a few known times, and skins the `Wave` mesh to confirm the tip actually moves while the base
-  stays put. Build the `gltf_selftest` target (next to the existing `htn_selftest`) and run it **from the
+  stays put. Build the `gltf_selftest` target (next to the existing `kas_selftest`) and run it **from the
   repository root** (it reads `models/demo_rig.gltf` relative to the working directory, and unlike the
   main game executable this small dev tool has no CMake step copying assets next to it):
   ```

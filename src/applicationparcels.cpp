@@ -104,7 +104,7 @@ void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) 
             const std::string& agreedAddress = parcelChoice == static_cast<int>(Net::MarketTier) ? stallAgreedAddress : parcelOffer.address;
             if (static_cast<int>(invoice.tier) == parcelChoice && invoice.address == agreedAddress && invoice.price > parcelAgreedPrice) {
                 parcelStep = ParcelStep::Idle;
-                noteParcel("the HTN price moved: it costs " + Tomulo::Parcels::formatHtn(invoice.price) + " HTN now. Nothing was paid, look again", true, true);
+                noteParcel("the KAS price moved: it costs " + Tomulo::Parcels::formatKas(invoice.price) + " KAS now. Nothing was paid, look again", true, true);
                 break;
             }
             if (static_cast<int>(invoice.tier) != parcelChoice || invoice.price > parcelAgreedPrice || invoice.address != agreedAddress) {
@@ -117,7 +117,7 @@ void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) 
             // invoice id as unique sompi: same coins + same price would otherwise rebuild the same transaction id, and a
             // failed broadcast would stick the server on "claimed already" for every retry.
             const uint64_t unique = invoice.invoice == 0 ? 1ull : static_cast<uint64_t>(invoice.invoice);
-            const std::string error = htnWallet.prepareParcelPayment(invoice.address, invoice.price, std::max<uint64_t>(parcelOffer.bindingChange, 1),
+            const std::string error = kasWallet.prepareParcelPayment(invoice.address, invoice.price, std::max<uint64_t>(parcelOffer.bindingChange, 1),
                                                                     unique, txid, claim.tx);
             if (!error.empty()) {
                 parcelStep = ParcelStep::Idle;
@@ -125,8 +125,8 @@ void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) 
                 break;
             }
             std::vector<uint8_t> id;
-            if (!Tomulo::Htn::hexDecode(txid, id) || id.size() != 32) {
-                htnWallet.discardPrepared();
+            if (!Tomulo::Kas::hexDecode(txid, id) || id.size() != 32) {
+                kasWallet.discardPrepared();
                 parcelStep = ParcelStep::Idle;
                 noteParcel("could not build the payment", true, true);
                 break;
@@ -159,7 +159,7 @@ void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) 
                     break;
                 case Status::ClaimRefused:
                     if (ours && parcelStep == ParcelStep::Claim) {
-                        htnWallet.discardPrepared();
+                        kasWallet.discardPrepared();
                         parcelStep = ParcelStep::Idle;
                     }
                     noteParcel("refused, nothing was paid: " + status.text, true, true);
@@ -167,9 +167,9 @@ void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) 
                 case Status::Waiting:
                     if (ours && parcelStep == ParcelStep::Claim && status.text == "accepted") {
                         // The server knows this payment is ours: only now does it go out.
-                        const std::string error = htnWallet.submitPrepared();
+                        const std::string error = kasWallet.submitPrepared();
                         if (!error.empty()) {
-                            htnWallet.discardPrepared();
+                            kasWallet.discardPrepared();
                             parcelStep = ParcelStep::Idle;
                             noteParcel("the payment was not sent: " + error, true, true);
                         } else {
@@ -227,17 +227,17 @@ void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) 
     }
 }
 
-void Application::parcelWalletEvent(HtnWallet::Event event) {
+void Application::parcelWalletEvent(KasWallet::Event event) {
     if (parcelStep != ParcelStep::Sending) {
         return;
     }
-    if (event == HtnWallet::Sent) {
+    if (event == KasWallet::Sent) {
         parcelStep = ParcelStep::Watching;
         noteParcel("payment sent. Waiting for the chain (" + std::to_string(parcelOffer.confirmations) + " DAA)", false, true);
-    } else if (event == HtnWallet::Failed) {
+    } else if (event == KasWallet::Failed) {
         parcelStep = ParcelStep::Idle;
         // Claim stays on the server until claim-pending-minutes; a new buy drops that unsighted claim. Show the raw reason.
-        const std::string why = htnWallet.status();
+        const std::string why = kasWallet.status();
         std::cout << "Parcel: payment submit failed: " << why << std::endl;
         noteParcel("the payment may not have gone out: " + why + " (try again; nothing was paid)", true, true);
     }
@@ -254,11 +254,11 @@ void Application::buyParcel(int tier) {
     if (coinPack ? pack >= parcelOffer.coinPacks.size() : (tier < 0 || tier >= static_cast<int>(parcelOffer.tiers.size()))) {
         return;
     }
-    if (!htnWallet.unlocked()) {
+    if (!kasWallet.unlocked()) {
         noteParcel("unlock the wallet first", true, true);
         return;
     }
-    if (parcelLinked.empty() || parcelLinked != htnWallet.address()) {
+    if (parcelLinked.empty() || parcelLinked != kasWallet.address()) {
         noteParcel("the wallet is not linked yet, try again in a moment", true, true);
         return;
     }
@@ -266,13 +266,13 @@ void Application::buyParcel(int tier) {
         noteParcel("a purchase is under way", true, true);
         return;
     }
-    if (htnWallet.busy()) {
+    if (kasWallet.busy()) {
         noteParcel("the wallet is still working", true, true);
         return;
     }
     const uint64_t price = coinPack ? parcelOffer.coinPacks[pack].price : parcelOffer.tiers[static_cast<size_t>(tier)].price;
-    if (htnWallet.balanceKnown() && htnWallet.balanceSompi() < price + parcelOffer.bindingChange) {
-        noteParcel("not enough HTN: " + Tomulo::Parcels::formatHtn(price) + " HTN and a little for the fee", true, true);
+    if (kasWallet.balanceKnown() && kasWallet.balanceSompi() < price + parcelOffer.bindingChange) {
+        noteParcel("not enough KAS: " + Tomulo::Parcels::formatKas(price) + " KAS and a little for the fee", true, true);
         return;
     }
     parcelChoice = tier;
@@ -351,15 +351,15 @@ void Application::parcelTick() {
     const std::string me = self != net->getEntities().end() ? self->second.name : config.playerName;
     // Link the wallet when the parcels or a stall are looked at (not before: the server learns our addresses).
     const bool wanted = (menuOpen && (menuPage == 7 || menuPage == 8 || menuPage == 12)) || parcelStep != ParcelStep::Idle || stallOpen;
-    if (htnWallet.unlocked() && htnWallet.address() != parcelLinkAddress) {
+    if (kasWallet.unlocked() && kasWallet.address() != parcelLinkAddress) {
         // Another wallet (or the first unlock): three more tries.
-        parcelLinkAddress = htnWallet.address();
+        parcelLinkAddress = kasWallet.address();
         parcelLinkTries = 0;
     }
-    if (wanted && parcelOfferKnown && (parcelOffer.enabled || !parcelOffer.coinPacks.empty() || parcelOffer.market) && htnWallet.unlocked() && !parcelLinkWaiting && parcelLinkTries < 3
-        && parcelLinked != htnWallet.address()) {
+    if (wanted && parcelOfferKnown && (parcelOffer.enabled || !parcelOffer.coinPacks.empty() || parcelOffer.market) && kasWallet.unlocked() && !parcelLinkWaiting && parcelLinkTries < 3
+        && parcelLinked != kasWallet.address()) {
         Net::WalletLinkMessage link;
-        const std::string error = htnWallet.signLink(parcelOffer.challenge.data(), me, link.receive, link.change, link.receiveSignature.data(),
+        const std::string error = kasWallet.signLink(parcelOffer.challenge.data(), me, link.receive, link.change, link.receiveSignature.data(),
                                                      link.changeSignature.data());
         parcelLinkTries++;
         if (error.empty()) {
@@ -371,7 +371,7 @@ void Application::parcelTick() {
     }
     // No answer to an invoice or a claim: nothing was paid, start again.
     if ((parcelStep == ParcelStep::Invoice || parcelStep == ParcelStep::Claim) && now - parcelStepSince > AnswerSeconds) {
-        htnWallet.discardPrepared();
+        kasWallet.discardPrepared();
         parcelStep = ParcelStep::Idle;
         noteParcel("the server did not answer. Nothing was paid", true, true);
     }

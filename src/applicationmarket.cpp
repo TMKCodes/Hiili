@@ -19,9 +19,9 @@ std::string upper(std::string text) {
 
 std::string lotName(const Tomulo::Market::Lot& lot) { return std::to_string(lot.count) + " " + upper(Tomulo::Crafting::kindName(lot.kind)); }
 
-std::string priceText(uint64_t sompi, uint64_t usdPicoPerHtn) {
-    const std::string usd = Tomulo::Parcels::usdText(sompi, usdPicoPerHtn);
-    return Tomulo::Parcels::formatHtn(sompi) + " HTN" + (usd.empty() ? std::string() : " (" + usd + ")");
+std::string priceText(uint64_t sompi, uint64_t usdPicoPerKas) {
+    const std::string usd = Tomulo::Parcels::usdText(sompi, usdPicoPerKas);
+    return Tomulo::Parcels::formatKas(sompi) + " KAS" + (usd.empty() ? std::string() : " (" + usd + ")");
 }
 
 void denied() { Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f); }
@@ -47,8 +47,8 @@ void Application::openStall(uint32_t id) {
     request.stall = id;
     net->sendMarket(request);
     // A purchase needs to know the wallet's coins.
-    if (htnWallet.unlocked() && !htnWallet.busy()) {
-        htnWallet.startRefresh();
+    if (kasWallet.unlocked() && !kasWallet.busy()) {
+        kasWallet.startRefresh();
     }
     Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
 }
@@ -62,11 +62,11 @@ void Application::buyLot(const Tomulo::Market::Lot& lot) {
         noteParcel("lots can't be bought on this server", true, true);
         return;
     }
-    if (!htnWallet.unlocked()) {
+    if (!kasWallet.unlocked()) {
         noteParcel("unlock the wallet first (Esc, WALLET)", true, true);
         return;
     }
-    if (parcelLinked.empty() || parcelLinked != htnWallet.address()) {
+    if (parcelLinked.empty() || parcelLinked != kasWallet.address()) {
         noteParcel("the wallet is not linked yet, try again in a moment", true, true);
         return;
     }
@@ -76,12 +76,12 @@ void Application::buyLot(const Tomulo::Market::Lot& lot) {
         noteParcel("a purchase is under way", true, true);
         return;
     }
-    if (htnWallet.busy()) {
+    if (kasWallet.busy()) {
         noteParcel("the wallet is still working", true, true);
         return;
     }
-    if (htnWallet.balanceKnown() && htnWallet.balanceSompi() < lot.price + parcelOffer.bindingChange) {
-        noteParcel("not enough HTN: " + Tomulo::Parcels::formatHtn(lot.price) + " HTN and a little for the fee", true, true);
+    if (kasWallet.balanceKnown() && kasWallet.balanceSompi() < lot.price + parcelOffer.bindingChange) {
+        noteParcel("not enough KAS: " + Tomulo::Parcels::formatKas(lot.price) + " KAS and a little for the fee", true, true);
         return;
     }
     parcelChoice = static_cast<int>(Net::MarketTier);
@@ -118,7 +118,7 @@ void Application::handleStallTyping() {
         if (Tomulo::Market::parsePrice(noticeText, sompi)) {
             stallPrice = sompi;
         } else {
-            showMessage("A price is 1 to 10,000,000,000 HTN, like 1500 or 12.5");
+            showMessage("A price is 1 to 10,000,000,000 KAS, like 1500 or 12.5");
             denied();
         }
     }
@@ -240,7 +240,7 @@ void Application::handleStallKeys() {
 
 void Application::stallPanel(std::vector<std::string>& lines, size_t rows) const {
     const bool mine = stallOwner == config.playerName;
-    const uint64_t usd = parcelOffer.usdPicoPerHtn;
+    const uint64_t usd = parcelOffer.usdPicoPerKas;
     std::string title = "MARKET STALL";
     if (const Tomulo::Building::PlacedObject* stall = placed.find(noticeBoardId)) {
         title = (mine ? std::string("YOUR ") : stall->owner + "'S ") + title;
@@ -252,14 +252,14 @@ void Application::stallPanel(std::vector<std::string>& lines, size_t rows) const
         lines.push_back("A NEW LOT");
         lines.push_back("");
         lines.push_back("SELLING:  " + std::to_string(stallCount) + " " + (kind != 0 ? upper(Tomulo::Crafting::kindName(kind)) : std::string("(PICK A STACK ON THE HOTBAR)")));
-        lines.push_back("FOR ALL:  " + (noticeTyping ? noticeText + "_ HTN" : stallPrice > 0 ? priceText(stallPrice, usd) : std::string("(SET A PRICE)")));
+        lines.push_back("FOR ALL:  " + (noticeTyping ? noticeText + "_ KAS" : stallPrice > 0 ? priceText(stallPrice, usd) : std::string("(SET A PRICE)")));
         lines.push_back("");
         lines.push_back(hotbarKeys(true) + ": THE STACK TO SELL   UP DOWN: HOW MANY (SHIFT: 10 AT A TIME)");
         lines.push_back("THE GOODS STAY ON THE STALL UNTIL SOLD OR TAKEN BACK");
         lines.push_back("BUYERS PAY STRAIGHT INTO YOUR WALLET:");
         lines.push_back(stallPayTo.empty() ? std::string("(UNLOCK IT FIRST: ESC, WALLET)") : stallPayTo);
         lines.push_back("");
-        lines.push_back(noticeTyping ? "TYPE THE PRICE IN HTN, ENTER: SET IT   ESC: CANCEL" : keyUp(Keys::SetPrice) + ": SET THE PRICE   ENTER: PUT IT UP   BACKSPACE: BACK");
+        lines.push_back(noticeTyping ? "TYPE THE PRICE IN KAS, ENTER: SET IT   ESC: CANCEL" : keyUp(Keys::SetPrice) + ": SET THE PRICE   ENTER: PUT IT UP   BACKSPACE: BACK");
         return;
     }
     if (stallConfirming && !stallLots.empty()) {
@@ -294,8 +294,8 @@ void Application::stallPanel(std::vector<std::string>& lines, size_t rows) const
     }
     lines.push_back(parcelStatus.empty() ? std::string() : upper(parcelStatus));
     lines.push_back(parcelOffer.walletAge != Net::WalletAllowed ? upper(parcelOffer.reason)
-                    : !htnWallet.unlocked()                     ? std::string("YOUR WALLET IS LOCKED: ESC, WALLET")
-                    : htnWallet.balanceKnown()                  ? "YOUR WALLET: " + Tomulo::Parcels::formatHtn(htnWallet.balanceSompi()) + " HTN"
+                    : !kasWallet.unlocked()                     ? std::string("YOUR WALLET IS LOCKED: ESC, WALLET")
+                    : kasWallet.balanceKnown()                  ? "YOUR WALLET: " + Tomulo::Parcels::formatKas(kasWallet.balanceSompi()) + " KAS"
                                                                 : std::string("YOUR WALLET: ..."));
     lines.push_back("");
     std::string help = "UP DOWN: CHOOSE   " + keyUp(Keys::Interact) + ": CLOSE";

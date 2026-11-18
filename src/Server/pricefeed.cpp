@@ -27,24 +27,24 @@ namespace Prices {
 
 std::vector<Source> defaultSources() {
     return {
-        Source{"nonkyc", "https://api.nonkyc.io/api/v2/ticker/HTN_USDT", "last_price"},
-        Source{"coinpaprika", "https://api.coinpaprika.com/v1/tickers/htn-hoosat-network", "quotes.USD.price"},
+        Source{"nonkyc", "https://api.nonkyc.io/api/v2/ticker/KAS_USDT", "last_price"},
+        Source{"coinpaprika", "https://api.coinpaprika.com/v1/tickers/kas-hoosat-network", "quotes.USD.price"},
     };
 }
 
 bool extract(const std::string& body, const std::string& path, double& value, std::string& error) {
-    Htn::Json json;
+    Kas::Json json;
     std::string why;
-    if (!Htn::parseJson(body, json, why)) {
+    if (!Kas::parseJson(body, json, why)) {
         error = "the answer is not JSON: \"" + body.substr(0, 40) + "\"";
         return false;
     }
-    const Htn::Json* at = &json;
+    const Kas::Json* at = &json;
     size_t start = 0;
     while (start <= path.size()) {
         const size_t dot = path.find('.', start);
         const std::string name = path.substr(start, dot == std::string::npos ? std::string::npos : dot - start);
-        at = at->kind == Htn::Json::Object ? at->find(name.c_str()) : nullptr;
+        at = at->kind == Kas::Json::Object ? at->find(name.c_str()) : nullptr;
         if (at == nullptr) {
             error = "no " + path + " in the answer";
             return false;
@@ -52,7 +52,7 @@ bool extract(const std::string& body, const std::string& path, double& value, st
         if (dot == std::string::npos) break;
         start = dot + 1;
     }
-    if (at->kind != Htn::Json::Number && at->kind != Htn::Json::String) {
+    if (at->kind != Kas::Json::Number && at->kind != Kas::Json::String) {
         error = path + " is not a number";
         return false;
     }

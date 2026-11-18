@@ -39,7 +39,7 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 
 3.11.2026 Players with real bodies: rounded heads with faces, hair in locks, shoulders, waists, knees, hands with fingers, boots; armour shaped to go over them. Tools, shields and every animation fit as they did.
 
-3.11.2026 Market stalls: craft one (`LLL / W W / WWW`, L leather, W any wood), put it up, and sell up to 12 lots of your goods for HTN. Anyone near pays from their own wallet straight into yours, and the goods come into their bag when the payment is deep enough in the chain. See Market stalls.
+3.11.2026 Market stalls: craft one (`LLL / W W / WWW`, L leather, W any wood), put it up, and sell up to 12 lots of your goods for KAS. Anyone near pays from their own wallet straight into yours, and the goods come into their bag when the payment is deep enough in the chain. See Market stalls.
 3.11.2026 Storms: about one spell of rain in three brings a dark sky, a hard wind and lightning. The thunder comes as long after the flash as the bolt is far away. A bolt goes to the tallest tree near, leaves black ground or a burning tree, and hurts whoever stands out in the open close by: get under a roof.
 
 2.11.2026 Fire: with a torch in hand, crouch (Ctrl) and left click to set grass, a tree or anything wooden alight. It spreads over the grass, to the trees and buildings it reaches and from tree to tree, but one touch only goes so far: it burns a patch and dies out by itself, unless you touch it again or water puts it out first. Trees go black and crumble away, wooden pieces burn away, herbs, bushes, hay, logs and stumps burn with the grass, and the ground heals by itself over about 20 minutes, from black ash to young grass to meadow, with the herbs and, in time, new trees. Rain speeds it up four times, and pouring water on it brings it to young grass at once. Lava and the fire spells set things alight too. Throw water from a bucket at the flames (left button), pour it on the ground under them, or wait for rain, which puts out everything and stops the spreading; wet ground is a firebreak. It burns whoever stands in it (a fire resistance potion keeps it off), and animals run from it. It does not cross into someone else's parcel and does not touch a village's buildings. Where no player is near it rests until someone comes.
@@ -56,7 +56,7 @@ Builds with CMake on Linux and on Windows (MinGW).
 
     Bundled under `external/`: stb_image (images), tinyobjloader (OBJ models), tinygltf (glTF models
     and animations, see `docs/adding-3d-models-and-animations.md`) and ENet (networking), with their
-    licenses. The client also compiles in a Hoosat (HTN) wallet (libsecp256k1, BLAKE3,
+    licenses. The client also compiles in a Hoosat (KAS) wallet (libsecp256k1, BLAKE3,
     Argon2 and Monocypher, under `external/`). Keys stay in `hiili-wallet.json` in the directory
     the game is started from. The server never holds a key: it only links the hashing and address code
     (and libsecp256k1 to check signatures) to check land parcel payments on the chain (see Land parcels).
@@ -627,7 +627,7 @@ chests, villages, the ground and water, snapshots, areas),
 memory only; the terrain is saved next to it as `world.terrain` and the folder `world.terrain.regions/`, a file for each 512 m square with changes in it, and only the squares that changed are written again), `--terrain-save-minutes N` (how often the terrain is saved, default 2; the placed objects and the players are saved every 30 s, and everything when the server stops: Ctrl+C, closing its window, logging off or shutting down Windows, SIGTERM or SIGHUP), `--max-objects N` (most objects players may place, default 0: no limit), `--fixed-spawn` (new players start at the spawn points in the flat area instead of a random place in the world),
 `--seed N` (terrain seed 1-2147483647 for a new world; an existing terrain file keeps its own. New worlds use the hotspot generator: mountain clusters, lake basins, rock crags, hill domes, forest patches and long rivers in every direction, more trees, and winter in the north (-Z, "N" on the HUD compass) from about 2.5 km out: a snow cover (dig it with the shovel, carried and put down like soil), frozen lakes of ice (walkable; the pickaxe breaks ice), glaciers, snowy massifs and snow-laden pine woods, plus snow caps on peaks over about 95 m anywhere. A `world.terrain` saved before it keeps the first rules so its digs and buildings stay on the ground they were made on; delete or rename `world.terrain` and `world.terrain.regions/` (and restart the server) to get the new terrain), `--parcel-config PATH` (land
 parcel settings, default `parcels.cfg` next to the world file, see Land parcels), `--follow-price 0|1` (parcel prices
-fixed in HTN, or following the HTN/USD price; overrides `follow-price` in `parcels.cfg`). Stop it with Ctrl+C. Playing over a network needs the
+fixed in KAS, or following the KAS/USD price; overrides `follow-price` in `parcels.cfg`). Stop it with Ctrl+C. Playing over a network needs the
 UDP port open in the firewall.
 
 What players changed in the world (dug ground, poured water, placed objects) reaches each player in areas of 64 x 64 m,
@@ -768,8 +768,8 @@ build, dig, hit and carry their bags across), or `hiili_loadtest --ports 7777,77
 
 ## Land parcels
 
-Players buy land with HTN from their own wallet in the game and own it on this server: ESC, WALLET, LAND
-PARCELS. Each size on sale is a button ("RADIUS 8 M, 201 M2: 180,000 HTN (~$3.06)"); a click shows what is paid and to
+Players buy land with KAS from their own wallet in the game and own it on this server: ESC, WALLET, LAND
+PARCELS. Each size on sale is a button ("RADIUS 8 M, 201 M2: 180,000 KAS (~$3.06)"); a click shows what is paid and to
 which address, PAY sends it. When the payment is deep enough in the chain the parcel is yours (the wallet page
 shows each step: the server checks it, sent, confirming n / 200 DAA, bought). It stays unused until you press
 ACTIVATE HERE: a circle of its radius around the spot you stand on becomes yours, for good (a parcel can't be
@@ -798,22 +798,22 @@ shared code (`src/Game/parcels.hpp`). Every active parcel has a dim see-through 
 following the ground and fading out going up, seen by everyone, and "Entering alice's parcel" shows when you
 walk in. Server bots don't build near parcels.
 
-With `follow-price 1`, prices follow the dollar: the price is set in US dollars per square meter and the server turns it into HTN with
-the HTN price it reads every 10 minutes from public tickers (read only: NonKYC's HTN/USDT market, the exchange that
-trades HTN, and CoinPaprika). It takes the median of the sources that answer, leaves out any more than 30 % from it
-(two sources that far apart give no price at all), moves the price by at most x1.5 per fetch, and rounds the HTN
-price up to two significant digits (at $0.000017 an HTN: radius 8 180,000, 16 720,000, 32 2,900,000 HTN). The
-last good HTN price is saved with the parcels; if no source answers it is kept, and once it is older than an hour
+With `follow-price 1`, prices follow the dollar: the price is set in US dollars per square meter and the server turns it into KAS with
+the KAS price it reads every 10 minutes from public tickers (read only: NonKYC's KAS/USDT market, the exchange that
+trades KAS, and CoinPaprika). It takes the median of the sources that answer, leaves out any more than 30 % from it
+(two sources that far apart give no price at all), moves the price by at most x1.5 per fetch, and rounds the KAS
+price up to two significant digits (at $0.000017 an KAS: radius 8 180,000, 16 720,000, 32 2,900,000 KAS). The
+last good KAS price is saved with the parcels; if no source answers it is kept, and once it is older than an hour
 nothing new is sold (the menu says why) rather than selling at a stale price. Clients get the new prices pushed and
-show HTN with about how many dollars. A price, once quoted, holds: the invoice keeps its price for
+show KAS with about how many dollars. A price, once quoted, holds: the invoice keeps its price for
 `invoice-minutes`, and a payment the server accepted before it was sent only has to reach that price, however the
 rate moves until it is confirmed. CoinGecko is not a default source (it rate-limits anonymous use and has no Hoosat
 entry), but any ticker with a JSON price can be added as a `price-source`.
 
-With `follow-price 0` the price is the fixed `htn-per-m2` (area times it, rounded up to `round-to`): the server
-fetches no prices at all, never refuses a sale for a stale price, and clients show HTN only. Without a
+With `follow-price 0` the price is the fixed `kas-per-m2` (area times it, rounded up to `round-to`): the server
+fetches no prices at all, never refuses a sale for a stale price, and clients show KAS only. Without a
 `follow-price` line the server decides as before: it follows the price when `usd-per-m2` is above 0 (its default is
-0.015) and there is a price source, so an older `parcels.cfg` with only `htn-per-m2` follows the price until
+0.015) and there is a price source, so an older `parcels.cfg` with only `kas-per-m2` follows the price until
 `follow-price 0` is added.
 
 Prices and settings are in `parcels.cfg` next to the world file (written with the defaults on the first start,
@@ -822,17 +822,17 @@ and the address to every client, so both always agree:
 ```
 enabled 1
 payment-address hoosat:qpjg8leev2djeu3rjwjy9sfjgtmtd4edu63fh8rsfttz779dchsax2ju2r4fu
-follow-price 1         # 1: follow the HTN/USD price, 0: fixed htn-per-m2, no price fetching
+follow-price 1         # 1: follow the KAS/USD price, 0: fixed kas-per-m2, no price fetching
 usd-per-m2 0.015       # radius 8 (201 m2) about $3
 price-refresh-minutes 10
-price-max-age-minutes 60   # no sales with an older HTN price
+price-max-age-minutes 60   # no sales with an older KAS price
 price-max-jump 50      # percent one fetch may move it
-price-digits 2         # HTN prices rounded up to 2 significant digits
-min-htn-per-m2 0       # optional limits of the HTN price per m2 (0: none)
-max-htn-per-m2 0
-price-source nonkyc https://api.nonkyc.io/api/v2/ticker/HTN_USDT last_price
-price-source coinpaprika https://api.coinpaprika.com/v1/tickers/htn-hoosat-network quotes.USD.price
-htn-per-m2 1000        # with follow-price 0: area x this, rounded up to round-to
+price-digits 2         # KAS prices rounded up to 2 significant digits
+min-kas-per-m2 0       # optional limits of the KAS price per m2 (0: none)
+max-kas-per-m2 0
+price-source nonkyc https://api.nonkyc.io/api/v2/ticker/KAS_USDT last_price
+price-source coinpaprika https://api.coinpaprika.com/v1/tickers/kas-hoosat-network quotes.USD.price
+kas-per-m2 1000        # with follow-price 0: area x this, rounded up to round-to
 round-to 1000
 radii 8 16 32          # 1 to 6 sizes
 confirmations 200      # DAA score a payment must be deep (about 40 s)
@@ -842,15 +842,15 @@ claim-pending-minutes 5  # drop a claim never seen on the chain (failed broadcas
 claim-hours 24         # how long a seen payment is looked for
 spawn-exclusion 48     # no parcel this close to the middle of the world
 market-enabled 1       # 1: lots on market stalls can be bought (see Market stalls)
-binding-change 0.1     # HTN a payment sends back to the payer (ties it to the player)
+binding-change 0.1     # KAS a payment sends back to the payer (ties it to the player)
 require-accounts 1
 ```
-Parcels and payments are kept in `<world>.parcels` (written like the world file), with the last good HTN price
-(`rate <usd per htn> <unix time>`). An extended parcel is
+Parcels and payments are kept in `<world>.parcels` (written like the world file), with the last good KAS price
+(`rate <usd per kas> <unix time>`). An extended parcel is
 saved with its grown radius, and a `merged <used parcel> <into parcel>` line keeps the parcel that went into it
 (so its payment stays used and it can't be activated); files from before extending load as they are.
 
-How a payment is tied to the player (HTN is always non-custodial: the server has no keys and keeps no balances,
+How a payment is tied to the player (KAS is always non-custodial: the server has no keys and keeps no balances,
 it only reads the chain through the Hoosat REST API):
 1. Link: the server sends each client a one-time challenge; the wallet signs it (Schnorr, with the player's name
    and the address) with the keys of its receive and change addresses, and the server checks both signatures
@@ -858,7 +858,7 @@ it only reads the chain through the Hoosat REST API):
 2. Invoice: the player picks a size; the server answers with the price (held for `invoice-minutes`) and the address.
 3. Claim, before anything is paid: the wallet builds and signs the payment but doesn't send it. It sends the
    server the transaction id and everything the id covers. The server recomputes the id and checks that one
-   output pays at least the price to the payment address and another at least 0.1 HTN back to an address linked
+   output pays at least the price to the payment address and another at least 0.1 KAS back to an address linked
    to this player, and that no one claimed or used this transaction before. Only when the server accepts does
    the wallet send the payment. Someone else's payment can't be claimed (its change doesn't go to your linked
    wallet, and a transaction id fixes every output), the same payment counts once (used ids are kept for good),
@@ -873,12 +873,12 @@ it only reads the chain through the Hoosat REST API):
 ## Market stalls
 
 A market stall (crafted `LLL / W W / WWW`, L leather, W any wood) is a counter under an awning. Whoever put it up sells from it;
-anyone near can buy. HTN goes from the buyer's wallet straight into the seller's: the server never has it, takes no cut and holds
+anyone near can buy. KAS goes from the buyer's wallet straight into the seller's: the server never has it, takes no cut and holds
 no key. It keeps the goods and hands them over when the chain shows the payment. As with everything in the wallet, this is from
 age 18, and it needs a server with accounts (`market-enabled` in `parcels.cfg` switches it off).
 
 Selling: unlock your wallet (ESC, WALLET; buyers pay into it), then E at your stall. N starts a lot: pick the stack on the hotbar
-(1 to 9), UP and DOWN set how many (Shift: 10 at a time, at most 9,999), P types the price in HTN for the whole lot (at least 1),
+(1 to 9), UP and DOWN set how many (Shift: 10 at a time, at most 9,999), P types the price in KAS for the whole lot (at least 1),
 Enter puts it up. A stall has 12 lots. The goods leave your bag and stay on the stall until sold or taken back (Enter on a lot; what
 does not fit in your bag stays up). A stall with lots on it can't be taken down and does not burn. Put it on your own parcel to keep
 others from building around it: buyers can still use it there.

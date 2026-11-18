@@ -155,7 +155,7 @@ if (WIN32)
 endif()
 
 # Hoosat code: the client's wallet signs with it; the server only checks parcel payments with it (hashes, addresses,
-# Schnorr signature verification). The server never holds a key or any HTN.
+# Schnorr signature verification). The server never holds a key or any KAS.
 set(SECP256K1_DISABLE_SHARED ON CACHE BOOL "" FORCE)
 set(SECP256K1_INSTALL OFF CACHE BOOL "" FORCE)
 set(SECP256K1_BUILD_BENCHMARK OFF CACHE BOOL "" FORCE)
@@ -171,7 +171,7 @@ set(SECP256K1_ENABLE_MODULE_EXTRAKEYS ON CACHE BOOL "" FORCE)
 set(SECP256K1_ENABLE_MODULE_SCHNORRSIG ON CACHE BOOL "" FORCE)
 add_subdirectory(external/secp256k1)
 
-add_library(htn_vendor STATIC
+add_library(kas_vendor STATIC
   external/blake3/blake3.c
   external/blake3/blake3_portable.c
   external/blake3/blake3_dispatch_portable.c
@@ -181,14 +181,14 @@ add_library(htn_vendor STATIC
   external/argon2/src/thread.c
   external/argon2/src/blake2/blake2b.c
   external/argon2/src/ref.c)
-target_include_directories(htn_vendor PUBLIC
+target_include_directories(kas_vendor PUBLIC
   ${PROJECT_SOURCE_DIR}/external/blake3
   ${PROJECT_SOURCE_DIR}/external/monocypher
   ${PROJECT_SOURCE_DIR}/external/argon2/include)
-target_link_libraries(htn_vendor PUBLIC monocypher)
-target_include_directories(htn_vendor PRIVATE
+target_link_libraries(kas_vendor PUBLIC monocypher)
+target_include_directories(kas_vendor PRIVATE
   ${PROJECT_SOURCE_DIR}/external/argon2/src)
-target_compile_definitions(htn_vendor PUBLIC ARGON2_NO_THREADS)
+target_compile_definitions(kas_vendor PUBLIC ARGON2_NO_THREADS)
 
 # Headless server (with the few wallet files that check parcel payments, see Server/parcelledger.hpp).
 file(GLOB SERVER_SOURCES ${PROJECT_SOURCE_DIR}/src/Server/*.cpp)
@@ -205,7 +205,7 @@ endif()
 target_include_directories(HiiliServer PRIVATE
   ${PROJECT_SOURCE_DIR}/external/blake3
   ${PROJECT_SOURCE_DIR}/external/secp256k1/include)
-target_link_libraries(HiiliServer HiiliShared htn_vendor secp256k1)
+target_link_libraries(HiiliServer HiiliShared kas_vendor secp256k1)
 if (WIN32)
   target_link_libraries(HiiliServer bcrypt winhttp)
 else()
@@ -301,7 +301,7 @@ target_include_directories(hiili_marketprobe PRIVATE
   ${PROJECT_SOURCE_DIR}/external/monocypher
   ${PROJECT_SOURCE_DIR}/external/argon2/include
   ${PROJECT_SOURCE_DIR}/external/secp256k1/include)
-target_link_libraries(hiili_marketprobe HiiliShared htn_vendor secp256k1)
+target_link_libraries(hiili_marketprobe HiiliShared kas_vendor secp256k1)
 if (WIN32)
   target_link_libraries(hiili_marketprobe bcrypt winhttp winmm)
 else()
@@ -476,30 +476,30 @@ if (HIILI_BUILD_CLIENT)
     ${PROJECT_SOURCE_DIR}/external/monocypher
     ${PROJECT_SOURCE_DIR}/external/argon2/include
     ${PROJECT_SOURCE_DIR}/external/secp256k1/include)
-  target_link_libraries(${PROJECT_NAME} htn_vendor secp256k1)
+  target_link_libraries(${PROJECT_NAME} kas_vendor secp256k1)
 
-  add_executable(htn_selftest
-    tools/htn_selftest.cpp
+  add_executable(kas_selftest
+    tools/kas_selftest.cpp
     src/Wallet/hash.cpp
     src/Wallet/aead.cpp
     src/Wallet/coding.cpp
     src/Wallet/chain.cpp
     src/Wallet/parcelpay.cpp)
-  target_compile_features(htn_selftest PRIVATE cxx_std_17)
-  target_include_directories(htn_selftest PRIVATE
+  target_compile_features(kas_selftest PRIVATE cxx_std_17)
+  target_include_directories(kas_selftest PRIVATE
     ${PROJECT_SOURCE_DIR}/src
     ${PROJECT_SOURCE_DIR}/external/blake3
     ${PROJECT_SOURCE_DIR}/external/monocypher
     ${PROJECT_SOURCE_DIR}/external/argon2/include
     ${PROJECT_SOURCE_DIR}/external/secp256k1/include)
-  target_link_libraries(htn_selftest htn_vendor secp256k1)
+  target_link_libraries(kas_selftest kas_vendor secp256k1)
   if (WIN32)
-    target_link_libraries(htn_selftest bcrypt)
+    target_link_libraries(kas_selftest bcrypt)
   endif()
 
   # Loads and samples a glTF file (tools/generate_demo_rig.py's models/demo_rig.gltf) through
   # Tomulo::GltfAsset alone: no Vulkan or GLFW, so it builds and runs without a GPU, the same role
-  # htn_selftest plays for wallet code. See docs/adding-3d-models-and-animations.md.
+  # kas_selftest plays for wallet code. See docs/adding-3d-models-and-animations.md.
   add_executable(gltf_selftest
     tools/gltf_selftest.cpp
     src/Renderer/gltfasset.cpp)

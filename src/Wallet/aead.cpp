@@ -7,9 +7,9 @@
 #include <vector>
 
 namespace Tomulo {
-namespace Htn {
+namespace Kas {
 
-// Same construction as htnwallet: XChaCha20-Poly1305, nonce in front of the ciphertext and tag.
+// Same construction as kaswallet: XChaCha20-Poly1305, nonce in front of the ciphertext and tag.
 bool xchachaSeal(const uint8_t key[32], const uint8_t nonce[24], const uint8_t* plain, size_t plainLength,
                  std::vector<uint8_t>& sealed) {
     sealed.resize(24 + plainLength + 16);
@@ -38,5 +38,5 @@ bool xchachaOpen(const uint8_t key[32], const uint8_t* sealed, size_t sealedLeng
     return true;
 }
 
-} // namespace Htn
+} // namespace Kas
 } // namespace Tomulo

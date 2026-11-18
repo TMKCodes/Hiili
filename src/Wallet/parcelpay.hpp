@@ -9,7 +9,7 @@
 #include "Net/parcelprotocol.hpp"
 
 namespace Tomulo {
-namespace Htn {
+namespace Kas {
 
 // The id of a transaction (keyed BLAKE3 "TransactionID" over everything but the signature scripts), as the chain computes it.
 void parcelTransactionId(const Net::ParcelTx& tx, uint8_t out[32]);
@@ -26,5 +26,5 @@ bool parcelAddressKey(const std::string& address, uint8_t key[32], std::string& 
 bool verifyParcelLink(const uint8_t challenge[32], const std::string& playerName, const std::string& address, const uint8_t signature[64],
                       std::string& error);
 
-} // namespace Htn
+} // namespace Kas
 } // namespace Tomulo

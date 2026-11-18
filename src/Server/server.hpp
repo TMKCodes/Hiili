@@ -101,7 +101,7 @@ namespace Tomulo {
         // Minutes a player may do nothing (no keys, no turning of the camera, no chat or any other action) before the server
         // sends them away (--idle-minutes). 0: never.
         double idleMinutes = 15.0;
-        // Land parcels sold for HTN (Server/parcelledger.hpp): the settings file, empty = parcels.cfg next to the world file
+        // Land parcels sold for KAS (Server/parcelledger.hpp): the settings file, empty = parcels.cfg next to the world file
         // (written with the defaults if it is missing). What was bought is kept next to the world (<world>.parcels).
         std::string parcelConfigPath;
         // --follow-price 0 or 1: overrides follow-price in the parcel settings (-1: as the file says).
@@ -1672,7 +1672,7 @@ namespace Tomulo {
             // the world file remembers which payments' coins were given (PlacedObjects::coinsDelivered), with the bag.
             void deliverCoins(Player& player);
             bool coinsUndelivered = false;
-            // USD pricing (ParcelConfig::usdPerSquareMeter): fetches the HTN price; when to fetch next (steady seconds), and
+            // USD pricing (ParcelConfig::usdPerSquareMeter): fetches the KAS price; when to fetch next (steady seconds), and
             // whether prices could be given at the last look (players are told when that changes).
             std::unique_ptr<Prices::Worker> priceWorker;
             double nextPriceFetch = 0.0;
@@ -1692,7 +1692,7 @@ namespace Tomulo {
             bool parcelRequestAllowed(Player& player);
             void handleWalletLink(Player& player, const Net::WalletLinkMessage& message);
             void handleParcelBuy(Player& player, const Net::ParcelBuyMessage& message);
-            // The HTN wallet by age (Net::WalletAllowed, WalletNeedsBirth, WalletUnder18), from the account's date of birth and
+            // The KAS wallet by age (Net::WalletAllowed, WalletNeedsBirth, WalletUnder18), from the account's date of birth and
             // today: every wallet request (link, buy, claim) is refused unless allowed. Without accounts: allowed (no dates).
             uint8_t walletAge(const Player& player) const;
             void handleBirthDate(Player& player, const Net::BirthDateMessage& message);

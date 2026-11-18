@@ -23,7 +23,7 @@ bool near(float a, float b, float tolerance = 0.01f) { return std::fabs(a - b) <
 
 int main() {
     // Loads models/demo_rig.gltf (tools/generate_demo_rig.py) through Tomulo::GltfAsset alone, with no
-    // Vulkan or GLFW: the same role tools/htn_selftest.cpp plays for wallet code, so the parser, the
+    // Vulkan or GLFW: the same role tools/kas_selftest.cpp plays for wallet code, so the parser, the
     // animation sampler and the CPU skinning math can be checked without a GPU.
     Tomulo::GltfAsset asset("models/demo_rig.gltf");
 

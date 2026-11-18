@@ -8,7 +8,7 @@
 #include "Game/parcels.hpp"
 
 namespace Tomulo {
-    // Messages for land parcels bought with HTN (Game/parcels.hpp, Server/parcelledger.hpp). HTN never passes through the
+    // Messages for land parcels bought with KAS (Game/parcels.hpp, Server/parcelledger.hpp). KAS never passes through the
     // server: the player's own wallet pays the server's payment address on the Hoosat chain, and the server only reads the
     // chain to see that the payment is there. Same framing as Net/protocol.hpp (type byte first, little endian).
     //
@@ -16,7 +16,7 @@ namespace Tomulo {
     //                                                binding change u64, linked str (the wallet address linked to this player, or
     //                                                empty), challenge 32 bytes, tiers u8, tiers x (radius f32, price u64 sompi)
     //   WalletLink     client -> server  reliable    receive address str, change address str, 2 x 64 byte Schnorr signature of
-    //                                                Htn::parcelLinkDigest(challenge, player name, address)
+    //                                                Kas::parcelLinkDigest(challenge, player name, address)
     //   ParcelBuy      client -> server  reliable    tier u8
     //   ParcelInvoice  server -> client  reliable    invoice u32 (0: refused, see ParcelStatus), tier u8, radius f32, price u64,
     //                                                address str, seconds to pay u32
@@ -63,11 +63,11 @@ namespace Tomulo {
             // Why parcels can't be bought here (when not enabled).
             std::string reason;
             std::string address;
-            // The HTN price per square meter now (sompi).
+            // The KAS price per square meter now (sompi).
             uint64_t sompiPerSquareMeter = 0;
-            // USD pricing (0: prices are fixed in HTN): what an HTN is worth in US dollars (in 10^-12 dollars) and the price
+            // USD pricing (0: prices are fixed in KAS): what an KAS is worth in US dollars (in 10^-12 dollars) and the price
             // per square meter in US dollars (in 10^-6 dollars), for showing about how much a parcel costs.
-            uint64_t usdPicoPerHtn = 0;
+            uint64_t usdPicoPerKas = 0;
             uint32_t usdMicroPerSquareMeter = 0;
             // How deep (DAA score) a payment must be in the chain before the parcel is given.
             uint32_t confirmations = 0;
@@ -79,7 +79,7 @@ namespace Tomulo {
             std::vector<ParcelTierInfo> tiers;
             // Coin packs on sale (empty: none).
             std::vector<CoinPackInfo> coinPacks;
-            // May this account use the HTN wallet here (computed by the server from the account's date of birth)?
+            // May this account use the KAS wallet here (computed by the server from the account's date of birth)?
             // WalletAllowed; WalletNeedsBirth: an older account without a date of birth, asked for it (BirthDateMessage);
             // WalletUnder18: not until 18. Not allowed: nothing is offered and the server refuses every wallet request.
             uint8_t walletAge = 0;

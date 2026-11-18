@@ -30,7 +30,7 @@ namespace Tomulo {
             w.str(message.reason);
             w.str(message.address);
             w.u64(message.sompiPerSquareMeter);
-            w.u64(message.usdPicoPerHtn);
+            w.u64(message.usdPicoPerKas);
             w.u32(message.usdMicroPerSquareMeter);
             w.u32(message.confirmations);
             w.u64(message.bindingChange);
@@ -59,7 +59,7 @@ namespace Tomulo {
             message.reason = r.str();
             message.address = r.str();
             message.sompiPerSquareMeter = r.u64();
-            message.usdPicoPerHtn = r.u64();
+            message.usdPicoPerKas = r.u64();
             message.usdMicroPerSquareMeter = r.u32();
             message.confirmations = r.u32();
             message.bindingChange = r.u64();

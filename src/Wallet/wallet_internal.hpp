@@ -10,7 +10,7 @@
 #include <vector>
 
 namespace Tomulo {
-namespace Htn {
+namespace Kas {
 
 bool xchachaSeal(const uint8_t key[32], const uint8_t nonce[24], const uint8_t* plain, size_t plainLength,
                  std::vector<uint8_t>& sealed);
@@ -77,7 +77,7 @@ bool bech32Decode(const std::string& encoded, std::string& prefix, std::vector<u
 
 std::string formatSompi(uint64_t sompi);
 // "all" sets sendAll. Otherwise sompi is the amount. At most 8 decimal places.
-bool parseHtnAmount(const std::string& text, bool& sendAll, uint64_t& sompi, std::string& error);
+bool parseKasAmount(const std::string& text, bool& sendAll, uint64_t& sompi, std::string& error);
 
 bool makeMnemonic(std::string& mnemonic, std::string& error);
 // Lowercases and collapses whitespace. Accepts a valid BIP39 phrase (12, 15, 18, 21 or 24 words).
@@ -107,7 +107,7 @@ bool signParcelPayment(const ExtendedKey& account, const std::vector<Coin>& coin
 bool signParcelLink(const ExtendedKey& account, const uint8_t challenge[32], const std::string& playerName, std::string& receive,
                     std::string& change, uint8_t receiveSignature[64], uint8_t changeSignature[64], std::string& error);
 
-// The abandon-mnemonic vector used to check this port against htnwallet.
+// The abandon-mnemonic vector used to check this port against kaswallet.
 bool referenceVector(std::string& xpub, std::string& receive, std::string& change, std::string& receiveScript,
                      std::string& changeScript, std::string& sighash, std::string& txid, std::string& error);
 
@@ -130,5 +130,5 @@ bool fetchCoins(const std::string& receive, const std::string& change, const std
                 uint64_t& virtualDaa, std::string& error);
 bool submitTransaction(const std::string& transactionJson, std::string& txid, std::string& error);
 
-} // namespace Htn
+} // namespace Kas
 } // namespace Tomulo

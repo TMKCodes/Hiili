@@ -6,7 +6,7 @@
 
 namespace Tomulo {
     namespace Market {
-        static_assert(SompiPerHtn == Tomulo::Parcels::SompiPerHtn, "one HTN is one HTN");
+        static_assert(SompiPerKas == Tomulo::Parcels::SompiPerKas, "one KAS is one KAS");
 
         bool isStall(const std::string& assetId) {
             const std::string prefix = std::string(Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceStall)) + "_";
@@ -37,24 +37,24 @@ namespace Tomulo {
                     }
                     fraction = fraction * 10 + digit;
                 } else {
-                    if (whole > MaxPrice / SompiPerHtn) {
+                    if (whole > MaxPrice / SompiPerKas) {
                         return false;
                     }
                     whole = whole * 10 + digit;
                 }
             }
-            if (!digits || whole > MaxPrice / SompiPerHtn) {
+            if (!digits || whole > MaxPrice / SompiPerKas) {
                 return false;
             }
             for (; decimals < 8; decimals++) {
                 fraction *= 10;
             }
-            sompi = whole * SompiPerHtn + fraction;
+            sompi = whole * SompiPerKas + fraction;
             return sompi >= MinPrice && sompi <= MaxPrice;
         }
 
         std::string describe(const Lot& lot) {
-            return std::to_string(lot.count) + " " + Tomulo::Crafting::kindName(lot.kind) + " for " + Tomulo::Parcels::formatHtn(lot.price) + " HTN";
+            return std::to_string(lot.count) + " " + Tomulo::Crafting::kindName(lot.kind) + " for " + Tomulo::Parcels::formatKas(lot.price) + " KAS";
         }
     }
 }

@@ -7,13 +7,13 @@
 #include <vector>
 
 namespace Tomulo {
-    // Land parcels: a circle of land a player bought with HTN (paid from the player's own wallet, checked on the chain by the
+    // Land parcels: a circle of land a player bought with KAS (paid from the player's own wallet, checked on the chain by the
     // server, see Server/parcelledger.hpp) and activated where the player stood. Inside an active parcel only its owner digs,
     // builds, takes things down, opens chests and doors, and nobody fights. Shared by the server (which decides) and the client
     // (which predicts, warns and draws the wall). No rendering or networking code.
     namespace Parcels {
-        // 1 HTN in sompi.
-        constexpr uint64_t SompiPerHtn = 100000000ull;
+        // 1 KAS in sompi.
+        constexpr uint64_t SompiPerKas = 100000000ull;
         // Radii a server may sell (meters).
         constexpr float MinRadius = 2.0f;
         constexpr float MaxRadius = 128.0f;
@@ -117,9 +117,9 @@ namespace Tomulo {
         // whose edge is nearest within ExtendReach. Null if none.
         const Parcel* extendTarget(const Map& map, const std::string& owner, double x, double z);
 
-        // "1,234,567" (whole HTN, from sompi; decimals only when there are any).
-        std::string formatHtn(uint64_t sompi);
-        // About what an HTN amount is worth in US dollars at the server's rate (usdPicoPerHtn, 0: no rate): "~$3.06", or empty.
-        std::string usdText(uint64_t sompi, uint64_t usdPicoPerHtn);
+        // "1,234,567" (whole KAS, from sompi; decimals only when there are any).
+        std::string formatKas(uint64_t sompi);
+        // About what an KAS amount is worth in US dollars at the server's rate (usdPicoPerKas, 0: no rate): "~$3.06", or empty.
+        std::string usdText(uint64_t sompi, uint64_t usdPicoPerKas);
     }
 }

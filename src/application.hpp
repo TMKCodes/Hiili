@@ -936,7 +936,7 @@ namespace Tomulo {
             // resolution change actually take effect, rather than silently keeping the current mode.
             std::vector<std::pair<int, int>> resolutionOptions;
             // The player's own Hoosat wallet. Keys stay in this process.
-            HtnWallet htnWallet;
+            KasWallet kasWallet;
             int walletField = 0;
             std::string walletPassword;
             std::string walletPassword2;
@@ -950,7 +950,7 @@ namespace Tomulo {
             double walletNextRefresh = 0.0;
             // A balance refresh started by the timer. A failure of that one stays off the toast.
             bool walletQuietRefresh = false;
-            std::vector<uint32_t> htnGlyphIds;
+            std::vector<uint32_t> kasGlyphIds;
             void updateWalletMenu();
             void walletTick();
             void wipeWalletEntry();
@@ -991,7 +991,7 @@ namespace Tomulo {
             uint64_t parcelWallRevision = ~0ull;
             bool parcelWallsDirty = false;
             void handleParcelEvent(const Tomulo::NetClient::WorldEvent& event);
-            void parcelWalletEvent(HtnWallet::Event event);
+            void parcelWalletEvent(KasWallet::Event event);
             void parcelTick();
             void rebuildParcelWalls();
             // Someone else's parcel at the point (with some reach): says so and returns true.
@@ -1193,7 +1193,7 @@ namespace Tomulo {
             // last said is on the stall, a new lot being put together (how many of the selected hotbar stack, at what price),
             // whether the buyer is looking at what a purchase will pay, and the address they agreed to pay.
             bool stallOpen = false;
-            // Sales we made on a stall wait for the price of HTN, then go to hiili-sales-<player>.csv (applicationsales.cpp).
+            // Sales we made on a stall wait for the price of KAS, then go to hiili-sales-<player>.csv (applicationsales.cpp).
             struct PendingSale {
                 std::string what;
                 uint64_t sompi = 0;
@@ -1204,7 +1204,7 @@ namespace Tomulo {
             size_t salesCovered = 0;
             std::unique_ptr<Tomulo::Prices::Worker> salesPrices;
             void noteSale(const Net::MarketSoldMessage& sold);
-            void writeSales(size_t count, double usdPerHtn, int64_t rateAt, const char* source);
+            void writeSales(size_t count, double usdPerKas, int64_t rateAt, const char* source);
             void updateSales();
             std::string stallOwner;
             std::string stallPayTo;

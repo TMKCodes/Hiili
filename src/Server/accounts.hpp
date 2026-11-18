@@ -39,7 +39,7 @@ namespace Tomulo {
                 TooYoung
             };
             // Dates of birth are YYYYMMDD numbers (0: not given). The age is worked out from it and today's date (UTC), so a
-            // player turns 18 by himself. The HTN wallet (parcels, coins) is for 18 and older (Server::walletAge).
+            // player turns 18 by himself. The KAS wallet (parcels, coins) is for 18 and older (Server::walletAge).
             static constexpr int WalletAge = 18;
             // Nobody younger plays (the Terms of Service).
             static constexpr int MinAge = 13;

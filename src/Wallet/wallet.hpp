@@ -9,14 +9,14 @@ namespace Tomulo {
 
 // The player's own Hoosat wallet. Keys stay in this process, in hiili-wallet.json.
 // The game never holds the coins and never sends the phrase or the password anywhere.
-class HtnWallet {
+class KasWallet {
     public:
         static constexpr const char* fileName = "hiili-wallet.json";
 
-        HtnWallet();
-        ~HtnWallet();
-        HtnWallet(const HtnWallet&) = delete;
-        HtnWallet& operator=(const HtnWallet&) = delete;
+        KasWallet();
+        ~KasWallet();
+        KasWallet(const KasWallet&) = delete;
+        KasWallet& operator=(const KasWallet&) = delete;
 
         bool fileExists() const;
         bool unlocked() const;
@@ -38,7 +38,7 @@ class HtnWallet {
         std::string startUnlock(const std::string& password);
         void lock();
         std::string startRefresh();
-        // amountText is an HTN amount ("1.5") or "all".
+        // amountText is an KAS amount ("1.5") or "all".
         std::string send(const std::string& toAddress, const std::string& amountText);
 
         // Land parcels (Server/parcelledger.hpp). Each returns empty when done, otherwise a short reason.

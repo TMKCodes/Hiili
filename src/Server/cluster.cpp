@@ -66,7 +66,7 @@ namespace Tomulo {
             data.push_back(node);
             data.insert(data.end(), nonce.begin(), nonce.end());
             uint8_t mac[64];
-            Htn::hmacSha512(reinterpret_cast<const uint8_t*>(key.data()), key.size(), data.data(), data.size(), mac);
+            Kas::hmacSha512(reinterpret_cast<const uint8_t*>(key.data()), key.size(), data.data(), data.size(), mac);
             Nonce proof{};
             std::memcpy(proof.data(), mac, proof.size());
             return proof;

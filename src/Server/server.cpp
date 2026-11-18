@@ -10960,19 +10960,19 @@ namespace {
             priceWorker.reset(new Prices::Worker(parcelConfig.priceSources, Prices::httpFetch()));
             std::string why;
             pricesUsable = !ledger->tiers(static_cast<int64_t>(std::time(nullptr)), why).empty();
-            std::cout << "[server] parcels: price following on: $" << parcelConfig.usdPerSquareMeter << " per m2 in HTN from " << parcelConfig.priceSources.size()
+            std::cout << "[server] parcels: price following on: $" << parcelConfig.usdPerSquareMeter << " per m2 in KAS from " << parcelConfig.priceSources.size()
                       << " price source(s), every " << parcelConfig.priceRefreshMinutes << " min; last saved rate "
-                      << (ledger->rate() > 0.0 ? std::to_string(ledger->rate()) + " USD/HTN" : std::string("none")) << std::endl;
+                      << (ledger->rate() > 0.0 ? std::to_string(ledger->rate()) + " USD/KAS" : std::string("none")) << std::endl;
         }
         if (!parcelConfig.usdPricing()) {
-            std::cout << "[server] parcels: price following off: fixed " << Parcels::formatHtn(parcelConfig.sompiPerSquareMeter)
-                      << " HTN per m2, no price fetching" << std::endl;
+            std::cout << "[server] parcels: price following off: fixed " << Parcels::formatKas(parcelConfig.sompiPerSquareMeter)
+                      << " KAS per m2, no price fetching" << std::endl;
         }
         std::cout << "[server] coins: " << (coinsOff.empty() ? "on" : "off (" + coinsOff + ")") << std::endl;
         std::cout << "[server] stall sales: " << (marketOff.empty() ? "on" : "off (" + marketOff + ")") << std::endl;
         std::cout << "[server] parcels: " << (parcelsOff.empty() ? "on" : "off (" + parcelsOff + ")") << ", " << ledger->records().size()
                   << " owned, " << parcelMap.all().size() << " active, " << ledger->claimCount() << " payment(s) being checked; "
-                  << Parcels::formatHtn(parcelConfig.sompiPerSquareMeter) << " HTN per m2 to " << parcelConfig.address << " (" << configPath
+                  << Parcels::formatKas(parcelConfig.sompiPerSquareMeter) << " KAS per m2 to " << parcelConfig.address << " (" << configPath
                   << "), " << parcelConfig.confirmations << " DAA deep, chain " << parcelConfig.api << std::endl;
     }
 
@@ -11169,7 +11169,7 @@ namespace {
             tellPlayer(player, "/mute <player> [minutes] [reason] (no minutes: until /unmute), /unmute <player>, /mutes");
             tellPlayer(player, "/reports [count | player | #number] reads the players' reports, /filter the chat filter's words and mode");
             tellPlayer(player, "/passwd <player> [new password] resets a lost password (a random one if none is given)");
-            tellPlayer(player, "/birth <player> <YYYY-MM-DD> corrects an account's date of birth (the HTN wallet is from age 18)");
+            tellPlayer(player, "/birth <player> <YYYY-MM-DD> corrects an account's date of birth (the KAS wallet is from age 18)");
             tellPlayer(player, "/give <item> [count] puts items in your bag: /give iron pickaxe, /give lava 20");
             tellPlayer(player, "/give <part of a name> lists the items it matches");
             tellPlayer(player, "/give parcel <radius 2-128> [player] gives a land parcel, placed like a bought one");
@@ -12206,7 +12206,7 @@ namespace {
         offer.reason = parcelsOff;
         if (ledger) {
             if (newChallenge) {
-                Htn::randomBytes(player.parcelChallenge.data(), player.parcelChallenge.size());
+                Kas::randomBytes(player.parcelChallenge.data(), player.parcelChallenge.size());
             }
             const int64_t now = static_cast<int64_t>(std::time(nullptr));
             offer.address = parcelConfig.address;
@@ -12225,7 +12225,7 @@ namespace {
                 offer.reason = why;
             }
             if (parcelConfig.usdPricing() && ledger->rate() > 0.0) {
-                offer.usdPicoPerHtn = static_cast<uint64_t>(std::llround(ledger->rate() * 1.0e12));
+                offer.usdPicoPerKas = static_cast<uint64_t>(std::llround(ledger->rate() * 1.0e12));
                 offer.usdMicroPerSquareMeter = static_cast<uint32_t>(std::llround(parcelConfig.usdPerSquareMeter * 1.0e6));
             }
             offer.confirmations = parcelConfig.confirmations;
@@ -12347,7 +12347,7 @@ namespace {
         std::string error;
         const bool linked = ledger->link(player.name, player.parcelChallenge.data(), message, error);
         // A challenge is good for one try.
-        Htn::randomBytes(player.parcelChallenge.data(), player.parcelChallenge.size());
+        Kas::randomBytes(player.parcelChallenge.data(), player.parcelChallenge.size());
         if (!linked) {
             std::cout << "[server] " << player.name << " could not link a wallet: " << error << std::endl;
             sendParcelStatus(player, Net::ParcelStatusMessage::LinkFailed, error);
@@ -12387,8 +12387,8 @@ namespace {
             refuse(error);
             return;
         }
-        std::cout << "[server] " << player.name << " started buying a radius " << invoice.radius << " parcel for " << Parcels::formatHtn(invoice.price)
-                  << " HTN (invoice " << invoice.invoice << ")" << std::endl;
+        std::cout << "[server] " << player.name << " started buying a radius " << invoice.radius << " parcel for " << Parcels::formatKas(invoice.price)
+                  << " KAS (invoice " << invoice.invoice << ")" << std::endl;
         send(player.peer, Net::encode(invoice), Net::ReliableChannel, true);
     }
 
@@ -12408,7 +12408,7 @@ namespace {
             sendParcelStatus(player, Net::ParcelStatusMessage::ClaimRefused, error, message.invoice);
             return;
         }
-        std::cout << "[server] " << player.name << " claims payment " << Htn::hexEncode(message.txid.data(), 32) << " for invoice " << message.invoice
+        std::cout << "[server] " << player.name << " claims payment " << Kas::hexEncode(message.txid.data(), 32) << " for invoice " << message.invoice
                   << ": accepted, the wallet sends it now" << std::endl;
         sendParcelStatus(player, Net::ParcelStatusMessage::Waiting, "accepted", message.invoice);
         std::string saveError;
@@ -12502,7 +12502,7 @@ namespace {
         }
         // A purchase that gets no answer for 3 minutes is logged with the last good rate.
         if (ledger->purchasesWaiting() > 0 && now - ledger->oldestPurchase() > 180) {
-            std::cout << "[server] parcels: no fresh HTN price for a purchase, logging the last one" << std::endl;
+            std::cout << "[server] parcels: no fresh KAS price for a purchase, logging the last one" << std::endl;
             ledger->flushPurchases(ledger->purchasesWaiting(), false, 0.0, 0);
             purchasesCovered = 0;
         }
@@ -12528,7 +12528,7 @@ namespace {
                 std::ostringstream failing;
                 for (const std::string& error : fetched.errors) failing << error.substr(0, error.find(':')) << " ";
                 if (ledger->rate() != before || !note.empty() || failing.str() != priceSourcesFailing) {
-                    std::cout << "[server] parcels: HTN price " << ledger->rate() << " USD from" << seen.str() << (note.empty() ? "" : "; " + note) << std::endl;
+                    std::cout << "[server] parcels: KAS price " << ledger->rate() << " USD from" << seen.str() << (note.empty() ? "" : "; " + note) << std::endl;
                 }
                 priceSourcesFailing = failing.str();
                 std::string error;
@@ -12545,7 +12545,7 @@ namespace {
             } else {
                 ledger->flushPurchases(covered, false, 0.0, 0);
                 // Keep the last good rate; ask again in a minute.
-                std::cout << "[server] parcels: no usable HTN price:" << seen.str() << "; keeping " << ledger->rate() << " USD from "
+                std::cout << "[server] parcels: no usable KAS price:" << seen.str() << "; keeping " << ledger->rate() << " USD from "
                           << (ledger->rateTime() > 0 ? std::to_string(now - ledger->rateTime()) + " s ago" : std::string("never")) << std::endl;
                 nextPriceFetch = std::min(nextPriceFetch, clock + std::min(60.0, parcelConfig.priceRefreshMinutes * 60.0));
             }

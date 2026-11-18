@@ -6,7 +6,7 @@
 #include <vector>
 
 namespace Tomulo {
-namespace Htn {
+namespace Kas {
 
 void sha256(const uint8_t* data, size_t length, uint8_t out[32]);
 void sha512(const uint8_t* data, size_t length, uint8_t out[64]);
@@ -24,5 +24,5 @@ bool randomBytes(uint8_t* out, size_t length);
 void wipe(void* data, size_t length);
 void wipe(std::string& text);
 
-} // namespace Htn
+} // namespace Kas
 } // namespace Tomulo

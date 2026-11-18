@@ -10,7 +10,7 @@
 #include <vector>
 
 namespace Tomulo {
-namespace Htn {
+namespace Kas {
 namespace {
 
 void putU16(std::vector<uint8_t>& out, uint16_t value) {
@@ -153,5 +153,5 @@ bool addressScript(const std::string& address, std::vector<uint8_t>& script, uin
     return true;
 }
 
-} // namespace Htn
+} // namespace Kas
 } // namespace Tomulo

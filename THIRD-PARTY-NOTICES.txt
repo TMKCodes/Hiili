@@ -16,7 +16,7 @@ BSD 2-Clause license (text below):
   Monocypher                  Copyright (c) 2017-2019, Loup Vaillant. All rights reserved.
 
 ISC license (text below):
-  Wallet logic adapted from htnwallet (HTND)
+  Wallet logic adapted from kaswallet (KASD)
                               Copyright (c) 2024-2025 Hoosat Oy
                               Copyright (c) 2018-2024 The kaspanet developers
                               Copyright (c) 2013-2018 The btcsuite developers

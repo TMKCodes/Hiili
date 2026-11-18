@@ -26,7 +26,7 @@
 #endif
 
 namespace Tomulo {
-namespace Htn {
+namespace Kas {
 namespace {
 
 secp256k1_context* gSecp = nullptr;
@@ -712,7 +712,7 @@ bool encryptMnemonic(const std::string& mnemonic, const std::string& password, s
 
 bool decryptMnemonic(const KeysDocument& document, const std::string& password, std::string& mnemonic, std::string& error) {
     if (document.version > 1) {
-        error = "this wallet file is from a newer htnwallet";
+        error = "this wallet file is from a newer kaswallet";
         return false;
     }
     std::vector<uint32_t> tries;
@@ -743,7 +743,7 @@ bool decryptMnemonic(const KeysDocument& document, const std::string& password, 
         }
         wipe(opened);
     }
-    if (document.version == 0) error = "this wallet was saved by an older htnwallet. Open it once in htnwallet, then try again.";
+    if (document.version == 0) error = "this wallet was saved by an older kaswallet. Open it once in kaswallet, then try again.";
     else error = "wrong password";
     return false;
 }
@@ -887,7 +887,7 @@ bool buildPayment(const ExtendedKey& account, const std::vector<Coin>& coins, ui
     }
     uint64_t fee = kFeePerInput * selected.size();
     if (total <= fee) {
-        error = "there is not enough HTN for the fee";
+        error = "there is not enough KAS for the fee";
         return false;
     }
     uint64_t pay = 0;
@@ -895,8 +895,8 @@ bool buildPayment(const ExtendedKey& account, const std::vector<Coin>& coins, ui
     if (sendAll) pay = total - fee;
     else {
         if (amountSompi > total || total - amountSompi < fee || total - amountSompi - fee < minChange) {
-            error = minChange > 0 ? "there is not enough HTN (the price, the fee and " + formatSompi(minChange) + " HTN that comes back)"
-                                  : "there is not enough HTN";
+            error = minChange > 0 ? "there is not enough KAS (the price, the fee and " + formatSompi(minChange) + " KAS that comes back)"
+                                  : "there is not enough KAS";
             return false;
         }
         pay = amountSompi;
@@ -1070,5 +1070,5 @@ bool referenceVector(std::string& xpub, std::string& receive, std::string& chang
     return true;
 }
 
-} // namespace Htn
+} // namespace Kas
 } // namespace Tomulo

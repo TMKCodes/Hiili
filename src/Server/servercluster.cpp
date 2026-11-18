@@ -56,7 +56,7 @@ namespace Tomulo {
         }
         Cluster::Nonce freshNonce() {
             Cluster::Nonce nonce{};
-            if (!Htn::randomBytes(nonce.data(), nonce.size())) {
+            if (!Kas::randomBytes(nonce.data(), nonce.size())) {
                 // (No system randomness: a nonce from the clock still never repeats.)
                 const double now = steadyNow();
                 std::memcpy(nonce.data(), &now, sizeof(now));

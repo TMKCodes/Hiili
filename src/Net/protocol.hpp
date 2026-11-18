@@ -190,7 +190,7 @@ namespace Tomulo {
     //                                                owner has no wallet linked), count u8, count x (id u32, kind u16, count u32, price u64,
     //                                                held u8); to everyone with that stall open
     //   MarketSold     server -> client  reliable    kind u16, count u32, buyer str, price u64 sompi: a lot of ours was paid for and the
-    //                                                HTN is in our wallet (sent with the chat line that says so)
+    //                                                KAS is in our wallet (sent with the chat line that says so)
     //   Notices        server -> client  reliable    board u32 (0: closed), count u8, count x (id u32, poster str, want kind u16, want count
     //                                                u32, pay kind u16, pay count u32, filled u8, filler str, text str: a note when not empty);
     //                                                to everyone with that board open
@@ -260,7 +260,7 @@ namespace Tomulo {
     //                                                after Welcome and again whenever one changes (Game/skills.hpp)
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
     //   ParcelOffer, WalletLink, ParcelBuy, ParcelInvoice, ParcelClaim, ParcelStatus, ParcelOwned, ParcelActivate, Parcels:
-    //                  land parcels bought with HTN, see Net/parcelprotocol.hpp
+    //                  land parcels bought with KAS, see Net/parcelprotocol.hpp
     //   MapRequest, MapTile, MapPetsRequest, MapPets: the world map, see Net/mapprotocol.hpp
     //   PetTag         client -> server  reliable    animal u32, name str: put a wooden tag from the bag on that animal (within reach) and
     //                                                name it, or give our own tagged one a new name (Game/breeding.hpp; Breeding::cleanName);
@@ -391,7 +391,7 @@ namespace Tomulo {
             StorageRequest = 32,
             Storage = 33,
             Door = 34,
-            // Land parcels bought with HTN (Net/parcelprotocol.hpp).
+            // Land parcels bought with KAS (Net/parcelprotocol.hpp).
             ParcelOffer = 35,
             WalletLink = 36,
             ParcelBuy = 37,

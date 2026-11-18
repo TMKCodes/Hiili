@@ -1,5 +1,5 @@
 // hiili_marketprobe: market stalls (Game/market.hpp) on a real server, as real network clients, with a pretend Hoosat node of its
-// own: no HTN moves anywhere. A seller puts lots on a stall, a buyer pays for them, and the "chain" says what a real node would.
+// own: no KAS moves anywhere. A seller puts lots on a stall, a buyer pays for them, and the "chain" says what a real node would.
 // It checks: who may sell and buy (not under 18, not your own stall, a wallet linked); 12 lots at most; what can't be sold or
 // taken down; a lot is held while someone pays and comes free when they don't; payments that come up short or to the wrong
 // address are refused before they are sent; goods are handed over only when the payment is deep enough; a seller who spends the
@@ -58,7 +58,7 @@ namespace {
         if (!ok) failures++;
     }
 
-    // ---- a pretend Hoosat node: the three calls of Server/htnchain.cpp ----
+    // ---- a pretend Hoosat node: the three calls of Server/kaschain.cpp ----
     struct PretendChain {
         struct Output {
             std::string address;
@@ -104,10 +104,10 @@ namespace {
                     std::vector<uint8_t> script;
                     uint16_t version = 0;
                     std::string error;
-                    Htn::addressScript(address, script, version, error);
+                    Kas::addressScript(address, script, version, error);
                     out << (first ? "" : ",") << "{\"address\":\"" << address << "\",\"outpoint\":{\"transactionId\":\"" << output.txid << "\",\"index\":\"" << output.index
                         << "\"},\"utxoEntry\":{\"amount\":\"" << output.amount << "\",\"blockDaaScore\":\"" << output.daa << "\",\"isCoinbase\":false,\"scriptPublicKey\":{\"version\":\""
-                        << version << "\",\"scriptPublicKey\":\"" << Htn::hexEncode(script.data(), script.size()) << "\"}}}";
+                        << version << "\",\"scriptPublicKey\":\"" << Kas::hexEncode(script.data(), script.size()) << "\"}}}";
                     first = false;
                 }
                 out << "]}";
@@ -202,7 +202,7 @@ namespace {
     struct Player {
         std::string name;
         NetClient net;
-        Htn::Account account;
+        Kas::Account account;
         Terrain::Inventory bag;
         bool offered = false;
         Net::ParcelOfferMessage offer;
@@ -324,7 +324,7 @@ namespace {
     }
     bool makeWallet(Player& player) {
         std::string words, error;
-        if (!Htn::makeMnemonic(words, error) || !Htn::deriveAccount(words, player.account, error)) {
+        if (!Kas::makeMnemonic(words, error) || !Kas::deriveAccount(words, player.account, error)) {
             std::printf("no wallet: %s\n", error.c_str());
             return false;
         }
@@ -334,7 +334,7 @@ namespace {
         Net::WalletLinkMessage message;
         std::string error;
         player.statuses.clear();
-        if (!Htn::signParcelLink(player.account.key, player.offer.challenge.data(), player.name, message.receive, message.change, message.receiveSignature.data(),
+        if (!Kas::signParcelLink(player.account.key, player.offer.challenge.data(), player.name, message.receive, message.change, message.receiveSignature.data(),
                                  message.changeSignature.data(), error)) {
             std::printf("can't sign: %s\n", error.c_str());
             return false;
@@ -354,7 +354,7 @@ namespace {
         request.price = price;
         player.net.sendMarket(request);
     }
-    constexpr uint64_t Htn1 = Parcels::SompiPerHtn;
+    constexpr uint64_t Kas1 = Parcels::SompiPerKas;
     using Request = Net::MarketRequestMessage;
     using Status = Net::ParcelStatusMessage;
 
@@ -371,13 +371,13 @@ namespace {
             Net::ParcelTx::Output output;
             output.amount = pair.second;
             std::string error;
-            Htn::addressScript(pair.first, output.script, output.version, error);
+            Kas::addressScript(pair.first, output.script, output.version, error);
             claim.tx.outputs.push_back(output);
         }
-        Htn::parcelTransactionId(claim.tx, claim.txid.data());
+        Kas::parcelTransactionId(claim.tx, claim.txid.data());
         return claim;
     }
-    std::string idOf(const Net::ParcelClaimMessage& claim) { return Htn::hexEncode(claim.txid.data(), 32); }
+    std::string idOf(const Net::ParcelClaimMessage& claim) { return Kas::hexEncode(claim.txid.data(), 32); }
     // The server asks every few seconds: this is how long it may take to notice.
     constexpr double Noticed = 25.0;
 
@@ -402,7 +402,7 @@ namespace {
     }
     // A good claim, accepted: the wallet would send it now. False if it was refused.
     bool pay(Player& buyer, Net::ParcelClaimMessage& claim, const std::string& payTo, uint64_t price) {
-        claim = makeClaim(buyer.invoice.invoice, payTo, price + buyer.invoice.invoice, buyer.account.change, Htn1 * 3);
+        claim = makeClaim(buyer.invoice.invoice, payTo, price + buyer.invoice.invoice, buyer.account.change, Kas1 * 3);
         buyer.statuses.clear();
         buyer.net.sendParcelClaim(claim);
         until(5.0, [&] { return buyer.said(Status::Waiting, buyer.invoice.invoice) || buyer.said(Status::ClaimRefused, buyer.invoice.invoice); });
@@ -429,7 +429,7 @@ int main(int argc, char** argv) {
     port = static_cast<uint16_t>(std::atoi(argv[2]));
     const std::string mode = argc > 7 ? argv[7] : "";
     const std::string stateFile = argv[6];
-    Htn::initSecp();
+    Kas::initSecp();
     Player seller, buyer, kid;
     seller.name = argv[3];
     buyer.name = argv[4];
@@ -485,11 +485,11 @@ int main(int argc, char** argv) {
 
     // ---- the rules of the things themselves, no server needed ----
     uint64_t parsed = 0;
-    check(Market::parsePrice("1500", parsed) && parsed == 1500 * Htn1, "1500 is a price");
-    check(Market::parsePrice("12.5", parsed) && parsed == 12 * Htn1 + Htn1 / 2, "12.5 is a price");
+    check(Market::parsePrice("1500", parsed) && parsed == 1500 * Kas1, "1500 is a price");
+    check(Market::parsePrice("12.5", parsed) && parsed == 12 * Kas1 + Kas1 / 2, "12.5 is a price");
     check(!Market::parsePrice("0.5", parsed) && !Market::parsePrice("", parsed) && !Market::parsePrice("1.2.3", parsed) && !Market::parsePrice("99999999999", parsed)
               && !Market::parsePrice("1.123456789", parsed) && !Market::parsePrice("99999999999999999999999", parsed),
-          "under 1 HTN, nothing, nonsense, too much and too many decimals are not");
+          "under 1 KAS, nothing, nonsense, too much and too many decimals are not");
     check(Terrain::isWoodPiece(stall) && Terrain::woodPieceOf(stall) == Terrain::PieceStall && Terrain::woodOfPiece(stall) == 0 && stall < Terrain::ItemKindEnd, "a stall is a wood piece");
     check(Terrain::pieceSlot(Terrain::woodPieceItem(Terrain::PieceStall, Terrain::WoodKinds - 1)) == Terrain::WoodPieceKinds - 1, "the last wood of it is the last count in a bag");
     check(!Terrain::isLoot(stall) && !Terrain::isTool(stall) && !Terrain::isMaterialItem(stall), "and nothing else");
@@ -524,7 +524,7 @@ int main(int argc, char** argv) {
     // ---- selling ----
     const uint32_t before = seller.bag.items(ingot);
     seller.chats.clear();
-    marketRequest(seller, Request::List, stallId, 0, ingot, 10, 100 * Htn1);
+    marketRequest(seller, Request::List, stallId, 0, ingot, 10, 100 * Kas1);
     check(until(3.0, [&] { return seller.heard("Unlock your wallet"); }), "no lots without a wallet linked");
     check(seller.bag.items(ingot) == before && seller.market.lots.empty(), "and nothing left the bag");
     check(link(seller), "the seller links a wallet");
@@ -533,40 +533,40 @@ int main(int argc, char** argv) {
     marketRequest(seller, Request::Open, stallId);
     check(until(3.0, [&] { return seller.market.payTo == seller.account.receive; }), "the stall shows the seller's address");
     seller.chats.clear();
-    marketRequest(seller, Request::List, stallId, 0, Terrain::Water, 1, 100 * Htn1);
+    marketRequest(seller, Request::List, stallId, 0, Terrain::Water, 1, 100 * Kas1);
     check(until(3.0, [&] { return seller.heard("can't be sold"); }), "water can't be sold");
     seller.chats.clear();
-    marketRequest(seller, Request::List, stallId, 0, ingot, 10, Htn1 / 2);
-    check(until(3.0, [&] { return seller.heard("can't be sold"); }), "under 1 HTN is no price");
+    marketRequest(seller, Request::List, stallId, 0, ingot, 10, Kas1 / 2);
+    check(until(3.0, [&] { return seller.heard("can't be sold"); }), "under 1 KAS is no price");
     seller.chats.clear();
-    marketRequest(seller, Request::List, stallId, 0, ingot, Market::MaxCount + 1, 100 * Htn1);
+    marketRequest(seller, Request::List, stallId, 0, ingot, Market::MaxCount + 1, 100 * Kas1);
     check(until(3.0, [&] { return seller.heard("can't be sold"); }), "too many for one lot");
     seller.chats.clear();
-    marketRequest(seller, Request::List, stallId, 0, Terrain::woodItem(1), 5, 100 * Htn1);
+    marketRequest(seller, Request::List, stallId, 0, Terrain::woodItem(1), 5, 100 * Kas1);
     check(until(3.0, [&] { return seller.heard("don't have that many"); }), "only what the seller has");
     // Lots: ten small ones, and two that together are more than a bag holds.
     for (uint32_t i = 1; i <= 10; i++) {
-        marketRequest(seller, Request::List, stallId, 0, ingot, i, (100 + i) * Htn1);
+        marketRequest(seller, Request::List, stallId, 0, ingot, i, (100 + i) * Kas1);
         check(until(3.0, [&] { return seller.market.lots.size() == i; }), "lot " + std::to_string(i) + " goes up");
         wait(0.25);
     }
-    marketRequest(seller, Request::List, stallId, 0, ingot, Market::MaxCount, 50 * Htn1);
+    marketRequest(seller, Request::List, stallId, 0, ingot, Market::MaxCount, 50 * Kas1);
     until(3.0, [&] { return seller.market.lots.size() == 11; });
     wait(0.25);
-    marketRequest(seller, Request::List, stallId, 0, feather, 1, 50 * Htn1);
+    marketRequest(seller, Request::List, stallId, 0, feather, 1, 50 * Kas1);
     wait(0.5);
     seller.chats.clear();
     check(seller.market.lots.size() == 11, "(feathers: the seller has none)");
     command(seller, "/give " + Crafting::kindName(feather) + " 9999");
     until(3.0, [&] { return seller.bag.items(feather) >= 9999; });
-    marketRequest(seller, Request::List, stallId, 0, feather, Market::MaxCount, 60 * Htn1);
+    marketRequest(seller, Request::List, stallId, 0, feather, Market::MaxCount, 60 * Kas1);
     check(until(3.0, [&] { return seller.market.lots.size() == 12; }), "lots 11 and 12 go up, big ones");
     const uint32_t bigLot = seller.market.lots[10].id, biggerLot = seller.market.lots[11].id;
     const uint32_t bagNow = seller.bag.items(ingot);
     check(bagNow == before - 55 - Market::MaxCount, "the goods left the bag: " + std::to_string(bagNow));
     wait(0.25);
     seller.chats.clear();
-    marketRequest(seller, Request::List, stallId, 0, ingot, 1, 100 * Htn1);
+    marketRequest(seller, Request::List, stallId, 0, ingot, 1, 100 * Kas1);
     check(until(3.0, [&] { return seller.heard("no room"); }) && seller.market.lots.size() == 12, "a 13th lot does not fit");
 
     // ---- who can't ----
@@ -623,14 +623,14 @@ int main(int argc, char** argv) {
         buyer.net.sendParcelClaim(bad);
         check(until(3.0, [&] { return buyer.said(Status::ClaimRefused, invoice1); }), what);
     };
-    refused(makeClaim(invoice1, payTo, firstPrice - 1, buyer.account.change, 3 * Htn1), "paying too little is refused");
-    refused(makeClaim(invoice1, buyer.account.receive, firstPrice, buyer.account.change, 3 * Htn1), "paying someone else is refused");
+    refused(makeClaim(invoice1, payTo, firstPrice - 1, buyer.account.change, 3 * Kas1), "paying too little is refused");
+    refused(makeClaim(invoice1, buyer.account.receive, firstPrice, buyer.account.change, 3 * Kas1), "paying someone else is refused");
     refused(makeClaim(invoice1, payTo, firstPrice, std::string(), 0), "no change back to the buyer: refused (nothing ties it to them)");
-    refused(makeClaim(invoice1, payTo, firstPrice, seller.account.change, 3 * Htn1), "change to the seller's wallet: refused");
-    Net::ParcelClaimMessage wrongId = makeClaim(invoice1, payTo, firstPrice, buyer.account.change, 3 * Htn1);
+    refused(makeClaim(invoice1, payTo, firstPrice, seller.account.change, 3 * Kas1), "change to the seller's wallet: refused");
+    Net::ParcelClaimMessage wrongId = makeClaim(invoice1, payTo, firstPrice, buyer.account.change, 3 * Kas1);
     wrongId.tx.outputs[0].amount += 1;
     refused(wrongId, "an id that does not match its outputs: refused");
-    Net::ParcelClaimMessage someoneElses = makeClaim(invoice1, payTo, firstPrice, buyer.account.change, 3 * Htn1);
+    Net::ParcelClaimMessage someoneElses = makeClaim(invoice1, payTo, firstPrice, buyer.account.change, 3 * Kas1);
     someoneElses.invoice = invoice1 + 1000;
     buyer.statuses.clear();
     buyer.net.sendParcelClaim(someoneElses);
@@ -716,7 +716,7 @@ int main(int argc, char** argv) {
     // ---- more than the bag holds ----
     check(ask(buyer, stallId, bigLot), "a big lot, 9999");
     const uint32_t invoice6 = buyer.invoice.invoice;
-    check(pay(buyer, claim, payTo, 50 * Htn1), "paid");
+    check(pay(buyer, claim, payTo, 50 * Kas1), "paid");
     chain.mined(idOf(claim), outputsOf(claim, payTo, buyer.account.change));
     chain.setDaa(chain.getDaa() + 250);
     check(until(Noticed + 15.0, [&] { return buyer.said(Status::Granted, invoice6); }), "deep enough");
@@ -724,7 +724,7 @@ int main(int argc, char** argv) {
     check(until(6.0, [&] { return buyer.bag.items(ingot) >= 9999; }), "it fits: in the bag (" + std::to_string(bigBefore) + ")");
     check(ask(buyer, stallId, biggerLot), "another big lot, more than is left of the bag");
     const uint32_t invoice7 = buyer.invoice.invoice;
-    check(pay(buyer, claim, payTo, 60 * Htn1), "paid");
+    check(pay(buyer, claim, payTo, 60 * Kas1), "paid");
     chain.mined(idOf(claim), outputsOf(claim, payTo, buyer.account.change));
     chain.setDaa(chain.getDaa() + 250);
     check(until(Noticed + 15.0, [&] { return buyer.said(Status::Granted, invoice7); }), "deep enough");

@@ -8,7 +8,7 @@
 namespace Tomulo {
     // A mesh vertex as parsed from glTF. Deliberately independent of Tomulo::Vertex
     // (Renderer/vertexbuffer.hpp), which pulls in Vulkan and GLFW headers: this file and its callers
-    // (tools/gltf_selftest.cpp) build and run with no GPU, the same way tools/htn_selftest.cpp tests
+    // (tools/gltf_selftest.cpp) build and run with no GPU, the same way tools/kas_selftest.cpp tests
     // wallet code headlessly.
     struct GltfVertex {
         glm::vec3 pos{0.0f};

@@ -25,8 +25,8 @@
 //          --water-step CM (running water is sent when a column's surface moved this much, default 20), --threads N (movement threads), --bots N, --duration SECONDS, --stats,
 //          --world PATH (placed objects and inventories, default world.txt, "none" = don't save; the
 //          terrain goes next to it, e.g. world.terrain), --max-objects N (0, the default: no limit), --seed N (terrain of a new world),
-//          --parcel-config PATH (land parcels sold for HTN, default parcels.cfg next to the world file),
-//          --follow-price 0|1 (parcel prices: fixed htn-per-m2, or following the HTN/USD price; overrides parcels.cfg),
+//          --parcel-config PATH (land parcels sold for KAS, default parcels.cfg next to the world file),
+//          --follow-price 0|1 (parcel prices: fixed kas-per-m2, or following the KAS/USD price; overrides parcels.cfg),
 //          --map-fog 0|1 (the world map's fog of war: 1 shows each player only where they have been, default 0: everything),
 //          --chat-filter PATH (the words the chat and new names may not have, default chatfilter.txt next to the accounts),
 //          --reports PATH (where the players' reports are written, default reports.txt next to the accounts),

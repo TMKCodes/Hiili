@@ -381,7 +381,7 @@ namespace Tomulo {
         // from the beasts of level 300 and over, and the Krikken talon bow, from Krikkenkakkelkookel's hoard.
         constexpr int FirstBossBowLoot = FirstJewelleryLoot + JewelleryKinds;
         constexpr int BossBowKinds = 2;
-        // Then the coin (287): money, dropped by beasts and monsters by their level (Flock::loot) and bought with HTN in
+        // Then the coin (287): money, dropped by beasts and monsters by their level (Flock::loot) and bought with KAS in
         // the wallet (Server/parcelledger.hpp's coin packs). A plain stackable item: carried, stored and traded like loot.
         constexpr int CoinLoot = FirstBossBowLoot + BossBowKinds;
         // Then the meats of the beasts by their level (Game/cooking.hpp's MeatLadder; 288 to 337): each tier raw, then cooked.
@@ -557,7 +557,7 @@ namespace Tomulo {
             PieceSign = 26,
             // Pieces from here on are item kinds from LaterPieceBase3 (1000) on: the second bucket filled up too.
             // A market stall: a counter under an awning that shows up to 12 lots of its owner's goods, which anyone buys
-            // with HTN from their own wallet (Game/market.hpp).
+            // with KAS from their own wallet (Game/market.hpp).
             PieceStall = 27
         };
         constexpr int WoodPieceCount = 28;
