@@ -9,7 +9,7 @@
 
 namespace Tomulo {
     // Messages for land parcels bought with KAS (Game/parcels.hpp, Server/parcelledger.hpp). KAS never passes through the
-    // server: the player's own wallet pays the server's payment address on the Hoosat chain, and the server only reads the
+    // server: the player's own wallet pays the server's payment address on the Kaspa chain, and the server only reads the
     // chain to see that the payment is there. Same framing as Net/protocol.hpp (type byte first, little endian).
     //
     //   ParcelOffer    server -> client  reliable    enabled u8, reason str, address str, sompi per m2 u64, confirmations u32,
@@ -108,7 +108,7 @@ namespace Tomulo {
             // A coin pack (tier CoinTierBase + i, radius 0): how many coins.
             uint32_t coins = 0;
         };
-        // The part of a Hoosat transaction its id covers (everything but the signature scripts).
+        // The part of a Kaspa transaction its id covers (everything but the signature scripts).
         struct ParcelTx {
             struct Input {
                 std::array<uint8_t, 32> txid{};

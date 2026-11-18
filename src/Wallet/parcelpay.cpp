@@ -1,6 +1,7 @@
 #include "parcelpay.hpp"
 
 #include "wallet_internal.hpp"
+#include "monocypher.h"
 
 #include <secp256k1.h>
 #include <secp256k1_extrakeys.h>
@@ -51,11 +52,9 @@ void parcelTransactionId(const Net::ParcelTx& tx, uint8_t out[32]) {
     raw.insert(raw.end(), tx.subnetwork.begin(), tx.subnetwork.end());
     putU64(raw, tx.gas);
     putVar(raw, tx.payload.data(), tx.payload.size());
-    uint8_t key[32];
-    std::memset(key, 0, sizeof(key));
+    // Kaspa: BLAKE2b-256 keyed with "TransactionID".
     const char* domain = "TransactionID";
-    std::memcpy(key, domain, std::strlen(domain));
-    blake3Keyed(key, raw.data(), raw.size(), out);
+    crypto_blake2b_keyed(out, 32, reinterpret_cast<const uint8_t*>(domain), std::strlen(domain), raw.data(), raw.size());
 }
 
 void parcelLinkDigest(const uint8_t challenge[32], const std::string& playerName, const std::string& address, uint8_t out[32]) {
@@ -75,8 +74,8 @@ bool parcelAddressKey(const std::string& address, uint8_t key[32], std::string& 
     std::vector<uint8_t> payload;
     uint8_t version = 0xff;
     if (!bech32Decode(address, prefix, payload, version, error)) return false;
-    if (prefix != "hoosat" || version != 0x00 || payload.size() != 32) {
-        error = "not a Hoosat Schnorr address";
+    if (prefix != "kaspa" || version != 0x00 || payload.size() != 32) {
+        error = "not a Kaspa Schnorr address";
         return false;
     }
     std::memcpy(key, payload.data(), 32);
@@ -107,8 +106,8 @@ bool addressScript(const std::string& address, std::vector<uint8_t>& script, uin
     std::vector<uint8_t> payload;
     uint8_t kind = 0;
     if (!bech32Decode(address, prefix, payload, kind, error)) return false;
-    if (prefix != "hoosat") {
-        error = "that is not a Hoosat address";
+    if (prefix != "kaspa") {
+        error = "that is not a Kaspa address";
         return false;
     }
     script.clear();
@@ -133,12 +132,12 @@ bool addressScript(const std::string& address, std::vector<uint8_t>& script, uin
         script.push_back(0xab);
     } else if (kind == 0x02) {
         if (!hash32(0xac)) {
-            error = "that is not a Hoosat address";
+            error = "that is not a Kaspa address";
             return false;
         }
     } else if (kind == 0x03) {
         if (!hash32(0xab)) {
-            error = "that is not a Hoosat address";
+            error = "that is not a Kaspa address";
             return false;
         }
     } else if (kind == 0x08 && payload.size() == 32) {

@@ -11831,7 +11831,7 @@ void Application::reconcile() {
                 glyph->snap();
             }
         }
-        // The player's own Hoosat balance, under the coordinates. The game never holds the coins.
+        // The player's own Kaspa balance, under the coordinates. The game never holds the coins.
         {
             const float glyphWidth = slotSize * 0.26f * 0.8f;
             const float glyphHeight = glyphWidth * (32.0f / 24.0f);

@@ -7,7 +7,7 @@
 #include <vector>
 
 namespace Tomulo {
-    // What the server reads from the Hoosat chain to check parcel payments (Server/parcelledger.hpp). Read only: the server
+    // What the server reads from the Kaspa chain to check parcel payments (Server/parcelledger.hpp). Read only: the server
     // never sends a transaction and holds no key. A Backend answers synchronously (the REST one waits for the network);
     // ChainWorker runs one on its own thread so the game never waits.
     namespace Chain {

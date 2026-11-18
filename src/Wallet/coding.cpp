@@ -387,26 +387,26 @@ std::string bech32Encode(const std::string& prefix, const uint8_t* payload, size
 
 bool bech32Decode(const std::string& encoded, std::string& prefix, std::vector<uint8_t>& payload, uint8_t& version, std::string& error) {
     if (encoded.size() < 10) {
-        error = "that is not a Hoosat address";
+        error = "that is not a Kaspa address";
         return false;
     }
     bool lower = false, upper = false;
     for (char c : encoded) {
         unsigned char u = static_cast<unsigned char>(c);
         if (u < 33 || u > 126) {
-            error = "that is not a Hoosat address";
+            error = "that is not a Kaspa address";
             return false;
         }
         if (c >= 'a' && c <= 'z') lower = true;
         if (c >= 'A' && c <= 'Z') upper = true;
     }
     if (lower && upper) {
-        error = "that is not a Hoosat address";
+        error = "that is not a Kaspa address";
         return false;
     }
     size_t colon = encoded.rfind(':');
     if (colon == std::string::npos || colon < 1 || colon + 9 > encoded.size()) {
-        error = "that is not a Hoosat address";
+        error = "that is not a Kaspa address";
         return false;
     }
     prefix = encoded.substr(0, colon);
@@ -418,7 +418,7 @@ bool bech32Decode(const std::string& encoded, std::string& prefix, std::vector<u
     for (size_t i = colon + 1; i < encoded.size(); i++) {
         int value = bech32Value(encoded[i]);
         if (value < 0) {
-            error = "that is not a Hoosat address";
+            error = "that is not a Kaspa address";
             return false;
         }
         five.push_back(static_cast<uint8_t>(value));
@@ -428,13 +428,13 @@ bool bech32Decode(const std::string& encoded, std::string& prefix, std::vector<u
     checksum = polyModStep(checksum, 0);
     for (uint8_t b : five) checksum = polyModStep(checksum, b);
     if (checksum != 1) {
-        error = "that is not a Hoosat address";
+        error = "that is not a Kaspa address";
         return false;
     }
     five.resize(five.size() - 8);
     std::vector<uint8_t> data;
     if (!convertBits(five.data(), five.size(), 5, 8, false, data) || data.empty()) {
-        error = "that is not a Hoosat address";
+        error = "that is not a Kaspa address";
         return false;
     }
     version = data[0];

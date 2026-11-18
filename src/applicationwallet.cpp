@@ -415,7 +415,7 @@ void Application::updateWalletMenu() {
     };
 
     if (walletBlocked) {
-        label(0.0f, 0.72f, 0.06f, "HOOSAT WALLET", true);
+        label(0.0f, 0.72f, 0.06f, "KASPA WALLET", true);
         if (askBirth) {
             label(0.0f, 0.54f, 0.032f, "THE WALLET IS AVAILABLE FROM AGE 18", true);
             label(0.0f, 0.46f, 0.028f, "YOUR ACCOUNT HAS NO DATE OF BIRTH YET. IT CAN'T BE CHANGED LATER", true);
@@ -724,7 +724,7 @@ void Application::updateWalletMenu() {
         }
         label(0.0f, -0.64f, 0.028f, "ESC: BACK", true);
     } else {
-        label(0.0f, 0.72f, 0.06f, "HOOSAT WALLET", true);
+        label(0.0f, 0.72f, 0.06f, "KASPA WALLET", true);
         label(0.0f, 0.60f, 0.028f, "KEYS STAY ON THIS COMPUTER", true);
         label(0.0f, 0.54f, 0.028f, "THE GAME NEVER HOLDS YOUR KAS", true);
         if (kasWallet.unlocked()) {

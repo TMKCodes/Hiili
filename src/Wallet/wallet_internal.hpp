@@ -91,7 +91,7 @@ bool readKeysDocument(const std::string& path, KeysDocument& document, std::stri
 bool writeKeysDocument(const std::string& path, const KeysDocument& document, std::string& error);
 bool fileExists(const std::string& path);
 
-// Pay-to script for a hoosat address (P2PK, P2PK ECDSA, P2PKH, P2PKH ECDSA, P2SH). Not multisig.
+// Pay-to script for a Kaspa address (P2PK, P2PK ECDSA, P2PKH, P2PKH ECDSA, P2SH). Not multisig.
 bool addressScript(const std::string& address, std::vector<uint8_t>& script, uint16_t& version, std::string& error);
 
 bool signPayment(const ExtendedKey& account, const std::vector<Coin>& coins, uint64_t virtualDaa,

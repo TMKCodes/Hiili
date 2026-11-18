@@ -2,6 +2,7 @@
 #include "parcelpay.hpp"
 
 #include "argon2.h"
+#include "monocypher.h"
 #include <secp256k1.h>
 #include <secp256k1_extrakeys.h>
 #include <secp256k1_schnorrsig.h>
@@ -42,7 +43,7 @@ const uint32_t kHardened = 0x80000000u;
 const uint64_t kFeePerInput = 10000;
 const uint64_t kMaxMass = 100000;
 const int kMaxInputs = 80;
-const uint64_t kCoinbaseMaturity = 100;
+const uint64_t kCoinbaseMaturity = 1000; // Kaspa at 10 blocks per second
 
 void appendU8(std::vector<uint8_t>& out, uint8_t value) { out.push_back(value); }
 
@@ -68,15 +69,9 @@ void appendVar(std::vector<uint8_t>& out, const uint8_t* data, size_t length) {
     if (length > 0) appendBytes(out, data, length);
 }
 
-void domainKey(const char* text, uint8_t key[32]) {
-    std::memset(key, 0, 32);
-    std::memcpy(key, text, std::strlen(text));
-}
-
 void keyedHash(const char* domain, const std::vector<uint8_t>& data, uint8_t out[32]) {
-    uint8_t key[32];
-    domainKey(domain, key);
-    blake3Keyed(key, data.data(), data.size(), out);
+    // Kaspa: BLAKE2b-256 keyed with the domain text itself.
+    crypto_blake2b_keyed(out, 32, reinterpret_cast<const uint8_t*>(domain), std::strlen(domain), data.data(), data.size());
 }
 
 bool contextReady(std::string& error) {
@@ -136,18 +131,18 @@ bool phraseIndexes(const std::string& mnemonic, std::vector<int>& indexes, std::
     for (char c : mnemonic) {
         if (c == ' ') {
             if (!push()) {
-                error = "those words are not a Hoosat recovery phrase";
+                error = "those words are not a Kaspa recovery phrase";
                 return false;
             }
         } else word.push_back(c);
     }
     if (!push()) {
-        error = "those words are not a Hoosat recovery phrase";
+        error = "those words are not a Kaspa recovery phrase";
         return false;
     }
     size_t count = indexes.size();
     if (count != 12 && count != 15 && count != 18 && count != 21 && count != 24) {
-        error = "those words are not a Hoosat recovery phrase";
+        error = "those words are not a Kaspa recovery phrase";
         return false;
     }
     return true;
@@ -311,7 +306,7 @@ bool p2pk(const ExtendedKey& account, const char* path, std::string& address, st
         error = "could not derive the key";
         return false;
     }
-    address = bech32Encode("hoosat", xOnly, 32, 0x00);
+    address = bech32Encode("kaspa", xOnly, 32, 0x00);
     script.clear();
     script.push_back(0x20);
     script.insert(script.end(), xOnly, xOnly + 32);
@@ -492,6 +487,28 @@ std::string transactionJson(const std::vector<BuiltInput>& inputs, const std::ve
     return text.str();
 }
 
+const uint64_t kMaxStandardMass = 100000;
+
+// KIP-9 storage mass, as rusty-kaspa computes it (C = 10^12).
+uint64_t storageMass(const std::vector<uint64_t>& ins, const std::vector<uint64_t>& outs) {
+    const uint64_t C = 1000000000000ULL;
+    uint64_t harmonicOuts = 0;
+    for (uint64_t out : outs) {
+        if (out == 0) return UINT64_MAX;
+        harmonicOuts += C / out;
+    }
+    uint64_t subtract = 0;
+    if (outs.size() == 1 || ins.size() == 1 || (outs.size() == 2 && ins.size() == 2)) {
+        for (uint64_t in : ins) subtract += in > 0 ? C / in : 0;
+    } else if (!ins.empty()) {
+        uint64_t sum = 0;
+        for (uint64_t in : ins) sum += in;
+        const uint64_t mean = sum / ins.size();
+        subtract = mean > 0 ? ins.size() * (C / mean) : 0;
+    }
+    return harmonicOuts > subtract ? harmonicOuts - subtract : 0;
+}
+
 bool spendableCoin(const Coin& coin, uint64_t virtualDaa) {
     if (coin.amount <= kFeePerInput) return false;
     if (virtualDaa == 0) return !coin.coinbase;
@@ -646,7 +663,7 @@ bool normalizeMnemonic(std::string& mnemonic, std::string& error) {
     mnemonic.swap(cleaned);
     std::vector<int> indexes;
     if (!phraseIndexes(mnemonic, indexes, error) || !phraseChecksum(indexes)) {
-        error = "those words are not a Hoosat recovery phrase";
+        error = "those words are not a Kaspa recovery phrase";
         wipe(mnemonic);
         return false;
     }
@@ -786,7 +803,7 @@ bool readKeysDocument(const std::string& path, KeysDocument& document, std::stri
     const Json* publics = json.find("publicKeys");
     if (mnemonics == nullptr || mnemonics->kind != Json::Array || mnemonics->array.size() != 1 || publics == nullptr ||
         publics->kind != Json::Array || publics->array.size() != 1 || publics->array[0].kind != Json::String) {
-        error = "this wallet is not a single-key Hoosat wallet";
+        error = "this wallet is not a single-key Kaspa wallet";
         return false;
     }
     const Json& entry = mnemonics->array[0];
@@ -803,12 +820,12 @@ bool readKeysDocument(const std::string& path, KeysDocument& document, std::stri
     }
     const Json* ecdsa = json.find("ecdsa");
     if (ecdsa != nullptr && ecdsa->kind == Json::Bool && ecdsa->boolean) {
-        error = "this wallet is not a single-key Hoosat wallet";
+        error = "this wallet is not a single-key Kaspa wallet";
         return false;
     }
     if (!json.fieldText("minimumSignatures").empty()) parseU64(json.fieldText("minimumSignatures"), minimum);
     if (minimum != 1) {
-        error = "this wallet is not a single-key Hoosat wallet";
+        error = "this wallet is not a single-key Kaspa wallet";
         return false;
     }
     if (!json.fieldText("cosignerIndex").empty()) parseU64(json.fieldText("cosignerIndex"), cosigner);
@@ -902,6 +919,15 @@ bool buildPayment(const ExtendedKey& account, const std::vector<Coin>& coins, ui
         pay = amountSompi;
         change = total - amountSompi - fee;
         if (change < kFeePerInput && minChange == 0) change = 0;
+    }
+    // Kaspa's storage mass (KIP-9): small outputs weigh a lot, and a transaction over 100000 grams is not relayed. Change too
+    // small for that is given up to the fee instead.
+    std::vector<uint64_t> inAmounts;
+    for (const Coin* coin : selected) inAmounts.push_back(coin->amount);
+    if (change > 0 && minChange == 0 && storageMass(inAmounts, {pay, change}) > kMaxStandardMass) change = 0;
+    if (storageMass(inAmounts, change > 0 ? std::vector<uint64_t>{pay, change} : std::vector<uint64_t>{pay}) > kMaxStandardMass) {
+        error = "Kaspa does not take a payment this small (send at least about 0.2 KAS, and keep about that much back)";
+        return false;
     }
     std::vector<uint8_t> changeScript;
     std::string changeAddress;

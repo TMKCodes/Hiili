@@ -15,7 +15,7 @@ void hmacSha512(const uint8_t* key, size_t keyLength, const uint8_t* data, size_
 // PBKDF2-HMAC-SHA512. outLength may be longer than 64.
 void pbkdf2Sha512(const uint8_t* password, size_t passwordLength, const uint8_t* salt, size_t saltLength,
                   int rounds, uint8_t* out, size_t outLength);
-// BLAKE3 keyed with a 32-byte key, 32-byte output. The Hoosat sighash and transaction id use this.
+// BLAKE3 keyed with a 32-byte key, 32-byte output. The Kaspa sighash and transaction id use this.
 void blake3Keyed(const uint8_t key[32], const uint8_t* data, size_t length, uint8_t out[32]);
 
 std::string hexEncode(const uint8_t* data, size_t length);

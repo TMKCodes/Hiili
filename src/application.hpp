@@ -738,7 +738,7 @@ namespace Tomulo {
             void showAimMarker(const glm::dvec3& point, bool valid, bool inReach);
             bool inventoryOpen = false;
             // The menu (Esc): resume, character, wallet, sound, options, credits, quit.
-            // Page 0 is the menu, page 1 the character, pages 2-6 the Hoosat wallet, 7-8 its land parcels, 9 the options, 13 the credits,
+            // Page 0 is the menu, page 1 the character, pages 2-6 the Kaspa wallet, 7-8 its land parcels, 9 the options, 13 the credits,
             // 14-16 the friends, 17 the controls.
             bool menuOpen = false;
             int menuPage = 0;
@@ -935,7 +935,7 @@ namespace Tomulo {
             // the display options page asks for it: picking one of these is what makes a fullscreen
             // resolution change actually take effect, rather than silently keeping the current mode.
             std::vector<std::pair<int, int>> resolutionOptions;
-            // The player's own Hoosat wallet. Keys stay in this process.
+            // The player's own Kaspa wallet. Keys stay in this process.
             KasWallet kasWallet;
             int walletField = 0;
             std::string walletPassword;

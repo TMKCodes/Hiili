@@ -1,4 +1,4 @@
-// hiili_marketprobe: market stalls (Game/market.hpp) on a real server, as real network clients, with a pretend Hoosat node of its
+// hiili_marketprobe: market stalls (Game/market.hpp) on a real server, as real network clients, with a pretend Kaspa node of its
 // own: no KAS moves anywhere. A seller puts lots on a stall, a buyer pays for them, and the "chain" says what a real node would.
 // It checks: who may sell and buy (not under 18, not your own stall, a wallet linked); 12 lots at most; what can't be sold or
 // taken down; a lot is held while someone pays and comes free when they don't; payments that come up short or to the wrong
@@ -58,7 +58,7 @@ namespace {
         if (!ok) failures++;
     }
 
-    // ---- a pretend Hoosat node: the three calls of Server/kaschain.cpp ----
+    // ---- a pretend Kaspa node: the three calls of Server/kaschain.cpp ----
     struct PretendChain {
         struct Output {
             std::string address;

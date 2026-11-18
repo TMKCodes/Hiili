@@ -56,7 +56,7 @@ Builds with CMake on Linux and on Windows (MinGW).
 
     Bundled under `external/`: stb_image (images), tinyobjloader (OBJ models), tinygltf (glTF models
     and animations, see `docs/adding-3d-models-and-animations.md`) and ENet (networking), with their
-    licenses. The client also compiles in a Hoosat (KAS) wallet (libsecp256k1, BLAKE3,
+    licenses. The client also compiles in a Kaspa (KAS) wallet (libsecp256k1, BLAKE3,
     Argon2 and Monocypher, under `external/`). Keys stay in `hiili-wallet.json` in the directory
     the game is started from. The server never holds a key: it only links the hashing and address code
     (and libsecp256k1 to check signatures) to check land parcel payments on the chain (see Land parcels).
@@ -807,7 +807,7 @@ last good KAS price is saved with the parcels; if no source answers it is kept, 
 nothing new is sold (the menu says why) rather than selling at a stale price. Clients get the new prices pushed and
 show KAS with about how many dollars. A price, once quoted, holds: the invoice keeps its price for
 `invoice-minutes`, and a payment the server accepted before it was sent only has to reach that price, however the
-rate moves until it is confirmed. CoinGecko is not a default source (it rate-limits anonymous use and has no Hoosat
+rate moves until it is confirmed. CoinGecko is not a default source (it rate-limits anonymous use and has no Kaspa
 entry), but any ticker with a JSON price can be added as a `price-source`.
 
 With `follow-price 0` the price is the fixed `kas-per-m2` (area times it, rounded up to `round-to`): the server
@@ -821,7 +821,7 @@ Prices and settings are in `parcels.cfg` next to the world file (written with th
 and the address to every client, so both always agree:
 ```
 enabled 1
-payment-address hoosat:qpjg8leev2djeu3rjwjy9sfjgtmtd4edu63fh8rsfttz779dchsax2ju2r4fu
+payment-address kaspa:qpjg8leev2djeu3rjwjy9sfjgtmtd4edu63fh8rsfttz779dchsaxvrkk2w8q
 follow-price 1         # 1: follow the KAS/USD price, 0: fixed kas-per-m2, no price fetching
 usd-per-m2 0.015       # radius 8 (201 m2) about $3
 price-refresh-minutes 10
@@ -835,14 +835,14 @@ price-source coinpaprika https://api.coinpaprika.com/v1/tickers/kas-kaspa quotes
 kas-per-m2 1000        # with follow-price 0: area x this, rounded up to round-to
 round-to 1000
 radii 8 16 32          # 1 to 6 sizes
-confirmations 200      # DAA score a payment must be deep (about 40 s)
+confirmations 200      # DAA score a payment must be deep (about 20 s)
 api https://api.kaspa.org
 invoice-minutes 10     # how long a quoted price holds
 claim-pending-minutes 5  # drop a claim never seen on the chain (failed broadcast) so a retry works
 claim-hours 24         # how long a seen payment is looked for
 spawn-exclusion 48     # no parcel this close to the middle of the world
 market-enabled 1       # 1: lots on market stalls can be bought (see Market stalls)
-binding-change 0.1     # KAS a payment sends back to the payer (ties it to the player)
+binding-change 0.5     # KAS a payment sends back to the payer (ties it to the player)
 require-accounts 1
 ```
 Parcels and payments are kept in `<world>.parcels` (written like the world file), with the last good KAS price
@@ -851,7 +851,7 @@ saved with its grown radius, and a `merged <used parcel> <into parcel>` line kee
 (so its payment stays used and it can't be activated); files from before extending load as they are.
 
 How a payment is tied to the player (KAS is always non-custodial: the server has no keys and keeps no balances,
-it only reads the chain through the Hoosat REST API):
+it only reads the chain through the Kaspa REST API):
 1. Link: the server sends each client a one-time challenge; the wallet signs it (Schnorr, with the player's name
    and the address) with the keys of its receive and change addresses, and the server checks both signatures
    against the keys in the addresses. Only an account login can link (`require-accounts`).
@@ -896,7 +896,7 @@ server looks for either the seller's output or the buyer's: both exist only if t
 controls only its own. So a seller can't keep both the money and the goods by spending fast. If a payment leaves the chain (both
 outputs gone) nothing is handed over, and the lot stays held until `claim-hours` runs out. A payment never seen on the chain lets
 the lot go after `claim-pending-minutes`, and an invoice nobody answers after a minute. `hiili_marketprobe` tests all of this on a
-real server with a pretend Hoosat node.
+real server with a pretend Kaspa node.
 
 All digging numbers (bag size, reach, tool sizes and pace, the server's rate limit, slumping)
 are in one block at the top of `src/Terrain/terrain.hpp`, shared by the server and the client.

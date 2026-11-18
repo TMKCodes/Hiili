@@ -19,7 +19,7 @@ void parcelTransactionId(const Net::ParcelTx& tx, uint8_t out[32]);
 // it can't be replayed on another connection, for another player or for another address.
 void parcelLinkDigest(const uint8_t challenge[32], const std::string& playerName, const std::string& address, uint8_t out[32]);
 
-// The 32-byte x-only key of a version 0 (Schnorr P2PK) Hoosat address, the kind the game's wallet makes.
+// The 32-byte x-only key of a version 0 (Schnorr P2PK) Kaspa address, the kind the game's wallet makes.
 bool parcelAddressKey(const std::string& address, uint8_t key[32], std::string& error);
 
 // Is signature a valid BIP340 Schnorr signature of parcelLinkDigest(...) by the key of address?

@@ -60,12 +60,12 @@ int main() {
     expect(Tomulo::Kas::referenceVector(xpub, receive, change, receiveScript, changeScript, sighash, txid, error), "reference");
     if (!error.empty()) std::cout << error << std::endl;
     expectText(xpub, "kpub2JSci5UuMxrpZk5KV8UhQ5j4eBYe4WmgahxirQ1jcdjatLr1jJg5YoYpHmByYFHvJBPVubmdvXbQG4Gmy2koq9bYBLFYoGvD5NSrCCffFAr", "xpub");
-    expectText(receive, "hoosat:qpp5c48p4ryt4v7nufd44udfddgn9yt2ddac0sk6w4pprajx8ftjsnhmgwf76", "receive");
-    expectText(change, "hoosat:qz3l6ml2nra9lw53p730qk90zvahm02hfm0v7rtt59hyg5p2f3y4whvjgcn7k", "change");
+    expectText(receive, "kaspa:qpp5c48p4ryt4v7nufd44udfddgn9yt2ddac0sk6w4pprajx8ftjs4x358jsx", "receive");
+    expectText(change, "kaspa:qz3l6ml2nra9lw53p730qk90zvahm02hfm0v7rtt59hyg5p2f3y4w3ac53gs2", "change");
     expectText(receiveScript, "20434c54e1a8c8bab3d3e25b5af1a96b5132916a6b7b87c2da754211f6463a5728ac", "receive script");
     expectText(changeScript, "20a3fd6fea98fa5fba910fa2f058af133b7dbd574edecf0d6ba16e44502a4c4957ac", "change script");
-    expectText(sighash, "7900fdf8b84ed8874826290b8cb7d552f89b659afe724ca6e4051b89d933d037", "sighash");
-    expectText(txid, "dbd1cf1b8e82fadee8c492fe8434d51c9a5b4227469e81d17ff7966fab5eec9a", "txid");
+    expectText(sighash, "57b6281e484aa5788b6b004a924f6f6280b45f22247e759946bc99452880a828", "sighash");
+    expectText(txid, "62a84cefb35ac5017e24a1076c73ba328f6ca9efa95ac83566629b2671c0e01c", "txid");
 
     const char* temp = std::getenv("TEMP");
     std::string fixture = temp != nullptr ? std::string(temp) + "\\kas-wallet-fixture.json" : std::string();

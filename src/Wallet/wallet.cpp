@@ -321,7 +321,7 @@ std::string KasWallet::startSave(const std::string& words, const std::string& pa
     if (password.size() < 8) return "password must be at least 8 characters";
     std::string phrase = words;
     std::string error;
-    if (!Kas::normalizeMnemonic(phrase, error)) return error.empty() ? "those words are not a Hoosat recovery phrase" : error;
+    if (!Kas::normalizeMnemonic(phrase, error)) return error.empty() ? "those words are not a Kaspa recovery phrase" : error;
     core->requestWords.swap(phrase);
     core->password = password;
     return core->post(Core::JobSave);

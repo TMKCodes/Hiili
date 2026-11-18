@@ -240,7 +240,7 @@ bool ParcelConfig::load(const std::string& file, std::string& error) {
         } else if (key == "payment-address") {
             if (!one(text)) return false;
             if (!validAddress(text)) {
-                error = where + "not a Hoosat address that can be paid";
+                error = where + "not a Kaspa address that can be paid";
                 return false;
             }
             address = text;
@@ -259,8 +259,8 @@ bool ParcelConfig::load(const std::string& file, std::string& error) {
             } else if (key == "round-to") {
                 roundTo = number64;
             } else {
-                if (number64 < Parcels::SompiPerKas / 1000) {
-                    error = where + "binding-change must be at least 0.001 KAS";
+                if (number64 < Parcels::SompiPerKas / 5) {
+                    error = where + "binding-change must be at least 0.2 KAS (Kaspa rejects smaller outputs)";
                     return false;
                 }
                 bindingChange = number64;
@@ -393,7 +393,7 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
         return false;
     }
     ParcelConfig defaults;
-    out << "# Hiili land parcels, bought with KAS (Hoosat). Players pay this address from their own wallet in the game;\n"
+    out << "# Hiili land parcels, bought with KAS (Kaspa). Players pay this address from their own wallet in the game;\n"
            "# the server only reads the chain to see the payment. Restart the server after changing this file.\n"
            "#\n"
            "# 1 to sell parcels, 0 not to.\n"
@@ -426,9 +426,9 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
            "round-to 1000\n"
            "# The sizes on sale: radius in meters (1 to 6 sizes, increasing, 2 to 128).\n"
            "radii 8 16 32\n"
-           "# How deep a payment must be before the parcel is given, in DAA score (about 5 per second).\n"
+           "# How deep a payment must be before the parcel is given, in DAA score (about 10 per second).\n"
            "confirmations " << defaults.confirmations << "\n"
-           "# The Hoosat REST API the server reads (the public proxy, or your own node with the same API).\n"
+           "# The Kaspa REST API the server reads (the public proxy, or your own node with the same API).\n"
            "api " << defaults.api << "\n"
            "# Minutes an invoice (the price quote) holds. claim-pending-minutes: drop a claim that was never seen on the chain\n"
            "# (broadcast failed) and free its payment id so a retry works. claim-hours: how long a seen payment is looked for.\n"
@@ -771,7 +771,7 @@ bool ParcelLedger::canStart(const std::string& owner, uint64_t daa, double daaAg
         return false;
     }
     if (daa == 0 || daaAge > MaxDaaAge) {
-        error = "the server can't reach the Hoosat network right now. Try again in a minute";
+        error = "the server can't reach the Kaspa network right now. Try again in a minute";
         return false;
     }
     size_t open = 0;

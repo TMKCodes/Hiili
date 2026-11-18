@@ -7,7 +7,7 @@
 
 namespace Tomulo {
 
-// The player's own Hoosat wallet. Keys stay in this process, in hiili-wallet.json.
+// The player's own Kaspa wallet. Keys stay in this process, in hiili-wallet.json.
 // The game never holds the coins and never sends the phrase or the password anywhere.
 class KasWallet {
     public:

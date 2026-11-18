@@ -41,7 +41,7 @@ namespace Tomulo {
     // the two: both exist only if the transaction is in the chain, and each side controls only its own. Both gone means the
     // buyer spent the change too within those 40 seconds, which the game's own client does not do while a purchase is running.
     struct ParcelConfig {
-        static constexpr const char* DefaultAddress = "hoosat:qpjg8leev2djeu3rjwjy9sfjgtmtd4edu63fh8rsfttz779dchsax2ju2r4fu";
+        static constexpr const char* DefaultAddress = "kaspa:qpjg8leev2djeu3rjwjy9sfjgtmtd4edu63fh8rsfttz779dchsaxvrkk2w8q";
         static constexpr const char* DefaultApi = "https://api.kaspa.org";
         bool enabled = true;
         std::string address = DefaultAddress;
@@ -78,7 +78,7 @@ namespace Tomulo {
         bool usdCoinPricing() const { return usdPricing() && usdPerCoin > 0.0; }
         // count coins at perCoin sompi, rounded up to priceDigits significant digits in whole KAS when significant; 0: out of range.
         uint64_t coinPrice(uint32_t count, uint64_t perCoin, bool significant) const;
-        // DAA score a payment must be deep (about 5 per second on Hoosat): 200 is about 40 seconds.
+        // DAA score a payment must be deep (about 10 per second on Kaspa): 200 is about 20 seconds.
         uint32_t confirmations = 200;
         std::string api = DefaultApi;
         // How long an invoice can be claimed (minutes), and how long a claimed payment is looked for before it fails (hours).
@@ -94,7 +94,7 @@ namespace Tomulo {
         // Parcels only on a server with accounts: without them anyone can join under any name.
         bool requireAccounts = true;
         // The payment must send at least this much back to the payer's linked address (0.1 KAS, more than the dust limit).
-        uint64_t bindingChange = Parcels::SompiPerKas / 10;
+        uint64_t bindingChange = Parcels::SompiPerKas / 2; // 0.5 KAS: Kaspa (KIP-9) rejects outputs much under 0.1 KAS
 
         bool usdPricing() const { return followPrice != 0 && usdPerSquareMeter > 0.0 && !priceSources.empty(); }
         // follow-price 1 needs usd-per-m2 > 0 and a price source; false with the reason otherwise.
