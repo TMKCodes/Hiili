@@ -165,6 +165,16 @@ namespace Tomulo {
         entry.material = object.material;
         entry.flags = fixedFlags(object);
     }
+    void Scene::fixedLight(FixedCell& cell, GameObject& object) {
+        auto it = std::find(cell.lights.begin(), cell.lights.end(), &object);
+        const bool gives = object.lightRadius > 0.0f;
+        if (gives && it == cell.lights.end()) {
+            cell.lights.push_back(&object);
+        } else if (!gives && it != cell.lights.end()) {
+            *it = cell.lights.back();
+            cell.lights.pop_back();
+        }
+    }
     bool Scene::fixedSame(const FixedEntry& entry) {
         const GameObject& object = *entry.object;
         return entry.position == object.transform.position && entry.rotation == object.transform.rotation && entry.scale == object.transform.scale
@@ -187,6 +197,9 @@ namespace Tomulo {
         fixedSnapshot(entry);
         fixedPlaces[object.id] = FixedPlace{key, static_cast<uint32_t>(cell.entries.size())};
         cell.entries.push_back(entry);
+        if (object.lightRadius > 0.0f) {
+            cell.lights.push_back(&object);
+        }
         cell.revision = ++fixedRevisions;
         fixedTotal++;
     }
@@ -202,6 +215,13 @@ namespace Tomulo {
             return;
         }
         FixedCell& cell = found->second;
+        if (index < cell.entries.size()) {
+            auto light = std::find(cell.lights.begin(), cell.lights.end(), cell.entries[index].object);
+            if (light != cell.lights.end()) {
+                *light = cell.lights.back();
+                cell.lights.pop_back();
+            }
+        }
         if (index + 1 < cell.entries.size()) {
             cell.entries[index] = cell.entries.back();
             fixedPlaces[cell.entries[index].object->id].index = index;
@@ -253,6 +273,7 @@ namespace Tomulo {
         auto found = fixedCells.find(key);
         if (found != fixedCells.end()) {
             fixedSnapshot(found->second.entries[place->second.index]);
+            fixedLight(found->second, object);
             found->second.revision = ++fixedRevisions;
         }
     }

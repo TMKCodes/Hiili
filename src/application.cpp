@@ -1500,6 +1500,8 @@ namespace Tomulo {
             }
             // Before the simulation steps, so they continue from the corrected prediction.
             processWorldEvents();
+            // The pieces of areas left far behind go: a town once walked through no longer costs every frame.
+            forgetFarAreas();
             reconcile();
             frameLaps.lap("events+reconcile");
             // An open notice board, or someone's trades, take Enter and Esc before the chat and the menu do.
@@ -7050,7 +7052,7 @@ void Application::reconcile() {
             return;
         }
         const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(object.asset);
-        if (asset == nullptr || Tomulo::Building::isBoat(*asset) || sceneObject->lightRadius > 0.0f || sceneObject->spin != glm::vec3(0.0f)
+        if (asset == nullptr || Tomulo::Building::isBoat(*asset) || sceneObject->spin != glm::vec3(0.0f)
             || sceneObject->transparent || sceneObject->veil || !sceneObject->model->isLit()) {
             return;
         }
@@ -9670,6 +9672,11 @@ void Application::reconcile() {
     void Application::updateDoors(float deltaTime) {
         // Which objects are doors does not change until something is placed, removed or opened. Asking the
         // catalog for every plank, every frame, was most of the time a village frame spent.
+        // Nothing placed, removed or opened since every leaf came to rest: nothing to do (a town has thousands of doors).
+        if (doorRevision == placed.getRevision() && doorsSettled) {
+            return;
+        }
+        doorsSettled = false;
         if (doorRevision != placed.getRevision()) {
             doorRevision = placed.getRevision();
             std::set<uint32_t> seen;
@@ -9725,6 +9732,7 @@ void Application::reconcile() {
             }
         }
         const float step = 360.0f * deltaTime;
+        bool settled = true;
         for (auto& entry : doorViews) {
             const Tomulo::Building::PlacedObject* door = placed.find(entry.first);
             Tomulo::GameObject* frame = door != nullptr ? scene->findById(door->sceneId) : nullptr;
@@ -9755,8 +9763,11 @@ void Application::reconcile() {
                 scene->setFixed(*leaf, true);
                 view.settledFrame = door->sceneId;
                 view.settledOpen = door->open;
+            } else {
+                settled = false;
             }
         }
+        doorsSettled = settled;
     }
 
     void Application::updateWindows() {
@@ -12289,17 +12300,11 @@ void Application::reconcile() {
         }
     }
 
-    void Application::applyAreaSync(const Tomulo::NetClient::WorldEvent& event) {
-        const Net::AreaSyncMessage& message = event.area;
-        Tomulo::FrameProfile::Laps areaLaps;
-        Tomulo::FrameProfile::count("areas");
-        Tomulo::FrameProfile::count("area kB", event.bytes / 1024.0);
-        Tomulo::FrameProfile::count("area objects", static_cast<double>(message.objects.size()));
-        Tomulo::FrameProfile::count("area voxels", static_cast<double>(message.changes.size()));
-        // The objects: the ones we had in the area go, the server's come (no sounds: nobody built them just now).
+    void Application::dropAreaObjects(uint32_t area) {
         std::vector<const Tomulo::Building::PlacedObject*> had;
-        placed.objectsIn(Tomulo::Terrain::areaKey(message.areaX, message.areaZ), had);
+        placed.objectsIn(area, had);
         std::vector<uint32_t> gone;
+        gone.reserve(had.size());
         for (const Tomulo::Building::PlacedObject* object : had) {
             gone.push_back(object->id);
         }
@@ -12309,6 +12314,48 @@ void Application::reconcile() {
             }
             placed.remove(*scene, id);
         }
+    }
+
+    void Application::forgetFarAreas() {
+        if (net == nullptr || syncedAreas.empty()) {
+            return;
+        }
+        // Looked at again only when we come into another area: the server lets go of areas then too (Server::refreshAreas).
+        const glm::dvec3 at = net->ownServerTransform().position;
+        const uint32_t here = Tomulo::Terrain::areaAt(at.x, at.z);
+        if (here == forgetAreaHere) {
+            return;
+        }
+        forgetAreaHere = here;
+        // Farther than the server keeps an area up to date (Net::AreaForgetRange), and by more than an area's diagonal, so the
+        // server, which looks when we cross into another area, has surely let it go too and sends it whole if we come back.
+        const double range = Net::AreaForgetRange + Tomulo::Terrain::AreaSize * 1.5 + 32.0;
+        std::vector<uint32_t> far;
+        for (uint32_t area : syncedAreas) {
+            const double x0 = Tomulo::Terrain::OriginX + static_cast<double>(area % Tomulo::Terrain::AreasX) * Tomulo::Terrain::AreaSize;
+            const double z0 = Tomulo::Terrain::OriginZ + static_cast<double>(area / Tomulo::Terrain::AreasX) * Tomulo::Terrain::AreaSize;
+            const double dx = std::max({0.0, x0 - at.x, at.x - (x0 + Tomulo::Terrain::AreaSize)});
+            const double dz = std::max({0.0, z0 - at.z, at.z - (z0 + Tomulo::Terrain::AreaSize)});
+            if (dx * dx + dz * dz > range * range) {
+                far.push_back(area);
+            }
+        }
+        for (uint32_t area : far) {
+            dropAreaObjects(area);
+            syncedAreas.erase(area);
+            areasWaited.erase(area);
+        }
+    }
+
+    void Application::applyAreaSync(const Tomulo::NetClient::WorldEvent& event) {
+        const Net::AreaSyncMessage& message = event.area;
+        Tomulo::FrameProfile::Laps areaLaps;
+        Tomulo::FrameProfile::count("areas");
+        Tomulo::FrameProfile::count("area kB", event.bytes / 1024.0);
+        Tomulo::FrameProfile::count("area objects", static_cast<double>(message.objects.size()));
+        Tomulo::FrameProfile::count("area voxels", static_cast<double>(message.changes.size()));
+        // The objects: the ones we had in the area go, the server's come (no sounds: nobody built them just now).
+        dropAreaObjects(Tomulo::Terrain::areaKey(message.areaX, message.areaZ));
         for (const Net::AreaObject& entry : message.objects) {
             Tomulo::Building::PlacedObject object;
             object.id = entry.id;

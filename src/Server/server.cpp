@@ -2656,9 +2656,11 @@ namespace {
         //   the ground before and after, as far as the keys go, the body fits there): it is taken, and one in
         //   ClaimCheckEvery is stepped anyway and compared (a player whose claims were wrong ClaimStrikes times in a
         //   minute has them stepped for ClaimDistrustSeconds).
-        // With another player or an animal close enough to bump into, it is always stepped (the client's prediction
-        // sees the others where it draws them, not where they are). Prediction and server run the same code, so a step
-        // taken from the client is where the server would have put it.
+        // With another player or an animal close enough to bump into, the client's prediction pushes the body out of them
+        // where it draws them (a snapshot or two late), not where they are: stepping it here would put it elsewhere and pull
+        // the player back. Its claim is taken there too, a little farther (CrowdShove) and not deep inside a body where it
+        // really is (CrowdOverlap), and not compared. Prediction and server run the same code, so a step taken from the
+        // client is where the server would have put it.
         auto crowded = [&](const glm::dvec3& at, const std::vector<glm::dvec3>& others, const std::vector<Tomulo::World::Body>& nearAnimals) {
             for (const glm::dvec3& other : others) {
                 if (glm::length(glm::dvec2(other.x - at.x, other.z - at.z)) < 1.2 && std::fabs(other.y - at.y) < 2.5) {
@@ -2672,6 +2674,23 @@ namespace {
                 }
             }
             return false;
+        };
+        // Not deeper than CrowdOverlap inside another player or an animal, as World::separate sees the bodies.
+        auto clearOfBodies = [&](const glm::dvec3& at, bool crouched, const std::vector<glm::dvec3>& others, const std::vector<Tomulo::World::Body>& nearAnimals) {
+            const float height = crouched ? Tomulo::World::CrouchHeight : Tomulo::World::PlayerHeight;
+            for (const glm::dvec3& other : others) {
+                if (std::fabs(other.y - at.y) < Tomulo::World::PlayerHeight
+                    && glm::length(glm::dvec2(other.x - at.x, other.z - at.z)) < 2.0f * Tomulo::World::PlayerRadius - CrowdOverlap) {
+                    return false;
+                }
+            }
+            for (const Tomulo::World::Body& animal : nearAnimals) {
+                if (at.y < animal.feet.y + animal.height && animal.feet.y < at.y + height
+                    && glm::length(glm::dvec2(animal.feet.x - at.x, animal.feet.z - at.z)) < Tomulo::World::PlayerRadius + animal.radius - CrowdOverlap) {
+                    return false;
+                }
+            }
+            return true;
         };
         auto restKeyAt = [&](const glm::dvec3& at) {
             const float level = terrain.lakeLevel();
@@ -2703,10 +2722,11 @@ namespace {
             thread_local std::vector<Tomulo::World::Box> boxes;
             nearColliders(before, boxes);
             const double now = steadySeconds();
-            if (queued.hasClaim && alone && now >= player.distrustUntil && player.verticalSpeed == 0.0f && queued.claim.verticalSpeed == 0.0f) {
-                if (Tomulo::World::plausibleStep(before, input, deltaTime, terrain, &boxes, player.push, queued.claim.position, queued.claim.crouched)) {
+            if (queued.hasClaim && now >= player.distrustUntil && player.verticalSpeed == 0.0f && queued.claim.verticalSpeed == 0.0f) {
+                if (Tomulo::World::plausibleStep(before, input, deltaTime, terrain, &boxes, player.push, queued.claim.position, queued.claim.crouched, alone ? 0.0f : CrowdShove)
+                    && (alone || clearOfBodies(queued.claim.position, queued.claim.crouched, others, nearAnimals))) {
                     bool wrong = false;
-                    if (++player.claimTurn % ClaimCheckEvery == 0) {
+                    if (alone && ++player.claimTurn % ClaimCheckEvery == 0) {
                         // Stepped anyway now and then, and compared.
                         Tomulo::Transform stepped = object.transform;
                         float verticalSpeed = player.verticalSpeed;

@@ -943,7 +943,7 @@ namespace Tomulo {
         }
 
         bool plausibleStep(const glm::dvec3& start, const PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes,
-                           const glm::vec3& push, const glm::dvec3& claimed, bool claimedCrouched) {
+                           const glm::vec3& push, const glm::dvec3& claimed, bool claimedCrouched, float shove) {
             if (!std::isfinite(claimed.x) || !std::isfinite(claimed.y) || !std::isfinite(claimed.z)
                 || std::fabs(claimed.x) > PlayerAreaHalfSize || std::fabs(claimed.z) > PlayerAreaHalfSize) {
                 return false;
@@ -976,7 +976,7 @@ namespace Tomulo {
             } else if ((input.buttons & PlayerInput::Sprint) && (input.buttons & PlayerInput::Forward)) {
                 speed *= SprintSpeed;
             }
-            const float reach = (glm::dot(direction, direction) >= 1e-6f ? speed * deltaTime : 0.0f) + glm::length(glm::vec2(push.x, push.z)) * deltaTime + 1e-4f;
+            const float reach = (glm::dot(direction, direction) >= 1e-6f ? speed * deltaTime : 0.0f) + glm::length(glm::vec2(push.x, push.z)) * deltaTime + std::max(shove, 0.0f) + 1e-4f;
             const float across = static_cast<float>(glm::length(glm::dvec2(claimed.x - start.x, claimed.z - start.z)));
             const float rise = static_cast<float>(claimed.y - start.y);
             if (across > reach || across > PlayerRadius * 1.9f || rise > MaxStepUp + 1e-4f || rise < -(MaxStepDown + 1e-4f)) {

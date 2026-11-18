@@ -1106,6 +1106,8 @@ namespace Tomulo {
             std::map<uint32_t, DoorView> doorViews;
             // placed.getRevision() last time the door list was collected. The swing runs while a leaf moves.
             uint64_t doorRevision = ~uint64_t{0};
+            // Every leaf at rest (fixed) as of the last updateDoors, with doorRevision unchanged since.
+            bool doorsSettled = false;
             void updateDoors(float deltaTime);
             // Windows (Building::isWindow): the frame is the placed object, the glass a see-through pane object over it
             // (Primitives::windowGlass). Window's network id to the pane's scene id.
@@ -1650,6 +1652,11 @@ namespace Tomulo {
             // The areas the server has told of (TerrainView::setAreaGate), and when a not yet told one was first wanted (seconds).
             std::unordered_set<uint32_t> syncedAreas;
             std::unordered_map<uint32_t, double> areasWaited;
+            // The objects of an area go (it is told again whole, or it was left far behind).
+            void dropAreaObjects(uint32_t area);
+            // Lets go of the areas far behind us (their objects; the server sends them whole again if we come back).
+            void forgetFarAreas();
+            uint32_t forgetAreaHere = ~0u;
             void undoPendingTerrain();
             // Player physics (prediction) runs on the terrain as the server has it: our digs the
             // server hasn't confirmed yet are only shown, since the server applies them later and

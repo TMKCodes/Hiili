@@ -920,6 +920,7 @@ namespace Tomulo {
         grassQueue.clear();
         columnChunks.clear();
         lakeDirty.clear();
+        dirtyChunks.clear();
         waterPending.clear();
         waterColumns.clear();
         waterColumnsDone = 0;
@@ -1296,6 +1297,7 @@ namespace Tomulo {
     void TerrainView::markAll() {
         for (auto& entry : loaded) {
             entry.second.dirty = true;
+            dirtyChunks.push_back(entry.first);
         }
         // The chunks being meshed for the first time are meshed again, from the field as it is now.
         for (auto it = meshing.begin(); it != meshing.end();) {
@@ -1325,7 +1327,10 @@ namespace Tomulo {
             for (ChunkIndex chunk : touched) {
                 auto found = loaded.find(chunk);
                 if (found != loaded.end()) {
-                    found->second.dirty = true;
+                    if (!found->second.dirty) {
+                        found->second.dirty = true;
+                        dirtyChunks.push_back(chunk);
+                    }
                 } else {
                     // A chunk that had nothing to draw (or is out of view) may have now, and one being meshed for the
                     // first time is meshed again (its mesh would be from before the change): look again.
@@ -1556,6 +1561,9 @@ namespace Tomulo {
                 redetail.push_back({chunk, false});
             }
         }
+        if (entry.dirty) {
+            dirtyChunks.push_back(chunk);
+        }
         Tomulo::Model* old = entry.model;
         entry.model = made.adopt(assets);
         if ((old == nullptr) != (entry.model == nullptr)) {
@@ -1777,15 +1785,17 @@ namespace Tomulo {
         // carries a copy of the edits around its chunk; the rest stay marked for the next frames.
         const size_t ahead = static_cast<size_t>(workers->threads()) * 2;
         const size_t urgentLimit = std::max<size_t>(ahead, 64);
-        for (auto& entry : loaded) {
-            if (workers->pending() + finished.size() >= urgentLimit) {
-                break;
-            }
-            if (entry.second.dirty) {
-                entry.second.dirty = false;
-                submit(field, entry.first, true);
+        // (From the list of the marked ones, not a walk over every loaded chunk each frame; one gone or done since is passed.)
+        size_t taken = 0;
+        while (taken < dirtyChunks.size() && workers->pending() + finished.size() < urgentLimit) {
+            const ChunkIndex chunk = dirtyChunks[taken++];
+            auto found = loaded.find(chunk);
+            if (found != loaded.end() && found->second.dirty) {
+                found->second.dirty = false;
+                submit(field, chunk, true);
             }
         }
+        dirtyChunks.erase(dirtyChunks.begin(), dirtyChunks.begin() + static_cast<std::ptrdiff_t>(taken));
         // The lake's sheet over ground that was edited, and over lakes that rose, fell or drained: nearest first, for no
         // more than LakeBudgetMs a frame (at least one). The old sheet stays until then. (A lake over hundreds of columns
         // built in one frame was a hitch each time.)

@@ -252,6 +252,8 @@ namespace Tomulo {
             std::vector<FallingTree> falling;
             std::unordered_set<uint64_t> charredTrees;
             std::unordered_map<ChunkIndex, Loaded> loaded;
+            // The chunks marked dirty (Loaded::dirty), in the order marked; some may be gone or done since (rebuild passes them).
+            std::vector<ChunkIndex> dirtyChunks;
             // Chunks to load, farthest first (the nearest is taken from the back).
             std::vector<ChunkIndex> waiting;
             int viewChunks = DefaultViewChunks;

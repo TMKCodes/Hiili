@@ -175,9 +175,10 @@ namespace Tomulo {
         // buttons go (speed, crouch, shield, sprint, the walk boost of setWalkBoost, the push) nor than the body is wide
         // (so no wall lies between); the body fits there, crouched as claimed and only so where standing does not fit, the
         // feet on something, room to have stepped up. True: applyInput can end there (where it does end is checked now
-        // and then by stepping it).
+        // and then by stepping it). shove: how much farther sideways it may have been pushed out of other bodies (players,
+        // animals), which the caller checks itself (0: none near).
         bool plausibleStep(const glm::dvec3& start, const PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes,
-                           const glm::vec3& push, const glm::dvec3& claimed, bool claimedCrouched);
+                           const glm::vec3& push, const glm::dvec3& claimed, bool claimedCrouched, float shove = 0.0f);
         void applyInput(Tomulo::Transform& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes = nullptr,
                         const std::vector<glm::dvec3>* others = nullptr, glm::vec3* push = nullptr, const std::vector<Body>* animals = nullptr,
                         bool* crouched = nullptr);

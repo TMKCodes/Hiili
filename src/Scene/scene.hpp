@@ -59,6 +59,9 @@ namespace Tomulo {
                 // Never the same twice in a scene (also for a square emptied and filled again).
                 uint64_t revision = 0;
                 std::vector<FixedEntry> entries;
+                // Its objects that give light (lightRadius > 0, as when they came or were last touched), for the renderer's
+                // lights near the camera: a town's lanterns stay fixed and are not looked for among all of them.
+                std::vector<Tomulo::GameObject*> lights;
             };
             // Fixes an object (takes it out of getObjects) or lets it go again (back at the end of getObjects). Nothing
             // happens if it already is as asked. It is snapped: a fixed object is drawn where it is, not interpolated.
@@ -108,6 +111,7 @@ namespace Tomulo {
             void fixedInsert(Tomulo::GameObject& object);
             void fixedErase(uint32_t id);
             static void fixedSnapshot(FixedEntry& entry);
+            static void fixedLight(FixedCell& cell, Tomulo::GameObject& object);
             static bool fixedSame(const FixedEntry& entry);
             uint32_t holes = 0;
             uint32_t nextId = 1;

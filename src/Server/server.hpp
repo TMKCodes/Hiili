@@ -873,6 +873,11 @@ namespace Tomulo {
             static constexpr uint32_t ClaimCheckEvery = 10;
             static constexpr int ClaimStrikes = 3;
             static constexpr double ClaimDistrustSeconds = 30.0;
+            // With others or animals close by (the client sees them where it draws them, a snapshot or two late, and pushes
+            // its body out of them there): a claim may go this much farther sideways than the keys take it, and stand this
+            // deep inside a body where it really is, and is taken (not stepped, which would pull the player back).
+            static constexpr float CrowdShove = 0.35f;
+            static constexpr float CrowdOverlap = 0.45f;
             // For --stats: the tick thread's time on each part of its work since the last stats line (seconds), shown as
             // milliseconds a second (1000: a whole core).
             // (PartColliders: making the collider boxes again after the objects changed; also counted in the part it fell in.)

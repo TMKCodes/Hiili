@@ -17,23 +17,37 @@ namespace Tomulo {
                 glm::vec4 color;
             };
             std::vector<Candidate> found;
-            for (const Tomulo::GameObject* objectPtr : scene.getObjects()) {
-                if (objectPtr == nullptr) {
-                    continue;
-                }
-                const Tomulo::GameObject& object = *objectPtr;
+            const auto consider = [&](const Tomulo::GameObject& object) {
                 if (object.overlay || object.lightRadius <= 0.0f) {
-                    continue;
+                    return;
                 }
                 const glm::dvec3 pos = object.transform.position + glm::dvec3(glm::mat3_cast(object.transform.orientation()) * object.lightOffset);
                 const float distance = static_cast<float>(glm::distance(pos, camera));
                 if (distance > object.lightRadius + 48.0f) {
-                    continue;
+                    return;
                 }
                 // (The flicker's phase from where it is, the world's middle out to a few km: no more is told apart anyway.)
                 const float phase = static_cast<float>(std::fmod(pos.x * 0.37 + pos.z * 0.21, 6283.185307179586));
                 const float flick = 0.86f + 0.14f * std::sin(time * 11.0f + phase);
                 found.push_back({distance, glm::vec4(glm::vec3(pos - origin), object.lightRadius), glm::vec4(object.lightColor * flick, 0.0f)});
+            };
+            for (const Tomulo::GameObject* objectPtr : scene.getObjects()) {
+                if (objectPtr != nullptr) {
+                    consider(*objectPtr);
+                }
+            }
+            // The fixed ones (a town's lanterns and torches) from the squares around the camera only, by their lists of lights.
+            constexpr double FixedReach = 48.0 + 32.0;
+            const int32_t x0 = Tomulo::Scene::fixedCoord(camera.x - FixedReach), x1 = Tomulo::Scene::fixedCoord(camera.x + FixedReach);
+            const int32_t z0 = Tomulo::Scene::fixedCoord(camera.z - FixedReach), z1 = Tomulo::Scene::fixedCoord(camera.z + FixedReach);
+            for (int32_t z = z0; z <= z1; z++) {
+                for (int32_t x = x0; x <= x1; x++) {
+                    if (const Tomulo::Scene::FixedCell* cell = scene.findFixedCell(x, z)) {
+                        for (const Tomulo::GameObject* object : cell->lights) {
+                            consider(*object);
+                        }
+                    }
+                }
             }
             std::sort(found.begin(), found.end(), [](const Candidate& a, const Candidate& b) { return a.distance < b.distance; });
             const int count = std::min(static_cast<int>(found.size()), UniformBuffers::UniformBufferObject::MaxPointLights);
