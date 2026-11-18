@@ -739,9 +739,11 @@ void Application::updateWalletMenu() {
                 mouseActed = true;
                 beginSend(false);
             }
+            // Only fills in the amount; SEND sends it.
             if (button(0.38f, -0.30f, 0.6f, 0.1f, "SEND ALL", 0.045f)) {
                 mouseActed = true;
-                beginSend(true);
+                walletAmount = "all";
+                walletField = 1;
             }
         }
         // The answer, right above the buttons: sent (with the start of the transaction id) or why it was refused.
