@@ -945,6 +945,10 @@ namespace Tomulo {
             std::string walletAmount;
             std::string walletStatus;
             bool walletStatusError = false;
+            // How the send page answers SEND: 0 nothing yet, 1 sending, 2 sent, 3 refused; walletSendAt is when it changed.
+            int walletSendState = 0;
+            double walletSendAt = 0.0;
+            std::string walletSendNote;
             double walletBackspaceHeld = 0.0;
             double walletBackspaceNext = 0.0;
             double walletNextRefresh = 0.0;

@@ -151,6 +151,12 @@ void Application::walletTick() {
     parcelWalletEvent(event);
     if (event == KasWallet::Failed) {
         noteWallet(kasWallet.status().empty() ? "the wallet could not finish" : kasWallet.status(), true, !walletQuietRefresh);
+        if (walletSendState == 1) {
+            walletSendState = 3;
+            walletSendAt = now;
+            walletSendNote = walletStatus;
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
+        }
         walletQuietRefresh = false;
         walletNextRefresh = now + 20.0;
     } else if (event == KasWallet::Saved) {
@@ -187,6 +193,10 @@ void Application::walletTick() {
             walletStatus = "sent " + id;
         }
         walletStatusError = false;
+        walletSendState = 2;
+        walletSendAt = now;
+        walletSendNote = walletStatus;
+        Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.5f, 1.3f);
         walletQuietRefresh = false;
         showMessage("KAS sent");
         if (kasWallet.startRefresh().empty()) {
@@ -388,16 +398,24 @@ void Application::updateWalletMenu() {
         }
     };
     auto beginSend = [&](bool everything) {
+        if (walletSendState == 1) return; // already on its way: the page shows it
         if (everything) walletAmount = "all";
         if (kasWallet.busy()) {
             noteWallet("still working", true, true);
             return;
         }
         const std::string err = kasWallet.send(walletTo, walletAmount);
-        if (!err.empty()) noteWallet(err, true, true);
-        else {
+        walletSendAt = now;
+        if (!err.empty()) {
+            noteWallet(err, true, true);
+            walletSendState = 3;
+            walletSendNote = walletStatus;
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.35f);
+        } else {
             walletStatus = "sending";
             walletStatusError = false;
+            walletSendState = 1;
+            walletSendNote.clear();
         }
     };
 
@@ -710,13 +728,27 @@ void Application::updateWalletMenu() {
         label(-0.72f, -0.10f, 0.032f, "AMOUNT", false);
         if (focusField(1, 0.15f, -0.10f, 0.7f, 0.09f)) mouseActed = true;
         label(0.15f, -0.10f, 0.04f, walletAmount, true);
-        if (button(-0.38f, -0.30f, 0.6f, 0.1f, "SEND", 0.05f)) {
-            mouseActed = true;
-            beginSend(false);
+        if (walletSendState == 1) {
+            // On its way: one lit bar with moving dots in place of both buttons, which take no clicks meanwhile.
+            const int dots = static_cast<int>((now - walletSendAt) * 3.0) % 4;
+            quad(0.0f, -0.30f, 1.36f, 0.1f, "textures/ui_button_hot.png");
+            label(0.0f, -0.30f, 0.05f, "SENDING" + std::string(static_cast<size_t>(dots), '.') + std::string(static_cast<size_t>(3 - dots), ' '),
+                  true);
+        } else {
+            if (button(-0.38f, -0.30f, 0.6f, 0.1f, "SEND", 0.05f)) {
+                mouseActed = true;
+                beginSend(false);
+            }
+            if (button(0.38f, -0.30f, 0.6f, 0.1f, "SEND ALL", 0.045f)) {
+                mouseActed = true;
+                beginSend(true);
+            }
         }
-        if (button(0.38f, -0.30f, 0.6f, 0.1f, "SEND ALL", 0.045f)) {
-            mouseActed = true;
-            beginSend(true);
+        // The answer, right above the buttons: sent (with the start of the transaction id) or why it was refused.
+        if ((walletSendState == 2 || walletSendState == 3) && now - walletSendAt < 12.0 && !walletSendNote.empty()) {
+            std::string note = walletSendState == 2 ? "OK! " + walletSendNote : "NOT SENT: " + walletSendNote;
+            if (note.size() > 60) note.resize(60);
+            label(0.0f, -0.20f, walletSendState == 2 ? 0.034f : 0.026f, note, true);
         }
         if (button(0.0f, -0.46f, 0.5f, 0.09f, "BACK", 0.045f)) {
             mouseActed = true;
