@@ -152,8 +152,8 @@ namespace Tomulo {
     int32_t Scene::fixedCoord(double meters) {
         return static_cast<int32_t>(std::floor(meters / FixedCellSize));
     }
-    const Scene::FixedCell* Scene::findFixedCell(int32_t x, int32_t z) const {
-        auto it = fixedCells.find(fixedKey(x, z));
+    const Scene::FixedCell* Scene::findFixedCell(int32_t x, int32_t z, uint8_t layer) const {
+        auto it = fixedCells.find(fixedKey(x, z, layer));
         return it != fixedCells.end() ? &it->second : nullptr;
     }
     void Scene::fixedSnapshot(FixedEntry& entry) {
@@ -183,12 +183,13 @@ namespace Tomulo {
     void Scene::fixedInsert(GameObject& object) {
         const int32_t x = fixedCoord(object.transform.position.x);
         const int32_t z = fixedCoord(object.transform.position.z);
-        const int64_t key = fixedKey(x, z);
+        const int64_t key = fixedKey(x, z, object.fixedLayer);
         auto found = fixedCells.find(key);
         if (found == fixedCells.end()) {
             found = fixedCells.emplace(key, FixedCell{}).first;
             found->second.x = x;
             found->second.z = z;
+            found->second.layer = object.fixedLayer;
             fixedLayout++;
         }
         FixedCell& cell = found->second;
@@ -264,7 +265,7 @@ namespace Tomulo {
         if (place == fixedPlaces.end()) {
             return;
         }
-        const int64_t key = fixedKey(fixedCoord(object.transform.position.x), fixedCoord(object.transform.position.z));
+        const int64_t key = fixedKey(fixedCoord(object.transform.position.x), fixedCoord(object.transform.position.z), object.fixedLayer);
         if (key != place->second.cell) {
             fixedErase(object.id);
             fixedInsert(object);

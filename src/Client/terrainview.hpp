@@ -333,6 +333,9 @@ namespace Tomulo {
             void endFade(uint32_t objectId);
             // A replaced mesh: faded out when only the detail changed and both have something to draw, else gone at once.
             void replaceMesh(Tomulo::GameObject& object, Tomulo::Model* old, bool detailOnly);
+            // After a ground mesh's object changed: fixed in the scene's ground squares (Scene::FixedGround), and those told,
+            // unless it is fading.
+            void settle(Tomulo::GameObject& object);
             void unload(std::unordered_map<ChunkIndex, Loaded>::iterator it);
             void buildWater(const Tomulo::Terrain::Field& field, ChunkIndex chunk, Loaded& entry);
     };

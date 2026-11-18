@@ -36,15 +36,18 @@ namespace Tomulo {
                     consider(*objectPtr);
                 }
             }
-            // The fixed ones (a town's lanterns and torches) from the squares around the camera only, by their lists of lights.
-            constexpr double FixedReach = 48.0 + 32.0;
+            // The fixed ones (a town's lanterns and torches, the ground's lava) from the squares around the camera only, by
+            // their lists of lights. (A chunk is filed by its corner, its lava up to a chunk (16 m) from it.)
+            constexpr double FixedReach = 48.0 + 32.0 + 16.0;
             const int32_t x0 = Tomulo::Scene::fixedCoord(camera.x - FixedReach), x1 = Tomulo::Scene::fixedCoord(camera.x + FixedReach);
             const int32_t z0 = Tomulo::Scene::fixedCoord(camera.z - FixedReach), z1 = Tomulo::Scene::fixedCoord(camera.z + FixedReach);
-            for (int32_t z = z0; z <= z1; z++) {
-                for (int32_t x = x0; x <= x1; x++) {
-                    if (const Tomulo::Scene::FixedCell* cell = scene.findFixedCell(x, z)) {
-                        for (const Tomulo::GameObject* object : cell->lights) {
-                            consider(*object);
+            for (const uint8_t layer : {Tomulo::Scene::FixedPieces, Tomulo::Scene::FixedGround}) {
+                for (int32_t z = z0; z <= z1; z++) {
+                    for (int32_t x = x0; x <= x1; x++) {
+                        if (const Tomulo::Scene::FixedCell* cell = scene.findFixedCell(x, z, layer)) {
+                            for (const Tomulo::GameObject* object : cell->lights) {
+                                consider(*object);
+                            }
                         }
                     }
                 }

@@ -62,6 +62,61 @@ namespace Tomulo {
             };
             return (1.0f + (0.14f - 1.0f) * smooth(10.0f, 46.0f, distance)) * (1.0f - smooth(50.0f, 60.0f, distance));
         }
+        // The rain is drawn wherever the camera looks. (The length first: this is asked of every object out of view.)
+        bool isRain(const GameObject& object) {
+            static constexpr char Rain[] = "primitive:rain";
+            return object.modelName.size() == sizeof(Rain) - 1 && object.modelName == Rain;
+        }
+        // Where an instance (or a shadow's matrix) is from the camera.
+        glm::vec4& translationOf(DrawInstance& instance) { return instance.model[3]; }
+        glm::vec4& translationOf(glm::mat4& matrix) { return matrix[3]; }
+        // The instances of one draw: the moving objects' own, and the fixed squares' batches as they were made, each with
+        // what moves it from its square's origin to the camera. Those are copied once, straight into the mapped instance
+        // buffer, moved as they go (they were copied into a list first and then again into the buffer: some 50k a frame).
+        template <typename T>
+        struct Bucket {
+            struct Span {
+                const T* data = nullptr;
+                uint32_t count = 0;
+                glm::vec4 move{0.0f};
+            };
+            std::vector<T> moving;
+            std::vector<Span> fixed;
+            uint32_t fixedCount = 0;
+            // How near the camera the nearest of the fixed squares' boxes comes.
+            float fixedNearest = 1.0e30f;
+            void clear() {
+                moving.clear();
+                fixed.clear();
+                fixedCount = 0;
+                fixedNearest = 1.0e30f;
+            }
+            bool empty() const { return moving.empty() && fixed.empty(); }
+            uint32_t size() const { return static_cast<uint32_t>(moving.size()) + fixedCount; }
+            void add(const std::vector<T>& from, const glm::vec4& move, float nearest) {
+                if (from.empty()) {
+                    return;
+                }
+                fixed.push_back(Span{from.data(), static_cast<uint32_t>(from.size()), move});
+                fixedCount += static_cast<uint32_t>(from.size());
+                fixedNearest = std::min(fixedNearest, nearest);
+            }
+            // Writes size() of them to out.
+            void write(T* out) const {
+                if (!moving.empty()) {
+                    std::memcpy(out, moving.data(), moving.size() * sizeof(T));
+                }
+                out += moving.size();
+                for (const Span& span : fixed) {
+                    for (uint32_t i = 0; i < span.count; i++) {
+                        T item = span.data[i];
+                        translationOf(item) += span.move;
+                        out[i] = item;
+                    }
+                    out += span.count;
+                }
+            }
+        };
         struct Single {
             Model* model = nullptr;
             Material* material = nullptr;
@@ -168,9 +223,20 @@ namespace Tomulo {
         std::vector<GrassDraw> grassDraws;
         float grassReach = 1.0f;
         std::vector<Shadows::ShadowDraw> shadowDraws;
-        std::unordered_map<MeshKey, std::vector<DrawInstance>, MeshKeyHash> batches;
-        std::unordered_map<Model*, std::vector<glm::mat4>> shadowItems;
+        std::unordered_map<MeshKey, Bucket<DrawInstance>, MeshKeyHash> batches;
+        std::unordered_map<Model*, Bucket<glm::mat4>> shadowItems;
         std::vector<Single> singles;
+        // Each bucket's place in the instance buffer (kept between frames for their room).
+        struct ColorPart {
+            const Bucket<DrawInstance>* bucket;
+            uint32_t first;
+        };
+        struct ShadowPart {
+            const Bucket<glm::mat4>* bucket;
+            uint32_t first;
+        };
+        std::vector<ColorPart> colorParts;
+        std::vector<ShadowPart> shadowParts;
         InstanceStream colorStream[MAX_FRAMES_IN_FLIGHT];
         InstanceStream shadowStream[MAX_FRAMES_IN_FLIGHT];
         // What a square of fixed objects (Scene::setFixed) draws, made again when its revision changes: its lit pieces
@@ -180,11 +246,17 @@ namespace Tomulo {
             MeshKey key;
             // The biggest of them (bounds radius, meters): far off, small things are left out (FixedSmallCull).
             float radius = 0.0f;
+            // Around them all, from the square's origin (what a ground square's are culled and ordered by, one by one).
+            glm::vec3 low{1.0e30f};
+            glm::vec3 high{-1.0e30f};
             std::vector<DrawInstance> instances;
         };
         struct FixedShadow {
             Model* model = nullptr;
             float radius = 0.0f;
+            // (As FixedBatch's.)
+            glm::vec3 low{1.0e30f};
+            glm::vec3 high{-1.0e30f};
             std::vector<glm::mat4> matrices;
         };
         struct FixedSquare {
@@ -194,6 +266,10 @@ namespace Tomulo {
             // Around the batched pieces, from origin.
             glm::vec3 low{0.0f};
             glm::vec3 high{0.0f};
+            // Of the ground's layer (Scene::FixedGround): its chunks are culled and ordered one by one, as each was when it was
+            // not fixed (a square's box takes in the ground from its deepest chunk to its highest: drawn whole, the view drew
+            // a fifth more of it, and nearest first only by squares).
+            bool ground = false;
             bool any = false;
             std::vector<FixedBatch> batches;
             // Its veils (window panes), batched the same way (drawn with the veils).
@@ -206,7 +282,7 @@ namespace Tomulo {
         ViewCull viewCull;
         // The see-through veils (window panes, a parcel's wall: GameObject::veil): they blend the same whichever is drawn
         // first and write no depth, so the ones of a mesh share a draw as the lit ones do (a town's panes were a draw each).
-        std::unordered_map<MeshKey, std::vector<DrawInstance>, MeshKeyHash> veilBatches;
+        std::unordered_map<MeshKey, Bucket<DrawInstance>, MeshKeyHash> veilBatches;
         void makeSquare(const Scene::FixedCell& cell, FixedSquare& square);
     };
 
@@ -223,6 +299,7 @@ namespace Tomulo {
         square.shadows.clear();
         square.loose.clear();
         square.any = false;
+        square.ground = cell.layer == Scene::FixedGround;
         square.origin = glm::dvec3(cell.x * Scene::FixedCellSize, cell.entries.empty() ? 0.0 : std::floor(cell.entries.front().object->transform.position.y), cell.z * Scene::FixedCellSize);
         glm::vec3 low(1.0e30f), high(-1.0e30f);
         std::unordered_map<MeshKey, size_t, MeshKeyHash> batchOf;
@@ -248,7 +325,7 @@ namespace Tomulo {
                 auto found = veilOf.find(key);
                 if (found == veilOf.end()) {
                     found = veilOf.emplace(key, square.veils.size()).first;
-                    square.veils.push_back(FixedBatch{key, 0.0f, {}});
+                    square.veils.push_back(FixedBatch{key});
                 }
                 square.veils[found->second].radius = std::max(square.veils[found->second].radius, radius);
                 square.veils[found->second].instances.push_back(instance);
@@ -273,19 +350,23 @@ namespace Tomulo {
             auto found = batchOf.find(key);
             if (found == batchOf.end()) {
                 found = batchOf.emplace(key, square.batches.size()).first;
-                square.batches.push_back(FixedBatch{key, 0.0f, {}});
+                square.batches.push_back(FixedBatch{key});
             }
             FixedBatch& batch = square.batches[found->second];
             batch.radius = std::max(batch.radius, radius);
+            batch.low = glm::min(batch.low, center - glm::vec3(radius));
+            batch.high = glm::max(batch.high, center + glm::vec3(radius));
             batch.instances.push_back(instance);
             if (object.castShadow) {
                 auto shadow = shadowOf.find(object.model);
                 if (shadow == shadowOf.end()) {
                     shadow = shadowOf.emplace(object.model, square.shadows.size()).first;
-                    square.shadows.push_back(FixedShadow{object.model, 0.0f, {}});
+                    square.shadows.push_back(FixedShadow{object.model});
                 }
                 FixedShadow& group = square.shadows[shadow->second];
                 group.radius = std::max(group.radius, radius);
+                group.low = glm::min(group.low, center - glm::vec3(radius));
+                group.high = glm::max(group.high, center + glm::vec3(radius));
                 group.matrices.push_back(instance.model);
             }
             square.any = true;
@@ -304,6 +385,8 @@ namespace Tomulo {
         for (auto& entry : shadowItems) {
             entry.second.clear();
         }
+        colorParts.clear();
+        shadowParts.clear();
         singles.clear();
         opaqueDraws.clear();
         otherDraws.clear();
@@ -349,7 +432,7 @@ namespace Tomulo {
             const float cover = reach + std::fabs(delta.x) + std::fabs(delta.y) + std::fabs(delta.z);
             // Where the object is from the camera (the HUD and the menus are placed so already).
             const glm::vec3 near(object.overlay ? object.transform.position : object.transform.position - eye);
-            const bool keepColor = object.material != nullptr && (object.overlay || object.faraway || (object.skyFar ? frustum.containsSides(near, cover + 0.5f) : frustum.contains(near, cover + 0.5f)) || object.modelName == "primitive:rain");
+            const bool keepColor = object.material != nullptr && (object.overlay || object.faraway || (object.skyFar ? frustum.containsSides(near, cover + 0.5f) : frustum.contains(near, cover + 0.5f)) || isRain(object));
             if (!keepColor) {
                 bool keepShadow = shadowsEnabled && shadowRadius > 0.0f && !object.overlay && !object.transparent && !object.veil && object.castShadow && object.model->isLit();
                 if (keepShadow) {
@@ -376,7 +459,7 @@ namespace Tomulo {
             instance.model[3] = glm::vec4(glm::vec3(object.overlay ? at : at - eye), 1.0f);
             const glm::vec3 center = glm::vec3(instance.model * glm::vec4(boundsCenter, 1.0f));
             const float colorRadius = object.model->boundsRadius() * columnScale + 0.5f;
-            const bool inColor = keepColor && (object.overlay || object.faraway || (object.skyFar ? frustum.containsSides(center, colorRadius) : frustum.contains(center, colorRadius)) || object.modelName == "primitive:rain");
+            const bool inColor = keepColor && (object.overlay || object.faraway || (object.skyFar ? frustum.containsSides(center, colorRadius) : frustum.contains(center, colorRadius)) || isRain(object));
             bool inShadow = false;
             if (shadowsEnabled && shadowRadius > 0.0f && !object.overlay && !object.transparent && !object.veil && object.castShadow && object.model->isLit()) {
                 const glm::vec4 clip = lightViewProj * glm::vec4(center, 1.0f);
@@ -399,15 +482,15 @@ namespace Tomulo {
                 // sorting them draws the letters before the panel, and the sky clear shows through the edges.
                 // They stay one draw each, in scene order.
                 if (pass == 0 && object.model->isLit()) {
-                    batches[MeshKey{object.model, object.material}].push_back(instance);
+                    batches[MeshKey{object.model, object.material}].moving.push_back(instance);
                 } else if (pass == 2) {
-                    veilBatches[MeshKey{object.model, object.material}].push_back(instance);
+                    veilBatches[MeshKey{object.model, object.material}].moving.push_back(instance);
                 } else {
                     singles.push_back(Single{object.model, object.material, pass, instance});
                 }
             }
             if (inShadow) {
-                shadowItems[object.model].push_back(instance.model);
+                shadowItems[object.model].moving.push_back(instance.model);
             }
         };
         Tomulo::FrameProfile::Laps gatherLaps;
@@ -470,23 +553,23 @@ namespace Tomulo {
             const glm::vec4 move(offset, 0.0f);
             if (inColor) {
                 for (const FixedBatch& batch : square.veils) {
-                    std::vector<DrawInstance>& out = veilBatches[batch.key];
-                    const size_t at = out.size();
-                    out.insert(out.end(), batch.instances.begin(), batch.instances.end());
-                    for (size_t i = at; i < out.size(); i++) {
-                        out[i].model[3] += move;
-                    }
+                    veilBatches[batch.key].add(batch.instances, move, nearest);
                 }
                 for (const FixedBatch& batch : square.batches) {
                     if (nearest > batch.radius * FixedSmallCull) {
                         continue;
                     }
-                    std::vector<DrawInstance>& out = batches[batch.key];
-                    const size_t at = out.size();
-                    out.insert(out.end(), batch.instances.begin(), batch.instances.end());
-                    for (size_t i = at; i < out.size(); i++) {
-                        out[i].model[3] += move;
+                    float batchNearest = nearest;
+                    if (square.ground) {
+                        // (A chunk's mesh is a batch of its own.)
+                        const glm::vec3 middle = offset + 0.5f * (batch.low + batch.high);
+                        const float reach = 0.5f * glm::length(batch.high - batch.low);
+                        if (!frustum.contains(middle, reach)) {
+                            continue;
+                        }
+                        batchNearest = glm::length(middle) - reach;
                     }
+                    batches[batch.key].add(batch.instances, move, batchNearest);
                 }
             }
             if (inShadow) {
@@ -494,12 +577,15 @@ namespace Tomulo {
                     if (nearest > group.radius * FixedSmallCull) {
                         continue;
                     }
-                    std::vector<glm::mat4>& out = shadowItems[group.model];
-                    const size_t at = out.size();
-                    out.insert(out.end(), group.matrices.begin(), group.matrices.end());
-                    for (size_t i = at; i < out.size(); i++) {
-                        out[i][3] += move;
+                    if (square.ground) {
+                        const glm::vec3 middle = offset + 0.5f * (group.low + group.high);
+                        const glm::vec4 clip = lightViewProj * glm::vec4(middle, 1.0f);
+                        const float limit = 1.0f + 0.5f * glm::length(group.high - group.low) / shadowRadius;
+                        if (std::fabs(clip.x) > limit || std::fabs(clip.y) > limit) {
+                            continue;
+                        }
                     }
+                    shadowItems[group.model].add(group.matrices, move, nearest);
                 }
             }
         }
@@ -512,11 +598,6 @@ namespace Tomulo {
         gatherLaps.lap("gather:fixed");
         // Each batch's place in the instance buffer, then the batches copied straight into it (the mapped memory: no list
         // of all of them in between).
-        struct Placed {
-            const std::vector<DrawInstance>* instances;
-            uint32_t first;
-        };
-        std::vector<Placed> colorParts;
         uint32_t colorCount = 0;
         for (auto it = batches.begin(); it != batches.end();) {
             if (it->second.empty()) {
@@ -528,15 +609,16 @@ namespace Tomulo {
             draw.material = it->first.material;
             draw.pass = 0;
             draw.first = colorCount;
-            draw.count = static_cast<uint32_t>(it->second.size());
-            // (From where each one is: the bounds' middle is near it, and this only orders the draws.)
+            draw.count = it->second.size();
+            // (From where each one is: the bounds' middle is near it, and this only orders the draws. The fixed ones from
+            // their squares' boxes.)
             float nearest2 = 1.0e30f;
-            for (const DrawInstance& instance : it->second) {
+            for (const DrawInstance& instance : it->second.moving) {
                 const glm::vec3 at(instance.model[3]);
                 nearest2 = std::min(nearest2, glm::dot(at, at));
             }
-            draw.nearest = std::sqrt(nearest2) - draw.model->boundsRadius() - glm::length(draw.model->boundsCenter());
-            colorParts.push_back(Placed{&it->second, colorCount});
+            draw.nearest = std::min(it->second.fixedNearest, std::sqrt(nearest2) - draw.model->boundsRadius() - glm::length(draw.model->boundsCenter()));
+            colorParts.push_back(ColorPart{&it->second, colorCount});
             colorCount += draw.count;
             opaqueDraws.push_back(draw);
             ++it;
@@ -562,8 +644,8 @@ namespace Tomulo {
             draw.material = it->first.material;
             draw.pass = 2;
             draw.first = colorCount;
-            draw.count = static_cast<uint32_t>(it->second.size());
-            colorParts.push_back(Placed{&it->second, colorCount});
+            draw.count = it->second.size();
+            colorParts.push_back(ColorPart{&it->second, colorCount});
             colorCount += draw.count;
             otherDraws.push_back(draw);
             ++it;
@@ -585,11 +667,6 @@ namespace Tomulo {
             }
         }
 
-        struct ShadowPart {
-            const std::vector<glm::mat4>* matrices;
-            uint32_t first;
-        };
-        std::vector<ShadowPart> shadowParts;
         uint32_t shadowCount = 0;
         for (auto it = shadowItems.begin(); it != shadowItems.end();) {
             if (it->second.empty()) {
@@ -599,7 +676,7 @@ namespace Tomulo {
             Shadows::ShadowDraw draw;
             draw.model = it->first;
             draw.first = shadowCount;
-            draw.count = static_cast<uint32_t>(it->second.size());
+            draw.count = it->second.size();
             shadowParts.push_back(ShadowPart{&it->second, shadowCount});
             shadowCount += draw.count;
             shadowDraws.push_back(draw);
@@ -617,8 +694,8 @@ namespace Tomulo {
         colorBuffer = VK_NULL_HANDLE;
         if (colorCount > 0) {
             DrawInstance* out = static_cast<DrawInstance*>(colorStream[frame].reserve(static_cast<VkDeviceSize>(colorCount) * sizeof(DrawInstance)));
-            for (const Placed& part : colorParts) {
-                std::memcpy(out + part.first, part.instances->data(), part.instances->size() * sizeof(DrawInstance));
+            for (const ColorPart& part : colorParts) {
+                part.bucket->write(out + part.first);
             }
             for (size_t i = 0; i < singles.size(); i++) {
                 out[singlesFirst + i] = singles[i].instance;
@@ -629,7 +706,7 @@ namespace Tomulo {
         if (shadowCount > 0) {
             glm::mat4* out = static_cast<glm::mat4*>(shadowStream[frame].reserve(static_cast<VkDeviceSize>(shadowCount) * sizeof(glm::mat4)));
             for (const ShadowPart& part : shadowParts) {
-                std::memcpy(out + part.first, part.matrices->data(), part.matrices->size() * sizeof(glm::mat4));
+                part.bucket->write(out + part.first);
             }
             shadowBuffer = shadowStream[frame].buffer->getBuffer();
         }

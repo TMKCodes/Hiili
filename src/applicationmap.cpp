@@ -579,7 +579,7 @@ void Application::updateWorldMap() {
             const uint32_t id = mapGlyphIds[glyphs++];
             if (Tomulo::GameObject* glyph = scene->findById(id)) {
                 const size_t cell = MapFontChars.find(line[g]);
-                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                 if (glyph->modelName != model) {
                     glyph->modelName = model;
                     glyph->model = resolveModel(model);
@@ -858,7 +858,7 @@ void Application::updateWaypointHud() {
         Tomulo::GameObject* glyph = scene->findById(id);
         if (glyph == nullptr) continue;
         const size_t cell = MapFontChars.find(text[g]);
-        const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+        const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
         if (glyph->modelName != model) {
             glyph->modelName = model;
             glyph->model = resolveModel(model);

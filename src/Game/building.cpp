@@ -3562,15 +3562,22 @@ namespace Tomulo {
             }
             // The unit cube of each solid piece, in its own axes. A piece whose center cannot meet the
             // ray is skipped before its name or its rotation is tested, so another village does not get tested.
+            // The ray's box as far as the nearest hit yet (made again only when that comes nearer).
+            glm::dvec3 rayLow, rayHigh;
+            const auto spanRay = [&]() {
+                const glm::dvec3 farPoint = origin + glm::dvec3(direction * best);
+                rayLow = glm::min(origin, farPoint);
+                rayHigh = glm::max(origin, farPoint);
+            };
+            spanRay();
             const auto test = [&](const Tomulo::GameObject& object) {
                 if (!object.visible || !object.solid || object.id == ignoreSceneId) {
                     return;
                 }
                 const glm::vec3 scale = object.transform.scale;
                 const float extent = 0.5f * (std::fabs(scale.x) + std::fabs(scale.y) + std::fabs(scale.z));
-                const glm::dvec3 farPoint = origin + glm::dvec3(direction * best);
-                const glm::dvec3 low = glm::min(origin, farPoint) - glm::dvec3(extent);
-                const glm::dvec3 high = glm::max(origin, farPoint) + glm::dvec3(extent);
+                const glm::dvec3 low = rayLow - glm::dvec3(extent);
+                const glm::dvec3 high = rayHigh + glm::dvec3(extent);
                 const glm::dvec3& center = object.transform.position;
                 if (center.x < low.x || center.x > high.x || center.y < low.y || center.y > high.y || center.z < low.z || center.z > high.z) {
                     return;
@@ -3624,6 +3631,7 @@ namespace Tomulo {
                 }
                 const glm::vec3 normal = glm::normalize(axes[entryAxis] * faceSign);
                 best = tMin;
+                spanRay();
                 hit = RayHit{object.id, false, origin + glm::dvec3(direction * tMin), normal, tMin};
                 found = true;
             };
@@ -3641,7 +3649,8 @@ namespace Tomulo {
                 const int32_t z0 = Tomulo::Scene::fixedCoord(std::min(origin.z, farPoint.z) - Margin), z1 = Tomulo::Scene::fixedCoord(std::max(origin.z, farPoint.z) + Margin);
                 if (static_cast<int64_t>(x1 - x0 + 1) * (z1 - z0 + 1) > static_cast<int64_t>(scene.getFixedCells().size())) {
                     for (const auto& entry : scene.getFixedCells()) {
-                        if (entry.second.x >= x0 && entry.second.x <= x1 && entry.second.z >= z0 && entry.second.z <= z1) {
+                        // (The ground's meshes are fixed too, in their own squares: not solid, the voxels are raycast.)
+                        if (entry.second.layer == Tomulo::Scene::FixedPieces && entry.second.x >= x0 && entry.second.x <= x1 && entry.second.z >= z0 && entry.second.z <= z1) {
                             for (const Tomulo::Scene::FixedEntry& fixed : entry.second.entries) {
                                 test(*fixed.object);
                             }
@@ -4528,8 +4537,11 @@ namespace Tomulo {
             const float limit = hasHit && hit != nullptr ? hit->distance + 0.05f : MaxReach;
             const PlacedObject* best = nullptr;
             float bestOff = ThinAimRadius;
-            std::vector<const PlacedObject*> nearPieces;
-            piecesNear(world, origin, limit + largestReach() + ThinAimRadius, nearPieces);
+            // (Asked every frame, in a town of thousands of pieces round the camera: not sorted by id as piecesNear does, and
+            // the list kept. A tie goes to the higher id, as it did in that order.)
+            thread_local std::vector<const PlacedObject*> nearPieces;
+            nearPieces.clear();
+            world.within(origin.x, origin.z, limit + largestReach() + ThinAimRadius + 0.01f, nearPieces);
             for (const PlacedObject* nearPiece : nearPieces) {
                 const std::pair<uint32_t, const PlacedObject&> entry(nearPiece->id, *nearPiece);
                 // Farther from the ray than any piece reaches: not looked up at all.
@@ -4551,7 +4563,7 @@ namespace Tomulo {
                 const float half = extentAlong(*asset, entry.second.rotation, glm::vec3(0.0f, 1.0f, 0.0f));
                 float along = 0.0f;
                 const float off = distanceToSegment(origin, direction, entry.second.position - glm::dvec3(up * half), entry.second.position + glm::dvec3(up * half), along);
-                if (off <= bestOff && along > 0.15f && along <= limit) {
+                if ((off < bestOff || (off == bestOff && (best == nullptr || entry.first > best->id))) && along > 0.15f && along <= limit) {
                     bestOff = off;
                     best = &entry.second;
                 }

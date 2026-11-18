@@ -1481,6 +1481,7 @@ namespace Tomulo {
         while(!renderer->shouldClose()) {
             glfwPollEvents();
             Tomulo::FrameProfile::Laps frameLaps;
+            frameNumber++;
 
             auto currentTime = Clock::now();
             double frameSeconds = std::chrono::duration<double>(currentTime - lastTime).count();
@@ -2415,7 +2416,7 @@ namespace Tomulo {
                 for (char c : text) {
                     const size_t cell = HudFontChars.find(c);
                     Tomulo::GameObject& glyph = scene->addObject("mob label", nullptr, nullptr);
-                    glyph.modelName = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    glyph.modelName = glyphModelName(cell == std::string::npos ? 0 : cell);
                     glyph.materialName = NameFontMaterial;
                     glyph.solid = false;
                     bindRenderResources(glyph);
@@ -2982,7 +2983,7 @@ namespace Tomulo {
                 for (char c : name) {
                     size_t cell = HudFontChars.find(c);
                     Tomulo::GameObject& glyph = scene->addObject("nameplate", nullptr, nullptr);
-                    glyph.modelName = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    glyph.modelName = glyphModelName(cell == std::string::npos ? 0 : cell);
                     glyph.materialName = NameFontMaterial;
                     glyph.solid = false;
                     bindRenderResources(glyph);
@@ -5373,8 +5374,35 @@ void Application::reconcile() {
         return best;
     }
 
+    bool Application::sceneRaycast(const glm::dvec3& origin, const glm::vec3& direction, float maxDistance, Tomulo::Building::RayHit& hit) {
+        RayMemo& memo = rayMemo;
+        if (memo.frame == frameNumber && memo.origin == origin && memo.direction == direction && memo.ignore == ghostSceneId) {
+            if (memo.found) {
+                // The nearest along the ray: within this length, or nothing is.
+                if (memo.hit.distance < maxDistance) {
+                    hit = memo.hit;
+                    return true;
+                }
+                return false;
+            }
+            if (maxDistance <= memo.maxDistance) {
+                return false;
+            }
+        }
+        // (As far as interactAimed looked last frame and a little more, then cut to this length: the nearest hit is the same.)
+        const float reach = std::max(maxDistance, interactRayLength + 1.0f);
+        Tomulo::Building::RayHit found;
+        const bool any = Tomulo::Building::raycast(*scene, origin, direction, reach, found, ghostSceneId, &terrain);
+        memo = RayMemo{frameNumber, origin, direction, ghostSceneId, reach, any, found};
+        if (any && found.distance < maxDistance) {
+            hit = found;
+            return true;
+        }
+        return false;
+    }
+
     bool Application::toolRaycast(const glm::dvec3& origin, const glm::vec3& direction, float maxDistance, Tomulo::Building::RayHit& hit, bool digging) {
-        bool found = Tomulo::Building::raycast(*scene, origin, direction, maxDistance, hit, ghostSceneId, &terrain);
+        bool found = sceneRaycast(origin, direction, maxDistance, hit);
         if (!digging || terrain.waterTopAt(origin.x, static_cast<float>(origin.y), origin.z) > -1.0e8f) {
             return found;
         }
@@ -7579,7 +7607,7 @@ void Application::reconcile() {
         for (char c : std::to_string(message.amount)) {
             const size_t cell = HudFontChars.find(c);
             Tomulo::GameObject& glyph = scene->addObject("hit number", nullptr, nullptr);
-            glyph.modelName = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+            glyph.modelName = glyphModelName(cell == std::string::npos ? 0 : cell);
             glyph.materialName = NameFontMaterial;
             glyph.solid = false;
             glyph.visible = false;
@@ -8296,7 +8324,7 @@ void Application::reconcile() {
                 }
                 glyph->visible = true;
                 const size_t cell = HudFontChars.find(lines[row][column]);
-                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                 if (glyph->modelName != model) {
                     glyph->modelName = model;
                     glyph->model = resolveModel(model);
@@ -8986,7 +9014,7 @@ void Application::reconcile() {
                     continue;
                 }
                 const size_t at = HudFontChars.find(titleText[g]);
-                const std::string model = "primitive:glyph_" + std::to_string(at == std::string::npos ? 0 : at);
+                const std::string& model = glyphModelName(at == std::string::npos ? 0 : at);
                 if (glyph->modelName != model) {
                     glyph->modelName = model;
                     glyph->model = resolveModel(model);
@@ -9009,7 +9037,7 @@ void Application::reconcile() {
                 if (glyph == nullptr) {
                     continue;
                 }
-                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                 if (glyph->modelName != model) {
                     glyph->modelName = model;
                     glyph->model = resolveModel(model);
@@ -9443,7 +9471,7 @@ void Application::reconcile() {
                     continue;
                 }
                 const size_t cell = HudFontChars.find(text[g]);
-                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                 if (glyph->modelName != model) {
                     glyph->modelName = model;
                     glyph->model = resolveModel(model);
@@ -9576,6 +9604,19 @@ void Application::reconcile() {
     }
 
     Application::Aimed Application::interactAimed(uint32_t& id) {
+        glm::dvec3 origin;
+        glm::vec3 direction;
+        const bool aiming = aimRay(origin, direction);
+        if (aimedMemo.frame == frameNumber && aimedMemo.aiming == aiming && aimedMemo.origin == origin && aimedMemo.direction == direction) {
+            id = aimedMemo.id;
+            return aimedMemo.kind;
+        }
+        const Aimed kind = interactAimedNow(id);
+        aimedMemo = AimedMemo{frameNumber, aiming, origin, direction, kind, id};
+        return kind;
+    }
+
+    Application::Aimed Application::interactAimedNow(uint32_t& id) {
         id = 0;
         glm::dvec3 origin;
         glm::vec3 direction;
@@ -9587,10 +9628,11 @@ void Application::reconcile() {
         const glm::dvec3 eye = feet + glm::dvec3(0.0, net != nullptr && net->ownMount() != 0 ? Tomulo::World::rideEyeHeight(Tomulo::World::mountOf(net->ownMount())) : Tomulo::World::PlayerEyeHeight, 0.0);
         // The third-person camera can sit far behind the player, so the ray reaches past the player by the reach.
         const float rayLength = static_cast<float>(glm::distance(origin, eye)) + Tomulo::Building::DoorReach + 1.5f;
+        interactRayLength = rayLength;
         Aimed kind = Aimed::Nothing;
         float best = rayLength;
         Tomulo::Building::RayHit hit;
-        if (Tomulo::Building::raycast(*scene, origin, direction, rayLength, hit, ghostSceneId, &terrain)) {
+        if (sceneRaycast(origin, direction, rayLength, hit)) {
             // Whatever the ray hits first (a wall, the ground) hides what is behind it.
             best = hit.distance;
             if (const Tomulo::Building::PlacedObject* object = placed.findBySceneId(hit.sceneId)) {
@@ -9915,7 +9957,7 @@ void Application::reconcile() {
                         continue;
                     }
                     const size_t cell = HudFontChars.find(text[column]);
-                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                     if (glyph->modelName != model) {
                         glyph->modelName = model;
                         glyph->model = resolveModel(model);
@@ -10125,7 +10167,7 @@ void Application::reconcile() {
                 const uint32_t id = craftGlyphIds[glyphs++];
                 if (Tomulo::GameObject* glyph = scene->findById(id)) {
                     const size_t cell = HudFontChars.find(line[g]);
-                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                     if (glyph->modelName != model) {
                         glyph->modelName = model;
                         glyph->model = resolveModel(model);
@@ -10598,7 +10640,7 @@ void Application::reconcile() {
                 const uint32_t id = menuGlyphIds[glyphs++];
                 if (Tomulo::GameObject* glyph = scene->findById(id)) {
                     const size_t cell = HudFontChars.find(line[g]);
-                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                     if (glyph->modelName != model) {
                         glyph->modelName = model;
                         glyph->model = resolveModel(model);
@@ -10615,7 +10657,7 @@ void Application::reconcile() {
                 const uint32_t id = menuGlyphIds[glyphs++];
                 if (Tomulo::GameObject* glyph = scene->findById(id)) {
                     const size_t cell = HudFontChars.find(line[g]);
-                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                     if (glyph->modelName != model) {
                         glyph->modelName = model;
                         glyph->model = resolveModel(model);
@@ -10827,7 +10869,7 @@ void Application::reconcile() {
                 const uint32_t id = menuGlyphIds[glyphs++];
                 if (Tomulo::GameObject* glyph = scene->findById(id)) {
                     const size_t cell = HudFontChars.find(line[g]);
-                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                     if (glyph->modelName != model) {
                         glyph->modelName = model;
                         glyph->model = resolveModel(model);
@@ -10844,7 +10886,7 @@ void Application::reconcile() {
                 const uint32_t id = menuGlyphIds[glyphs++];
                 if (Tomulo::GameObject* glyph = scene->findById(id)) {
                     const size_t cell = HudFontChars.find(line[g]);
-                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                     if (glyph->modelName != model) {
                         glyph->modelName = model;
                         glyph->model = resolveModel(model);
@@ -11301,6 +11343,8 @@ void Application::reconcile() {
         glm::vec3 up = glm::normalize(glm::cross(right, front));
         // Local +Z of the HUD objects points back at the camera.
         glm::mat3 facing(right, up, -front);
+        // (The same turn for every letter and piece below.)
+        const glm::vec3 facingAngles = eulerYXZ(facing);
         glm::vec3 center = glm::vec3(0.0f) + front * distance + up * (-halfHeight + slotSize * 0.5f + 2.0f * halfHeight * 0.03f);
         // Text lines above the hotbar, centered: what is put down, then the message.
         {
@@ -11337,12 +11381,12 @@ void Application::reconcile() {
                         continue;
                     }
                     size_t cell = HudFontChars.find(text[g]);
-                    std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                     if (glyph->modelName != model) {
                         glyph->modelName = model;
                         glyph->model = resolveModel(model);
                     }
-                    glyph->transform = Tomulo::Transform(lineLeft + right * ((static_cast<float>(g) + 0.5f) * glyphWidth), eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                    glyph->transform = Tomulo::Transform(lineLeft + right * ((static_cast<float>(g) + 0.5f) * glyphWidth), facingAngles, glm::vec3(glyphWidth, glyphHeight, 1.0f));
                     glyph->snap();
                 }
             };
@@ -11553,13 +11597,13 @@ void Application::reconcile() {
                         continue;
                     }
                     const size_t cell = HudFontChars.find(bannerText[g]);
-                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                     if (glyph->modelName != model) {
                         glyph->modelName = model;
                         glyph->model = resolveModel(model);
                     }
                     glyph->fade = thin;
-                    glyph->transform = Tomulo::Transform(middle + right * ((static_cast<float>(g) + 0.5f - static_cast<float>(length) * 0.5f) * bannerWidth), eulerYXZ(facing),
+                    glyph->transform = Tomulo::Transform(middle + right * ((static_cast<float>(g) + 0.5f - static_cast<float>(length) * 0.5f) * bannerWidth), facingAngles,
                                                          glm::vec3(bannerWidth, bannerHeight, 1.0f));
                     glyph->snap();
                 }
@@ -11696,7 +11740,7 @@ void Application::reconcile() {
                     bar->visible = cross;
                     if (cross) {
                         const float length = halfHeight * 0.045f, thick = halfHeight * 0.006f;
-                        bar->transform = Tomulo::Transform(front * distance, eulerYXZ(facing), i == 0 ? glm::vec3(length, thick, 1.0f) : glm::vec3(thick, length, 1.0f));
+                        bar->transform = Tomulo::Transform(front * distance, facingAngles, i == 0 ? glm::vec3(length, thick, 1.0f) : glm::vec3(thick, length, 1.0f));
                         bar->snap();
                     }
                 }
@@ -11750,12 +11794,12 @@ void Application::reconcile() {
                     continue;
                 }
                 size_t cell = HudFontChars.find(line[g]);
-                std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                 if (glyph->modelName != model) {
                     glyph->modelName = model;
                     glyph->model = resolveModel(model);
                 }
-                glyph->transform = Tomulo::Transform(topRight - right * (glyphWidth * (static_cast<float>(length - g) - 0.5f)), eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                glyph->transform = Tomulo::Transform(topRight - right * (glyphWidth * (static_cast<float>(length - g) - 0.5f)), facingAngles, glm::vec3(glyphWidth, glyphHeight, 1.0f));
                 glyph->snap();
             }
         }
@@ -11778,12 +11822,12 @@ void Application::reconcile() {
                     continue;
                 }
                 const size_t cell = HudFontChars.find(line[g]);
-                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                 if (glyph->modelName != model) {
                     glyph->modelName = model;
                     glyph->model = resolveModel(model);
                 }
-                glyph->transform = Tomulo::Transform(topLeft + right * (glyphWidth * (static_cast<float>(g) + 0.5f)), eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                glyph->transform = Tomulo::Transform(topLeft + right * (glyphWidth * (static_cast<float>(g) + 0.5f)), facingAngles, glm::vec3(glyphWidth, glyphHeight, 1.0f));
                 glyph->snap();
             }
         }
@@ -11804,12 +11848,12 @@ void Application::reconcile() {
                 glyph->visible = g < length;
                 if (g >= length) continue;
                 const size_t cell = HudFontChars.find(line[g]);
-                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                 if (glyph->modelName != model) {
                     glyph->modelName = model;
                     glyph->model = resolveModel(model);
                 }
-                glyph->transform = Tomulo::Transform(topRight - right * (glyphWidth * (static_cast<float>(length - g) - 0.5f)), eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                glyph->transform = Tomulo::Transform(topRight - right * (glyphWidth * (static_cast<float>(length - g) - 0.5f)), facingAngles, glm::vec3(glyphWidth, glyphHeight, 1.0f));
                 glyph->snap();
             }
         }
@@ -11842,13 +11886,13 @@ void Application::reconcile() {
                         glyph->material = renderer->getAssets()->loadMaterial(font);
                     }
                     const size_t cell = HudFontChars.find(line[g]);
-                    const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                     if (glyph->modelName != model) {
                         glyph->modelName = model;
                         glyph->model = resolveModel(model);
                     }
                     glyph->transform = Tomulo::Transform(behind * (topLeft - up * (glyphHeight * 1.25f * static_cast<float>(row)) + right * ((static_cast<float>(g) + 0.5f) * glyphWidth)),
-                                                         eulerYXZ(facing), behind * glm::vec3(glyphWidth, glyphHeight, 1.0f));
+                                                         facingAngles, behind * glm::vec3(glyphWidth, glyphHeight, 1.0f));
                     glyph->snap();
                 }
             };
@@ -11897,7 +11941,7 @@ void Application::reconcile() {
             bool selected = i == hotbar.getSelectedIndex();
             glm::vec3 slotCenter = center + right * (-total * 0.5f + slotSize * 0.5f + static_cast<float>(i) * (slotSize + gap));
             if (Tomulo::GameObject* frame = scene->findById(hudSlots[i].frameId)) {
-                frame->transform = Tomulo::Transform(slotCenter, eulerYXZ(facing), glm::vec3(slotSize, slotSize, 1.0f));
+                frame->transform = Tomulo::Transform(slotCenter, facingAngles, glm::vec3(slotSize, slotSize, 1.0f));
                 frame->material = renderer->getAssets()->loadMaterial(selected ? HudSelectedMaterial : HudSlotMaterial);
                 frame->snap();
             }
@@ -11970,7 +12014,7 @@ void Application::reconcile() {
                         digit->model = resolveModel(digitModel);
                     }
                     const glm::vec3 where = slotCenter + right * (slotSize * 0.5f - slotSize * 0.1f - (static_cast<float>(digits) - 0.5f - static_cast<float>(d)) * digitWidth) - up * (slotSize * 0.5f - slotSize * 0.2f);
-                    digit->transform = Tomulo::Transform(eye + (where - eye) * nearer, eulerYXZ(facing), glm::vec3(digitWidth * nearer, digitHeight * nearer, 1.0f));
+                    digit->transform = Tomulo::Transform(eye + (where - eye) * nearer, facingAngles, glm::vec3(digitWidth * nearer, digitHeight * nearer, 1.0f));
                     digit->snap();
                 }
                 // The material of the selected stack is what right click and G put down.
@@ -12537,7 +12581,7 @@ void Application::reconcile() {
         }
         // The ground or a placed object in front of the tree is in the way.
         Tomulo::Building::RayHit hit;
-        if (Tomulo::Building::raycast(*scene, origin, direction, distance, hit, ghostSceneId, &terrain)) {
+        if (sceneRaycast(origin, direction, distance, hit)) {
             showMessage("No tree there: aim at a trunk");
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.28f);
             return;
@@ -13428,6 +13472,9 @@ void Application::reconcile() {
                 }
             }
         }
+        if (panelStaysHidden(noticePanelId, noticeGlyphIds, {}, !lines.empty())) {
+            return;
+        }
         const float glyphHeight = glyphWidth * (32.0f / 24.0f);
         const float lineHeight = glyphHeight * 1.3f;
         const glm::mat3 facing(right, up, -front);
@@ -13453,7 +13500,7 @@ void Application::reconcile() {
                     continue;
                 }
                 const size_t cell = HudFontChars.find(text[column]);
-                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                 if (glyph->modelName != model) {
                     glyph->modelName = model;
                     glyph->model = resolveModel(model);
@@ -13786,6 +13833,28 @@ void Application::reconcile() {
         }
     }
 
+    bool Application::panelStaysHidden(uint32_t panelId, const std::vector<uint32_t>& glyphIds, const std::vector<uint32_t>& extra, bool shown) {
+        if (shown) {
+            hiddenPanels.erase(panelId);
+            return false;
+        }
+        if (hiddenPanels.count(panelId) != 0) {
+            return true;
+        }
+        for (const std::vector<uint32_t>* ids : {&glyphIds, &extra}) {
+            for (const uint32_t id : *ids) {
+                if (Tomulo::GameObject* object = scene->findById(id)) {
+                    object->visible = false;
+                }
+            }
+        }
+        if (Tomulo::GameObject* panel = scene->findById(panelId)) {
+            panel->visible = false;
+        }
+        hiddenPanels.insert(panelId);
+        return true;
+    }
+
     void Application::layoutTextPanel(uint32_t& panelId, std::vector<uint32_t>& glyphIds, const std::string& name, const std::vector<std::string>& lines, size_t columns,
                                       size_t rows, const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
         if (panelId == 0) {
@@ -13805,6 +13874,9 @@ void Application::reconcile() {
                 bindRenderResources(glyph);
                 glyphIds.push_back(glyph.id);
             }
+        }
+        if (panelStaysHidden(panelId, glyphIds, {}, !lines.empty())) {
+            return;
         }
         const float glyphHeight = glyphWidth * (32.0f / 24.0f);
         const float lineHeight = glyphHeight * 1.3f;
@@ -13830,7 +13902,7 @@ void Application::reconcile() {
                     continue;
                 }
                 const size_t cell = HudFontChars.find(text[column]);
-                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                 if (glyph->modelName != model) {
                     glyph->modelName = model;
                     glyph->model = resolveModel(model);
@@ -14205,6 +14277,9 @@ void Application::reconcile() {
                 lines.push_back(help.str());
             }
         }
+        if (panelStaysHidden(skillsPanelId, skillsGlyphIds, skillsBarIds, !lines.empty())) {
+            return;
+        }
         if (Tomulo::GameObject* panel = scene->findById(skillsPanelId)) {
             panel->visible = !lines.empty();
             if (panel->visible) {
@@ -14243,7 +14318,7 @@ void Application::reconcile() {
                     continue;
                 }
                 const size_t cell = HudFontChars.find(text[column]);
-                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                 if (glyph->modelName != model) {
                     glyph->modelName = model;
                     glyph->model = resolveModel(model);
@@ -14423,6 +14498,9 @@ void Application::reconcile() {
             lines.push_back("LEFT CLICK: CHOOSE THE SPELL YOUR STAFF CASTS");
         }
 
+        if (panelStaysHidden(spellbookPanelId, spellbookGlyphIds, {spellbookHoverId, spellbookChosenId}, shown)) {
+            return;
+        }
         const glm::mat3 facing(right, up, -front);
         if (Tomulo::GameObject* panel = scene->findById(spellbookPanelId)) {
             panel->visible = shown;
@@ -14455,7 +14533,7 @@ void Application::reconcile() {
                     continue;
                 }
                 const size_t cell = HudFontChars.find(text[column]);
-                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                 if (glyph->modelName != model) {
                     glyph->modelName = model;
                     glyph->model = resolveModel(model);
@@ -14911,6 +14989,7 @@ void Application::reconcile() {
             ids.push_back(added.id);
         }
         const glm::mat3 facing(right, up, -front);
+        const glm::vec3 angles = eulerYXZ(facing);
         for (size_t i = 0; i < ids.size(); i++) {
             Tomulo::GameObject* object = scene->findById(ids[i]);
             if (object == nullptr) {
@@ -14921,14 +15000,18 @@ void Application::reconcile() {
                 continue;
             }
             const HudBarPiece& piece = pieces[i];
-            const std::string model = std::string("primitive:hudcolor_") + piece.colour;
-            if (object->modelName != model) {
+            // (Compared without making the name: this runs for every piece every frame.)
+            static constexpr char Prefix[] = "primitive:hudcolor_";
+            const size_t prefix = sizeof(Prefix) - 1;
+            if (object->modelName.size() != prefix + piece.colour.size() || object->modelName.compare(0, prefix, Prefix) != 0
+                || object->modelName.compare(prefix, std::string::npos, piece.colour) != 0) {
+                const std::string model = std::string(Prefix) + piece.colour;
                 object->modelName = model;
                 object->model = resolveModel(model);
             }
             // Later layers a little nearer the eye, so they cover the ones under them.
             const glm::vec3 at = center + right * piece.middle.x + up * piece.middle.y - front * (0.0005f * piece.layer);
-            object->transform = Tomulo::Transform(at, eulerYXZ(facing), glm::vec3(piece.size.x, piece.size.y, 1.0f));
+            object->transform = Tomulo::Transform(at, angles, glm::vec3(piece.size.x, piece.size.y, 1.0f));
             object->snap();
         }
     }

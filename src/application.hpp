@@ -44,6 +44,18 @@
 #include "Game/parcels.hpp"
 
 namespace Tomulo {
+    // "primitive:glyph_<cell>", the model of a font cell: made once, as the HUD and the menus ask for it for every letter every
+    // frame (building the name each time was a good part of the HUD's cost).
+    inline const std::string& glyphModelName(size_t cell) {
+        static const std::vector<std::string> names = [] {
+            std::vector<std::string> made;
+            for (size_t i = 0; i < 256; i++) {
+                made.push_back("primitive:glyph_" + std::to_string(i));
+            }
+            return made;
+        }();
+        return cell < names.size() ? names[cell] : names[0];
+    }
     // The player's key bindings (Input/keybinds.hpp), in the working directory as hiili-options.txt is.
     inline const char* KeysFile = "hiili-keys.txt";
     // The player's keys as the hints name them: keyOf in a sentence ("E", "left click"), keyStart to begin one ("Left click"),
@@ -1118,6 +1130,37 @@ namespace Tomulo {
             // their distance along the ray; an open door's swung leaf counts as the door. id is its network id.
             enum class Aimed { Nothing, Chest, Table, Door, Seat, Board, Stall, Campfire, Cloner, Dismantler, Sign };
             Aimed interactAimed(uint32_t& id);
+            // The same, worked out (interactAimed keeps it for the rest of the frame while the ray stays: the hotbar keys,
+            // the hint line and a click each asked, a raycast over the town each).
+            Aimed interactAimedNow(uint32_t& id);
+            struct AimedMemo {
+                uint64_t frame = ~0ull;
+                bool aiming = false;
+                glm::dvec3 origin{0.0};
+                glm::vec3 direction{0.0f};
+                Aimed kind = Aimed::Nothing;
+                uint32_t id = 0;
+            };
+            AimedMemo aimedMemo;
+            // Frames drawn so far (what keeps a result for one frame).
+            uint64_t frameNumber = 0;
+            // Building::raycast over the scene and the ground (the preview left out), its last answer kept for the rest of the
+            // frame: the tool's aim and what E works on look along the same ray each frame (a walk over the town each), to
+            // different lengths. The nearest hit answers any length; no hit answers a shorter one.
+            bool sceneRaycast(const glm::dvec3& origin, const glm::vec3& direction, float maxDistance, Tomulo::Building::RayHit& hit);
+            struct RayMemo {
+                uint64_t frame = ~0ull;
+                glm::dvec3 origin{0.0};
+                glm::vec3 direction{0.0f};
+                uint32_t ignore = 0;
+                float maxDistance = 0.0f;
+                bool found = false;
+                Tomulo::Building::RayHit hit;
+            };
+            RayMemo rayMemo;
+            // How far interactAimed looked last (the camera can be far behind the player): sceneRaycast looks at least as
+            // far, so that one is answered by the tool's raycast before it.
+            float interactRayLength = 0.0f;
             // B starts, accepts and ends a trade, N turns an invitation down, Enter confirms.
             void handleTradeKeys();
             // Notice boards (Game/notices.hpp): the one we have open, its notices as the server last told, the one chosen,
@@ -1243,6 +1286,12 @@ namespace Tomulo {
             // A panel of lines of text over the middle of the view (the NPC's, the quests'): made the first time, then kept.
             void layoutTextPanel(uint32_t& panelId, std::vector<uint32_t>& glyphIds, const std::string& name, const std::vector<std::string>& lines, size_t columns, size_t rows,
                                  const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth);
+            // A closed panel of text (the notice board, the skills, the spell book, the NPC's, the quests', a report): true when
+            // it is not shown, after hiding its panel, letters and the rest (extra) the first frame it is not. Its caller then
+            // lays nothing out: a closed panel's thousands of letters were hidden one by one every frame.
+            bool panelStaysHidden(uint32_t panelId, const std::vector<uint32_t>& glyphIds, const std::vector<uint32_t>& extra, bool shown);
+            // The panels whose letters are all hidden now.
+            std::unordered_set<uint32_t> hiddenPanels;
             // A village near: told once where the nearest lies, and when one is come to.
             bool townWasNear = false;
             bool townHinted = false;

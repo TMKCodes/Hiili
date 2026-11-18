@@ -379,7 +379,7 @@ namespace Tomulo {
                 for (size_t i = 0; i < line.size() && used < glyphs.size(); i++) {
                     size_t cell = FontChars.find(line[i]);
                     GameObject* glyph = glyphs[used++];
-                    std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                     if (glyph->modelName != model) {
                         glyph->modelName = model;
                         glyph->model = resolveModel(model);
@@ -713,7 +713,7 @@ namespace Tomulo {
                 for (size_t i = 0; i < line.size() && used < glyphs.size(); i++) {
                     size_t cell = FontChars.find(line[i]);
                     GameObject* glyph = glyphs[used++];
-                    std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                    const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                     if (glyph->modelName != model) {
                         glyph->modelName = model;
                         glyph->model = resolveModel(model);

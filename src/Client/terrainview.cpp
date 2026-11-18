@@ -622,6 +622,7 @@ namespace Tomulo {
             object = &scene->addObject("trees:" + std::to_string(column), entry.model, treeMaterial);
             object->materialName = TreeMaterial;
             object->solid = false;
+            object->fixedLayer = Tomulo::Scene::FixedGround;
             placeAt(*object, columnCorner(column));
             entry.objectId = object->id;
         }
@@ -629,6 +630,7 @@ namespace Tomulo {
             object->model = entry.model;
             object->visible = entry.model != nullptr;
             replaceMesh(*object, old, detailOnly);
+            settle(*object);
         } else if (old != nullptr) {
             assets->retireModel(old);
         }
@@ -636,6 +638,8 @@ namespace Tomulo {
 
     void TerrainView::startFade(Tomulo::GameObject& object, Tomulo::Model* old) {
         endFade(object.id);
+        // (Out of the fixed squares while it fades: its fade changes every frame. endFade fixes it again.)
+        scene->setFixed(object, false);
         Tomulo::GameObject& outgoing = scene->addObject("fading:" + object.name, old, object.material);
         outgoing.materialName = object.materialName;
         outgoing.solid = false;
@@ -661,8 +665,24 @@ namespace Tomulo {
         }
         if (Tomulo::GameObject* object = scene->findById(objectId)) {
             object->fade = 0.0f;
+            if (object->fixedLayer == Tomulo::Scene::FixedGround) {
+                scene->setFixed(*object, true);
+            }
         }
         fades.erase(found);
+    }
+
+    void TerrainView::settle(Tomulo::GameObject& object) {
+        // A ground mesh (a chunk's, a column's trees) is fixed while it does not fade (startFade lets it go, endFade fixes it
+        // again): the renderer then keeps it in its square's batches instead of looking at thousands of them each frame.
+        if (fades.count(object.id) != 0) {
+            return;
+        }
+        if (object.fixed) {
+            scene->touch(object);
+        } else {
+            scene->setFixed(object, true);
+        }
     }
 
     void TerrainView::replaceMesh(Tomulo::GameObject& object, Tomulo::Model* old, bool detailOnly) {
@@ -1573,6 +1593,7 @@ namespace Tomulo {
         if (object == nullptr) {
             object = &scene->addObject("terrain:" + std::to_string(chunk), nullptr, material);
             object->materialName = Material;
+            object->fixedLayer = Tomulo::Scene::FixedGround;
             // Raycasts use the voxel field itself, not the mesh.
             object->solid = false;
             placeAt(*object, chunkCorner(chunk));
@@ -1585,6 +1606,7 @@ namespace Tomulo {
         object->lightOffset = made.lavaAt;
         object->lightColor = glm::vec3(1.0f, 0.38f, 0.08f) * 1.3f;
         replaceMesh(*object, old, detailOnly);
+        settle(*object);
         // (Built on this thread: not again when only the detail changed, which the ring moving does to hundreds at once.
         // Changed water meanwhile is marked and built in rebuild.)
         if (fresh || !detailOnly) {

@@ -151,7 +151,7 @@ void Application::updateControlsMenu() {
             const uint32_t id = menuGlyphIds[glyphs++];
             if (Tomulo::GameObject* glyph = scene->findById(id)) {
                 const size_t cell = ControlsFontChars.find(line[g]);
-                const std::string model = "primitive:glyph_" + std::to_string(cell == std::string::npos ? 0 : cell);
+                const std::string& model = glyphModelName(cell == std::string::npos ? 0 : cell);
                 if (glyph->modelName != model) {
                     glyph->modelName = model;
                     glyph->model = resolveModel(model);

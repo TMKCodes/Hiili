@@ -53,9 +53,14 @@ namespace Tomulo {
                 Tomulo::Material* material = nullptr;
                 uint8_t flags = 0;
             };
+            // The layers of squares (GameObject::fixedLayer): a square holds one layer's objects only. What looks for solid
+            // pieces or lights by place (findFixedCell) asks for the pieces' layer unless it says otherwise.
+            static constexpr uint8_t FixedPieces = 0;
+            static constexpr uint8_t FixedGround = 1;
             struct FixedCell {
                 int32_t x = 0;
                 int32_t z = 0;
+                uint8_t layer = FixedPieces;
                 // Never the same twice in a scene (also for a square emptied and filled again).
                 uint64_t revision = 0;
                 std::vector<FixedEntry> entries;
@@ -74,9 +79,12 @@ namespace Tomulo {
             void auditFixed(size_t count);
             // By key (fixedKey).
             const std::unordered_map<int64_t, FixedCell>& getFixedCells() const { return fixedCells; }
-            static int64_t fixedKey(int32_t x, int32_t z) { return (static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(z); }
+            // (A layer flips bit 62: a square's x is far under 2^29, so its top bits are all the same in the pieces' keys.)
+            static int64_t fixedKey(int32_t x, int32_t z, uint8_t layer = FixedPieces) {
+                return ((static_cast<int64_t>(x) << 32) ^ static_cast<uint32_t>(z)) ^ (static_cast<int64_t>(layer) << 62);
+            }
             static int32_t fixedCoord(double meters);
-            const FixedCell* findFixedCell(int32_t x, int32_t z) const;
+            const FixedCell* findFixedCell(int32_t x, int32_t z, uint8_t layer = FixedPieces) const;
             size_t fixedCount() const { return fixedTotal; }
             // Changes whenever a square comes or goes.
             uint64_t getFixedLayout() const { return fixedLayout; }
