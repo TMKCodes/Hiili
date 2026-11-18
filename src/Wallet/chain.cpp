@@ -40,7 +40,10 @@ static_assert(sizeof(kWords) / sizeof(kWords[0]) == 2048, "BIP39 English wordlis
 const uint8_t kMainnetPrivate[4] = {0x03, 0x8f, 0x2e, 0xf4};
 const uint8_t kMainnetPublic[4] = {0x03, 0x8f, 0x33, 0x2e};
 const uint32_t kHardened = 0x80000000u;
-const uint64_t kFeePerInput = 10000;
+// Kaspa relays at 100 sompi per gram of mass; one input with up to three outputs is about 1600-2100 grams, and each more
+// input about 1100, so 250000 sompi (0.0025 KAS) per input always covers it.
+const uint64_t kFeePerInput = 250000;
+const uint64_t kFeePerGram = 100;
 const uint64_t kMaxMass = 100000;
 const int kMaxInputs = 80;
 const uint64_t kCoinbaseMaturity = 1000; // Kaspa at 10 blocks per second
@@ -963,7 +966,7 @@ bool buildPayment(const ExtendedKey& account, const std::vector<Coin>& coins, ui
         return false;
     }
     uint64_t actualFee = total - pay - change;
-    uint64_t minimumFee = mass == 0 ? 1000 : mass;
+    uint64_t minimumFee = (mass == 0 ? 1000 : mass) * kFeePerGram;
     if (actualFee < minimumFee) {
         error = "the fee is too small";
         return false;
