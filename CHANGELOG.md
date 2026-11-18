@@ -1,5 +1,34 @@
 # Changelog
 
+## 1.5.0 (18.11.2026)
+
+Network protocol 182, as in 1.4.0: 1.4.0 clients and servers play with 1.5.0 ones. The wallet, land parcels and market stalls now use Kaspa (KAS) instead of Hoosat (HTN), so buying and selling for coin needs both the client and the server on 1.5.0. The speed in towns is on the client; the smoother crowds take hold when the server is updated.
+
+### Kaspa wallet
+- The in-game wallet is a Kaspa wallet: `kaspa:` addresses, Kaspa's transaction and signing hashes, and the coin is KAS everywhere it was HTN. The wallet and the server read the chain through the Kaspa REST API (api.kaspa.org).
+- The same wallet file and recovery phrase open the same keys, now as a Kaspa address. HTN still in it stays on the Hoosat chain, where a Hoosat wallet with the same phrase reaches it.
+- Sends pay Kaspa's fee (100 sompi per gram of mass, about 0.0025 KAS per input) and keep within Kaspa's limit on small outputs (KIP-9): change too small to send is given to the fee, and a payment too small for Kaspa is refused with the reason.
+- SEND answers at once: a lit SENDING bar while it goes, then OK or why not right above it, with a sound. A refused send shows the node's reason. SEND ALL only fills in "all" as the amount; SEND sends it.
+
+### Prices in KAS
+- Land parcels are paid to the server's new Kaspa address. Fixed prices are 0.5 KAS per square meter and parcels are rounded to whole KAS; coins follow 0.00002 USD each (10,000 for about 0.20 USD), or 0.001 KAS each fixed.
+- A payment must send at least 0.5 KAS back to the payer (Kaspa refuses outputs much under 0.1 KAS), and 200 DAA deep is now about 20 seconds.
+- Server owners: `parcels.cfg` keys are renamed (`kas-per-m2`, `min-kas-per-m2`, `max-kas-per-m2`), and the price sources are NonKYC's KAS/USDT and CoinPaprika's Kaspa ticker.
+
+### Big towns on weak machines
+- On a two-core laptop with integrated graphics the big town ran at about 10 FPS: at a low render distance it cost as much as at the highest. The squares of placed pieces wholly past the end of the view are no longer drawn (from the air at low settings 30,000 pieces to 7,000), and window panes and other see-through pieces share draws instead of one each.
+- The ground is kept in squares like the town, so a chunk built again no longer remakes a town's square, and the town's draws are written once a frame straight where they are drawn from, instead of copied twice on the way.
+- Terrain, tree and water meshes share a few big buffers: about 830 binds a frame instead of 2,150, and a dozen memory allocations instead of thousands. Running water far off is rebuilt less often, where its changes cannot be seen.
+- The client forgets the pieces of areas left far behind (flying out of town went from 135 back to 180 FPS), lights are gathered from nearby squares, doors at rest are left alone, and closed panels, the HUD and the aim cost less.
+- In the big town about 107 FPS became 150 to 170.
+
+### Crowds
+- The server takes a player's own step in a crowd when it stands clear of others (a little overlap allowed), so walking among animals and people no longer pulls you back.
+
+### Other
+- `--stats` shows the triangles, draws and binds of the colour and shadow passes.
+- `hiili-client-linux.sh` builds and runs the Linux client.
+
 ## 1.4.0 (17.11.2026)
 
 Network protocol 182, as in 1.3.0: 1.3.0 clients and servers play with 1.4.0 ones. The smoother towns, the names and the roofs are on the client; getting off a mount anywhere, animals on objects and the water fix take hold when the server is updated.
