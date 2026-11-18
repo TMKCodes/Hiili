@@ -41,7 +41,7 @@ namespace Tomulo {
     // the two: both exist only if the transaction is in the chain, and each side controls only its own. Both gone means the
     // buyer spent the change too within those 40 seconds, which the game's own client does not do while a purchase is running.
     struct ParcelConfig {
-        static constexpr const char* DefaultAddress = "kaspa:qpjg8leev2djeu3rjwjy9sfjgtmtd4edu63fh8rsfttz779dchsaxvrkk2w8q";
+        static constexpr const char* DefaultAddress = "kaspa:qq7vppufh4wga7nxzckyx7w54ggprjr0682hpp8vxjdgkn2mhru2vdxpkw475";
         static constexpr const char* DefaultApi = "https://api.kaspa.org";
         bool enabled = true;
         std::string address = DefaultAddress;

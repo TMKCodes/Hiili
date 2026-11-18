@@ -821,7 +821,7 @@ Prices and settings are in `parcels.cfg` next to the world file (written with th
 and the address to every client, so both always agree:
 ```
 enabled 1
-payment-address kaspa:qpjg8leev2djeu3rjwjy9sfjgtmtd4edu63fh8rsfttz779dchsaxvrkk2w8q
+payment-address kaspa:qq7vppufh4wga7nxzckyx7w54ggprjr0682hpp8vxjdgkn2mhru2vdxpkw475
 follow-price 1         # 1: follow the KAS/USD price, 0: fixed kas-per-m2, no price fetching
 usd-per-m2 0.015       # radius 8 (201 m2) about $3
 price-refresh-minutes 10
