@@ -726,12 +726,31 @@ void main() {
     if (fragTexCoord.y > 2048.0) {
         vec3 weights = pow(abs(normalize(fragNormal)), vec3(4.0));
         weights /= weights.x + weights.y + weights.z;
+        // A side that gives less than a hundredth is left out (the others share its part): on level ground, most of it, only
+        // the lookup from above is made. Each is a filtered (anisotropic) lookup, and the three were half a millisecond of
+        // a town's frame. (The slopes of the texture coordinates are taken for all three first: a lookup that some pixels
+        // of a quad skip has none of its own.)
+        weights *= step(vec3(0.01), weights);
+        weights /= weights.x + weights.y + weights.z;
         // (Both scales are whole numbers of repeats in Renderer::PatternStep, and so are the turned ones below.)
         const float groundScale = 0.3125;
         const float broadScale = 0.078125;
-        vec4 fine = texture(texSampler, fragWorld.zy * groundScale) * weights.x
-                  + texture(texSampler, fragWorld.xz * groundScale) * weights.y
-                  + texture(texSampler, fragWorld.xy * groundScale) * weights.z;
+        vec2 alongX = fragWorld.zy * groundScale;
+        vec2 alongY = fragWorld.xz * groundScale;
+        vec2 alongZ = fragWorld.xy * groundScale;
+        vec2 dxX = dFdx(alongX), dyX = dFdy(alongX);
+        vec2 dxY = dFdx(alongY), dyY = dFdy(alongY);
+        vec2 dxZ = dFdx(alongZ), dyZ = dFdy(alongZ);
+        vec4 fine = vec4(0.0);
+        if (weights.x > 0.0) {
+            fine += textureGrad(texSampler, alongX, dxX, dyX) * weights.x;
+        }
+        if (weights.y > 0.0) {
+            fine += textureGrad(texSampler, alongY, dxY, dyY) * weights.y;
+        }
+        if (weights.z > 0.0) {
+            fine += textureGrad(texSampler, alongZ, dxZ, dyZ) * weights.z;
+        }
         // The same texture four times as large and turned, once, on a slant through the world so no wall streaks: what
         // repeats every 3.2 m never lines up with itself.
         vec2 slanted = vec2(fragWorld.x + 0.7 * fragWorld.y, fragWorld.z - 0.4 * fragWorld.y);
