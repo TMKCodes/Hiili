@@ -12,7 +12,7 @@ namespace Tomulo {
             const char* name = nullptr;
             double ms = 0.0;
         };
-        constexpr int MaxParts = 48;
+        constexpr int MaxParts = 80;
         inline Part parts[MaxParts];
         inline int partCount = 0;
         inline void add(const char* name, double ms) {

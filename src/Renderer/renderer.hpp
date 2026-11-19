@@ -86,6 +86,8 @@ namespace Tomulo {
             glm::vec3 getLightDirection() const;
             GLFWwindow* getWindow();
             Tomulo::Assets* getAssets();
+            // Makes the swap chain again (the window's size changed, vsync); when the window has no surface to draw on now
+            // (minimized, the display asleep) nothing is drawn until it has.
             void recreateSwapchain();
             // Graphics options: vsync caps the frame rate to the display's refresh rate. Changing it
             // rebuilds the swap chain (same work as a resize), so it is a deliberate choice, not a per-frame one.
@@ -163,6 +165,9 @@ namespace Tomulo {
             Tomulo::CommandPool* commandpool;
             Tomulo::UniformBuffers* uniformbuffers;
             Tomulo::Shadows* shadows;
+            // The light the shadow map was last fitted to (it moves on in steps: drawFrame), and the map's matrix then.
+            glm::vec3 shadowLight{0.0f, 1.0f, 0.0f};
+            glm::mat4 shadowMatrix{0.0f};
             // The patterns of the clouds, looked up by the shaders (set 0, bindings 2 to 4).
             Tomulo::CloudField* cloudField;
             glm::vec4 sun{0.3f, 0.9f, 0.3f, 0.0f};
@@ -196,6 +201,9 @@ namespace Tomulo {
             // submitted just before that frame's drawing.
             std::vector<VkCommandBuffer> uploadCommands;
             Tomulo::SynObjects* synobjects;
+            // recreateSwapchain found no surface to draw on: the old swap chain is not used until a new one is made.
+            bool swapchainSuspended = false;
+            bool surfaceUsable();
             VkInstance instance;
             VkSurfaceKHR surface;
             VkFormat depthFormat;

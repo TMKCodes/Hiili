@@ -44,6 +44,8 @@ namespace Tomulo {
             void reset(uint32_t currentFrame);
             // How far the grass goes (Renderer::setGrassReach).
             void setGrassReach(float reach);
+            // GPU time of each part of this slot's last frame (--stats: FrameProfile's gpu: parts). Call after its fence.
+            void collectGpuTimes(uint32_t currentFrame);
             // Draws the scene into sceneFramebuffer at sceneExtent (the render scale option's target, which
             // may be smaller than the window), then blits it up into presentImage at presentExtent (the
             // swapchain image actually being presented this frame).
@@ -55,7 +57,7 @@ namespace Tomulo {
             // kilometers around the camera. viewProj is the camera projection times its turn (Camera::getTurn, the
             // same matrices written into the frame uniform), used to skip objects outside the view. lightViewProj takes
             // a point relative to the camera to the shadow map.
-            void record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, const glm::mat4& viewProj, const glm::dvec3& eye, bool shadowsEnabled, VkBuffer captureBuffer = VK_NULL_HANDLE, bool captureOverlays = true);
+            void record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, bool lightMoved, const glm::mat4& viewProj, const glm::dvec3& eye, bool shadowsEnabled, VkBuffer captureBuffer = VK_NULL_HANDLE, bool captureOverlays = true);
         private:
             Tomulo::Device* device;
             Tomulo::Renderpass* renderpass;
@@ -64,6 +66,13 @@ namespace Tomulo {
             Tomulo::CommandPool* commandpool;
             std::vector<VkCommandBuffer> commandBuffers;
             DrawGather* gather = nullptr;
+            // Timestamps through each frame (GpuStamps a frame in flight), and the ms a tick of them is; 0: none.
+            static constexpr uint32_t GpuStamps = 8;
+            VkQueryPool timestamps = VK_NULL_HANDLE;
+            double timestampMs = 0.0;
+            uint64_t timestampMask = ~0ull;
+            bool stamped[MAX_FRAMES_IN_FLIGHT] = {};
+            void stamp(uint32_t currentFrame, uint32_t which, VkPipelineStageFlagBits stage = VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT);
             void copyToCapture(uint32_t currentFrame, VkImage sceneImage, VkExtent2D sceneExtent, VkBuffer captureBuffer);
     };
 }

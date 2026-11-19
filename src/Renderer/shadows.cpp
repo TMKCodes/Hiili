@@ -19,6 +19,52 @@ namespace Tomulo {
         // How far from the middle (in meters) the light camera sits and how deep it sees.
         constexpr float LightDistance = 250.0f;
         constexpr float LightDepth = 500.0f;
+        // fit's steps (meters, at most): the static map is drawn again each time the middle crosses one.
+        constexpr float SnapMeters = 8.0f;
+        VkRenderPass makeDepthPass(Device* device, VkFormat format, VkAttachmentLoadOp load, VkImageLayout initial, VkImageLayout final,
+                                   VkPipelineStageFlags beforeStage, VkAccessFlags beforeAccess, VkPipelineStageFlags afterStage, VkAccessFlags afterAccess) {
+            VkAttachmentDescription depthAttachment{};
+            depthAttachment.format = format;
+            depthAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
+            depthAttachment.loadOp = load;
+            depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+            depthAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+            depthAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+            depthAttachment.initialLayout = initial;
+            depthAttachment.finalLayout = final;
+            VkAttachmentReference depthRef{};
+            depthRef.attachment = 0;
+            depthRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            VkSubpassDescription subpass{};
+            subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+            subpass.pDepthStencilAttachment = &depthRef;
+            std::array<VkSubpassDependency, 2> dependencies{};
+            dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+            dependencies[0].dstSubpass = 0;
+            dependencies[0].srcStageMask = beforeStage;
+            dependencies[0].srcAccessMask = beforeAccess;
+            dependencies[0].dstStageMask = VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+            dependencies[0].dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            dependencies[1].srcSubpass = 0;
+            dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+            dependencies[1].srcStageMask = VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+            dependencies[1].srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            dependencies[1].dstStageMask = afterStage;
+            dependencies[1].dstAccessMask = afterAccess;
+            VkRenderPassCreateInfo renderPassInfo{};
+            renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+            renderPassInfo.attachmentCount = 1;
+            renderPassInfo.pAttachments = &depthAttachment;
+            renderPassInfo.subpassCount = 1;
+            renderPassInfo.pSubpasses = &subpass;
+            renderPassInfo.dependencyCount = static_cast<uint32_t>(dependencies.size());
+            renderPassInfo.pDependencies = dependencies.data();
+            VkRenderPass pass = VK_NULL_HANDLE;
+            if (vkCreateRenderPass(device->logical(), &renderPassInfo, nullptr, &pass) != VK_SUCCESS) {
+                throw std::runtime_error("Failed to create a shadow render pass!");
+            }
+            return pass;
+        }
     }
 
     Shadows::Shadows(Tomulo::Device* device, uint32_t size) : device{device}, size{size} {
@@ -70,7 +116,14 @@ namespace Tomulo {
             throw std::runtime_error("Failed to create the shadow render pass!");
         }
 
-        // The image and the framebuffer on it (the render pass above must exist first).
+        // The static map: cleared and drawn (after the last copy out of it has read it), then left to be copied from. The map
+        // the main pass reads: the copy of that (after the last frame's lookups), what moves drawn over it, then read.
+        staticPass = makeDepthPass(device, format, VK_ATTACHMENT_LOAD_OP_CLEAR, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                   VK_PIPELINE_STAGE_TRANSFER_BIT, 0, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+        movingPass = makeDepthPass(device, format, VK_ATTACHMENT_LOAD_OP_LOAD, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_STENCIL_READ_ONLY_OPTIMAL,
+                                   VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+
+        // The images and the framebuffers on them (the render passes above must exist first).
         createTarget();
 
         // Compared lookups (the hardware filters the comparison); outside the map everything is lit.
@@ -199,9 +252,19 @@ namespace Tomulo {
         vkDestroyPipeline(device->logical(), pipeline, nullptr);
         vkDestroyPipelineLayout(device->logical(), pipelineLayout, nullptr);
         vkDestroySampler(device->logical(), sampler, nullptr);
-        vkDestroyFramebuffer(device->logical(), framebuffer, nullptr);
+        destroyTarget();
         vkDestroyRenderPass(device->logical(), renderPass, nullptr);
-        delete image;
+        vkDestroyRenderPass(device->logical(), staticPass, nullptr);
+        vkDestroyRenderPass(device->logical(), movingPass, nullptr);
+    }
+    bool Shadows::needsStatic() const {
+        return !staticReady;
+    }
+    void Shadows::invalidate() {
+        staticReady = false;
+    }
+    float Shadows::getReach() const {
+        return radius + SnapMeters;
     }
     VkImageView Shadows::getView() {
         return image->getView();
@@ -219,26 +282,44 @@ namespace Tomulo {
         radius = std::clamp(meters, 8.0f, 200.0f);
     }
     void Shadows::createTarget() {
-        image = new Tomulo::Image(device, size, size, format, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
-        VkImageView view = image->getView();
-        VkFramebufferCreateInfo framebufferInfo{};
-        framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-        framebufferInfo.renderPass = renderPass;
-        framebufferInfo.attachmentCount = 1;
-        framebufferInfo.pAttachments = &view;
-        framebufferInfo.width = size;
-        framebufferInfo.height = size;
-        framebufferInfo.layers = 1;
-        if (vkCreateFramebuffer(device->logical(), &framebufferInfo, nullptr, &framebuffer) != VK_SUCCESS) {
-            throw std::runtime_error("Failed to create the shadow framebuffer!");
-        }
+        image = new Tomulo::Image(device, size, size, format, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                  VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        staticImage = new Tomulo::Image(device, size, size, format, VK_IMAGE_TILING_OPTIMAL, VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_IMAGE_ASPECT_DEPTH_BIT);
+        const auto makeFramebuffer = [&](Tomulo::Image* target, VkFramebuffer& out) {
+            VkImageView view = target->getView();
+            VkFramebufferCreateInfo framebufferInfo{};
+            framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+            // (The three passes are compatible: one depth attachment of the same format.)
+            framebufferInfo.renderPass = renderPass;
+            framebufferInfo.attachmentCount = 1;
+            framebufferInfo.pAttachments = &view;
+            framebufferInfo.width = size;
+            framebufferInfo.height = size;
+            framebufferInfo.layers = 1;
+            if (vkCreateFramebuffer(device->logical(), &framebufferInfo, nullptr, &out) != VK_SUCCESS) {
+                throw std::runtime_error("Failed to create the shadow framebuffer!");
+            }
+        };
+        makeFramebuffer(image, framebuffer);
+        makeFramebuffer(staticImage, staticFramebuffer);
+        staticReady = false;
+    }
+    void Shadows::destroyTarget() {
+        vkDestroyFramebuffer(device->logical(), framebuffer, nullptr);
+        vkDestroyFramebuffer(device->logical(), staticFramebuffer, nullptr);
+        framebuffer = VK_NULL_HANDLE;
+        staticFramebuffer = VK_NULL_HANDLE;
+        delete image;
+        delete staticImage;
+        image = nullptr;
+        staticImage = nullptr;
     }
     void Shadows::resize(uint32_t newSize) {
         if (newSize == size) {
             return;
         }
-        vkDestroyFramebuffer(device->logical(), framebuffer, nullptr);
-        delete image;
+        destroyTarget();
         size = newSize;
         createTarget();
     }
@@ -246,13 +327,17 @@ namespace Tomulo {
     glm::mat4 Shadows::fit(const glm::vec3& lightDirection, const glm::vec3& center) const {
         glm::vec3 toLight = glm::normalize(lightDirection);
         glm::vec3 up = std::fabs(toLight.y) > 0.99f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
-        glm::mat4 view = glm::lookAt(center + toLight * LightDistance, center, up);
-        // Slide the area in whole texels of the map.
-        const float texel = 2.0f * radius / static_cast<float>(size);
-        glm::vec3 middle = glm::vec3(view * glm::vec4(center, 1.0f));
-        glm::vec2 snapped = glm::floor(glm::vec2(middle) / texel) * texel;
-        view = glm::translate(glm::mat4(1.0f), glm::vec3(snapped.x - middle.x, snapped.y - middle.y, 0.0f)) * view;
-        glm::mat4 projection = glm::orthoRH_ZO(-radius, radius, -radius, radius, 0.0f, LightDepth);
+        // Looking at the world's origin from the light; then moved so the middle (center, in steps) is in the middle of the
+        // box, LightDistance in front of the light. The steps are across the light and along it, in whole texels, so the
+        // matrix is the same, to the bit, for as long as the middle stays in one step and the light where it is.
+        const float reach = getReach();
+        const float texel = 2.0f * reach / static_cast<float>(size);
+        const float step = std::max(std::floor(SnapMeters / texel), 1.0f) * texel;
+        const glm::mat4 turn = glm::lookAt(toLight * LightDistance, glm::vec3(0.0f), up);
+        const glm::vec3 middle = glm::vec3(turn * glm::vec4(center, 1.0f)) + glm::vec3(0.0f, 0.0f, LightDistance);
+        const glm::vec3 snapped = glm::floor(middle / step + 0.5f) * step;
+        const glm::mat4 view = glm::translate(glm::mat4(1.0f), -snapped) * turn;
+        const glm::mat4 projection = glm::orthoRH_ZO(-reach, reach, -reach, reach, 0.0f, LightDepth);
         return projection * view;
     }
 
@@ -264,7 +349,8 @@ namespace Tomulo {
         const glm::mat4 fromLight = glm::inverse(lightViewProj);
         const glm::vec4 middle = fromLight * glm::vec4(0.0f, 0.0f, LightDistance / LightDepth, 1.0f);
         const float deep = std::max(LightDistance, LightDepth - LightDistance);
-        const float reach = glm::length(glm::vec3(middle) / middle.w) + std::sqrt(2.0f * radius * radius + deep * deep) + 1.0f;
+        const float side = getReach();
+        const float reach = glm::length(glm::vec3(middle) / middle.w) + std::sqrt(2.0f * side * side + deep * deep) + 1.0f;
         // The view's corner rays (the camera is at the origin), and the middle one.
         const glm::mat4 fromView = glm::inverse(viewProj);
         glm::vec3 rays[4];
@@ -313,47 +399,92 @@ namespace Tomulo {
         return rect;
     }
 
-    void Shadows::record(VkCommandBuffer commandBuffer, VkBuffer instanceBuffer, const ShadowDraw* draws, uint32_t drawCount, const glm::mat4& lightViewProj, const glm::mat4& viewProj) {
-        VkClearValue clear{};
-        clear.depthStencil = {1.0f, 0};
-        VkRenderPassBeginInfo beginInfo{};
-        beginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
-        beginInfo.renderPass = renderPass;
-        beginInfo.framebuffer = framebuffer;
-        beginInfo.renderArea.extent = {size, size};
-        beginInfo.clearValueCount = 1;
-        beginInfo.pClearValues = &clear;
-        vkCmdBeginRenderPass(commandBuffer, &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
-        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+    void Shadows::drawList(VkCommandBuffer commandBuffer, VkBuffer instanceBuffer, const ShadowDraw* draws, uint32_t drawCount, const glm::mat4& lightViewProj, const char* stat) {
+        if (drawCount == 0 || instanceBuffer == VK_NULL_HANDLE || draws == nullptr) {
+            return;
+        }
+        VkDeviceSize offset = 0;
+        vkCmdBindVertexBuffers(commandBuffer, 1, 1, &instanceBuffer, &offset);
+        vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(lightViewProj), &lightViewProj);
+        VkBuffer bound = VK_NULL_HANDLE;
+        double triangles = 0.0;
+        for (uint32_t i = 0; i < drawCount; i++) {
+            Tomulo::Model* model = draws[i].model;
+            if (model == nullptr || draws[i].count == 0) {
+                continue;
+            }
+            // (The terrain's meshes share a few buffers: bound once for all of them.)
+            if (model->bindingBuffer() != bound) {
+                model->bind(commandBuffer);
+                bound = model->bindingBuffer();
+            }
+            model->draw(commandBuffer, draws[i].count, draws[i].first);
+            triangles += static_cast<double>(model->indexCount() / 3) * draws[i].count;
+        }
+        Tomulo::FrameProfile::add(stat, triangles * 1.0e-6);
+    }
+
+    void Shadows::record(VkCommandBuffer commandBuffer, VkBuffer instanceBuffer, const ShadowDraw* staticDraws, uint32_t staticCount, bool redrawStatic,
+                         const ShadowDraw* draws, uint32_t drawCount, const glm::mat4& lightViewProj, const glm::mat4& viewProj) {
         VkViewport viewport{};
         viewport.width = static_cast<float>(size);
         viewport.height = static_cast<float>(size);
         viewport.maxDepth = 1.0f;
+        VkRect2D whole{};
+        whole.extent = {size, size};
+        if (redrawStatic || !staticReady) {
+            VkClearValue clear{};
+            clear.depthStencil = {1.0f, 0};
+            VkRenderPassBeginInfo beginInfo{};
+            beginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+            beginInfo.renderPass = staticPass;
+            beginInfo.framebuffer = staticFramebuffer;
+            beginInfo.renderArea.extent = {size, size};
+            beginInfo.clearValueCount = 1;
+            beginInfo.pClearValues = &clear;
+            vkCmdBeginRenderPass(commandBuffer, &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+            vkCmdSetScissor(commandBuffer, 0, 1, &whole);
+            drawList(commandBuffer, instanceBuffer, staticDraws, staticCount, lightViewProj, "tris-shadow-static(M)");
+            vkCmdEndRenderPass(commandBuffer);
+            staticReady = true;
+            Tomulo::FrameProfile::count("shadow redraws");
+        }
+
+        // The static map into the one the main pass reads (all of it: its last contents are not needed, and the last frame's
+        // lookups of it are over first).
+        VkImageMemoryBarrier toCopy{};
+        toCopy.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        toCopy.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        toCopy.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        toCopy.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toCopy.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        toCopy.image = image->getImage();
+        toCopy.subresourceRange = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, 0, 1};
+        toCopy.srcAccessMask = 0;
+        toCopy.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(commandBuffer, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &toCopy);
+        VkImageCopy copy{};
+        copy.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+        copy.dstSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+        copy.extent = {size, size, 1};
+        vkCmdCopyImage(commandBuffer, staticImage->getImage(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image->getImage(), VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+
+        // What moves, over it.
+        VkRenderPassBeginInfo beginInfo{};
+        beginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+        beginInfo.renderPass = movingPass;
+        beginInfo.framebuffer = framebuffer;
+        beginInfo.renderArea.extent = {size, size};
+        vkCmdBeginRenderPass(commandBuffer, &beginInfo, VK_SUBPASS_CONTENTS_INLINE);
+        vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
-        // (The whole map is cleared; only the part the view can look up is drawn.)
+        // (Only the part the view can look up.)
         const VkRect2D scissor = lookedAt(lightViewProj, viewProj);
         vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
-
-        if (scissor.extent.width > 0 && scissor.extent.height > 0 && drawCount > 0 && instanceBuffer != VK_NULL_HANDLE && draws != nullptr) {
-            VkDeviceSize offset = 0;
-            vkCmdBindVertexBuffers(commandBuffer, 1, 1, &instanceBuffer, &offset);
-            vkCmdPushConstants(commandBuffer, pipelineLayout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(lightViewProj), &lightViewProj);
-            VkBuffer bound = VK_NULL_HANDLE;
-            double triangles = 0.0;
-            for (uint32_t i = 0; i < drawCount; i++) {
-                Tomulo::Model* model = draws[i].model;
-                if (model == nullptr || draws[i].count == 0) {
-                    continue;
-                }
-                // (The terrain's meshes share a few buffers: bound once for all of them.)
-                if (model->bindingBuffer() != bound) {
-                    model->bind(commandBuffer);
-                    bound = model->bindingBuffer();
-                }
-                model->draw(commandBuffer, draws[i].count, draws[i].first);
-                triangles += static_cast<double>(model->indexCount() / 3) * draws[i].count;
-            }
-            Tomulo::FrameProfile::add("tris-shadow(M)", triangles * 1.0e-6);
+        if (scissor.extent.width > 0 && scissor.extent.height > 0) {
+            drawList(commandBuffer, instanceBuffer, draws, drawCount, lightViewProj, "tris-shadow(M)");
         }
         vkCmdEndRenderPass(commandBuffer);
     }

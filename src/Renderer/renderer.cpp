@@ -3,7 +3,10 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
+#include <limits>
+#include <thread>
 #include <glm/gtc/quaternion.hpp>
 #include <vulkan/vk_enum_string_helper.h>
 
@@ -194,13 +197,32 @@ namespace Tomulo {
     bool Renderer::shouldClose() {
         return window->shouldClose();
     }
-    void Renderer::recreateSwapchain() {
+    bool Renderer::surfaceUsable() {
         int width = 0, height = 0;
         glfwGetFramebufferSize(window->get(), &width, &height);
-        while (width == 0 || height == 0) {
-            glfwGetFramebufferSize(window->get(), &width, &height);
-            glfwWaitEvents();
+        if (width <= 0 || height <= 0) {
+            return false;
         }
+        // (With the display asleep or the session locked the window keeps its size, but the surface has none, or can't be
+        // asked: a swap chain made then crashed AMD's driver.)
+        VkSurfaceCapabilitiesKHR capabilities{};
+        if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(device->physical(), surface, &capabilities) != VK_SUCCESS) {
+            return false;
+        }
+        if (capabilities.currentExtent.width != std::numeric_limits<uint32_t>::max() && (capabilities.currentExtent.width == 0 || capabilities.currentExtent.height == 0)) {
+            return false;
+        }
+        uint32_t formats = 0;
+        return vkGetPhysicalDeviceSurfaceFormatsKHR(device->physical(), surface, &formats, nullptr) == VK_SUCCESS && formats > 0;
+    }
+    void Renderer::recreateSwapchain() {
+        // Minimized, or no display to show on: nothing is drawn until there is (drawFrame asks again), and the game goes on
+        // meanwhile (it used to wait here, the whole game with it, until the window came back).
+        if (!surfaceUsable()) {
+            swapchainSuspended = true;
+            return;
+        }
+        swapchainSuspended = false;
         vkDeviceWaitIdle(device->logical());
         destroySceneTargets();
         delete swapchain;
@@ -261,6 +283,10 @@ namespace Tomulo {
         return shadowsEnabled;
     }
     void Renderer::setShadowsEnabled(bool enabled) {
+        if (enabled && !shadowsEnabled) {
+            // (Its static map was not kept up while they were off.)
+            shadows->invalidate();
+        }
         shadowsEnabled = enabled;
     }
     uint32_t Renderer::getShadowSize() const {
@@ -457,13 +483,22 @@ namespace Tomulo {
         sun = glm::vec4(direction, sun.w);
     }
     void Renderer::drawFrame(Tomulo::Camera& camera, Tomulo::Scene& scene, float alpha) {
+        if (swapchainSuspended) {
+            recreateSwapchain();
+            if (swapchainSuspended) {
+                // (Not spinning through frames that can't be shown.)
+                std::this_thread::sleep_for(std::chrono::milliseconds(20));
+                return;
+            }
+        }
         Tomulo::FrameProfile::Laps laps;
         vkWaitForFences(device->logical(), 1, &synobjects->inFlightFences[currentFrame], VK_TRUE, UINT64_MAX);
         laps.lap("draw:fence-wait");
+        commandbuffers->collectGpuTimes(currentFrame);
         collectCapture(currentFrame);
         // Meshes replaced at runtime are freed once no submitted frame can use them anymore.
         assets->collectRetired(submittedFrames);
-        uint32_t imageIndex;
+        uint32_t imageIndex = 0;
         VkResult result = vkAcquireNextImageKHR(device->logical(), swapchain->get(), UINT64_MAX, synobjects->imageAvailableSemaphores[currentFrame], VK_NULL_HANDLE, &imageIndex);
         if(result == VK_ERROR_OUT_OF_DATE_KHR ) {
             recreateSwapchain();
@@ -557,7 +592,15 @@ namespace Tomulo {
         // by the moon (opposite to it) by night.
         glm::vec3 sunDirection = glm::normalize(glm::vec3(sun));
         glm::vec3 lightDirection = sunDirection.y > -0.03f ? sunDirection : -sunDirection;
-        glm::mat4 lightViewProj = shadows->fit(lightDirection, eyeInPattern + camera.getFront() * 30.0f);
+        // The shadows' light moves on only when the light has gone a tenth of a degree (three times a second, as the sun
+        // goes round in twenty minutes; a shadow's tip moves well under a texel): until then the map's matrix stays the
+        // same, and the static part of it is kept (Shadows::record).
+        if (glm::dot(lightDirection, shadowLight) < 0.9999985f) {
+            shadowLight = lightDirection;
+        }
+        glm::mat4 lightViewProj = shadows->fit(shadowLight, eyeInPattern + camera.getFront() * 30.0f);
+        const bool lightMoved = lightViewProj != shadowMatrix;
+        shadowMatrix = lightViewProj;
         ubo.lightViewProj = lightViewProj;
         // The shadow pass and the culling place things relative to the camera.
         lightViewProj = lightViewProj * glm::translate(glm::mat4(1.0f), eyeInPattern);
@@ -604,7 +647,7 @@ namespace Tomulo {
             }
             commandbuffers->setViewCull(cull);
         }
-        commandbuffers->record(sceneFramebuffers[currentFrame], sceneExtent, sceneColor[currentFrame]->getImage(), swapchain->getSwapchainImages()[imageIndex], extent, scene, alpha, descriptorsets, currentFrame, shadows, lightViewProj, viewProj, eye, shadowsEnabled, captureBuffer, captureOverlays);
+        commandbuffers->record(sceneFramebuffers[currentFrame], sceneExtent, sceneColor[currentFrame]->getImage(), swapchain->getSwapchainImages()[imageIndex], extent, scene, alpha, descriptorsets, currentFrame, shadows, lightViewProj, lightMoved, viewProj, eye, shadowsEnabled, captureBuffer, captureOverlays);
         laps.lap("draw:record");
 
         VkSubmitInfo submitInfo{};

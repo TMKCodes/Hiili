@@ -192,7 +192,15 @@ namespace Tomulo {
                 if (buffer == nullptr || bytes > capacity) {
                     const VkDeviceSize grown = std::max(bytes, capacity * 2);
                     destroy();
-                    buffer = new Buffer(device, grown, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                    // In the GPU's own memory where the CPU can write it too (AMD's 256 MB window, all of it with resizable
+                    // BAR): the vertex shaders read some 100k matrices a frame, and from system memory every one of them
+                    // crosses the PCIe bus, every frame and pass. Else plain host memory.
+                    try {
+                        buffer = new Buffer(device, grown, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                            VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                    } catch (const std::runtime_error&) {
+                        buffer = new Buffer(device, grown, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                    }
                     void* mappedTry = nullptr;
                     if (vkMapMemory(device->logical(), buffer->getMemory(), 0, VK_WHOLE_SIZE, 0, &mappedTry) != VK_SUCCESS) {
                         destroy();
@@ -215,16 +223,27 @@ namespace Tomulo {
                 stream.device = device;
             }
         }
-        void build(Scene& scene, float alpha, const glm::mat4& viewProj, const glm::mat4& lightViewProj, const glm::dvec3& eye, float shadowRadius, bool shadowsEnabled, uint32_t frame);
+        // lightMoved: the shadow map's matrix is not the one its static map was drawn with; needStatic: that map is lost.
+        void build(Scene& scene, float alpha, const glm::mat4& viewProj, const glm::mat4& lightViewProj, const glm::dvec3& eye, float shadowRadius, bool shadowsEnabled,
+                   bool lightMoved, bool needStatic, uint32_t frame);
         VkBuffer colorBuffer = VK_NULL_HANDLE;
         VkBuffer shadowBuffer = VK_NULL_HANDLE;
         std::vector<ColorDraw> opaqueDraws;
         std::vector<ColorDraw> otherDraws;
         std::vector<GrassDraw> grassDraws;
         float grassReach = 1.0f;
+        // The shadows of what moves (drawn each frame), and of the fixed squares (Shadows' static map: only when
+        // redrawStatic, else empty).
         std::vector<Shadows::ShadowDraw> shadowDraws;
+        std::vector<Shadows::ShadowDraw> staticDraws;
+        bool redrawStatic = false;
         std::unordered_map<MeshKey, Bucket<DrawInstance>, MeshKeyHash> batches;
         std::unordered_map<Model*, Bucket<glm::mat4>> shadowItems;
+        std::unordered_map<Model*, Bucket<glm::mat4>> staticItems;
+        // The fixed squares in the shadow map's box this frame, and what they were when its static map was drawn: their keys
+        // and revisions (Scene's revisions are never used twice), summed after a mix, so a square that came, went or
+        // changed shows.
+        uint64_t staticSignature = 0;
         std::vector<Single> singles;
         // Each bucket's place in the instance buffer (kept between frames for their room).
         struct ColorPart {
@@ -375,7 +394,8 @@ namespace Tomulo {
         square.high = square.any ? high : glm::vec3(0.0f);
     }
 
-    void DrawGather::build(Scene& scene, float alpha, const glm::mat4& viewProj, const glm::mat4& lightViewProj, const glm::dvec3& eye, float shadowRadius, bool shadowsEnabled, uint32_t frame) {
+    void DrawGather::build(Scene& scene, float alpha, const glm::mat4& viewProj, const glm::mat4& lightViewProj, const glm::dvec3& eye, float shadowRadius, bool shadowsEnabled,
+                           bool lightMoved, bool needStatic, uint32_t frame) {
         for (auto& entry : batches) {
             entry.second.clear();
         }
@@ -385,6 +405,10 @@ namespace Tomulo {
         for (auto& entry : shadowItems) {
             entry.second.clear();
         }
+        for (auto& entry : staticItems) {
+            entry.second.clear();
+        }
+        staticDraws.clear();
         colorParts.clear();
         shadowParts.clear();
         singles.clear();
@@ -504,6 +528,12 @@ namespace Tomulo {
         // The fixed objects, a square at a time: one test for its box, and its batches as they were made.
         fixedStamp++;
         const bool shadowing = shadowsEnabled && shadowRadius > 0.0f;
+        struct StaticSquare {
+            const FixedSquare* square;
+            glm::vec3 offset;
+        };
+        std::vector<StaticSquare> staticSquares;
+        uint64_t signature = 0;
         for (const auto& entry : scene.getFixedCells()) {
             FixedSquare& square = fixedSquares[entry.first];
             if (square.revision != entry.second.revision || square.seen == 0) {
@@ -545,7 +575,15 @@ namespace Tomulo {
                 const float limit = 1.0f + radius / shadowRadius;
                 inShadow = std::fabs(clip.x) <= limit && std::fabs(clip.y) <= limit;
             }
-            if (!inColor && !inShadow) {
+            if (inShadow) {
+                // (splitmix64's finish.)
+                uint64_t mixed = static_cast<uint64_t>(entry.first) * 0x9E3779B97F4A7C15ull ^ square.revision;
+                mixed = (mixed ^ (mixed >> 30)) * 0xBF58476D1CE4E5B9ull;
+                mixed = (mixed ^ (mixed >> 27)) * 0x94D049BB133111EBull;
+                signature += mixed ^ (mixed >> 31);
+                staticSquares.push_back(StaticSquare{&square, offset});
+            }
+            if (!inColor) {
                 continue;
             }
             // How near the camera the square's box comes.
@@ -572,20 +610,25 @@ namespace Tomulo {
                     batches[batch.key].add(batch.instances, move, batchNearest);
                 }
             }
-            if (inShadow) {
-                for (const FixedShadow& group : square.shadows) {
-                    if (nearest > group.radius * FixedSmallCull) {
-                        continue;
-                    }
-                    if (square.ground) {
-                        const glm::vec3 middle = offset + 0.5f * (group.low + group.high);
+        }
+        // The static shadow map is drawn again when the light's matrix moved, or what is in its box changed. Then everything
+        // fixed in the box goes in, wherever the camera looks (the map is kept while it turns).
+        redrawStatic = shadowing && (needStatic || lightMoved || signature != staticSignature);
+        if (redrawStatic) {
+            staticSignature = signature;
+            for (const StaticSquare& entry : staticSquares) {
+                const glm::vec4 move(entry.offset, 0.0f);
+                for (const FixedShadow& group : entry.square->shadows) {
+                    if (entry.square->ground) {
+                        // (A chunk's mesh is a group of its own.)
+                        const glm::vec3 middle = entry.offset + 0.5f * (group.low + group.high);
                         const glm::vec4 clip = lightViewProj * glm::vec4(middle, 1.0f);
                         const float limit = 1.0f + 0.5f * glm::length(group.high - group.low) / shadowRadius;
                         if (std::fabs(clip.x) > limit || std::fabs(clip.y) > limit) {
                             continue;
                         }
                     }
-                    shadowItems[group.model].add(group.matrices, move, nearest);
+                    staticItems[group.model].add(group.matrices, move, 0.0f);
                 }
             }
         }
@@ -667,29 +710,34 @@ namespace Tomulo {
             }
         }
 
+        // Both kinds of shadows in one instance buffer: what moves, then the static map's.
         uint32_t shadowCount = 0;
-        for (auto it = shadowItems.begin(); it != shadowItems.end();) {
-            if (it->second.empty()) {
-                it = shadowItems.erase(it);
-                continue;
+        const auto shadowList = [&](std::unordered_map<Model*, Bucket<glm::mat4>>& items, std::vector<Shadows::ShadowDraw>& draws) {
+            for (auto it = items.begin(); it != items.end();) {
+                if (it->second.empty()) {
+                    it = items.erase(it);
+                    continue;
+                }
+                Shadows::ShadowDraw draw;
+                draw.model = it->first;
+                draw.first = shadowCount;
+                draw.count = it->second.size();
+                shadowParts.push_back(ShadowPart{&it->second, shadowCount});
+                shadowCount += draw.count;
+                draws.push_back(draw);
+                ++it;
             }
-            Shadows::ShadowDraw draw;
-            draw.model = it->first;
-            draw.first = shadowCount;
-            draw.count = it->second.size();
-            shadowParts.push_back(ShadowPart{&it->second, shadowCount});
-            shadowCount += draw.count;
-            shadowDraws.push_back(draw);
-            ++it;
-        }
-        // (By the buffer they are in first: the terrain's share a few, each bound once.)
-        std::sort(shadowDraws.begin(), shadowDraws.end(), [](const Shadows::ShadowDraw& a, const Shadows::ShadowDraw& b) {
-            const VkBuffer bufferA = a.model->bindingBuffer(), bufferB = b.model->bindingBuffer();
-            if (bufferA != bufferB) {
-                return bufferA < bufferB;
-            }
-            return a.model < b.model;
-        });
+            // (By the buffer they are in first: the terrain's share a few, each bound once.)
+            std::sort(draws.begin(), draws.end(), [](const Shadows::ShadowDraw& a, const Shadows::ShadowDraw& b) {
+                const VkBuffer bufferA = a.model->bindingBuffer(), bufferB = b.model->bindingBuffer();
+                if (bufferA != bufferB) {
+                    return bufferA < bufferB;
+                }
+                return a.model < b.model;
+            });
+        };
+        shadowList(shadowItems, shadowDraws);
+        shadowList(staticItems, staticDraws);
 
         if (frame >= MAX_FRAMES_IN_FLIGHT) {
             throw std::runtime_error("Instance buffer frame is out of range");
@@ -730,9 +778,54 @@ namespace Tomulo {
             throw std::runtime_error("Failed to allocate command buffer!");
         }
         gather = new DrawGather(device);
+        // Timestamps for --stats, where the graphics queue has them.
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(device->physical(), &properties);
+        uint32_t familyCount = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(device->physical(), &familyCount, nullptr);
+        std::vector<VkQueueFamilyProperties> families(familyCount);
+        vkGetPhysicalDeviceQueueFamilyProperties(device->physical(), &familyCount, families.data());
+        const uint32_t graphics = device->findQueueFamilies(device->physical()).graphicsFamily.value();
+        const uint32_t validBits = graphics < familyCount ? families[graphics].timestampValidBits : 0;
+        if (validBits > 0 && properties.limits.timestampPeriod > 0.0f) {
+            VkQueryPoolCreateInfo poolInfo{};
+            poolInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+            poolInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
+            poolInfo.queryCount = GpuStamps * MAX_FRAMES_IN_FLIGHT;
+            if (vkCreateQueryPool(device->logical(), &poolInfo, nullptr, &timestamps) == VK_SUCCESS) {
+                timestampMs = static_cast<double>(properties.limits.timestampPeriod) * 1.0e-6;
+                timestampMask = validBits >= 64 ? ~0ull : (1ull << validBits) - 1ull;
+            } else {
+                timestamps = VK_NULL_HANDLE;
+            }
+        }
     }
     CommandBuffers::~CommandBuffers() {
+        if (timestamps != VK_NULL_HANDLE) {
+            vkDestroyQueryPool(device->logical(), timestamps, nullptr);
+        }
         delete gather;
+    }
+    void CommandBuffers::stamp(uint32_t currentFrame, uint32_t which, VkPipelineStageFlagBits stage) {
+        if (timestamps != VK_NULL_HANDLE) {
+            vkCmdWriteTimestamp(commandBuffers[currentFrame], stage, timestamps, currentFrame * GpuStamps + which);
+        }
+    }
+    void CommandBuffers::collectGpuTimes(uint32_t currentFrame) {
+        if (timestamps == VK_NULL_HANDLE || !stamped[currentFrame]) {
+            return;
+        }
+        stamped[currentFrame] = false;
+        uint64_t ticks[GpuStamps] = {};
+        if (vkGetQueryPoolResults(device->logical(), timestamps, currentFrame * GpuStamps, GpuStamps, sizeof(ticks), ticks, sizeof(uint64_t), VK_QUERY_RESULT_64_BIT) != VK_SUCCESS) {
+            return;
+        }
+        static const char* const names[GpuStamps - 1] = {"gpu:shadow", "gpu:opaque", "gpu:grass", "gpu:water+clear", "gpu:veils", "gpu:hud", "gpu:blit"};
+        for (uint32_t i = 1; i < GpuStamps; i++) {
+            const uint64_t span = (ticks[i] - ticks[i - 1]) & timestampMask;
+            Tomulo::FrameProfile::add(names[i - 1], static_cast<double>(span) * timestampMs);
+        }
+        Tomulo::FrameProfile::add("gpu:total", static_cast<double>((ticks[GpuStamps - 1] - ticks[0]) & timestampMask) * timestampMs);
     }
     VkCommandBuffer CommandBuffers::get(uint32_t currentFrame) {
         return commandBuffers[currentFrame];
@@ -746,10 +839,10 @@ namespace Tomulo {
     void CommandBuffers::reset(uint32_t currentFrame) {
         vkResetCommandBuffer(commandBuffers[currentFrame], 0);
     }
-    void CommandBuffers::record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, const glm::mat4& viewProj, const glm::dvec3& eye, bool shadowsEnabled, VkBuffer captureBuffer, bool captureOverlays) {
+    void CommandBuffers::record(VkFramebuffer sceneFramebuffer, VkExtent2D sceneExtent, VkImage sceneImage, VkImage presentImage, VkExtent2D presentExtent, Tomulo::Scene& scene, float alpha, Tomulo::DescriptorSets* descriptorSets, uint32_t currentFrame, Tomulo::Shadows* shadows, const glm::mat4& lightViewProj, bool lightMoved, const glm::mat4& viewProj, const glm::dvec3& eye, bool shadowsEnabled, VkBuffer captureBuffer, bool captureOverlays) {
         const bool drawShadows = shadowsEnabled && shadows != nullptr;
         Tomulo::FrameProfile::Laps laps;
-        gather->build(scene, alpha, viewProj, lightViewProj, eye, drawShadows ? shadows->getRadius() : 0.0f, drawShadows, currentFrame);
+        gather->build(scene, alpha, viewProj, lightViewProj, eye, drawShadows ? shadows->getReach() : 0.0f, drawShadows, lightMoved, drawShadows && shadows->needsStatic(), currentFrame);
         laps.lap("record:gather");
 
         VkCommandBufferBeginInfo beginInfo{};
@@ -758,12 +851,19 @@ namespace Tomulo {
         if (vkBeginCommandBuffer(commandBuffers[currentFrame], &beginInfo) != VK_SUCCESS) {
             throw std::runtime_error("Failed to begin recording command buffer!");
         }
+        if (timestamps != VK_NULL_HANDLE) {
+            vkCmdResetQueryPool(commandBuffers[currentFrame], timestamps, currentFrame * GpuStamps, GpuStamps);
+            stamp(currentFrame, 0, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT);
+            stamped[currentFrame] = true;
+        }
         // First the shadow map from the light, then the picture that looks it up. Off: the shader
         // (shaders/shader.frag, gated on ubo.pointCount.y) never samples it, so building it would be wasted work.
         // An empty list still runs, so the map is cleared.
         if (drawShadows) {
-            shadows->record(commandBuffers[currentFrame], gather->shadowBuffer, gather->shadowDraws.data(), static_cast<uint32_t>(gather->shadowDraws.size()), lightViewProj, viewProj);
+            shadows->record(commandBuffers[currentFrame], gather->shadowBuffer, gather->staticDraws.data(), static_cast<uint32_t>(gather->staticDraws.size()), gather->redrawStatic,
+                            gather->shadowDraws.data(), static_cast<uint32_t>(gather->shadowDraws.size()), lightViewProj, viewProj);
         }
+        stamp(currentFrame, 1);
 
         VkRenderPassBeginInfo renderPassInfo{};
         renderPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
@@ -915,7 +1015,16 @@ namespace Tomulo {
                 boundMaterial = nullptr;
                 boundBuffer = VK_NULL_HANDLE;
             }
+            if (pass == 1) {
+                stamp(currentFrame, 3);
+            }
             drawPass(pass);
+            // (2: the opaque; 3: the grass, above; 4: the water and the HUD's depth clear; 5: the veils; 6: the HUD.)
+            if (pass == 0) {
+                stamp(currentFrame, 2);
+            } else {
+                stamp(currentFrame, static_cast<uint32_t>(pass) + 3);
+            }
             }
         vkCmdEndRenderPass(commandBuffers[currentFrame]);
         Tomulo::FrameProfile::add("tris-color(M)", drawnTriangles * 1.0e-6);
@@ -977,6 +1086,7 @@ namespace Tomulo {
         toPresent.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
         toPresent.dstAccessMask = 0;
         vkCmdPipelineBarrier(commandBuffers[currentFrame], VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0, nullptr, 0, nullptr, 1, &toPresent);
+        stamp(currentFrame, 7);
 
         if (vkEndCommandBuffer(commandBuffers[currentFrame]) != VK_SUCCESS) {
             throw std::runtime_error("Failed to record command buffer!");
