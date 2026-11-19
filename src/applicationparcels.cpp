@@ -392,6 +392,9 @@ void Application::parcelTick() {
     if (parcelMap.revision() != parcelWallRevision || (parcelWallsDirty && now >= nextWallCheck)) {
         nextWallCheck = now + 2.0;
         rebuildParcelWalls();
+    } else if (!parcelGroundChanged.empty() && now >= nextWallCheck) {
+        nextWallCheck = now + 2.0;
+        refreshParcelWalls();
     } else if (now >= nextWallCheck) {
         // Walls come and go as we travel.
         nextWallCheck = now + 2.0;
@@ -404,73 +407,137 @@ void Application::parcelTick() {
     }
 }
 
+void Application::noteParcelGround(double lowX, double lowZ, double highX, double highZ) {
+    // (Many edits in one place are one box: an edit is often next to the last.)
+    if (!parcelGroundChanged.empty()) {
+        glm::dvec4& last = parcelGroundChanged.back();
+        if (lowX >= last.x - 2.0 && lowZ >= last.y - 2.0 && highX <= last.z + 2.0 && highZ <= last.w + 2.0) {
+            last = glm::dvec4(std::min(last.x, lowX), std::min(last.y, lowZ), std::max(last.z, highX), std::max(last.w, highZ));
+            return;
+        }
+    }
+    // (So many that looking through them costs more than the walls: all of them again.)
+    if (parcelGroundChanged.size() >= 256) {
+        parcelWallsDirty = true;
+        parcelGroundChanged.clear();
+        return;
+    }
+    parcelGroundChanged.push_back(glm::dvec4(lowX, lowZ, highX, highZ));
+}
+
+void Application::refreshParcelWalls() {
+    // A post's ground is the drawn ground, which takes in the columns a meter around it.
+    constexpr double Margin = 1.5;
+    for (size_t i = 0; i < parcelWalls.size();) {
+        const Tomulo::Parcels::Parcel* parcel = parcelMap.find(parcelWalls[i].parcel);
+        bool touched = false;
+        if (parcel != nullptr) {
+            for (const glm::dvec4& box : parcelGroundChanged) {
+                // The ring passes through the box when the box's nearest point is inside it and its farthest outside.
+                const double nearX = std::clamp<double>(parcel->x, box.x, box.z) - parcel->x;
+                const double nearZ = std::clamp<double>(parcel->z, box.y, box.w) - parcel->z;
+                const double farX = std::max(std::fabs(box.x - parcel->x), std::fabs(box.z - parcel->x));
+                const double farZ = std::max(std::fabs(box.y - parcel->z), std::fabs(box.w - parcel->z));
+                if (std::hypot(nearX, nearZ) <= parcel->radius + Margin && std::hypot(farX, farZ) >= parcel->radius - Margin) {
+                    touched = true;
+                    break;
+                }
+            }
+        }
+        if (!touched) {
+            i++;
+            continue;
+        }
+        dropParcelWall(parcelWalls[i]);
+        ParcelWall wall;
+        if (makeParcelWall(*parcel, wall)) {
+            parcelWalls[i] = wall;
+            i++;
+        } else {
+            parcelWalls.erase(parcelWalls.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    }
+    parcelGroundChanged.clear();
+}
+
+void Application::dropParcelWall(const ParcelWall& wall) {
+    scene->removeObject(wall.objectId);
+    if (wall.model != nullptr) renderer->getAssets()->retireModel(wall.model);
+}
+
 void Application::rebuildParcelWalls() {
     parcelWallRevision = parcelMap.revision();
     parcelWallsDirty = false;
+    parcelGroundChanged.clear();
     for (const ParcelWall& wall : parcelWalls) {
-        scene->removeObject(wall.objectId);
-        if (wall.model != nullptr) renderer->getAssets()->retireModel(wall.model);
+        dropParcelWall(wall);
     }
     parcelWalls.clear();
     parcelWallsNear = 0;
     const glm::dvec3 at = camera->getPosition();
-    Tomulo::Material* material = renderer->getAssets()->loadMaterial("textures/player_base.png");
     for (const Tomulo::Parcels::Parcel& parcel : parcelMap.all()) {
         if (std::hypot(parcel.x - at.x, parcel.z - at.z) >= WallRange + parcel.radius) {
             continue;
         }
         parcelWallsNear++;
-        // Only the outside of the owner's land: the parts of this circle that his other (overlapping) parcels cover get no wall.
-        const std::vector<std::pair<float, float>> arcs = parcelMap.outerArcs(parcel);
-        if (arcs.empty()) {
-            continue;
-        }
-        // Strips of quads about a meter wide along each arc, from a meter under the ground (or the water) to WallHeight over
-        // it. The u coordinate marks it for the shader, v is how far up (0 at the ground, so under it the wall is as strong as
-        // there).
-        const glm::vec3 color = Tomulo::Appearance::shirtColor(parcel.shirt);
-        std::vector<Tomulo::Vertex> vertices;
-        std::vector<uint32_t> indices;
-        const float under = 1.0f;
-        const float lake = terrain.lakeLevel();
-        int counter = 0;
-        for (const std::pair<float, float>& arc : arcs) {
-        const int segments = std::clamp(static_cast<int>(std::ceil((arc.second - arc.first) * parcel.radius / 1.0f)), 1, 4000);
-        const uint32_t first = static_cast<uint32_t>(vertices.size());
-        for (int i = 0; i <= segments; i++) {
-            const float angle = arc.first + (arc.second - arc.first) * static_cast<float>(i) / static_cast<float>(segments);
-            const float x = parcel.radius * std::cos(angle);
-            const float z = parcel.radius * std::sin(angle);
-            const float wx = parcel.x + x;
-            const float wz = parcel.z + z;
-            float ground = terrain.drawnGround(wx, wz);
-            const int column = static_cast<int>(std::floor((wx - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
-            const int row = static_cast<int>(std::floor((wz - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
-            if (terrain.isLakeColumn(column, row)) ground = std::max(ground, lake);
-            ground = std::max(ground, terrain.columnSurface(column, row));
-            const float u = 9000.0f + static_cast<float>(counter++ % 4096);
-            const float bottomV = -under / Tomulo::Parcels::WallHeight;
-            vertices.push_back({{x, ground - under, z}, color, {u, bottomV}, glm::vec3(0.0f)});
-            vertices.push_back({{x, ground + Tomulo::Parcels::WallHeight, z}, color, {u, 1.0f}, glm::vec3(0.0f)});
-        }
-        for (int i = 0; i < segments; i++) {
-            const uint32_t a = first + static_cast<uint32_t>(i * 2);
-            for (uint32_t index : {a, a + 2, a + 1, a + 1, a + 2, a + 3}) indices.push_back(index);
-        }
-        }
         ParcelWall wall;
-        wall.parcel = parcel.id;
-        wall.model = renderer->getAssets()->createDynamicModel(vertices, indices);
-        Tomulo::GameObject& object = scene->addObject("parcelwall:" + std::to_string(parcel.id), wall.model, material,
-                                                      Tomulo::Transform(glm::vec3(parcel.x, 0.0f, parcel.z), glm::vec3(0.0f), glm::vec3(1.0f)));
-        object.materialName = "textures/player_base.png";
-        object.solid = false;
-        object.transparent = true;
-        object.veil = true;
-        object.snap();
-        wall.objectId = object.id;
-        parcelWalls.push_back(wall);
+        if (makeParcelWall(parcel, wall)) {
+            parcelWalls.push_back(wall);
+        }
     }
+}
+
+bool Application::makeParcelWall(const Tomulo::Parcels::Parcel& parcel, ParcelWall& wall) {
+    // Only the outside of the owner's land: the parts of this circle that his other (overlapping) parcels cover get no wall.
+    const std::vector<std::pair<float, float>> arcs = parcelMap.outerArcs(parcel);
+    if (arcs.empty()) {
+        return false;
+    }
+    // Strips of quads about a meter wide along each arc, from a meter under the ground (or the water) to WallHeight over
+    // it. The u coordinate marks it for the shader, v is how far up (0 at the ground, so under it the wall is as strong as
+    // there).
+    const glm::vec3 color = Tomulo::Appearance::shirtColor(parcel.shirt);
+    std::vector<Tomulo::Vertex> vertices;
+    std::vector<uint32_t> indices;
+    const float under = 1.0f;
+    const float lake = terrain.lakeLevel();
+    int counter = 0;
+    for (const std::pair<float, float>& arc : arcs) {
+    const int segments = std::clamp(static_cast<int>(std::ceil((arc.second - arc.first) * parcel.radius / 1.0f)), 1, 4000);
+    const uint32_t first = static_cast<uint32_t>(vertices.size());
+    for (int i = 0; i <= segments; i++) {
+        const float angle = arc.first + (arc.second - arc.first) * static_cast<float>(i) / static_cast<float>(segments);
+        const float x = parcel.radius * std::cos(angle);
+        const float z = parcel.radius * std::sin(angle);
+        const float wx = parcel.x + x;
+        const float wz = parcel.z + z;
+        float ground = terrain.drawnGround(wx, wz);
+        const int column = static_cast<int>(std::floor((wx - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
+        const int row = static_cast<int>(std::floor((wz - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
+        if (terrain.isLakeColumn(column, row)) ground = std::max(ground, lake);
+        ground = std::max(ground, terrain.columnSurface(column, row));
+        const float u = 9000.0f + static_cast<float>(counter++ % 4096);
+        const float bottomV = -under / Tomulo::Parcels::WallHeight;
+        vertices.push_back({{x, ground - under, z}, color, {u, bottomV}, glm::vec3(0.0f)});
+        vertices.push_back({{x, ground + Tomulo::Parcels::WallHeight, z}, color, {u, 1.0f}, glm::vec3(0.0f)});
+    }
+    for (int i = 0; i < segments; i++) {
+        const uint32_t a = first + static_cast<uint32_t>(i * 2);
+        for (uint32_t index : {a, a + 2, a + 1, a + 1, a + 2, a + 3}) indices.push_back(index);
+    }
+    }
+    wall.parcel = parcel.id;
+    wall.model = renderer->getAssets()->createDynamicModel(vertices, indices);
+    Tomulo::Material* material = renderer->getAssets()->loadMaterial("textures/player_base.png");
+    Tomulo::GameObject& object = scene->addObject("parcelwall:" + std::to_string(parcel.id), wall.model, material,
+                                                  Tomulo::Transform(glm::vec3(parcel.x, 0.0f, parcel.z), glm::vec3(0.0f), glm::vec3(1.0f)));
+    object.materialName = "textures/player_base.png";
+    object.solid = false;
+    object.transparent = true;
+    object.veil = true;
+    object.snap();
+    wall.objectId = object.id;
+    return true;
 }
 
 } // namespace Tomulo

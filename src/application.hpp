@@ -31,6 +31,7 @@
 #include "Net/netclient.hpp"
 #include "Terrain/terrain.hpp"
 #include "Client/terrainview.hpp"
+#include "Client/framepacer.hpp"
 #include "Client/digeffects.hpp"
 #include "Client/fireview.hpp"
 #include "Client/stormview.hpp"
@@ -435,6 +436,15 @@ namespace Tomulo {
             std::vector<uint32_t> fpsGlyphIds;
             bool showFps = false;
             double displayFps = 0.0;
+            // The options' MAX FPS: frames a second at most, 0 for no limit, -1 (the default) the display's refresh rate.
+            int fpsLimit = -1;
+            Tomulo::FramePacer framePacer;
+            // The display's refresh rate (Hz, 0 unknown) and when it was last asked (glfwGetTime).
+            double displayHz = 0.0;
+            double displayHzAsked = -1.0e9;
+            // The frame rate run() holds to now (0: none): fpsLimit, the display's rate for -1 (none with vsync on: it
+            // holds to that already).
+            double frameRateLimit();
             // The boss's name and state (text) and its health (a GUI bar) while it is awake near us (over the hotbar's lines).
             std::vector<uint32_t> bossGlyphIds;
             std::vector<uint32_t> bossBarIds;
@@ -994,6 +1004,15 @@ namespace Tomulo {
             std::vector<ParcelWall> parcelWalls;
             uint64_t parcelWallRevision = ~0ull;
             bool parcelWallsDirty = false;
+            // Where the ground changed since the walls were last looked at (world x, z: low corner, high corner): the walls
+            // whose rings pass by are made again (refreshParcelWalls), not all of them. A wall's ground is the drawn ground,
+            // worked out again for each of its posts (some 30 us each), and edits come all the time somewhere.
+            std::vector<glm::dvec4> parcelGroundChanged;
+            void noteParcelGround(double lowX, double lowZ, double highX, double highZ);
+            void refreshParcelWalls();
+            // A parcel's wall (false: none of its rim is outside the owner's other parcels).
+            bool makeParcelWall(const Tomulo::Parcels::Parcel& parcel, ParcelWall& wall);
+            void dropParcelWall(const ParcelWall& wall);
             void handleParcelEvent(const Tomulo::NetClient::WorldEvent& event);
             void parcelWalletEvent(KasWallet::Event event);
             void parcelTick();

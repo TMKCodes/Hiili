@@ -1454,6 +1454,30 @@ namespace Tomulo {
         return true;
     }
 
+    double Application::frameRateLimit() {
+        if (fpsLimit > 0) {
+            return static_cast<double>(fpsLimit);
+        }
+        if (fpsLimit < 0) {
+            // (Asked again now and then: the window may have gone to another display, or the display changed its mode.)
+            const double now = glfwGetTime();
+            if (now - displayHzAsked > 2.0) {
+                displayHzAsked = now;
+                GLFWmonitor* monitor = glfwGetWindowMonitor(renderer->getWindow());
+                if (monitor == nullptr) {
+                    monitor = glfwGetPrimaryMonitor();
+                }
+                const GLFWvidmode* mode = monitor != nullptr ? glfwGetVideoMode(monitor) : nullptr;
+                displayHz = mode != nullptr && mode->refreshRate > 0 ? static_cast<double>(mode->refreshRate) : 0.0;
+            }
+            // (With vsync on the swap chain holds to the display already; two clocks holding to one rate only stutter.)
+            if (!renderer->getVsync() && displayHz > 0.0) {
+                return displayHz;
+            }
+        }
+        return 0.0;
+    }
+
     void Application::run() {
         if (quitRequested) {
             return;
@@ -1479,6 +1503,7 @@ namespace Tomulo {
                   << Tomulo::Terrain::unitsToLiters(Tomulo::Terrain::CarryCapacity) << " liters." << std::endl;
         updateTitle();
         while(!renderer->shouldClose()) {
+            framePacer.wait(frameRateLimit());
             glfwPollEvents();
             Tomulo::FrameProfile::Laps frameLaps;
             frameNumber++;
@@ -1897,12 +1922,29 @@ namespace Tomulo {
                     // A dug or filled spot may have taken a herb plant with it.
                     herbPlantsDirty = true;
                     // The walls stand on the ground as it is drawn.
-                    parcelWallsDirty = parcelWallsDirty || !parcelMap.empty();
+                    if (!parcelMap.empty() && !event.terrain.changes.empty()) {
+                        int lowX = Tomulo::Terrain::SizeX, lowZ = Tomulo::Terrain::SizeZ, highX = -1, highZ = -1;
+                        for (const Tomulo::Terrain::VoxelChange& change : event.terrain.changes) {
+                            int x, y, z;
+                            Tomulo::Terrain::Field::coords(change.index, x, y, z);
+                            lowX = std::min(lowX, x);
+                            lowZ = std::min(lowZ, z);
+                            highX = std::max(highX, x);
+                            highZ = std::max(highZ, z);
+                        }
+                        noteParcelGround(Tomulo::Terrain::OriginX + lowX * Tomulo::Terrain::VoxelSize, Tomulo::Terrain::OriginZ + lowZ * Tomulo::Terrain::VoxelSize,
+                                         Tomulo::Terrain::OriginX + (highX + 1) * Tomulo::Terrain::VoxelSize, Tomulo::Terrain::OriginZ + (highZ + 1) * Tomulo::Terrain::VoxelSize);
+                    }
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::AreaSync:
                     applyAreaSync(event);
                     herbPlantsDirty = true;
-                    parcelWallsDirty = parcelWallsDirty || !parcelMap.empty();
+                    if (!parcelMap.empty()) {
+                        constexpr double AreaMeters = Tomulo::Terrain::AreaVoxels * Tomulo::Terrain::VoxelSize;
+                        const double lowX = Tomulo::Terrain::OriginX + event.area.areaX * AreaMeters;
+                        const double lowZ = Tomulo::Terrain::OriginZ + event.area.areaZ * AreaMeters;
+                        noteParcelGround(lowX, lowZ, lowX + AreaMeters, lowZ + AreaMeters);
+                    }
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::TreeFelled:
                     applyFelledTrees(event.trees);
@@ -10910,7 +10952,7 @@ void Application::reconcile() {
         label(0.0f, 0.56f, 0.08f, menuPage == 9 ? "GRAPHICS" : menuPage == 10 ? "DISPLAY" : "SOUND", true);
 
         // (The graphics page has the most rows.)
-        const float rowX = -0.62f, valueX = 0.38f, valueW = 0.46f, rowH = menuPage == 9 ? 0.074f : 0.088f, rowStep = menuPage == 9 ? 0.09f : 0.125f;
+        const float rowX = -0.62f, valueX = 0.38f, valueW = 0.46f, rowH = menuPage == 9 ? 0.074f : 0.088f, rowStep = menuPage == 9 ? 0.09f : menuPage == 10 ? 0.105f : 0.125f;
         float rowY = 0.36f;
         auto row = [&](const char* name) {
             label(rowX, rowY, 0.036f, name, false);
@@ -11103,6 +11145,26 @@ void Application::reconcile() {
             }
             rowY -= rowStep;
 
+            {
+                // The frame rate's limit: the display's refresh rate (the default), a number, or none.
+                constexpr int FpsLimitLevels[] = {-1, 30, 60, 90, 120, 144, 165, 240, 0};
+                constexpr int FpsLimitLevelCount = 9;
+                int fpsLevel = 0;
+                for (int i = 0; i < FpsLimitLevelCount; i++) {
+                    if (FpsLimitLevels[i] == fpsLimit) {
+                        fpsLevel = i;
+                        break;
+                    }
+                }
+                row("MAX FPS");
+                const std::string fpsText = fpsLimit < 0 ? (displayHz > 0.0 ? "DISPLAY " + std::to_string(static_cast<int>(displayHz + 0.5)) : std::string("DISPLAY"))
+                    : fpsLimit == 0 ? std::string("OFF") : std::to_string(fpsLimit);
+                if (button(valueX, rowY, valueW, rowH, fpsText, 0.045f)) {
+                    fpsLimit = FpsLimitLevels[(fpsLevel + 1) % FpsLimitLevelCount];
+                }
+                rowY -= rowStep;
+            }
+
             int fovLevel = 1;
             for (int i = 0; i < FovLevelCount; i++) {
                 if (std::fabs(FovLevels[i] - baseFov) < 0.5f) {
@@ -11173,6 +11235,7 @@ void Application::reconcile() {
             else if (key == "shadowDistance") renderer->setShadowDistance(static_cast<float>(value));
             else if (key == "fov") baseFov = std::clamp(static_cast<float>(value), 30.0f, 120.0f);
             else if (key == "showFps") showFps = value != 0.0;
+            else if (key == "fpsLimit") fpsLimit = std::max(-1, static_cast<int>(value));
             // Not "hudInVideo": that was saved as 0 (the old default) by every click on the options page, which would keep
             // the HUD out of the video for anyone who never chose so.
             else if (key == "videoHud") hudInVideo = value != 0.0;
@@ -11214,6 +11277,7 @@ void Application::reconcile() {
              << "shadowDistance " << renderer->getShadowDistance() << "\n"
              << "fov " << baseFov << "\n"
              << "showFps " << (showFps ? 1 : 0) << "\n"
+             << "fpsLimit " << fpsLimit << "\n"
              << "videoHud " << (hudInVideo ? 1 : 0) << "\n"
              << "vsync " << (renderer->getVsync() ? 1 : 0) << "\n"
              << "fullscreen " << (renderer->getFullscreen() ? 1 : 0) << "\n"
