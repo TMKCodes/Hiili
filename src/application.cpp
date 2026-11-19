@@ -7366,6 +7366,15 @@ void Application::reconcile() {
         const float cheer = cheerAge < 0.5f ? 5.0f * cheerStrength * std::sin(3.14159265f * cheerAge / 0.5f) : 0.0f;
         // (Less in third person: the camera has come in over the shoulder already.)
         camera->setFov(std::min(baseFov + widen + cheer, 130.0f) - (cameraMode == CameraMode::FirstPerson ? 22.0f : 12.0f) * bowZoom);
+        // The terrain's detail by how big a pixel is (the options' view, not its widening and narrowing as we run or aim).
+        if (terrainView != nullptr) {
+            int width = 0, height = 0;
+            renderer->getResolution(width, height);
+            const float pixels = static_cast<float>(height) * renderer->getRenderScale();
+            if (pixels >= 1.0f) {
+                terrainView->setPixelAngle(2.0f * std::tan(glm::radians(baseFov) * 0.5f) / pixels);
+            }
+        }
     }
 
     void Application::celebrate(float strength, const std::string& banner) {

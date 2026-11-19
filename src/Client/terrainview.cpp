@@ -957,7 +957,31 @@ namespace Tomulo {
             return 1;
         }
         const int rings = std::max(std::abs(cx - lodCx), std::abs(cz - lodCz));
-        return rings <= lodFull ? 1 : rings <= lodHalf ? 2 : 4;
+        const int full = std::min(lodFull, capFull);
+        const int half = std::max(std::min(lodHalf, capHalf), full);
+        return rings <= full ? 1 : rings <= half ? 2 : 4;
+    }
+
+    void TerrainView::setPixelAngle(float radians) {
+        if (!(radians > 0.0f)) {
+            return;
+        }
+        // The rings (of chunks around the one the detail centre is in, so the nearest of ring r is r - 1 chunks off) out to
+        // where a voxel, and then two, come to a pixel.
+        const float chunk = static_cast<float>(Tomulo::Terrain::ChunkVoxels) * Tomulo::Terrain::VoxelSize;
+        const auto ringsTo = [&](float meters) {
+            return static_cast<int>(std::min(meters / radians / chunk, 999.0f)) + 1;
+        };
+        const int full = ringsTo(Tomulo::Terrain::VoxelSize);
+        const int half = ringsTo(2.0f * Tomulo::Terrain::VoxelSize);
+        if (full == capFull && half == capHalf) {
+            return;
+        }
+        capFull = full;
+        capHalf = half;
+        if (lodCx >= 0) {
+            queueRedetail();
+        }
     }
 
     int TerrainView::bladesOf(int cx, int cz) const {

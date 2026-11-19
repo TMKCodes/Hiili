@@ -126,6 +126,11 @@ namespace Tomulo {
             int getDetailFull() const;
             int getDetailHalf() const;
             void setDetailRings(int full, int half);
+            // How much of the view a pixel is (radians, across the middle of the screen: the options' field of view over the
+            // picture's height in pixels). A ring of detail ends no further than where its voxels come to a pixel: past
+            // that, finer detail draws more triangles than pixels and looks no different (with a wide view, most of the
+            // view's chunks at FULL were that far). Whichever ring is nearer, this or the options', is the one drawn.
+            void setPixelAngle(float radians);
             // How far the grass goes, as a share of its 60 m (Renderer::setGrassReach), and 0 for none: the options menu.
             void setGrassReach(float reach);
             // The columns of chunks (16 m) around the camera's, HoleSide a side with the camera's in the middle, that are in the
@@ -162,6 +167,9 @@ namespace Tomulo {
             int lodCz = -1;
             int lodFull = LodFullChunks;
             int lodHalf = LodHalfChunks;
+            // setPixelAngle's rings (1000: none yet).
+            int capFull = 1000;
+            int capHalf = 1000;
             // The cell size, in voxels, of the ring a column is in: 1, 2 or 4.
             int stepOf(int cx, int cz) const;
             // A chunk's step, whether its mesh reaches on under a finer neighbour on its +x side (16) and its +z side (32), and
