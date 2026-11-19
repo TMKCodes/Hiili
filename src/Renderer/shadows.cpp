@@ -69,7 +69,9 @@ namespace Tomulo {
 
     Shadows::Shadows(Tomulo::Device* device, uint32_t size) : device{device}, size{size} {
         format = DepthResources::findSupportedFormat(device,
-            {VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT, VK_FORMAT_D16_UNORM},
+            // 16 bits are enough over the light's 500 m (7.6 mm steps, under the 5 cm the main pass's lookup keeps off the
+            // surface), and half the bytes of 32 to write, copy (record) and read each frame.
+            {VK_FORMAT_D16_UNORM, VK_FORMAT_D32_SFLOAT, VK_FORMAT_D24_UNORM_S8_UINT},
             VK_IMAGE_TILING_OPTIMAL,
             VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_FILTER_LINEAR_BIT);
 

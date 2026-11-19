@@ -58,10 +58,15 @@ namespace Tomulo {
             std::sort(found.begin(), found.end(), [](const Candidate& a, const Candidate& b) { return a.distance < b.distance; });
             const int count = std::min(static_cast<int>(found.size()), UniformBuffers::UniformBufferObject::MaxPointLights);
             ubo.pointCount = glm::vec4(static_cast<float>(count), 0.0f, 0.0f, 0.0f);
+            // How far from the camera the furthest of them reaches (the shader looks at none past it), in the otherwise
+            // unused w of the first colour.
+            float reach = 0.0f;
             for (int i = 0; i < count; i++) {
                 ubo.pointPos[i] = found[i].pos;
                 ubo.pointColor[i] = found[i].color;
+                reach = std::max(reach, found[i].distance + found[i].pos.w + 1.0f);
             }
+            ubo.pointColor[0].w = reach;
         }
     }
     Renderer::Renderer(int height, int width, std::string name, bool fullscreen) {

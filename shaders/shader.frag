@@ -578,12 +578,23 @@ vec3 pointLight(vec3 world, vec3 normal) {
     if (count > 16) {
         count = 16;
     }
+    // Past the furthest any of them reaches from the camera (pointColor[0].w, Renderer's gatherPointLights) none lights
+    // anything: most of a town's pixels, which looked through all sixteen for nothing.
+    vec3 fromCamera = world - ubo.camera.xyz;
+    if (count == 0 || dot(fromCamera, fromCamera) > ubo.pointColor[0].w * ubo.pointColor[0].w) {
+        return sum;
+    }
     vec3 n = dot(normal, normal) > 0.0001 ? normalize(normal) : vec3(0.0, 1.0, 0.0);
     for (int i = 0; i < 16; i++) {
         if (i >= count) {
             break;
         }
         vec3 toLight = ubo.pointPos[i].xyz - world;
+        // (Out of its reach: nothing, and no square root.)
+        float reach = ubo.pointPos[i].w;
+        if (dot(toLight, toLight) >= reach * reach) {
+            continue;
+        }
         float dist = length(toLight);
         float atten = clamp(1.0 - dist / max(ubo.pointPos[i].w, 0.001), 0.0, 1.0);
         atten *= atten;
