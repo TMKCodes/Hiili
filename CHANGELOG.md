@@ -1,5 +1,25 @@
 # Changelog
 
+## 1.5.1 (20.11.2026)
+
+Network protocol 182, as in 1.5.0: all of it is on the client, and 1.5.0 clients and servers play with 1.5.1 ones.
+
+### The graphics card does half the work
+- In the big town (FOV 120, EXTREME distance, FULL terrain detail, 4096 shadows) a frame cost the graphics card 7.6 ms and now 3.0 ms, the same picture. The processor's part of a frame is about 1.2 ms shorter, and with no limit the town runs at about 295 FPS on a Radeon RX 6600 XT.
+- Shadows of what stays put (the ground, the trees, placed pieces) are kept and drawn again only when the sun has moved, the view has moved 8 m or something in them changed; each frame only what moves is drawn over them. The shadow pass costs 0.3 ms instead of 2.7 ms.
+- Terrain detail ends where a voxel comes to two pixels: with a wide view the big town draws 6.7 million triangles instead of 10 million. At FOV 60 nothing changes.
+- Lanterns light only what they reach, the ground's texture is looked up from the sides only where they show, grass takes its cloud shadows from the clouds' pattern, and solid things are drawn nearest first, so what is hidden behind a wall is not shaded.
+- The town's pieces stay in the graphics card's memory between frames, runs of terrain chunks go out in one draw (1,700 draw calls a frame instead of 3,300), and each thing drawn sends half the data it did.
+
+### MAX FPS
+- New in the display options: the frame rate holds to the display's refresh rate by default, so the graphics card rests between frames instead of running flat out on frames never shown. It can be set from 30 to 240 or OFF.
+- In the background (another window has the focus) the game draws 30 frames a second.
+
+### Fixes
+- A stutter every two seconds in the big town while anyone dug or built anywhere: the parcels' walls were all made again (17 ms). Now only a wall the changed ground touches is.
+- With the display asleep or the session locked the game no longer crashes in AMD's driver; drawing pauses until there is something to draw on. Minimizing no longer stops the game.
+- `--stats` shows each pass's time on the graphics card.
+
 ## 1.5.0 (18.11.2026)
 
 Network protocol 182, as in 1.4.0: 1.4.0 clients and servers play with 1.5.0 ones. The wallet, land parcels and market stalls now use Kaspa (KAS) instead of Hoosat (HTN), so buying and selling for coin needs both the client and the server on 1.5.0. The speed in towns is on the client; the smoother crowds take hold when the server is updated.
