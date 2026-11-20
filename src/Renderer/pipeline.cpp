@@ -25,22 +25,23 @@ namespace Tomulo {
 
         VkPipelineVertexInputStateCreateInfo vertexInputInfo{};
         vertexInputInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
-        // Binding 0 is the mesh. Binding 1 is one instance: model matrix, then normal matrix (128 bytes).
+        // Binding 0 is the mesh. Binding 1 is one instance (64 bytes, CommandBuffers' DrawInstance): the model matrix's three
+        // axes and where it is from the camera, then its marks.
         std::array<VkVertexInputBindingDescription, 2> bindings{};
         bindings[0] = Vertex::getBindingDescription();
         bindings[1].binding = 1;
-        bindings[1].stride = sizeof(glm::mat4) * 2;
+        bindings[1].stride = 64;
         bindings[1].inputRate = VK_VERTEX_INPUT_RATE_INSTANCE;
         auto meshAttributes = Vertex::getAttributeDescriptions();
-        std::array<VkVertexInputAttributeDescription, 12> attributes{};
+        std::array<VkVertexInputAttributeDescription, 9> attributes{};
         for (uint32_t i = 0; i < meshAttributes.size(); i++) {
             attributes[i] = meshAttributes[i];
         }
-        for (uint32_t column = 0; column < 8; column++) {
+        for (uint32_t column = 0; column < 5; column++) {
             attributes[4 + column].binding = 1;
             attributes[4 + column].location = 4 + column;
-            attributes[4 + column].format = VK_FORMAT_R32G32B32A32_SFLOAT;
-            attributes[4 + column].offset = static_cast<uint32_t>(sizeof(glm::vec4) * column);
+            attributes[4 + column].format = column < 4 ? VK_FORMAT_R32G32B32_SFLOAT : VK_FORMAT_R32G32B32A32_SFLOAT;
+            attributes[4 + column].offset = 12 * column;
         }
         vertexInputInfo.vertexBindingDescriptionCount = static_cast<uint32_t>(bindings.size());
         vertexInputInfo.vertexAttributeDescriptionCount = static_cast<uint32_t>(attributes.size());

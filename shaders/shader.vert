@@ -38,10 +38,14 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 skyReach[4];
 } ubo;
 
-// Per-object matrices. One draw covers every object that shares a mesh: these come from the
-// instance buffer (binding 1), not from push constants.
-layout(location = 4) in mat4 inModel;
-layout(location = 8) in mat4 inNormalMatrix;
+// Per object (CommandBuffers' DrawInstance). One draw covers every object that shares a mesh: these come from the
+// instance buffer (binding 1), not from push constants. The model matrix's axes (rotation times scale) and where it is from
+// the camera; then x: GameObject::fade, y: 1 a sky island's far mesh, 2 the land far off, w: 2 the HUD and the menus.
+layout(location = 4) in vec3 inAxisX;
+layout(location = 5) in vec3 inAxisY;
+layout(location = 6) in vec3 inAxisZ;
+layout(location = 7) in vec3 inAt;
+layout(location = 8) in vec4 inMarks;
 
 layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inColor;
@@ -57,9 +61,9 @@ layout(location = 5) out vec4 fragShadow;
 layout(location = 6) out vec3 fragWorld;
 // 1 for the HUD and the menus (they must not pick up torch light).
 layout(location = 7) out float fragOverlay;
-// GameObject::fade (in the normal matrix's last column, see CommandBuffers::record): shader.frag dithers the object in or out.
+// GameObject::fade (inMarks.x, see CommandBuffers::record): shader.frag dithers the object in or out.
 layout(location = 8) out float fragFade;
-// 1 for a sky island's far mesh (GameObject::skyFar, the normal matrix's last column too), 2 for the land far off
+// 1 for a sky island's far mesh (GameObject::skyFar, inMarks.y), 2 for the land far off
 // (GameObject::farGround).
 layout(location = 9) out float fragSky;
 
@@ -85,7 +89,14 @@ float shelterTop(vec2 xz) {
     return ubo.rainTops[i >> 2][i & 3];
 }
 
+// A rotate-scale's inverse transpose: each axis over its length squared (an axis scaled to nothing stays nothing).
+vec3 normalAxis(vec3 axis) {
+    float squared = dot(axis, axis);
+    return squared > 0.0 ? axis / squared : vec3(0.0);
+}
+
 void main() {
+    mat4 inModel = mat4(vec4(inAxisX, 0.0), vec4(inAxisY, 0.0), vec4(inAxisZ, 0.0), vec4(inAt, 1.0));
     if (inColor.b < -0.5) {
         // A bolt of lightning (Primitives::lightningBolt): a ribbon that faces the camera, thick enough to be seen however far
         // off it is. What is past the far plane comes in along the line of sight: it looks the same, behind all that is drawn.
@@ -106,7 +117,7 @@ void main() {
         fragNormal = vec3(0.0);
         fragShadow = vec4(0.0);
         fragOverlay = 0.0;
-        fragFade = inNormalMatrix[3][0];
+        fragFade = inMarks.x;
         fragSky = 0.0;
         return;
     }
@@ -163,10 +174,10 @@ void main() {
         worldPosition.y += wave;
         relativePosition.y += wave;
     }
-    // The HUD and the menus (marked by the corner of the normal matrix, see CommandBuffers::record).
-    fragOverlay = inNormalMatrix[3][3] > 1.5 ? 1.0 : 0.0;
-    fragFade = inNormalMatrix[3][0];
-    fragSky = inNormalMatrix[3][1];
+    // The HUD and the menus (inMarks, see CommandBuffers::record).
+    fragOverlay = inMarks.w > 1.5 ? 1.0 : 0.0;
+    fragFade = inMarks.x;
+    fragSky = inMarks.y;
     // What is far off (a sky island, the land past the drawn terrain, the ground under a camera high over it) is drawn
     // nearer than the sky (900 m) and the far plane: past 700 m the distance is squeezed into the 180 m beyond, along the
     // line of sight, so it looks the same and stays behind what is nearer. Everything in the world is, so what is far
@@ -189,7 +200,7 @@ void main() {
     fragColor = inColor;
     fragTexCoord = inTexCoord;
     // World space normal, correct also for non-uniformly scaled objects.
-    fragNormal = mat3(inNormalMatrix) * inNormal;
+    fragNormal = mat3(normalAxis(inAxisX), normalAxis(inAxisY), normalAxis(inAxisZ)) * inNormal;
     // Where the point is in the shadow map, moved a little out along its normal against self shadowing.
     vec3 offset = dot(fragNormal, fragNormal) > 0.0001 ? normalize(fragNormal) * 0.12 : vec3(0.0);
     fragShadow = ubo.lightViewProj * vec4(worldPosition.xyz + offset, 1.0);

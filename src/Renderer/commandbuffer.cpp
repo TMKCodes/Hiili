@@ -14,12 +14,25 @@
 #include "Scene/frameprofile.hpp"
 
 namespace Tomulo {
+    // One object in a draw (shader.vert): its model matrix's axes (rotation times scale) and where it is from the camera,
+    // then fade, sky and HUD marks. shader.vert makes the normal matrix from the axes (a rotate-scale's inverse transpose is
+    // each axis over its length squared): it was 64 bytes more of each, some 50k a frame written to the GPU's memory.
     struct DrawInstance {
-        glm::mat4 model;
-        glm::mat4 normal;
+        glm::vec3 axes[3];
+        glm::vec3 at;
+        // x: GameObject::fade, y: 1 a sky island's far mesh, 2 the land far off; w: 2 the HUD and the menus, else 1.
+        glm::vec4 marks{0.0f, 0.0f, 0.0f, 1.0f};
+        void setPose(const glm::mat4& model) {
+            for (int axis = 0; axis < 3; axis++) {
+                axes[axis] = glm::vec3(model[axis]);
+            }
+        }
+        glm::vec3 apply(const glm::vec3& point) const {
+            return axes[0] * point.x + axes[1] * point.y + axes[2] * point.z + at;
+        }
     };
-    static_assert(sizeof(DrawInstance) == 128, "color instance stride");
-    static_assert(offsetof(DrawInstance, normal) == 64, "normal matrix follows the model");
+    static_assert(sizeof(DrawInstance) == 64, "color instance stride (pipeline.cpp)");
+    static_assert(offsetof(DrawInstance, at) == 36 && offsetof(DrawInstance, marks) == 48, "instance layout (pipeline.cpp)");
 
     struct GrassDraw {
         Model* model = nullptr;
@@ -68,8 +81,8 @@ namespace Tomulo {
             return object.modelName.size() == sizeof(Rain) - 1 && object.modelName == Rain;
         }
         // Where an instance (or a shadow's matrix) is from the camera.
-        glm::vec4& translationOf(DrawInstance& instance) { return instance.model[3]; }
-        glm::vec4& translationOf(glm::mat4& matrix) { return matrix[3]; }
+        void moveBy(DrawInstance& instance, const glm::vec4& move) { instance.at += glm::vec3(move); }
+        void moveBy(glm::mat4& matrix, const glm::vec4& move) { matrix[3] += move; }
         // The instances of one draw: the moving objects' own, and the fixed squares' batches as they were made, each with
         // what moves it from its square's origin to the camera. Those are copied once, straight into the mapped instance
         // buffer, moved as they go (they were copied into a list first and then again into the buffer: some 50k a frame).
@@ -110,7 +123,7 @@ namespace Tomulo {
                 for (const Span& span : fixed) {
                     for (uint32_t i = 0; i < span.count; i++) {
                         T item = span.data[i];
-                        translationOf(item) += span.move;
+                        moveBy(item, span.move);
                         out[i] = item;
                     }
                     out += span.count;
@@ -332,12 +345,11 @@ namespace Tomulo {
             if (object.veil && object.material != nullptr && !object.overlay && !object.faraway && !object.skyFar && !object.farGround && !object.grass
                 && object.fade == 0.0f) {
                 DrawInstance instance{};
-                instance.model = object.poseModelMatrix();
-                instance.normal = object.poseNormalMatrix();
-                instance.model[3] = glm::vec4(glm::vec3(object.transform.position - square.origin), 1.0f);
+                instance.setPose(object.poseModelMatrix());
+                instance.at = glm::vec3(object.transform.position - square.origin);
                 const glm::vec3 scale = glm::abs(object.transform.scale);
                 const float radius = object.model->boundsRadius() * std::max(scale.x, std::max(scale.y, scale.z));
-                const glm::vec3 center(instance.model * glm::vec4(object.model->boundsCenter(), 1.0f));
+                const glm::vec3 center = instance.apply(object.model->boundsCenter());
                 low = glm::min(low, center - glm::vec3(radius));
                 high = glm::max(high, center + glm::vec3(radius));
                 const MeshKey key{object.model, object.material};
@@ -357,12 +369,13 @@ namespace Tomulo {
                 continue;
             }
             DrawInstance instance{};
-            instance.model = object.poseModelMatrix();
-            instance.normal = object.poseNormalMatrix();
-            instance.model[3] = glm::vec4(glm::vec3(object.transform.position - square.origin), 1.0f);
+            glm::mat4 model = object.poseModelMatrix();
+            instance.setPose(model);
+            instance.at = glm::vec3(object.transform.position - square.origin);
+            model[3] = glm::vec4(instance.at, 1.0f);
             const glm::vec3 scale = glm::abs(object.transform.scale);
             const float radius = object.model->boundsRadius() * std::max(scale.x, std::max(scale.y, scale.z));
-            const glm::vec3 center(instance.model * glm::vec4(object.model->boundsCenter(), 1.0f));
+            const glm::vec3 center = instance.apply(object.model->boundsCenter());
             low = glm::min(low, center - glm::vec3(radius));
             high = glm::max(high, center + glm::vec3(radius));
             const MeshKey key{object.model, object.material};
@@ -386,7 +399,7 @@ namespace Tomulo {
                 group.radius = std::max(group.radius, radius);
                 group.low = glm::min(group.low, center - glm::vec3(radius));
                 group.high = glm::max(group.high, center + glm::vec3(radius));
-                group.matrices.push_back(instance.model);
+                group.matrices.push_back(model);
             }
             square.any = true;
         }
@@ -468,20 +481,22 @@ namespace Tomulo {
                     return;
                 }
             }
-            DrawInstance instance{};
+            glm::mat4 model;
             if (still || alpha >= 1.0f) {
-                instance.model = object.poseModelMatrix();
-                instance.normal = object.poseNormalMatrix();
-            } else if (alpha <= 0.0f) {
-                object.previous.store(instance.model, instance.normal, nullptr);
+                model = object.poseModelMatrix();
             } else {
-                Transform::storeLerp(object.previous, object.transform, alpha, instance.model, instance.normal);
+                glm::mat4 normal;
+                if (alpha <= 0.0f) {
+                    object.previous.store(model, normal, nullptr);
+                } else {
+                    Transform::storeLerp(object.previous, object.transform, alpha, model, normal);
+                }
             }
             // The matrices turn and scale only: the translation is where the object is from the camera, from its position in
             // double (the HUD and the menus are placed relative to the camera already).
             const glm::dvec3 at = still ? object.transform.position : Transform::lerpPosition(object.previous, object.transform, alpha);
-            instance.model[3] = glm::vec4(glm::vec3(object.overlay ? at : at - eye), 1.0f);
-            const glm::vec3 center = glm::vec3(instance.model * glm::vec4(boundsCenter, 1.0f));
+            model[3] = glm::vec4(glm::vec3(object.overlay ? at : at - eye), 1.0f);
+            const glm::vec3 center = glm::vec3(model * glm::vec4(boundsCenter, 1.0f));
             const float colorRadius = object.model->boundsRadius() * columnScale + 0.5f;
             const bool inColor = keepColor && (object.overlay || object.faraway || (object.skyFar ? frustum.containsSides(center, colorRadius) : frustum.contains(center, colorRadius)) || isRain(object));
             bool inShadow = false;
@@ -494,13 +509,10 @@ namespace Tomulo {
                 return;
             }
             if (inColor) {
-                if (object.overlay) {
-                    instance.normal[3][3] = 2.0f;
-                }
-                // (The normal matrix's last column is otherwise 0 0 0 1: shader.vert takes this from it, and whether it is a
-                // sky island's far mesh.)
-                instance.normal[3][0] = object.fade;
-                instance.normal[3][1] = object.farGround ? 2.0f : object.skyFar ? 1.0f : 0.0f;
+                DrawInstance instance{};
+                instance.setPose(model);
+                instance.at = glm::vec3(model[3]);
+                instance.marks = glm::vec4(object.fade, object.farGround ? 2.0f : object.skyFar ? 1.0f : 0.0f, 0.0f, object.overlay ? 2.0f : 1.0f);
                 const int pass = object.overlay ? 3 : object.veil ? 2 : object.transparent ? 1 : 0;
                 // Lit meshes share a draw. The font, the login form and nameplates have no normals and blend:
                 // sorting them draws the letters before the panel, and the sky clear shows through the edges.
@@ -514,7 +526,7 @@ namespace Tomulo {
                 }
             }
             if (inShadow) {
-                shadowItems[object.model].moving.push_back(instance.model);
+                shadowItems[object.model].moving.push_back(model);
             }
         };
         Tomulo::FrameProfile::Laps gatherLaps;
@@ -657,8 +669,7 @@ namespace Tomulo {
             // their squares' boxes.)
             float nearest2 = 1.0e30f;
             for (const DrawInstance& instance : it->second.moving) {
-                const glm::vec3 at(instance.model[3]);
-                nearest2 = std::min(nearest2, glm::dot(at, at));
+                nearest2 = std::min(nearest2, glm::dot(instance.at, instance.at));
             }
             draw.nearest = std::min(it->second.fixedNearest, std::sqrt(nearest2) - draw.model->boundsRadius() - glm::length(draw.model->boundsCenter()));
             colorParts.push_back(ColorPart{&it->second, colorCount});
