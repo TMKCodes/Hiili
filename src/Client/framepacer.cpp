@@ -38,8 +38,10 @@ namespace Tomulo {
     }
 
     void FramePacer::sleepUntil(Clock::time_point when) {
-        // Most of it asleep, the last half millisecond spinning (a sleep can wake late by about that much).
-        constexpr auto Spin = std::chrono::microseconds(500);
+        // Most of it asleep, the last fifth of a millisecond spinning. (The high resolution timer wakes 0.04 ms late as a
+        // rule and up to half a millisecond now and then: a frame that starts that much late doesn't push the next ones,
+        // which keep to the plan, and spinning the whole half millisecond burned a tenth of a core at 180 frames a second.)
+        constexpr auto Spin = std::chrono::microseconds(200);
         auto left = when - Clock::now();
         if (left > Spin) {
             const auto sleep = std::chrono::duration_cast<std::chrono::microseconds>(left - Spin);
