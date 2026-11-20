@@ -1455,6 +1455,12 @@ namespace Tomulo {
     }
 
     double Application::frameRateLimit() {
+        // In the background (another window has the focus) 30 frames a second are plenty, and the graphics card stays
+        // quiet while we're in a chat or a browser.
+        if (glfwGetWindowAttrib(renderer->getWindow(), GLFW_FOCUSED) == 0) {
+            constexpr double BackgroundFps = 30.0;
+            return fpsLimit > 0 ? std::min(static_cast<double>(fpsLimit), BackgroundFps) : BackgroundFps;
+        }
         if (fpsLimit > 0) {
             return static_cast<double>(fpsLimit);
         }
