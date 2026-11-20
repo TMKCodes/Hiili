@@ -23,6 +23,8 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
 
 // corner: xyz the column's corner from the camera; w the segments of a blade of this column. reach: how far the grass goes
 // (Renderer::setGrassReach; distances count as divided by it).
+layout(set = 0, binding = 2) uniform sampler2D cloudField;
+
 layout(push_constant) uniform Column {
     vec4 corner;
     float reach;
@@ -96,16 +98,12 @@ vec2 cloudWind(vec2 xz) {
     return xz + vec2(ubo.water.w, 0.5 * ubo.water.w);
 }
 
-float cloudCover(vec2 q) {
-    float fair = clamp(0.2 + 0.42 * tiledNoise(q / 2048.0, 8.0, 41.0) + 0.6 * ubo.water.z, 0.0, 0.97);
+// How much of the sky the clouds cover where the weather's noise is this, and the shadow they cast: the same as shader.frag's,
+// from the same pattern of the clouds (Renderer's CloudField), so the grass and the ground under it are shaded alike. (It
+// used to work out two of the pattern's noises itself, a dozen hashes for each of a blade's points.)
+float cloudCoverOf(float weather) {
+    float fair = clamp(0.2 + 0.42 * weather + 0.6 * ubo.water.z, 0.0, 0.97);
     return mix(fair, 1.25, smoothstep(0.0, 0.25, ubo.water.z));
-}
-
-// (The two largest of shader.frag's four noises: blades are near, and this is every point of every blade.)
-float cloudExcess(vec2 q, float cover) {
-    vec2 p = q / 1024.0;
-    float n = tiledNoise(p, 16.0, 11.0) * 0.5 + tiledNoise(p * 2.0, 32.0, 12.0) * 0.25 + 0.09375;
-    return n / 0.9375 - (1.0 - cover);
 }
 
 float cloudShadow(vec3 world, vec3 lightDirection) {
@@ -114,17 +112,27 @@ float cloudShadow(vec3 world, vec3 lightDirection) {
     }
     float middle = cloudBase + 0.4 * (cloudTop - cloudBase);
     vec2 q = cloudWind(world.xz + lightDirection.xz * ((middle - world.y) / lightDirection.y));
-    return 1.0 - 0.6 * smoothstep(0.0, 0.08, cloudExcess(q, cloudCover(q)));
+    vec2 field = textureLod(cloudField, q / 16384.0, 0.0).rg;
+    return 1.0 - 0.6 * smoothstep(0.0, 0.08, field.r - (1.0 - cloudCoverOf(field.g)));
 }
 
 vec3 pointLight(vec3 world, vec3 n) {
     vec3 sum = vec3(0.0);
     int count = int(ubo.pointCount.x);
+    // (As shader.frag's: none past the furthest any of them reaches from the camera, nor from one out of its reach.)
+    vec3 fromCamera = world - ubo.camera.xyz;
+    if (count == 0 || dot(fromCamera, fromCamera) > ubo.pointColor[0].w * ubo.pointColor[0].w) {
+        return sum;
+    }
     for (int i = 0; i < 16; i++) {
         if (i >= count) {
             break;
         }
         vec3 toLight = ubo.pointPos[i].xyz - world;
+        float reach = ubo.pointPos[i].w;
+        if (dot(toLight, toLight) >= reach * reach) {
+            continue;
+        }
         float dist = length(toLight);
         float atten = clamp(1.0 - dist / max(ubo.pointPos[i].w, 0.001), 0.0, 1.0);
         atten *= atten;

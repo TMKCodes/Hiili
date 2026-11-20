@@ -19,7 +19,8 @@ namespace Tomulo {
             frameBindings[binding].binding = binding;
             frameBindings[binding].descriptorCount = 1;
             frameBindings[binding].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            frameBindings[binding].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+            // (The grass's vertex shader reads the clouds' pattern for their shadows.)
+            frameBindings[binding].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
         }
         VkDescriptorSetLayoutCreateInfo frameInfo{};
         frameInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
