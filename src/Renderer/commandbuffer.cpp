@@ -666,14 +666,16 @@ namespace Tomulo {
             opaqueDraws.push_back(draw);
             ++it;
         }
-        // By material (one bind for all of its draws), and of a material the nearest first: what is behind them is then
-        // not shaded at all (the ground's pixels are the dear ones, and a hill hides much of the land behind it).
+        // The nearest first, whatever their material: what is behind them is then not shaded at all (the ground's pixels are
+        // the dear ones, a hill hides much of the land behind it, and a house its floors). By material first (a bind for all
+        // of a material's draws) drew whole kinds of pieces before what hid them: 0.5 ms more in the big town, for binds
+        // that cost next to nothing.
         std::sort(opaqueDraws.begin(), opaqueDraws.end(), [](const ColorDraw& a, const ColorDraw& b) {
-            if (a.material != b.material) {
-                return a.material < b.material;
-            }
             if (a.nearest != b.nearest) {
                 return a.nearest < b.nearest;
+            }
+            if (a.material != b.material) {
+                return a.material < b.material;
             }
             return a.model < b.model;
         });
