@@ -527,6 +527,7 @@ namespace Tomulo {
         ubo.proj = camera.getProjection(extent.width / static_cast<float>(extent.height));
         ubo.sun = sun;
         ubo.camera = glm::vec4(eyeInPattern, viewFloor);
+        ubo.fixedShift = glm::vec4(glm::vec3(commandbuffers->fixedOrigin(eye) - eye), 0.0f);
         ubo.water = glm::vec4(glm::vec3(waterState), cloudDrift);
         ubo.storm = stormState;
         {

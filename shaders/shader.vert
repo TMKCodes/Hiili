@@ -36,11 +36,17 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     // How near the camera each island's reach comes (meters across, four to an entry; they are in this order, nearest
     // first): see shader.frag's skyBudget.
     vec4 skyReach[4];
+    // (shader.frag's terrain holes.)
+    vec4 holeInfo;
+    uvec4 holeBits[32];
+    // xyz: where the fixed squares' kept instances are counted from (their inMarks.z is 1), from the camera.
+    vec4 fixedShift;
 } ubo;
 
 // Per object (CommandBuffers' DrawInstance). One draw covers every object that shares a mesh: these come from the
 // instance buffer (binding 1), not from push constants. The model matrix's axes (rotation times scale) and where it is from
-// the camera; then x: GameObject::fade, y: 1 a sky island's far mesh, 2 the land far off, w: 2 the HUD and the menus.
+// the camera (or, inMarks.z 1, from ubo.fixedShift); then x: GameObject::fade, y: 1 a sky island's far mesh, 2 the land far
+// off, w: 2 the HUD and the menus.
 layout(location = 4) in vec3 inAxisX;
 layout(location = 5) in vec3 inAxisY;
 layout(location = 6) in vec3 inAxisZ;
@@ -96,7 +102,7 @@ vec3 normalAxis(vec3 axis) {
 }
 
 void main() {
-    mat4 inModel = mat4(vec4(inAxisX, 0.0), vec4(inAxisY, 0.0), vec4(inAxisZ, 0.0), vec4(inAt, 1.0));
+    mat4 inModel = mat4(vec4(inAxisX, 0.0), vec4(inAxisY, 0.0), vec4(inAxisZ, 0.0), vec4(inAt + inMarks.z * ubo.fixedShift.xyz, 1.0));
     if (inColor.b < -0.5) {
         // A bolt of lightning (Primitives::lightningBolt): a ribbon that faces the camera, thick enough to be seen however far
         // off it is. What is past the far plane comes in along the line of sight: it looks the same, behind all that is drawn.

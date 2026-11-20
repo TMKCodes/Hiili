@@ -44,6 +44,9 @@ namespace Tomulo {
             void reset(uint32_t currentFrame);
             // How far the grass goes (Renderer::setGrassReach).
             void setGrassReach(float reach);
+            // Where the fixed squares' kept instances are counted from for a frame with the camera at eye (the next record's):
+            // the frame uniform's fixedShift is it minus eye.
+            glm::dvec3 fixedOrigin(const glm::dvec3& eye);
             // GPU time of each part of this slot's last frame (--stats: FrameProfile's gpu: parts). Call after its fence.
             void collectGpuTimes(uint32_t currentFrame);
             // Draws the scene into sceneFramebuffer at sceneExtent (the render scale option's target, which

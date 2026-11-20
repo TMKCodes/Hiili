@@ -63,6 +63,8 @@ namespace Tomulo {
                 static constexpr int HoleSide = 64;
                 glm::vec4 holeInfo = glm::vec4(0.0f);
                 glm::uvec4 holeBits[HoleSide * HoleSide / 128] = {};
+                // xyz: the fixed squares' kept instances' origin from the camera (CommandBuffers::fixedOrigin; shader.vert).
+                glm::vec4 fixedShift = glm::vec4(0.0f);
             };
             void UpdateUniformBuffer(const UniformBufferObject& ubo, uint32_t currentFrame);
             VkBuffer get(uint32_t currentFrame);

@@ -4,8 +4,10 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <stdexcept>
 #include <unordered_map>
 #include <utility>
@@ -20,7 +22,8 @@ namespace Tomulo {
     struct DrawInstance {
         glm::vec3 axes[3];
         glm::vec3 at;
-        // x: GameObject::fade, y: 1 a sky island's far mesh, 2 the land far off; w: 2 the HUD and the menus, else 1.
+        // x: GameObject::fade, y: 1 a sky island's far mesh, 2 the land far off, z: 1 kept in the fixed arena (at is from its
+        // origin: shader.vert adds the uniform's fixedShift), w: 2 the HUD and the menus, else 1.
         glm::vec4 marks{0.0f, 0.0f, 0.0f, 1.0f};
         void setPose(const glm::mat4& model) {
             for (int axis = 0; axis < 3; axis++) {
@@ -50,6 +53,11 @@ namespace Tomulo {
         // How near the camera the nearest of them comes (meters, its bounds' near side): the lit ones are drawn nearest
         // first.
         float nearest = 0.0f;
+        // Fixed squares' pieces kept in the arena (FixedArena): spans firstSpan on of DrawGather::residentSpans, an indirect
+        // command each, and count all of theirs; else first and count in this frame's instance stream.
+        bool resident = false;
+        uint32_t firstSpan = 0;
+        uint32_t spanCount = 0;
     };
 
     namespace {
@@ -93,18 +101,37 @@ namespace Tomulo {
                 uint32_t count = 0;
                 glm::vec4 move{0.0f};
             };
+            // Instances kept in the arena (FixedArena): drawn from there, not copied.
+            struct Resident {
+                uint32_t first = 0;
+                uint32_t count = 0;
+            };
             std::vector<T> moving;
             std::vector<Span> fixed;
             uint32_t fixedCount = 0;
             // How near the camera the nearest of the fixed squares' boxes comes.
             float fixedNearest = 1.0e30f;
+            std::vector<Resident> resident;
+            uint32_t residentCount = 0;
+            float residentNearest = 1.0e30f;
             void clear() {
                 moving.clear();
                 fixed.clear();
                 fixedCount = 0;
                 fixedNearest = 1.0e30f;
+                resident.clear();
+                residentCount = 0;
+                residentNearest = 1.0e30f;
             }
-            bool empty() const { return moving.empty() && fixed.empty(); }
+            bool empty() const { return moving.empty() && fixed.empty() && resident.empty(); }
+            void addResident(uint32_t first, uint32_t count, float nearest) {
+                if (count == 0) {
+                    return;
+                }
+                resident.push_back(Resident{first, count});
+                residentCount += count;
+                residentNearest = std::min(residentNearest, nearest);
+            }
             uint32_t size() const { return static_cast<uint32_t>(moving.size()) + fixedCount; }
             void add(const std::vector<T>& from, const glm::vec4& move, float nearest) {
                 if (from.empty()) {
@@ -226,6 +253,136 @@ namespace Tomulo {
                 return mapped;
             }
         };
+
+        // The fixed squares' lit pieces, kept in the GPU's memory between frames: each square's written once when it is made
+        // (Scene::setFixed squares change seldom), where they are from origin, a point near the camera that moves when it
+        // goes a kilometer from it (shader.vert adds the uniform's fixedShift, origin from the camera). They were copied
+        // into the frame's instance buffer every frame, moved to the camera: some 45k a frame in the big town, 0.5 ms.
+        // A place given back is used again only once the frames in flight that may draw from it are done; a full arena, or
+        // a new origin, is a new buffer with every square written again (the old one kept until then too).
+        struct FixedArena {
+            Device* device = nullptr;
+            Buffer* buffer = nullptr;
+            DrawInstance* mapped = nullptr;
+            // (In instances.)
+            uint32_t capacity = 0;
+            // Which buffer the squares' places are in (FixedSquare::arenaGeneration).
+            uint64_t generation = 0;
+            glm::dvec3 origin{0.0};
+            bool originSet = false;
+            bool rebase = false;
+            // Free places: first and count, none touching another.
+            std::map<uint32_t, uint32_t> free;
+            struct Pending {
+                uint32_t first;
+                uint32_t count;
+                uint64_t frame;
+            };
+            std::vector<Pending> pending;
+            struct Retired {
+                Buffer* buffer;
+                uint64_t frame;
+            };
+            std::vector<Retired> retired;
+            FixedArena() = default;
+            ~FixedArena() {
+                unmapAndDelete(buffer);
+                for (const Retired& old : retired) {
+                    unmapAndDelete(old.buffer);
+                }
+            }
+            FixedArena(const FixedArena&) = delete;
+            FixedArena& operator=(const FixedArena&) = delete;
+            void unmapAndDelete(Buffer* old) {
+                if (old != nullptr) {
+                    vkUnmapMemory(device->logical(), old->getMemory());
+                    delete old;
+                }
+            }
+            // A new buffer of capacity instances, empty: the old one is kept until the frames in flight are done with it.
+            void rebuild(uint32_t newCapacity, uint64_t frame) {
+                if (buffer != nullptr) {
+                    retired.push_back(Retired{buffer, frame});
+                    buffer = nullptr;
+                    mapped = nullptr;
+                }
+                const VkDeviceSize bytes = static_cast<VkDeviceSize>(newCapacity) * sizeof(DrawInstance);
+                // (Where the CPU writes it and the GPU reads it fast, as InstanceStream's; else host memory.)
+                try {
+                    buffer = new Buffer(device, bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                } catch (const std::runtime_error&) {
+                    buffer = new Buffer(device, bytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                }
+                void* mappedTry = nullptr;
+                if (vkMapMemory(device->logical(), buffer->getMemory(), 0, VK_WHOLE_SIZE, 0, &mappedTry) != VK_SUCCESS) {
+                    delete buffer;
+                    buffer = nullptr;
+                    throw std::runtime_error("Failed to map the fixed arena!");
+                }
+                mapped = static_cast<DrawInstance*>(mappedTry);
+                capacity = newCapacity;
+                free.clear();
+                free[0] = capacity;
+                pending.clear();
+                generation++;
+            }
+            bool allocate(uint32_t count, uint32_t& first) {
+                for (auto it = free.begin(); it != free.end(); ++it) {
+                    if (it->second >= count) {
+                        first = it->first;
+                        const uint32_t left = it->second - count;
+                        free.erase(it);
+                        if (left > 0) {
+                            free[first + count] = left;
+                        }
+                        return true;
+                    }
+                }
+                return false;
+            }
+            void release(uint32_t first, uint32_t count, uint64_t frame) {
+                if (count > 0) {
+                    pending.push_back(Pending{first, count, frame});
+                }
+            }
+            // What was given back, or retired, MAX_FRAMES_IN_FLIGHT frames ago or more: no frame in flight draws from it now.
+            void collect(uint64_t frame) {
+                size_t kept = 0;
+                for (const Pending& place : pending) {
+                    if (place.frame + MAX_FRAMES_IN_FLIGHT > frame) {
+                        pending[kept++] = place;
+                        continue;
+                    }
+                    uint32_t first = place.first;
+                    uint32_t count = place.count;
+                    auto after = free.lower_bound(first);
+                    if (after != free.begin()) {
+                        auto before = std::prev(after);
+                        if (before->first + before->second == first) {
+                            first = before->first;
+                            count += before->second;
+                            free.erase(before);
+                        }
+                    }
+                    if (after != free.end() && first + count == after->first) {
+                        count += after->second;
+                        free.erase(after);
+                    }
+                    free[first] = count;
+                }
+                pending.resize(kept);
+                size_t keptBuffers = 0;
+                for (const Retired& old : retired) {
+                    if (old.frame + MAX_FRAMES_IN_FLIGHT > frame) {
+                        retired[keptBuffers++] = old;
+                    } else {
+                        unmapAndDelete(old.buffer);
+                    }
+                }
+                retired.resize(keptBuffers);
+            }
+        };
     }
 
     struct DrawGather {
@@ -240,7 +397,23 @@ namespace Tomulo {
                 stream.device = device;
                 stream.usage = VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
             }
+            arena.device = device;
         }
+        // The arena's origin for a frame with the camera at eye (it moves when the camera is a kilometer from it): the
+        // uniform's fixedShift is it from the camera.
+        glm::dvec3 fixedOrigin(const glm::dvec3& eye) {
+            constexpr double Rebase = 1024.0;
+            if (!arena.originSet || std::fabs(eye.x - arena.origin.x) > Rebase || std::fabs(eye.y - arena.origin.y) > Rebase || std::fabs(eye.z - arena.origin.z) > Rebase) {
+                arena.origin = eye;
+                arena.originSet = true;
+                arena.rebase = true;
+            }
+            return arena.origin;
+        }
+        FixedArena arena;
+        uint64_t frameNumber = 0;
+        // The resident draws' spans this frame (ColorDraw::firstSpan).
+        std::vector<Bucket<DrawInstance>::Resident> residentSpans;
         // lightMoved: the shadow map's matrix is not the one its static map was drawn with; needStatic: that map is lost.
         void build(Scene& scene, float alpha, const glm::mat4& viewProj, const glm::mat4& lightViewProj, const glm::dvec3& eye, float shadowRadius, bool shadowsEnabled,
                    bool lightMoved, bool needStatic, uint32_t frame);
@@ -290,6 +463,8 @@ namespace Tomulo {
             glm::vec3 low{1.0e30f};
             glm::vec3 high{-1.0e30f};
             std::vector<DrawInstance> instances;
+            // (The lit ones: where they are in the square's place in the arena.)
+            uint32_t arenaOffset = 0;
         };
         struct FixedShadow {
             Model* model = nullptr;
@@ -316,6 +491,10 @@ namespace Tomulo {
             std::vector<FixedBatch> veils;
             std::vector<FixedShadow> shadows;
             std::vector<GameObject*> loose;
+            // Its lit batches' place in the arena (FixedArena), while arenaGeneration is the arena's.
+            uint64_t arenaGeneration = 0;
+            uint32_t arenaFirst = 0;
+            uint32_t arenaCount = 0;
         };
         std::unordered_map<int64_t, FixedSquare> fixedSquares;
         uint64_t fixedStamp = 0;
@@ -324,6 +503,8 @@ namespace Tomulo {
         // first and write no depth, so the ones of a mesh share a draw as the lit ones do (a town's panes were a draw each).
         std::unordered_map<MeshKey, Bucket<DrawInstance>, MeshKeyHash> veilBatches;
         void makeSquare(const Scene::FixedCell& cell, FixedSquare& square);
+        // Its lit batches written into the arena: false when there is no room.
+        bool makeResident(FixedSquare& square);
     };
 
     namespace {
@@ -413,6 +594,32 @@ namespace Tomulo {
         }
         square.low = square.any ? low : glm::vec3(0.0f);
         square.high = square.any ? high : glm::vec3(0.0f);
+    }
+
+    bool DrawGather::makeResident(FixedSquare& square) {
+        uint32_t count = 0;
+        for (const FixedBatch& batch : square.batches) {
+            count += static_cast<uint32_t>(batch.instances.size());
+        }
+        uint32_t first = 0;
+        if (count > 0 && !arena.allocate(count, first)) {
+            return false;
+        }
+        const glm::dvec3 shift = square.origin - arena.origin;
+        uint32_t offset = 0;
+        for (FixedBatch& batch : square.batches) {
+            batch.arenaOffset = offset;
+            for (const DrawInstance& instance : batch.instances) {
+                DrawInstance kept = instance;
+                kept.at = glm::vec3(glm::dvec3(instance.at) + shift);
+                kept.marks.z = 1.0f;
+                arena.mapped[first + offset++] = kept;
+            }
+        }
+        square.arenaGeneration = arena.generation;
+        square.arenaFirst = first;
+        square.arenaCount = count;
+        return true;
     }
 
     void DrawGather::build(Scene& scene, float alpha, const glm::mat4& viewProj, const glm::mat4& lightViewProj, const glm::dvec3& eye, float shadowRadius, bool shadowsEnabled,
@@ -545,6 +752,41 @@ namespace Tomulo {
         }
         gatherLaps.lap("gather:moving");
 
+        // The fixed squares made again where they changed, and their lit batches put in the arena (all of them again in a
+        // new one, when it is full or its origin moved).
+        frameNumber++;
+        arena.collect(frameNumber);
+        if (!arena.originSet) {
+            // (Not asked for this frame: the camera, so the uniform's shift of 0 is right.)
+            fixedOrigin(eye);
+        }
+        if (arena.rebase || arena.buffer == nullptr) {
+            arena.rebuild(std::max(arena.capacity, 65536u), frameNumber);
+            arena.rebase = false;
+        }
+        for (bool full = true; full;) {
+            full = false;
+            for (const auto& entry : scene.getFixedCells()) {
+                FixedSquare& square = fixedSquares[entry.first];
+                if (square.revision != entry.second.revision || square.seen == 0) {
+                    if (square.arenaGeneration == arena.generation) {
+                        arena.release(square.arenaFirst, square.arenaCount, frameNumber);
+                    }
+                    square.arenaGeneration = 0;
+                    makeSquare(entry.second, square);
+                    square.seen = fixedStamp;
+                }
+                if (square.arenaGeneration != arena.generation && !makeResident(square)) {
+                    full = true;
+                    break;
+                }
+            }
+            if (full) {
+                arena.rebuild(arena.capacity * 2, frameNumber);
+            }
+        }
+        gatherLaps.lap("gather:arena");
+
         // The fixed objects, a square at a time: one test for its box, and its batches as they were made.
         fixedStamp++;
         const bool shadowing = shadowsEnabled && shadowRadius > 0.0f;
@@ -556,9 +798,6 @@ namespace Tomulo {
         uint64_t signature = 0;
         for (const auto& entry : scene.getFixedCells()) {
             FixedSquare& square = fixedSquares[entry.first];
-            if (square.revision != entry.second.revision || square.seen == 0) {
-                makeSquare(entry.second, square);
-            }
             square.seen = fixedStamp;
             for (GameObject* object : square.loose) {
                 consider(*object);
@@ -627,7 +866,7 @@ namespace Tomulo {
                         }
                         batchNearest = glm::length(middle) - reach;
                     }
-                    batches[batch.key].add(batch.instances, move, batchNearest);
+                    batches[batch.key].addResident(square.arenaFirst + batch.arenaOffset, static_cast<uint32_t>(batch.instances.size()), batchNearest);
                 }
             }
         }
@@ -654,7 +893,14 @@ namespace Tomulo {
         }
         if (fixedSquares.size() > scene.getFixedCells().size()) {
             for (auto it = fixedSquares.begin(); it != fixedSquares.end();) {
-                it = it->second.seen != fixedStamp ? fixedSquares.erase(it) : std::next(it);
+                if (it->second.seen != fixedStamp) {
+                    if (it->second.arenaGeneration == arena.generation) {
+                        arena.release(it->second.arenaFirst, it->second.arenaCount, frameNumber);
+                    }
+                    it = fixedSquares.erase(it);
+                } else {
+                    ++it;
+                }
             }
         }
 
@@ -662,27 +908,44 @@ namespace Tomulo {
         // Each batch's place in the instance buffer, then the batches copied straight into it (the mapped memory: no list
         // of all of them in between).
         uint32_t colorCount = 0;
+        residentSpans.clear();
         for (auto it = batches.begin(); it != batches.end();) {
             if (it->second.empty()) {
                 it = batches.erase(it);
                 continue;
             }
-            ColorDraw draw;
-            draw.model = it->first.model;
-            draw.material = it->first.material;
-            draw.pass = 0;
-            draw.first = colorCount;
-            draw.count = it->second.size();
-            // (From where each one is: the bounds' middle is near it, and this only orders the draws. The fixed ones from
-            // their squares' boxes.)
-            float nearest2 = 1.0e30f;
-            for (const DrawInstance& instance : it->second.moving) {
-                nearest2 = std::min(nearest2, glm::dot(instance.at, instance.at));
+            // (The moving ones and the arena's are two draws.)
+            if (it->second.size() > 0) {
+                ColorDraw draw;
+                draw.model = it->first.model;
+                draw.material = it->first.material;
+                draw.pass = 0;
+                draw.first = colorCount;
+                draw.count = it->second.size();
+                // (From where each one is: the bounds' middle is near it, and this only orders the draws. The fixed ones from
+                // their squares' boxes.)
+                float nearest2 = 1.0e30f;
+                for (const DrawInstance& instance : it->second.moving) {
+                    nearest2 = std::min(nearest2, glm::dot(instance.at, instance.at));
+                }
+                draw.nearest = std::min(it->second.fixedNearest, std::sqrt(nearest2) - draw.model->boundsRadius() - glm::length(draw.model->boundsCenter()));
+                colorParts.push_back(ColorPart{&it->second, colorCount});
+                colorCount += draw.count;
+                opaqueDraws.push_back(draw);
             }
-            draw.nearest = std::min(it->second.fixedNearest, std::sqrt(nearest2) - draw.model->boundsRadius() - glm::length(draw.model->boundsCenter()));
-            colorParts.push_back(ColorPart{&it->second, colorCount});
-            colorCount += draw.count;
-            opaqueDraws.push_back(draw);
+            if (!it->second.resident.empty()) {
+                ColorDraw draw;
+                draw.model = it->first.model;
+                draw.material = it->first.material;
+                draw.pass = 0;
+                draw.count = it->second.residentCount;
+                draw.nearest = it->second.residentNearest;
+                draw.resident = true;
+                draw.firstSpan = static_cast<uint32_t>(residentSpans.size());
+                draw.spanCount = static_cast<uint32_t>(it->second.resident.size());
+                residentSpans.insert(residentSpans.end(), it->second.resident.begin(), it->second.resident.end());
+                opaqueDraws.push_back(draw);
+            }
             ++it;
         }
         // The nearest first, whatever their material: what is behind them is then not shaded at all (the ground's pixels are
@@ -857,6 +1120,9 @@ namespace Tomulo {
     void CommandBuffers::setGrassReach(float reach) {
         gather->grassReach = reach;
     }
+    glm::dvec3 CommandBuffers::fixedOrigin(const glm::dvec3& eye) {
+        return gather->fixedOrigin(eye);
+    }
     void CommandBuffers::reset(uint32_t currentFrame) {
         vkResetCommandBuffer(commandBuffers[currentFrame], 0);
     }
@@ -929,11 +1195,18 @@ namespace Tomulo {
             // (By buffer: the terrain's meshes share a few, Assets' pool, and are bound once for all of them.)
             VkBuffer boundBuffer = VK_NULL_HANDLE;
             const VkBuffer instances = gather->colorBuffer;
+            const VkBuffer arenaBuffer = gather->arena.buffer != nullptr ? gather->arena.buffer->getBuffer() : VK_NULL_HANDLE;
             VkDeviceSize instanceOffset = 0;
-            auto bindInstances = [&]() {
-                if (instances != VK_NULL_HANDLE) {
-                    vkCmdBindVertexBuffers(commandBuffers[currentFrame], 1, 1, &instances, &instanceOffset);
+            // (The frame's instance stream, or the arena: the resident draws'.)
+            VkBuffer boundInstances = VK_NULL_HANDLE;
+            auto bindInstanceBuffer = [&](VkBuffer wanted) {
+                if (wanted != VK_NULL_HANDLE) {
+                    vkCmdBindVertexBuffers(commandBuffers[currentFrame], 1, 1, &wanted, &instanceOffset);
+                    boundInstances = wanted;
                 }
+            };
+            auto bindInstances = [&]() {
+                bindInstanceBuffer(instances);
             };
             // (What was drawn, for --stats: FrameProfile.)
             double drawnTriangles = 0.0;
@@ -947,9 +1220,14 @@ namespace Tomulo {
             uint32_t indirectUsed = 0;
             if (device->multiDrawEnabled() && !gather->opaqueDraws.empty()) {
                 InstanceStream& stream = gather->indirectStream[currentFrame];
-                indirect = static_cast<VkDrawIndexedIndirectCommand*>(stream.reserve(gather->opaqueDraws.size() * sizeof(VkDrawIndexedIndirectCommand)));
+                const size_t commands = gather->opaqueDraws.size() + gather->residentSpans.size();
+                indirect = static_cast<VkDrawIndexedIndirectCommand*>(stream.reserve(commands * sizeof(VkDrawIndexedIndirectCommand)));
                 indirectBuffer = stream.buffer->getBuffer();
             }
+            // A draw's indirect commands: a resident one's spans, else its run in the stream.
+            const auto commandsOf = [&](const ColorDraw& draw) {
+                return draw.resident ? draw.spanCount : 1u;
+            };
             auto drawPass = [&](int pass) {
                 const std::vector<ColorDraw>& draws = pass == 0 ? gather->opaqueDraws : gather->otherDraws;
                 for (size_t i = 0; i < draws.size(); i++) {
@@ -967,23 +1245,49 @@ namespace Tomulo {
                         boundBuffer = draw.model->bindingBuffer();
                         meshBinds += 1.0;
                     }
-                    // The ones after it that share its material and buffer go with it (the opaque pass's alone: the others keep
-                    // their order one by one, and are few; at most the 65535 every device with multiDrawIndirect allows).
+                    const VkBuffer wanted = draw.resident ? arenaBuffer : instances;
+                    if (wanted != boundInstances) {
+                        bindInstanceBuffer(wanted);
+                    }
+                    // The ones after it that share its material and buffers go with it (the opaque pass's alone: the others keep
+                    // their order one by one, and are few; at most the 65535 commands every device with multiDrawIndirect allows).
                     size_t end = i + 1;
+                    uint32_t commands = commandsOf(draw);
                     if (indirect != nullptr && pass == 0) {
-                        while (end < draws.size() && end - i < 65535 && drawable(draws[end], pass) && draws[end].material == boundMaterial && draws[end].model->bindingBuffer() == boundBuffer) {
+                        while (end < draws.size() && drawable(draws[end], pass) && draws[end].resident == draw.resident && draws[end].material == boundMaterial
+                               && draws[end].model->bindingBuffer() == boundBuffer && commands + commandsOf(draws[end]) <= 65535) {
+                            commands += commandsOf(draws[end]);
                             end++;
                         }
                     }
-                    if (end - i == 1) {
-                        draw.model->draw(commandBuffers[currentFrame], draw.count, draw.first);
-                    } else {
+                    if (commands == 1) {
+                        if (draw.resident) {
+                            const auto& span = gather->residentSpans[draw.firstSpan];
+                            draw.model->draw(commandBuffers[currentFrame], span.count, span.first);
+                        } else {
+                            draw.model->draw(commandBuffers[currentFrame], draw.count, draw.first);
+                        }
+                    } else if (indirect != nullptr && pass == 0) {
                         const uint32_t first = indirectUsed;
                         for (size_t k = i; k < end; k++) {
-                            indirect[indirectUsed++] = draws[k].model->indirect(draws[k].count, draws[k].first);
+                            const ColorDraw& part = draws[k];
+                            if (part.resident) {
+                                for (uint32_t s = 0; s < part.spanCount; s++) {
+                                    const auto& span = gather->residentSpans[part.firstSpan + s];
+                                    indirect[indirectUsed++] = part.model->indirect(span.count, span.first);
+                                }
+                            } else {
+                                indirect[indirectUsed++] = part.model->indirect(part.count, part.first);
+                            }
                         }
-                        vkCmdDrawIndexedIndirect(commandBuffers[currentFrame], indirectBuffer, first * sizeof(VkDrawIndexedIndirectCommand), static_cast<uint32_t>(end - i),
+                        vkCmdDrawIndexedIndirect(commandBuffers[currentFrame], indirectBuffer, first * sizeof(VkDrawIndexedIndirectCommand), commands,
                                                  sizeof(VkDrawIndexedIndirectCommand));
+                    } else {
+                        // (No multiDrawIndirect: a resident draw's spans one by one.)
+                        for (uint32_t s = 0; s < draw.spanCount; s++) {
+                            const auto& span = gather->residentSpans[draw.firstSpan + s];
+                            draw.model->draw(commandBuffers[currentFrame], span.count, span.first);
+                        }
                     }
                     for (size_t k = i; k < end; k++) {
                         drawnTriangles += static_cast<double>(draws[k].model->indexCount() / 3) * draws[k].count;
@@ -1072,6 +1376,10 @@ namespace Tomulo {
                 stamp(currentFrame, 3);
             }
             drawPass(pass);
+            if (boundInstances != instances) {
+                // (The opaque pass ended on the arena's.)
+                bindInstances();
+            }
             // (2: the opaque; 3: the grass, above; 4: the water and the HUD's depth clear; 5: the veils; 6: the HUD.)
             if (pass == 0) {
                 stamp(currentFrame, 2);
