@@ -967,10 +967,11 @@ namespace Tomulo {
             return;
         }
         // The rings (of chunks around the one the detail centre is in, so the nearest of ring r is r - 1 chunks off) out to
-        // where a voxel, and then two, come to a pixel.
+        // where a voxel, and then two, come to two pixels.
+        constexpr float PixelsAVoxel = 2.0f;
         const float chunk = static_cast<float>(Tomulo::Terrain::ChunkVoxels) * Tomulo::Terrain::VoxelSize;
         const auto ringsTo = [&](float meters) {
-            return static_cast<int>(std::min(meters / radians / chunk, 999.0f)) + 1;
+            return static_cast<int>(std::min(meters / (radians * PixelsAVoxel) / chunk, 999.0f)) + 1;
         };
         const int full = ringsTo(Tomulo::Terrain::VoxelSize);
         const int half = ringsTo(2.0f * Tomulo::Terrain::VoxelSize);

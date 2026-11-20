@@ -127,9 +127,10 @@ namespace Tomulo {
             int getDetailHalf() const;
             void setDetailRings(int full, int half);
             // How much of the view a pixel is (radians, across the middle of the screen: the options' field of view over the
-            // picture's height in pixels). A ring of detail ends no further than where its voxels come to a pixel: past
-            // that, finer detail draws more triangles than pixels and looks no different (with a wide view, most of the
-            // view's chunks at FULL were that far). Whichever ring is nearer, this or the options', is the one drawn.
+            // picture's height in pixels). A ring of detail ends no further than where its voxels come to two pixels: past
+            // that, finer detail draws a triangle or more for every pixel or two (with a wide view, most of the view's chunks
+            // at FULL were that far; a pixel a voxel was 0.33 ms more in the big town). Whichever ring is nearer, this or
+            // the options', is the one drawn.
             void setPixelAngle(float radians);
             // How far the grass goes, as a share of its 60 m (Renderer::setGrassReach), and 0 for none: the options menu.
             void setGrassReach(float reach);
