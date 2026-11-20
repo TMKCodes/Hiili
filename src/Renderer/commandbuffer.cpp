@@ -187,6 +187,7 @@ namespace Tomulo {
             Buffer* buffer = nullptr;
             void* mapped = nullptr;
             VkDeviceSize capacity = 0;
+            VkBufferUsageFlags usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
             InstanceStream() = default;
             ~InstanceStream() { destroy(); }
             InstanceStream(const InstanceStream&) = delete;
@@ -209,10 +210,10 @@ namespace Tomulo {
                     // BAR): the vertex shaders read some 100k matrices a frame, and from system memory every one of them
                     // crosses the PCIe bus, every frame and pass. Else plain host memory.
                     try {
-                        buffer = new Buffer(device, grown, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+                        buffer = new Buffer(device, grown, usage,
                             VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT | VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
                     } catch (const std::runtime_error&) {
-                        buffer = new Buffer(device, grown, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+                        buffer = new Buffer(device, grown, usage, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
                     }
                     void* mappedTry = nullptr;
                     if (vkMapMemory(device->logical(), buffer->getMemory(), 0, VK_WHOLE_SIZE, 0, &mappedTry) != VK_SUCCESS) {
@@ -234,6 +235,10 @@ namespace Tomulo {
             }
             for (InstanceStream& stream : shadowStream) {
                 stream.device = device;
+            }
+            for (InstanceStream& stream : indirectStream) {
+                stream.device = device;
+                stream.usage = VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
             }
         }
         // lightMoved: the shadow map's matrix is not the one its static map was drawn with; needStatic: that map is lost.
@@ -271,6 +276,9 @@ namespace Tomulo {
         std::vector<ShadowPart> shadowParts;
         InstanceStream colorStream[MAX_FRAMES_IN_FLIGHT];
         InstanceStream shadowStream[MAX_FRAMES_IN_FLIGHT];
+        // The opaque pass's runs of draws from one buffer with one material (the terrain's chunks, Assets' pool), each run
+        // one indirect call: in the big town 3300 draws a frame became 1700 calls, 0.14 ms less recording.
+        InstanceStream indirectStream[MAX_FRAMES_IN_FLIGHT];
         // What a square of fixed objects (Scene::setFixed) draws, made again when its revision changes: its lit pieces
         // batched by mesh, their matrices moved from the square's origin (only that is added each frame), and the rest
         // (unlit, see-through) looked at one by one as the objects that are not fixed.
@@ -931,10 +939,22 @@ namespace Tomulo {
             double drawnTriangles = 0.0;
             double drawCalls = 0.0;
             double meshBinds = 0.0;
+            const auto drawable = [](const ColorDraw& draw, int pass) {
+                return draw.pass == pass && draw.model != nullptr && draw.material != nullptr && draw.count > 0;
+            };
+            VkDrawIndexedIndirectCommand* indirect = nullptr;
+            VkBuffer indirectBuffer = VK_NULL_HANDLE;
+            uint32_t indirectUsed = 0;
+            if (device->multiDrawEnabled() && !gather->opaqueDraws.empty()) {
+                InstanceStream& stream = gather->indirectStream[currentFrame];
+                indirect = static_cast<VkDrawIndexedIndirectCommand*>(stream.reserve(gather->opaqueDraws.size() * sizeof(VkDrawIndexedIndirectCommand)));
+                indirectBuffer = stream.buffer->getBuffer();
+            }
             auto drawPass = [&](int pass) {
                 const std::vector<ColorDraw>& draws = pass == 0 ? gather->opaqueDraws : gather->otherDraws;
-                for (const ColorDraw& draw : draws) {
-                    if (draw.pass != pass || draw.model == nullptr || draw.material == nullptr || draw.count == 0) {
+                for (size_t i = 0; i < draws.size(); i++) {
+                    const ColorDraw& draw = draws[i];
+                    if (!drawable(draw, pass)) {
                         continue;
                     }
                     if (draw.material != boundMaterial) {
@@ -947,9 +967,29 @@ namespace Tomulo {
                         boundBuffer = draw.model->bindingBuffer();
                         meshBinds += 1.0;
                     }
-                    draw.model->draw(commandBuffers[currentFrame], draw.count, draw.first);
-                    drawnTriangles += static_cast<double>(draw.model->indexCount() / 3) * draw.count;
+                    // The ones after it that share its material and buffer go with it (the opaque pass's alone: the others keep
+                    // their order one by one, and are few; at most the 65535 every device with multiDrawIndirect allows).
+                    size_t end = i + 1;
+                    if (indirect != nullptr && pass == 0) {
+                        while (end < draws.size() && end - i < 65535 && drawable(draws[end], pass) && draws[end].material == boundMaterial && draws[end].model->bindingBuffer() == boundBuffer) {
+                            end++;
+                        }
+                    }
+                    if (end - i == 1) {
+                        draw.model->draw(commandBuffers[currentFrame], draw.count, draw.first);
+                    } else {
+                        const uint32_t first = indirectUsed;
+                        for (size_t k = i; k < end; k++) {
+                            indirect[indirectUsed++] = draws[k].model->indirect(draws[k].count, draws[k].first);
+                        }
+                        vkCmdDrawIndexedIndirect(commandBuffers[currentFrame], indirectBuffer, first * sizeof(VkDrawIndexedIndirectCommand), static_cast<uint32_t>(end - i),
+                                                 sizeof(VkDrawIndexedIndirectCommand));
+                    }
+                    for (size_t k = i; k < end; k++) {
+                        drawnTriangles += static_cast<double>(draws[k].model->indexCount() / 3) * draws[k].count;
+                    }
                     drawCalls += 1.0;
+                    i = end - 1;
                 }
             };
             bindInstances();

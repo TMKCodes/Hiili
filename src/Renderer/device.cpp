@@ -48,6 +48,11 @@ namespace Tomulo {
             deviceFeatures.samplerAnisotropy = VK_TRUE;
             anisotropyEnabled = true;
         }
+        if (supportedFeatures.multiDrawIndirect && supportedFeatures.drawIndirectFirstInstance) {
+            deviceFeatures.multiDrawIndirect = VK_TRUE;
+            deviceFeatures.drawIndirectFirstInstance = VK_TRUE;
+            multiDraw = true;
+        }
 
         VkDeviceCreateInfo createInfo{};
         createInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;

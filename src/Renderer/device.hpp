@@ -22,6 +22,8 @@ namespace Tomulo {
             VkPhysicalDevice physical();
             uint32_t findMemoryType(uint32_t typeFilter, VkMemoryPropertyFlags properties);
             bool samplerAnisotropyEnabled();
+            // Several draws in one indirect call, each with its own first instance (CommandBuffers: the terrain's chunks).
+            bool multiDrawEnabled() const { return multiDraw; }
             struct QueueFamilyIndices {
                 std::optional<uint32_t> graphicsFamily;
                 std::optional<uint32_t> presentFamily;
@@ -40,6 +42,7 @@ namespace Tomulo {
             VkPhysicalDevice physicalDevice = VK_NULL_HANDLE;
             VkDevice device;
             bool anisotropyEnabled = false;
+            bool multiDraw = false;
             bool isSuitable(VkPhysicalDevice device);
             const std::vector<const char*> deviceExtensions = {
                 VK_KHR_SWAPCHAIN_EXTENSION_NAME

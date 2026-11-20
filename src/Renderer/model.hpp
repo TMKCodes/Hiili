@@ -42,6 +42,10 @@ namespace Tomulo {
             void draw(VkCommandBuffer commandBuffer);
             // instanceCount copies of the mesh, starting at firstInstance in the instance buffer on binding 1.
             void draw(VkCommandBuffer commandBuffer, uint32_t instanceCount, uint32_t firstInstance);
+            // The same as an indirect draw's command (bound as bind does).
+            VkDrawIndexedIndirectCommand indirect(uint32_t instanceCount, uint32_t firstInstance) const {
+                return VkDrawIndexedIndirectCommand{indices, instanceCount, firstIndex, vertexOffset, firstInstance};
+            }
             uint32_t vertexCount();
             uint32_t indexCount();
             // The buffer the vertices and indices are in (a PendingUpload's target).
