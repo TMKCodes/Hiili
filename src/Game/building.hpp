@@ -176,7 +176,9 @@ namespace Tomulo {
             // No sign within reach.
             NoSign = 37,
             // A torch aimed at what fire does not take (Game/fire.hpp).
-            WontBurn = 38
+            WontBurn = 38,
+            // Another player's piece (PlacedObject::owner): only they change it (a pickaxe still takes it down).
+            NotYours = 39
         };
         const char* resultText(Result result);
 

@@ -7,7 +7,10 @@
 //  - Insert on the ground (Fill) starts one as a block of whole layers, paid from the bag;
 //  - clearing a standing statue is refused (that is at a table), carving reshapes it;
 //  - carving a statue's last cell takes it away, and the bag is as it was before it was started;
-//  - a sculpture is not started where something already stands.
+//  - a sculpture is not started where something already stands;
+//  - E spins a statue set to spin on E and seats the player on one set to seat on E, a low one too (its seat near the
+//    ground): neither hurts;
+//  - another player's statue can't be chiselled, cleared, set or taken up by someone else (Building::Result::NotYours).
 //
 //   hiili_chiselprobe HOST PORT ADMIN PASSWORD
 //
@@ -53,8 +56,15 @@ namespace {
         std::vector<uint8_t> rejected;
         Terrain::Inventory bag;
         int carried = -1;
+        // Health as told (255 full), and the lowest since lowest was last set.
+        int health = 255;
+        int lowest = 255;
         void apply(const NetClient::WorldEvent& event) {
             switch (event.type) {
+                case NetClient::WorldEvent::Type::Vitals:
+                    health = event.vitals.health;
+                    lowest = std::min(lowest, health);
+                    break;
                 case NetClient::WorldEvent::Type::Chat: heard.push_back(event.chat.name + ": " + event.chat.text); break;
                 case NetClient::WorldEvent::Type::ObjectAdded:
                     if (Building::isStatue(event.object.asset)) statues[event.object.id] = event.object;
@@ -100,7 +110,7 @@ namespace {
         }
     };
 
-    Seen* everyone = nullptr;
+    std::vector<Seen*> everyone;
     bool until(double seconds, const std::function<bool()>& done) {
         const auto start = std::chrono::steady_clock::now();
         auto last = start;
@@ -110,15 +120,18 @@ namespace {
             const double frame = std::chrono::duration<double>(now - last).count();
             last = now;
             sendDue += frame;
-            if (everyone != nullptr && everyone->net.isConnected()) {
-                everyone->net.advanceClock(frame);
-                everyone->net.service();
-                for (const NetClient::WorldEvent& event : everyone->net.takeWorldEvents()) everyone->apply(event);
+            for (Seen* seen : everyone) {
+                if (!seen->net.isConnected()) continue;
+                seen->net.advanceClock(frame);
+                seen->net.service();
+                for (const NetClient::WorldEvent& event : seen->net.takeWorldEvents()) seen->apply(event);
                 if (sendDue >= 0.05) {
                     Tomulo::PlayerInput input;
-                    everyone->net.sendInput(input);
-                    sendDue = 0.0;
+                    seen->net.sendInput(input);
                 }
+            }
+            if (sendDue >= 0.05) {
+                sendDue = 0.0;
             }
             if (done()) return true;
             if (std::chrono::duration<double>(now - start).count() >= seconds) return false;
@@ -181,7 +194,7 @@ int main(int argc, char** argv) {
         std::printf("could not connect as %s: %s\n", argv[3], error.what());
         return 2;
     }
-    everyone = &admin;
+    everyone.push_back(&admin);
     wait(1.0);
     say(admin, "/level sculpting 74");
     if (!admin.heardWith("is level 74 now")) {
@@ -265,6 +278,122 @@ int main(int argc, char** argv) {
     wait(0.3);
     admin.net.sendSculptConfig(filled, 0, Sculpt::SpinOnE);
     check("its behaviour is set where it stands", until(2.0, [&] { return admin.states[filled].behaviors[0] == Sculpt::SpinOnE; }));
+    // E on it: it spins, and sat on, the player sits on it. Neither hurts.
+    wait(1.0);
+    admin.lowest = admin.health;
+    admin.rejected.clear();
+    admin.net.sendSculptUse(filled);
+    check("E sets a statue that spins on E spinning", until(2.0, [&] { return admin.states[filled].spinning; }));
+    wait(2.0);
+    check("and does not hurt (health " + std::to_string(admin.health) + ", lowest " + std::to_string(admin.lowest) + ")", admin.lowest >= 255);
+    admin.net.sendSculptUse(filled);
+    until(2.0, [&] { return !admin.states[filled].spinning; });
+    admin.net.sendSculptConfig(filled, 0, Sculpt::SitOnE);
+    check("sit on E set", until(2.0, [&] { return admin.states[filled].behaviors[0] == Sculpt::SitOnE; }));
+    wait(0.5);
+    admin.lowest = admin.health;
+    admin.rejected.clear();
+    admin.net.sendSculptUse(filled);
+    check("E on a statue that seats on E sits the player on it", until(2.0, [&] { return admin.net.ownPose() != 0; }));
+    if (!admin.rejected.empty()) std::printf("    (rejected: %s)\n", Building::resultText(static_cast<Building::Result>(admin.rejected.back())));
+    wait(2.0);
+    check("still sitting a while later", admin.net.ownPose() != 0);
+    check("and that does not hurt (health " + std::to_string(admin.health) + ", lowest " + std::to_string(admin.lowest) + ")", admin.lowest >= 255);
+    admin.net.sendSeat(0);
+    until(2.0, [&] { return admin.net.ownPose() == 0; });
+    wait(0.5);
+    admin.net.sendSculptConfig(filled, 0, Sculpt::SpinOnE);
+    until(2.0, [&] { return admin.states[filled].behaviors[0] == Sculpt::SpinOnE; });
+    // A low one (a slab a few cells high, its seat near the ground, as a chair's is): sitting on it, the feet are under
+    // the ground, which is no burial.
+    {
+        const glm::dvec3 lowAt = standAt(field, spot.x, spot.y - 2.0);
+        admin.net.sendSculptGround(lowAt, 0.0f, Net::SculptRequestMessage::Add, floorCell, Sculpt::MaxBrush, Terrain::Soil, Sculpt::ShapeCube, 0);
+        check("a low statue started", until(2.0, [&] { return admin.newest(known) != 0; }));
+        const uint32_t low = admin.newest(known);
+        known = admin.statues.size();
+        until(2.0, [&] { return admin.cells(low) > 0; });
+        wait(0.3);
+        admin.net.sendSculptConfig(low, 0, Sculpt::SitOnE);
+        until(2.0, [&] { return admin.states[low].behaviors[0] == Sculpt::SitOnE; });
+        wait(0.5);
+        admin.lowest = admin.health;
+        admin.net.sendSculptUse(low);
+        check("E sits the player on the low statue", until(2.0, [&] { return admin.net.ownPose() != 0; }));
+        wait(2.0);
+        check("still sitting on it a while later", admin.net.ownPose() != 0);
+        check("unhurt (health " + std::to_string(admin.health) + ", lowest " + std::to_string(admin.lowest) + ")", admin.lowest >= 255);
+        admin.net.sendSeat(0);
+        until(2.0, [&] { return admin.net.ownPose() == 0; });
+        wait(0.5);
+        admin.net.sendSculptConfig(low, 0, Sculpt::SpinOnE);
+        until(2.0, [&] { return admin.states[low].behaviors[0] == Sculpt::SpinOnE; });
+        admin.lowest = admin.health;
+        const int spinFrom = admin.health;
+        admin.net.sendSculptUse(low);
+        check("E spins the low statue", until(2.0, [&] { return admin.states[low].spinning; }));
+        wait(2.0);
+        check("unhurt by its spinning (health " + std::to_string(admin.health) + ", lowest " + std::to_string(admin.lowest) + ")", admin.lowest >= spinFrom);
+        admin.net.sendSculpt(low, Net::SculptRequestMessage::Clear, -1, -1, 0, 0);
+        until(2.0, [&] { return admin.removed.count(low) == 1; });
+        wait(0.3);
+    }
+
+    // Another player's statue: chiselling it, setting what it does and taking it up are refused (a pickaxe may still
+    // knock it loose: not tried here).
+    {
+        Seen other;
+        const std::string otherName = "Chis" + std::to_string(std::uniform_int_distribution<int>(100000, 999999)(random));
+        try {
+            other.net.connect(host, static_cast<uint16_t>(port), otherName, "chisel-probe-pw", true, 20000101, 15.0);
+        } catch (const std::exception& error) {
+            std::printf("could not connect as %s: %s\n", otherName.c_str(), error.what());
+            return 2;
+        }
+        everyone.push_back(&other);
+        wait(1.0);
+        say(admin, "/level sculpting 75 " + otherName);
+        say(admin, "/tp " + otherName);
+        check("by the other player", until(4.0, [&] { return glm::distance(glm::dvec2(admin.at().x, admin.at().z), glm::dvec2(other.at().x, other.at().z)) < 3.0; }));
+        wait(1.0);
+        size_t mine = admin.statues.size();
+        uint32_t theirs = 0;
+        for (double angle = 0.0; angle < 6.2 && theirs == 0; angle += 0.785) {
+            const glm::dvec3 at = standAt(field, other.at().x + 2.5 * std::cos(angle), other.at().z + 2.5 * std::sin(angle));
+            admin.net.sendSculptGround(at, 0.0f, Net::SculptRequestMessage::Fill, -1, 0, Terrain::Soil, 0, 0);
+            until(1.5, [&] { return admin.newest(mine) != 0; });
+            theirs = admin.newest(mine);
+        }
+        check("the admin starts a statue next to the other player", theirs != 0);
+        until(2.0, [&] { return other.cells(theirs) > 0 && admin.cells(theirs) > 0; });
+        const int cellsThere = admin.cells(theirs);
+        const int top = Sculpt::index(Sculpt::Side / 2, cellsThere / (Sculpt::Side * Sculpt::Side) - 1, Sculpt::Side / 2);
+        other.rejected.clear();
+        other.net.sendSculpt(theirs, Net::SculptRequestMessage::Carve, top, -1, 2, 0, Sculpt::ShapeBall, 0);
+        check("another player's carving on it is refused", until(2.0, [&] { return other.rejectedWith(Building::Result::NotYours); }));
+        check("and told whose it is", other.heardWith("only they can change it"));
+        wait(0.5);
+        check("and it is as it was", admin.cells(theirs) == cellsThere);
+        other.rejected.clear();
+        other.net.sendSculpt(theirs, Net::SculptRequestMessage::Clear, -1, -1, 0, 0);
+        check("their clearing it is refused", until(2.0, [&] { return other.rejectedWith(Building::Result::NotYours); }) && admin.removed.count(theirs) == 0);
+        other.rejected.clear();
+        other.net.sendSculptConfig(theirs, 1, Sculpt::LightOnE);
+        check("their setting what it does is refused", until(2.0, [&] { return other.rejectedWith(Building::Result::NotYours); }) && admin.states[theirs].behaviors[1] == 0);
+        other.rejected.clear();
+        other.net.sendStatuePack(theirs);
+        check("their taking it up is refused", until(2.0, [&] { return other.rejectedWith(Building::Result::NotYours); }));
+        wait(0.5);
+        check("and it still stands", admin.removed.count(theirs) == 0);
+        admin.net.sendSculpt(theirs, Net::SculptRequestMessage::Clear, -1, -1, 0, 0);
+        check("its owner still clears it away", until(2.0, [&] { return admin.removed.count(theirs) == 1; }));
+        other.net.disconnect();
+        everyone.pop_back();
+        say(admin, "/tp " + std::to_string(spot.x) + " " + std::to_string(spot.y));
+        until(4.0, [&] { return glm::distance(glm::dvec2(admin.at().x, admin.at().z), spot) < 1.5; });
+        wait(1.0);
+        known = admin.statues.size();
+    }
     say(admin, "/level sculpting 74");
     admin.rejected.clear();
     admin.net.sendSculptConfig(filled, 1, Sculpt::LightOnE);

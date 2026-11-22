@@ -2642,7 +2642,13 @@ namespace {
         };
         // Material put onto the player (buried in the ground): hurt once, by how far it has to be pushed out.
         auto checkBuried = [&](Player& player, const Tomulo::GameObject& object) {
-            const float shift = Tomulo::World::buriedDistance(terrain, object.transform.position);
+            // (Seated, the body is from the hips up: its origin is where its feet would be standing, HipHeight under the hips,
+            // and on a low seat, a bench or a statue shaped as a chair, that is in the ground beside it. Checked as standing,
+            // sitting down hurt as if buried.)
+            const float shift = player.seat != 0
+                                    ? Tomulo::World::buriedDistance(terrain, object.transform.position + glm::dvec3(0.0, Building::HipHeight, 0.0),
+                                                                    Tomulo::World::PlayerHeight - Building::HipHeight)
+                                    : Tomulo::World::buriedDistance(terrain, object.transform.position);
             if (shift > 0.15f && !player.buried) {
                 player.crushDamage = std::min(0.8f, 0.1f + 0.25f * shift);
             }
@@ -6069,6 +6075,9 @@ namespace {
             reject(player, 0, Building::Result::ParcelProtected);
             return;
         }
+        if (othersPiece(player, *sign)) {
+            return;
+        }
         if (player.digTokens < 1.0) {
             reject(player, 0, Building::Result::RateLimited);
             return;
@@ -6149,6 +6158,10 @@ namespace {
         }
         if (foreignParcel(player, table->position) != nullptr) {
             reject(player, 0, Building::Result::ParcelProtected);
+            return;
+        }
+        // (One just started on the ground for this stroke is the player's own.)
+        if (started == 0 && othersPiece(player, *table)) {
             return;
         }
         if (statue && player.experience.level(Skills::Sculpting) < Sculpt::FreeChiselLevel) {
@@ -6348,6 +6361,15 @@ namespace {
         player.digTokens -= cost;
         return table;
     }
+    bool Server::othersPiece(Player& player, const Building::PlacedObject& piece) {
+        // (A player may be called "town": the world's own pieces are anyone's, so the name gets them nothing more.)
+        if (piece.owner.empty() || piece.owner == player.name || piece.owner == "town" || piece.owner == "dungeon" || piece.owner == "world") {
+            return false;
+        }
+        tellPlayer(player, "That is " + piece.owner + "'s: only they can change it");
+        reject(player, 0, Building::Result::NotYours);
+        return true;
+    }
     bool Server::freeChiselFor(Player& player, const Building::PlacedObject& table, const char* doing, const char* instead) {
         if (!Building::isStatue(table.asset) || player.experience.level(Skills::Sculpting) >= Sculpt::FreeChiselLevel) {
             return true;
@@ -6359,7 +6381,7 @@ namespace {
     void Server::handleSculptConfig(Player& player, const Net::SculptConfigMessage& request) {
         // A sculpting table's sculpture, or (from Sculpt::FreeChiselLevel) a standing statue's.
         const Building::PlacedObject* table = sculptTableFor(player, request.table, true);
-        if (table == nullptr || !freeChiselFor(player, *table, "Setting what a standing statue does", "lift it onto a sculpting table")) {
+        if (table == nullptr || !freeChiselFor(player, *table, "Setting what a standing statue does", "lift it onto a sculpting table") || othersPiece(player, *table)) {
             return;
         }
         Sculpt::State state = world.getSculptState(table->uid);
@@ -7667,7 +7689,7 @@ namespace {
     void Server::handleStatuePack(Player& player, const Net::StatuePackMessage& request) {
         // Off a sculpting table, or (from Sculpt::FreeChiselLevel) a standing statue taken up whole.
         const Building::PlacedObject* table = sculptTableFor(player, request.table, true);
-        if (table == nullptr || !freeChiselFor(player, *table, "Taking a statue up with the chisel", "a pickaxe knocks it loose")) {
+        if (table == nullptr || !freeChiselFor(player, *table, "Taking a statue up with the chisel", "a pickaxe knocks it loose") || othersPiece(player, *table)) {
             return;
         }
         const bool standing = Building::isStatue(table->asset);

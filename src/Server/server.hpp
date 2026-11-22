@@ -1261,6 +1261,10 @@ namespace Tomulo {
             // A sculpting table, or a statue when the player's Sculpting reaches Sculpt::FreeChiselLevel (else told what it
             // takes, and what to do instead, and rejected).
             bool freeChiselFor(Player& player, const Building::PlacedObject& table, const char* doing, const char* instead);
+            // Whether the piece is another player's (else rejected with Building::Result::NotYours): writing on it, chiselling it,
+            // setting what it does or taking it up are for whoever placed it. The world's own (a town's, a dungeon's, a loot chest's)
+            // are anyone's. Using it (E: a door, a statue's behaviours) and a pickaxe taking it down are not changing it.
+            bool othersPiece(Player& player, const Building::PlacedObject& piece);
             // Lifts a finished sculpture off its table: the player carries it (Building::PlacedObjects::carryStatue).
             void handleStatuePack(Player& player, const Net::StatuePackMessage& request);
             // E at a cloning machine: a blueprint and the materials of its bill make a sculpture; a sculpture draws its blueprint.

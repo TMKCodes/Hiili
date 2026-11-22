@@ -450,7 +450,9 @@ smooths and undoes, fills (Insert), sets its two behaviours (J, K or the Tab win
 whole, with its blueprint, to carry), and its box follows its cells. Carving its last cell, or clearing it (End twice),
 takes it away, all its material back in your bag (so undoing the first stroke takes it away too); taken down with a
 pickaxe, it is carried like any sculpture. While you carry a sculpture, L puts it down on the spot the chisel's brush
-shows on the ground. Someone else's parcel keeps its ground and statues as it keeps its tables.
+shows on the ground. Someone else's parcel keeps its ground and statues as it keeps its tables, and anywhere only whoever
+put a statue, a sculpting table or a sign down changes it: chiselling it, setting its behaviours, taking it up with the
+chisel or writing on the sign (a pickaxe still takes it down; E still does its behaviours; a village's are anyone's).
 
 A sculpture can do things. With the chisel, aim at it and open the window with Tab: a left click on a behaviour sets
 the first one, a right click the second, and the window says what each does under the mouse. (J and K still step the
@@ -461,7 +463,8 @@ as a slab, and an open one lets you through)
 and pass E on (a moment later it wakes the sculptures right next to it, diagonals too, which do their own "on E"
 behaviours and pass it on if they have it too: chains of statues, each woken once). Anyone who aims at the sculpture and
 presses E does its "on E" behaviours. Only ready-made behaviours, no code; the server keeps them in the world file and
-everyone sees the same. A spinning sculpture holds still while someone with a chisel is near it, so they can work on it.
+everyone sees the same. One that always spins holds still while someone with a chisel is near it, so they can work on it; one set spinning
+with E spins anyway.
 
 A finished sculpture becomes an item. With the chisel, aim at it and press P: it comes off the table (the table is
 empty again) and goes in your bag as a sculpture, with a small picture of itself, its behaviours and a name

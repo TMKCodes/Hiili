@@ -540,13 +540,13 @@ namespace Tomulo {
             return false;
         }
 
-        float buriedDistance(const Tomulo::Terrain::Field& terrain, const glm::dvec3& feet) {
+        float buriedDistance(const Tomulo::Terrain::Field& terrain, const glm::dvec3& feet, float height) {
             static const std::vector<Box> noBoxes;
             Obstacles world{terrain, noBoxes};
-            if (bodyFree(world, feet, 0.0f)) {
+            if (bodyFree(world, feet, 0.0f, height)) {
                 return 0.0f;
             }
-            return static_cast<float>(glm::length(nearestFree(world, feet) - feet));
+            return static_cast<float>(glm::length(nearestFree(world, feet, height) - feet));
         }
 
         void applyInput(Tomulo::GameObject& player, float& verticalSpeed, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field* terrain, const std::vector<Box>* boxes,

@@ -356,6 +356,10 @@ namespace Tomulo {
             uint16_t carriedStatues = 0;
             // Our pose when we last looked (Building::SeatPose), to say how to get up when we sit or lie down.
             uint8_t shownPose = 0;
+            // In first person on a statue that spins: how far round it had us at the last frame (rideStatue), so the view
+            // turns with it; seatSpinKnown false when we were not on one.
+            float seatSpinYaw = 0.0f;
+            bool seatSpinKnown = false;
             // While the server holds us on a seat there is nothing to predict: the body is where it says.
             void holdOnSeat(Tomulo::GameObject& object);
             // The shove a hit gave us (the server's word, in every snapshot), fading.
@@ -632,6 +636,13 @@ namespace Tomulo {
             glm::dvec3 ownHandWorld = glm::dvec3(0.0);
             // How far our chest is turned against our hips (degrees, updateRigs), for the tool in the hand.
             float ownTwist = 0.0f;
+            // How far our upper body leans (degrees, forward negative) and whether it is drawn in first person (updateRigs): the
+            // eyes go with the neck and tip forward over the chest looking down (updatePlayerCamera).
+            float ownLean = 0.0f;
+            bool ownBodyShown = false;
+            // How far back our body is drawn in first person where the head would be out past the body's edge (meters, world,
+            // updatePlayerCamera).
+            glm::vec3 ownBodyBack = glm::vec3(0.0f);
             // How far our body is turned head over heels (degrees, updateRigs), for the tool in the hand, and how far a roll has
             // taken the eyes down (meters, first person).
             float ownTumble = 0.0f;

@@ -3675,9 +3675,21 @@ namespace Tomulo {
             }
 
             const bool visible = !(own && cameraMode == CameraMode::FirstPerson);
+            // In first person we see our own body below us, as in third person: the torso, legs and feet. Not the head round the
+            // eyes, nor the arms, which the hand in the view stands for; nor in a roll or a slide, swimming or lying in bed, where
+            // it would tumble or float about under the eyes. The body stays where it is (on the chair, on its feet); the eyes go
+            // with the neck, at the front of the face, tipping forward over the chest as we look down (updatePlayerCamera), so we
+            // see the chest and the legs, not the tops of the shoulders.
+            const bool ownBody = !visible && rig.lie < 0.5f && swimming01 < 0.5f && tumble.weight < 0.05f;
+            auto shownPart = [&](int index) { return visible || (ownBody && (index == 1 || index == 4 || index == 5 || index >= 8)); };
+            if (own) {
+                ownLean = lean;
+                ownBodyShown = ownBody;
+            }
+            const glm::vec3 drawnBack = own && ownBody ? ownBodyBack : glm::vec3(0.0f);
             const glm::mat4 turn = glm::rotate(glm::mat4(1.0f), glm::radians(yaw), glm::vec3(0.0f, 1.0f, 0.0f));
             // (What moves the whole body: the hips up or down, and in a roll ahead or back.)
-            const glm::vec3 carried = glm::vec3(turn * glm::vec4(tumble.hipsAhead * tumble.weight, 0.0f, 0.0f, 0.0f)) + glm::vec3(0.0f, lift, 0.0f);
+            const glm::vec3 carried = glm::vec3(turn * glm::vec4(tumble.hipsAhead * tumble.weight, 0.0f, 0.0f, 0.0f)) + glm::vec3(0.0f, lift, 0.0f) - drawnBack;
             // Upper parts hang off the hips, which the lean turns around.
             const glm::vec3 hips(0.0f, 0.76f + bob, 0.0f);
             const float leanRadians = glm::radians(lean);
@@ -3703,18 +3715,18 @@ namespace Tomulo {
                 placedSide[index] = side;
                 const glm::dvec3 world = position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 0.0f)) + carried);
                 part->transform = Tomulo::Transform(world, glm::vec3(side, yaw + (upper ? twist : 0.0f), swing), scale);
-                part->visible = visible;
+                part->visible = shownPart(index);
                 part->snap();
                 // The armour worn over this part moves with it, and the necklace (on the torso).
                 if (Tomulo::GameObject* plates = rig.armour[index]) {
                     plates->transform = part->transform;
-                    plates->visible = visible && rig.armourShown[index];
+                    plates->visible = shownPart(index) && rig.armourShown[index];
                     plates->snap();
                 }
                 if (index == 1) {
                     if (Tomulo::GameObject* jewel = rig.jewellery[Tomulo::Jewellery::Necklace]) {
                         jewel->transform = part->transform;
-                        jewel->visible = visible;
+                        jewel->visible = shownPart(index);
                         jewel->snap();
                     }
                 }
@@ -3756,7 +3768,7 @@ namespace Tomulo {
                 if (part == nullptr) {
                     return;
                 }
-                const bool shown = visible && !rig.farMesh;
+                const bool shown = shownPart(index) && !rig.farMesh;
                 part->transform = Tomulo::Transform(world, glm::vec3(side, yaw + (arm ? twist + turnedIn : 0.0f), swing), glm::vec3(1.0f));
                 part->visible = shown;
                 part->snap();
@@ -3813,11 +3825,11 @@ namespace Tomulo {
                     }
                     const glm::dvec3 world = position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 0.0f)) + carried);
                     part->transform = Tomulo::Transform(world, glm::vec3(side, yaw, swing), glm::vec3(1.0f));
-                    part->visible = visible;
+                    part->visible = shownPart(index);
                     part->snap();
                     if (Tomulo::GameObject* plates = rig.armour[index]) {
                         plates->transform = part->transform;
-                        plates->visible = visible && rig.armourShown[index];
+                        plates->visible = shownPart(index) && rig.armourShown[index];
                         plates->snap();
                     }
                 };
@@ -4114,6 +4126,13 @@ void Application::reconcile() {
             } else if (net->ownPose() != 0) {
                 showMessage((net->ownPose() == static_cast<uint8_t>(Tomulo::Building::SeatPose::Lie) ? "Lying in bed: " : "Sitting: ") + moveKeys() + ", "
                             + keyOf(Keys::Jump) + " or " + keyOf(Keys::Interact) + " gets up");
+                // Sitting down in first person we look the way the seat faces, as the body does in third person (not back at
+                // the chair we pressed E on). Body yaw y faces (cos y, -sin y); the camera's yaw c looks along (cos c, sin c).
+                if (cameraMode == CameraMode::FirstPerson && net->ownPose() == static_cast<uint8_t>(Tomulo::Building::SeatPose::Sit)) {
+                    const glm::vec3 front = camera->getFront();
+                    const float looking = glm::degrees(std::atan2(front.z, front.x));
+                    camera->rotate(std::remainder(-net->ownServerTransform().rotation.y - looking, 360.0f), 0.0f);
+                }
             }
             shownPose = net->ownPose();
         }
@@ -4275,9 +4294,39 @@ void Application::reconcile() {
             return;
         }
         // Our player moves in simulation steps; follow its interpolated position for smoothness.
-        const glm::dvec3 position = Tomulo::Transform::lerpPosition(player->previous, player->transform, simulation->interpolationAlpha());
+        ownBodyBack = glm::vec3(0.0f);
+        glm::dvec3 position = Tomulo::Transform::lerpPosition(player->previous, player->transform, simulation->interpolationAlpha());
         const bool lying = net != nullptr && net->ownPose() == static_cast<uint8_t>(Tomulo::Building::SeatPose::Lie);
         const bool riding = net != nullptr && net->ownMount() != 0;
+        const bool sitting = net != nullptr && net->ownPose() == static_cast<uint8_t>(Tomulo::Building::SeatPose::Sit) && net->ownBoat() < 0;
+        if (cameraMode == CameraMode::FirstPerson && sitting) {
+            // On a statue that spins or bobs the eyes go round and up and down with the body (the rig's rideStatue), and the
+            // view turns as far as it turned since the last frame (the camera's yaw goes the other way to the body's).
+            float spun = 0.0f;
+            rideStatue(position, spun);
+            if (seatSpinKnown) {
+                camera->rotate(-std::remainder(spun - seatSpinYaw, 360.0f), 0.0f);
+            }
+            seatSpinYaw = spun;
+            seatSpinKnown = true;
+            // Not looking far down into our own lap: at most this far below level (the legs still show at the bottom), and less
+            // far looking aside, where the eyes are out over a shoulder and would see the collar and the neck beside them. Nor
+            // round like an owl: at most this far to either side of the way the seat (and a statue spinning) has us face.
+            constexpr float SeatedLookDown = 45.0f;
+            constexpr float SeatedLookDownAside = 15.0f;
+            constexpr float SeatedLookAside = 100.0f;
+            const glm::vec3 front = camera->getFront();
+            const float pitch = glm::degrees(std::asin(std::clamp(front.y, -1.0f, 1.0f)));
+            const float facing = -(player->transform.rotation.y + spun);
+            const float aside = std::remainder(glm::degrees(std::atan2(front.z, front.x)) - facing, 360.0f);
+            const float yawBack = std::clamp(aside, -SeatedLookAside, SeatedLookAside) - aside;
+            const float lookDown = glm::mix(SeatedLookDown, SeatedLookDownAside, std::min(1.0f, std::fabs(aside + yawBack) / 90.0f));
+            if (pitch < -lookDown || yawBack != 0.0f) {
+                camera->rotate(yawBack, std::max(0.0f, -lookDown - pitch));
+            }
+        } else {
+            seatSpinKnown = false;
+        }
         if (cameraMode == CameraMode::FirstPerson) {
             if (lying) {
                 // The head is on the pillow, behind the hips (the body lies along its facing, Building::seatSpot).
@@ -4289,7 +4338,44 @@ void Application::reconcile() {
             const float eye = riding ? Tomulo::World::rideEyeHeight(Tomulo::World::mountOf(net->ownMount()))
                               : ownRollEye > 0.0f ? Tomulo::World::PlayerEyeHeight - ownRollEye
                               : predictedCrouched && quickMove.kind != Tomulo::PlayerInput::Roll && quickMove.kind != Tomulo::PlayerInput::Slide ? Tomulo::World::CrouchEyeHeight : Tomulo::World::PlayerEyeHeight;
-            camera->setPosition(position + glm::dvec3(0.0, eye, 0.0));
+            glm::vec3 head(0.0f);
+            if (ownBodyShown) {
+                // With our body drawn under us (updateRigs) the eyes are where a head's would be: on the neck, which the upper
+                // body's lean carries forward, and at the front of the face, tipping forward and down over the chest as we look
+                // down. Looking level and standing straight that is the eye height still, 0.12 m forward; looking straight down
+                // 0.27 m lower and 0.15 m forward, past the chest, the shoulders behind the eyes. (Never past the body's edge:
+                // the eyes would be in a wall we walk against.)
+                constexpr float NeckPivot = 0.74f;    // the head's turning point over the hips (the torso's neck at 0.6 to 0.68)
+                constexpr float EyeAhead = 0.12f;     // the eyes in front of it
+                constexpr float LookDownReach = 0.25f; // further on foot, looking straight down
+                constexpr float EyeAbove = Tomulo::World::PlayerEyeHeight - Tomulo::Building::HipHeight - NeckPivot;
+                const float lean = glm::radians(-ownLean);
+                const float pitch = std::asin(std::clamp(camera->getFront().y, -1.0f, 1.0f));
+                // Looking down the eyes are further out still, past the chest (which a real head looks down over, but a wide chest
+                // and shoulders right under the view is all it shows): on foot the body is drawn back by as much, below; on an
+                // animal's back the eyes go, out over its neck, the body staying in the saddle. Not on a seat, where the body stays
+                // on it and the look down is held short (above).
+                const float ahead = EyeAhead * std::cos(pitch) - EyeAbove * std::sin(pitch)
+                                    + (sitting ? 0.0f : LookDownReach * std::max(0.0f, -std::sin(pitch)));
+                const float up = NeckPivot * std::cos(lean) + EyeAhead * std::sin(pitch) + EyeAbove * std::cos(pitch) - NeckPivot - EyeAbove;
+                const glm::vec3 right = camera->getRight();
+                // (The face the way we look; the lean the way the body faces, which on a seat is not where we look.)
+                glm::vec3 level = glm::vec3(right.z, 0.0f, -right.x) * ahead
+                                  + glm::vec3(std::cos(glm::radians(ownYaw)), 0.0f, -std::sin(glm::radians(ownYaw))) * (NeckPivot * std::sin(lean));
+                const float out = glm::length(level);
+                if (!riding && out > Tomulo::World::PlayerRadius - 0.05f) {
+                    // Leaning into a run the head would be out past it: the body is drawn back by as much (updateRigs), so the
+                    // eyes are still over the chest and not over the shoulders.
+                    ownBodyBack = level * (1.0f - (Tomulo::World::PlayerRadius - 0.05f) / out);
+                    level *= (Tomulo::World::PlayerRadius - 0.05f) / out;
+                }
+                head = level + glm::vec3(0.0f, up, 0.0f);
+                if (riding) {
+                    // (The rider's hips are this much over the saddle, updateRigs; the eye height on its back has them on it.)
+                    head.y += RiderOnSeat;
+                }
+            }
+            camera->setPosition(position + glm::dvec3(0.0, eye, 0.0) + glm::dvec3(head));
             return;
         }
         glm::dvec3 target = position + glm::dvec3(0.0, lying ? 1.0f : riding ? 1.3f + Tomulo::World::saddleHeight(Tomulo::World::mountOf(net->ownMount())) - 0.76f : 1.3f, 0.0);
@@ -6087,11 +6173,13 @@ void Application::reconcile() {
                 }
             }
             if (Tomulo::GameObject* object = view.sceneId != 0 ? scene->findById(view.sceneId) : nullptr) {
-                // Spinning round the block's upright middle; held still while we have a chisel near it, so we can aim.
+                // Spinning round the block's upright middle; one always spinning is held still while we have a chisel near it,
+                // so we can aim. One set spinning with E spins anyway (E again stops it): from Sculpt::FreeChiselLevel its
+                // behaviours are set on a standing statue with the chisel in hand, and E then seemed to do nothing.
                 const Tomulo::GameObject* self = ownPlayerObject();
                 const bool chiselNear = heldItem().kind == Tomulo::Items::Kind::Chisel && self != nullptr
                     && glm::distance(self->transform.position, table->position) < Tomulo::Sculpt::Reach + 1.0f;
-                if (view.state.spins() && !chiselNear) {
+                if (view.state.spinning || (view.state.spins() && !chiselNear)) {
                     view.spin = std::fmod(view.spin + Tomulo::Sculpt::SpinDegreesPerSecond * static_cast<float>(frameSeconds), 360.0f);
                 } else {
                     view.spin = 0.0f;

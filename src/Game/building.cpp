@@ -498,6 +498,7 @@ namespace Tomulo {
                 case Result::NeedLevel: return "your skill level is too low for that";
                 case Result::WorldAway: return "the world can't be changed right now (this server lost its cluster's first server)";
                 case Result::NoSign: return "no sign within reach";
+                case Result::NotYours: return "that is someone else's: only they can change it";
             }
             return "unknown";
         }

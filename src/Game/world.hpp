@@ -146,7 +146,8 @@ namespace Tomulo {
         bool onGround(const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes, const glm::dvec3& feet, float reach = 0.12f);
         // How far the ground would push a body standing at the feet out of it (material put onto the player): 0 if the body
         // is free. Terrain only. applyInput moves a buried player out; the server hurts it by this distance.
-        float buriedDistance(const Tomulo::Terrain::Field& terrain, const glm::dvec3& feet);
+        // A body height other than a standing one's: a seated body is checked from its hips up (bottom at the hips).
+        float buriedDistance(const Tomulo::Terrain::Field& terrain, const glm::dvec3& feet, float height = PlayerHeight);
         // Does a standing body fit at the feet (nothing of the terrain or the boxes in it)?
         bool bodyFits(const Tomulo::Terrain::Field& terrain, const std::vector<Box>& boxes, const glm::dvec3& feet);
         // The feet if the body fits there, else the nearest spot within 3 m where it does (the feet if there is none).
