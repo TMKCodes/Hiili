@@ -445,10 +445,12 @@ a sculpture right there: a statue's block is put down where it would stand (as L
 same way) with the stroke's cells on its floor, green in the preview where it fits and red where something is in the
 way. Insert on the ground starts one as a block, whole layers of the material, to carve down. (Uncut gems you can cut
 come first: with some in the bag, the left button cuts them, and Insert still starts a block.) From then on, and on any
-standing statue, the chisel adds, carves, paints, smooths and undoes where it stands, and its box follows its cells.
-Carving its last cell takes it away, all its material back in your bag (so undoing the first stroke takes it away too);
-taken down with a pickaxe, it is carried like any sculpture. Filling, clearing, lifting off and the behaviours of a
-standing statue stay at a sculpting table. Someone else's parcel keeps its ground and statues as it keeps its tables.
+standing statue, the chisel does all it does at a sculpting table where the statue stands: adds, carves, paints,
+smooths and undoes, fills (Insert), sets its two behaviours (J, K or the Tab window) and lifts it off (P: it is taken up
+whole, with its blueprint, to carry), and its box follows its cells. Carving its last cell, or clearing it (End twice),
+takes it away, all its material back in your bag (so undoing the first stroke takes it away too); taken down with a
+pickaxe, it is carried like any sculpture. While you carry a sculpture, L puts it down on the spot the chisel's brush
+shows on the ground. Someone else's parcel keeps its ground and statues as it keeps its tables.
 
 A sculpture can do things. With the chisel, aim at it and open the window with Tab: a left click on a behaviour sets
 the first one, a right click the second, and the window says what each does under the mouse. (J and K still step the

@@ -1258,6 +1258,9 @@ namespace Tomulo {
             // The sculpting table the player asks about, if it is one within reach and not in someone else's parcel (else
             // rejected and null).
             const Building::PlacedObject* sculptTableFor(Player& player, uint32_t table, bool statueToo = false, bool anyParcel = false);
+            // A sculpting table, or a statue when the player's Sculpting reaches Sculpt::FreeChiselLevel (else told what it
+            // takes, and what to do instead, and rejected).
+            bool freeChiselFor(Player& player, const Building::PlacedObject& table, const char* doing, const char* instead);
             // Lifts a finished sculpture off its table: the player carries it (Building::PlacedObjects::carryStatue).
             void handleStatuePack(Player& player, const Net::StatuePackMessage& request);
             // E at a cloning machine: a blueprint and the materials of its bill make a sculpture; a sculpture draws its blueprint.

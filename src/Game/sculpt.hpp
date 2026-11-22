@@ -24,8 +24,8 @@ namespace Tomulo {
         // How close (meters) a player must be to the middle of the table to sculpt; the server allows a little more.
         constexpr float Reach = 4.0f;
         // From this Sculpting level no table is needed: a stroke (adding) or a fill on the ground puts a statue's block
-        // down there with it, and a statue is shaped where it stands (stroke by stroke and undo; clearing, lifting off and
-        // its behaviours stay at a sculpting table). A statue carved to nothing is taken away.
+        // down there with it, and the chisel does to a standing statue all it does at a sculpting table (strokes, undo,
+        // filling, clearing, its behaviours, and lifting it off: taking it up whole). A statue carved to nothing is taken away.
         constexpr int FreeChiselLevel = 75;
         // Brush radius in cells (a brush is 2 * radius + 1 cells across): the chisel starts small, Shift + the wheel (or
         // the chisel's window) sets it from 0 to MaxBrush.

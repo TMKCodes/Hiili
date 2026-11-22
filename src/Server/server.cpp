@@ -6156,11 +6156,6 @@ namespace {
             reject(player, 0, Building::Result::NeedLevel);
             return;
         }
-        // (Filled only as it is started on the ground.)
-        if (statue && started == 0 && (request.action == Net::SculptRequestMessage::Fill || request.action == Net::SculptRequestMessage::Clear)) {
-            reject(player, 0, Building::Result::BadRequest);
-            return;
-        }
         const int chiselTier = Terrain::bestChiselTier(player.inventory);
         if (chiselTier < 0) {
             reject(player, 0, Building::Result::NeedTool);
@@ -6353,9 +6348,18 @@ namespace {
         player.digTokens -= cost;
         return table;
     }
+    bool Server::freeChiselFor(Player& player, const Building::PlacedObject& table, const char* doing, const char* instead) {
+        if (!Building::isStatue(table.asset) || player.experience.level(Skills::Sculpting) >= Sculpt::FreeChiselLevel) {
+            return true;
+        }
+        tellPlayer(player, std::string(doing) + " takes Sculpting level " + std::to_string(Sculpt::FreeChiselLevel) + ": " + instead);
+        reject(player, 0, Building::Result::NeedLevel);
+        return false;
+    }
     void Server::handleSculptConfig(Player& player, const Net::SculptConfigMessage& request) {
-        const Building::PlacedObject* table = sculptTableFor(player, request.table);
-        if (table == nullptr) {
+        // A sculpting table's sculpture, or (from Sculpt::FreeChiselLevel) a standing statue's.
+        const Building::PlacedObject* table = sculptTableFor(player, request.table, true);
+        if (table == nullptr || !freeChiselFor(player, *table, "Setting what a standing statue does", "lift it onto a sculpting table")) {
             return;
         }
         Sculpt::State state = world.getSculptState(table->uid);
@@ -7661,10 +7665,12 @@ namespace {
         sendStatueInfo(player, request.place);
     }
     void Server::handleStatuePack(Player& player, const Net::StatuePackMessage& request) {
-        const Building::PlacedObject* table = sculptTableFor(player, request.table);
-        if (table == nullptr) {
+        // Off a sculpting table, or (from Sculpt::FreeChiselLevel) a standing statue taken up whole.
+        const Building::PlacedObject* table = sculptTableFor(player, request.table, true);
+        if (table == nullptr || !freeChiselFor(player, *table, "Taking a statue up with the chisel", "a pickaxe knocks it loose")) {
             return;
         }
+        const bool standing = Building::isStatue(table->asset);
         const Sculpt::Block* stored = world.getSculpt(table->uid);
         if (stored == nullptr) {
             reject(player, 0, Building::Result::NothingToPlace);
@@ -7683,6 +7689,9 @@ namespace {
         statue.state.lit = false;
         statue.state.spinning = false;
         statue.name = "Sculpture " + std::to_string(place + 1);
+        if (const auto named = world.statueNames.find(table->uid); named != world.statueNames.end() && !named->second.empty()) {
+            statue.name = named->second;
+        }
         world.putStatue(player.name, place, statue);
         player.inventory.statues[static_cast<size_t>(place)] = 1;
         world.setInventory(player.name, player.inventory);
@@ -7696,9 +7705,25 @@ namespace {
             player.inventory.statues[static_cast<size_t>(drawn)] = 1;
             world.setInventory(player.name, player.inventory);
         }
-        world.setSculpt(table->uid, Sculpt::Block());
-        world.setSculptState(table->uid, Sculpt::State());
-        broadcastSculpt(*table);
+        const uint32_t id = table->id;
+        const uint64_t uid = table->uid;
+        world.setSculpt(uid, Sculpt::Block());
+        world.setSculptState(uid, Sculpt::State());
+        if (standing) {
+            // The statue itself goes: what it was is in the bag now (its strokes are no longer anyone's to undo).
+            const glm::dvec3 where = table->position;
+            for (auto& entry : players) {
+                std::deque<SculptStroke>& strokes = entry.second.sculptUndo;
+                strokes.erase(std::remove_if(strokes.begin(), strokes.end(), [&](const SculptStroke& stroke) { return stroke.table == uid; }), strokes.end());
+            }
+            world.statueNames.erase(uid);
+            woodHits.erase(id);
+            world.remove(scene, id);
+            sendObjectRemoved(id, where);
+            reclaimLooseTorches();
+        } else {
+            broadcastSculpt(*table);
+        }
         sendStatueInfo(player, place);
         if (blueprint) {
             sendStatueInfo(player, drawn);
@@ -7706,7 +7731,7 @@ namespace {
         }
         sendInventory(player);
         sendStatues(player);
-        std::cout << "[server] " << player.name << " lifted the sculpture off table " << table->id << " into place " << place << std::endl;
+        std::cout << "[server] " << player.name << (standing ? " took up statue " : " lifted the sculpture off table ") << id << " into place " << place << std::endl;
     }
 
     void Server::handleClone(Player& player, const Net::CloneMessage& request) {

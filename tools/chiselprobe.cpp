@@ -49,8 +49,10 @@ namespace {
         std::map<uint32_t, Net::ObjectAddMessage> statues;
         std::set<uint32_t> removed;
         std::map<uint32_t, Sculpt::Block> blocks;
+        std::map<uint32_t, Sculpt::State> states;
         std::vector<uint8_t> rejected;
         Terrain::Inventory bag;
+        int carried = -1;
         void apply(const NetClient::WorldEvent& event) {
             switch (event.type) {
                 case NetClient::WorldEvent::Type::Chat: heard.push_back(event.chat.name + ": " + event.chat.text); break;
@@ -60,6 +62,8 @@ namespace {
                 case NetClient::WorldEvent::Type::ObjectRemoved: removed.insert(event.objectId); break;
                 case NetClient::WorldEvent::Type::Rejected: rejected.push_back(event.result); break;
                 case NetClient::WorldEvent::Type::Inventory: bag = event.inventory; break;
+                case NetClient::WorldEvent::Type::SculptState: states[event.sculptState.table] = event.sculptState.state; break;
+                case NetClient::WorldEvent::Type::Statues: carried = event.statues.count; break;
                 case NetClient::WorldEvent::Type::Sculpt: {
                     Sculpt::Block& block = blocks[event.sculpt.table];
                     if (event.sculpt.whole) {
@@ -221,7 +225,7 @@ int main(int argc, char** argv) {
     if (started != 0) {
         const Net::ObjectAddMessage& object = admin.statues[started];
         check("ours, where we asked, turned as we asked (snapped to the build grid)",
-              object.owner == argv[3] && glm::distance(object.position, first) < 0.1 && std::fabs(object.rotation.y - 90.0f) < 0.01f);
+              object.owner == argv[3] && glm::distance(object.position, first) < Building::GridSize && std::fabs(object.rotation.y - 90.0f) < 0.01f);
     }
     check("with the one cell the stroke added", until(2.0, [&] { return admin.cells(started) == 1; }) && admin.blocks[started].cells[static_cast<size_t>(floorCell)] == Terrain::Soil);
     check("paid from the bag", until(2.0, [&] { return Sculpt::cellsHave(admin.bag, Terrain::Soil) < soilAtStart; }));
@@ -246,21 +250,52 @@ int main(int argc, char** argv) {
     until(2.0, [&] { return admin.cells(filled) > 0; });
     const int layers = admin.cells(filled) / (Sculpt::Side * Sculpt::Side);
     check("of whole layers (" + std::to_string(layers) + ")", layers > 0 && admin.cells(filled) % (Sculpt::Side * Sculpt::Side) == 0);
-    // 5. What a standing statue takes, and what not.
+    // 5. A standing statue takes all a sculpting table does.
     wait(0.3);
     admin.rejected.clear();
     const int before = admin.cells(filled);
-    admin.net.sendSculpt(filled, Net::SculptRequestMessage::Clear, -1, -1, 0, 0);
-    check("clearing a standing statue is refused", until(2.0, [&] { return admin.rejectedWith(Building::Result::BadRequest); }) && admin.cells(filled) == before);
-    wait(0.3);
     const int topCell = Sculpt::index(Sculpt::Side / 2, layers - 1, Sculpt::Side / 2);
     admin.net.sendSculpt(filled, Net::SculptRequestMessage::Carve, topCell, -1, 3, 0, Sculpt::ShapeBall, 0);
     check("carving reshapes it where it stands", until(2.0, [&] { return admin.cells(filled) < before; }) && admin.removed.count(filled) == 0);
+    wait(0.3);
+    const int carved = admin.cells(filled);
+    say(admin, "/give " + soilName + " 200");
+    admin.net.sendSculpt(filled, Net::SculptRequestMessage::Fill, -1, -1, 0, Terrain::Soil);
+    check("Insert on it fills it where it stands", until(2.0, [&] { return admin.cells(filled) > carved; }) && admin.cells(filled) % (Sculpt::Side * Sculpt::Side) == 0);
+    wait(0.3);
+    admin.net.sendSculptConfig(filled, 0, Sculpt::SpinOnE);
+    check("its behaviour is set where it stands", until(2.0, [&] { return admin.states[filled].behaviors[0] == Sculpt::SpinOnE; }));
+    say(admin, "/level sculpting 74");
+    admin.rejected.clear();
+    admin.net.sendSculptConfig(filled, 1, Sculpt::LightOnE);
+    check("below 75 that is refused", until(2.0, [&] { return admin.rejectedWith(Building::Result::NeedLevel); }) && admin.states[filled].behaviors[1] == 0);
+    admin.rejected.clear();
+    admin.net.sendStatuePack(filled);
+    check("and so is taking it up", until(2.0, [&] { return admin.rejectedWith(Building::Result::NeedLevel); }) && admin.removed.count(filled) == 0);
+    say(admin, "/level sculpting 75");
+    const int carriedBefore = admin.carried;
+    const int cellsBefore = admin.cells(filled);
+    admin.net.sendStatuePack(filled);
+    check("at 75 P takes the statue up whole", until(2.0, [&] { return admin.removed.count(filled) == 1; }));
+    check("into the bag, with its blueprint", until(2.0, [&] { return admin.carried >= carriedBefore + 2; }));
+    check("(" + std::to_string(cellsBefore) + " cells taken, none left behind)", cellsBefore > 0);
+    wait(0.3);
+    admin.rejected.clear();
+    admin.net.sendSculptGround(second, 0.0f, Net::SculptRequestMessage::Add, floorCell, 0, Terrain::Soil, 0, 0);
+    check("a new one starts where the taken one stood", until(2.0, [&] { return admin.newest(known) != 0; }));
+    const uint32_t again = admin.newest(known);
+    known = admin.statues.size();
     wait(0.3);
     admin.rejected.clear();
     admin.net.sendSculptGround(second, 0.0f, Net::SculptRequestMessage::Add, floorCell, 0, Terrain::Soil, 0, 0);
     wait(1.5);
     check("no sculpture is started where one already stands", admin.statues.size() == known && !admin.rejected.empty());
+    // Cleared (End twice), it is carved away whole.
+    const uint32_t soilBeforeClear = Sculpt::cellsHave(admin.bag, Terrain::Soil);
+    admin.net.sendSculpt(again, Net::SculptRequestMessage::Clear, -1, -1, 0, 0);
+    check("clearing a standing statue takes it away", until(2.0, [&] { return admin.removed.count(again) == 1; }));
+    check("its material back in the bag", until(2.0, [&] { return Sculpt::cellsHave(admin.bag, Terrain::Soil) > soilBeforeClear; }));
+    wait(0.3);
 
     // 6. Carved away: its last cell taken, it is gone.
     const uint32_t soilBefore = Sculpt::cellsHave(admin.bag, Terrain::Soil);

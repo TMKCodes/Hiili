@@ -4872,7 +4872,7 @@ void Application::reconcile() {
         const std::pair<Keys::Action, int> rotationKeys[] = {{Keys::PitchPiece, 0}, {Keys::TurnPiece, 1}, {Keys::RollPiece, 2}};
         // With the chisel R, T and Backspace work the brush (updateChisel), except while a sculpture we carry is shown where
         // it would stand: then they turn it.
-        const bool chiselKeys = heldItem().kind == Tomulo::Items::Kind::Chisel && !(chiselTable == 0 && carriedStatues > 0);
+        const bool chiselKeys = heldItem().kind == Tomulo::Items::Kind::Chisel && !(chiselTable == 0 && !chiselGround && carriedSculptures() > 0);
         for (const auto& key : rotationKeys) {
             if (!chiselKeys && cameraController->pressed(key.first)) {
                 placeRotation[key.second] = Tomulo::Building::snapYaw(placeRotation[key.second] + (shift ? -1.0f : 1.0f) * Tomulo::Building::RotationStep);
@@ -6334,9 +6334,13 @@ void Application::reconcile() {
                 Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f);
             }
         }
-        // R steps what the left button does, T the brush's shape (Shift + the wheel its size: handleHotbarKeys). Away from a
-        // table while carrying a sculpture they turn its preview instead (handleBuildKeys).
-        if (!(bestTable == 0 && carriedStatues > 0)) {
+        // Carrying a sculpture (not just blueprints) and aiming at no block: L puts it down. Below Sculpt::FreeChiselLevel
+        // (or off the ground the chisel can start on) a preview shows where, and R, T and Backspace turn it (handleBuildKeys);
+        // from that level the chisel's own brush shows on the ground instead, and L puts it down on the same spot.
+        const bool putting = bestTable == 0 && carriedSculptures() > 0;
+        const bool putPreview = putting && !ground.found;
+        // R steps what the left button does, T the brush's shape (Shift + the wheel its size: handleHotbarKeys).
+        if (!putPreview) {
             if (cameraController->pressed(Keys::ChiselTool)) {
                 chiselTool = static_cast<uint8_t>((chiselTool + 1) % Tomulo::Sculpt::ToolCount);
                 static const char* Says[] = {"adds the material", "paints the surface with the material", "smooths the surface"};
@@ -6351,32 +6355,26 @@ void Application::reconcile() {
                 saveOptions();
             }
         }
-        // Insert fills the block, End clears it (twice), Backspace undoes our last stroke there, P lifts the sculpture off.
-        // A standing statue is only shaped stroke by stroke (and undone): the rest is at a sculpting table.
-        const bool tableOnly = cameraController->pressed(Keys::FillBlock) || cameraController->pressed(Keys::ClearBlock) || cameraController->pressed(Keys::LiftSculpture)
-                               || cameraController->pressed(Keys::Behaviour1) || cameraController->pressed(Keys::Behaviour2);
-        if (statue && tableOnly) {
-            showMessage("A standing statue is shaped stroke by stroke: filling, clearing, lifting off and its behaviours are at a sculpting table");
-            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
-        }
-        if (cameraController->pressed(Keys::FillBlock) && !statue) {
+        // Insert fills the block, End clears it (twice), Backspace undoes our last stroke there, P lifts the sculpture off:
+        // at a sculpting table or (from Sculpt::FreeChiselLevel) on a standing statue alike.
+        if (cameraController->pressed(Keys::FillBlock)) {
             if (bestTable == 0 && ground.found) {
                 startOnGround(Net::SculptRequestMessage::Fill);
             } else {
                 fillBlock(bestTable);
             }
         }
-        if (cameraController->pressed(Keys::ClearBlock) && !statue) {
+        if (cameraController->pressed(Keys::ClearBlock)) {
             clearBlockPressed(bestTable);
         }
-        if (cameraController->pressed(Keys::UndoStroke) && !(bestTable == 0 && carriedStatues > 0)) {
+        if (cameraController->pressed(Keys::UndoStroke) && !putPreview) {
             undoStroke(bestTable);
         }
-        if (cameraController->pressed(Keys::LiftSculpture) && !statue) {
+        if (cameraController->pressed(Keys::LiftSculpture)) {
             liftSculpture(bestTable);
         }
         // J and K step the sculpture's two behaviours through the list (Sculpt::Behavior); the chisel's window picks them.
-        for (int slot = 0; slot < 2 && !statue; slot++) {
+        for (int slot = 0; slot < 2; slot++) {
             if (!cameraController->pressed(slot == 0 ? Keys::Behaviour1 : Keys::Behaviour2)) {
                 continue;
             }
@@ -6387,8 +6385,12 @@ void Application::reconcile() {
             }
             setBehaviour(bestTable, slot, static_cast<uint8_t>((sculpts[bestTable].state.behaviors[slot] + 1) % Tomulo::Sculpt::BehaviorCount));
         }
-        // Carrying a sculpture and not aiming at a table: a preview where it would stand, and L puts it down there.
-        if (bestTable == 0 && carriedStatues > 0) {
+        if (putting && ground.found) {
+            if (cameraController->pressed(Keys::PutSculpture)) {
+                net->sendPlace(Tomulo::Building::StatueAsset, ground.position, ground.rotation);
+            }
+        } else if (putPreview) {
+            // Carrying a sculpture and not aiming at a table: a preview where it would stand, and L puts it down there.
             const Tomulo::Building::Asset* statue = Tomulo::Building::findAsset(Tomulo::Building::StatueAsset);
             Tomulo::Building::RayHit hit;
             const bool hasHit = toolRaycast(origin, direction, Tomulo::Building::MaxReach, hit, false);
@@ -6423,7 +6425,7 @@ void Application::reconcile() {
                 }
             }
         } else if (cameraController->pressed(Keys::PutSculpture)) {
-            showMessage(carriedStatues == 0 ? "You carry no sculpture: " + keyOf(Keys::LiftSculpture) + " (with the chisel, at a sculpting table) lifts one off"
+            showMessage(carriedSculptures() == 0 ? "You carry no sculpture: " + keyOf(Keys::LiftSculpture) + " (with the chisel, at a sculpting table) lifts one off"
                                             : "Aim away from the sculpting table, where the statue should stand: " + keyOf(Keys::PutSculpture) + " puts it down");
         }
         const uint8_t radius = static_cast<uint8_t>(std::clamp(chiselBrush.radius, 0, Tomulo::Sculpt::MaxBrush));
@@ -6579,6 +6581,11 @@ void Application::reconcile() {
         return object != nullptr && Tomulo::Building::isStatue(object->asset);
     }
 
+    int Application::carriedSculptures() const {
+        // Blueprints are carried too, but are no statue to put down (a cloning machine makes one of them).
+        return static_cast<int>(std::count_if(CarriedStatues.begin(), CarriedStatues.end(), [](const auto& entry) { return !entry.second.blueprint; }));
+    }
+
     bool Application::freeChisel() const {
         return skills.level(Tomulo::Skills::Sculpting) >= Tomulo::Sculpt::FreeChiselLevel;
     }
@@ -6626,7 +6633,7 @@ void Application::reconcile() {
         const uint8_t material = chiselMaterial();
         const Tomulo::Terrain::Inventory bag = carried();
         if (table == 0) {
-            showMessage("Aim the chisel at the block over a sculpting table within reach: " + keyOf(Keys::FillBlock) + " fills it with the material");
+            showMessage(std::string("Aim the chisel at ") + (freeChisel() ? "a statue or the block over a sculpting table" : "the block over a sculpting table") + " within reach: " + keyOf(Keys::FillBlock) + " fills it with the material");
         } else if (Tomulo::Terrain::bestChiselTier(bag) < 0) {
             showMessage("You have no chisel");
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
@@ -6662,7 +6669,7 @@ void Application::reconcile() {
     void Application::undoStroke(uint32_t table) {
         auto last = std::find(chiselStrokes.rbegin(), chiselStrokes.rend(), table);
         if (table == 0) {
-            showMessage("Aim the chisel at the block over a sculpting table within reach: " + keyOf(Keys::UndoStroke) + " undoes your last stroke there");
+            showMessage(std::string("Aim the chisel at ") + (freeChisel() ? "a statue or the block over a sculpting table" : "the block over a sculpting table") + " within reach: " + keyOf(Keys::UndoStroke) + " undoes your last stroke there");
         } else if (last == chiselStrokes.rend()) {
             showMessage(standingStatue(table) ? "Nothing of yours to undo on this statue" : "Nothing of yours to undo at this table");
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
@@ -6679,7 +6686,7 @@ void Application::reconcile() {
         // We carry it, with its blueprint (a cloning machine makes copies of that).
         auto found = sculpts.find(table);
         if (table == 0 || found == sculpts.end() || found->second.block.empty()) {
-            showMessage("Aim the chisel at a sculpture on a sculpting table: " + keyOf(Keys::LiftSculpture) + " lifts it off to carry it");
+            showMessage(std::string("Aim the chisel at a sculpture on a sculpting table") + (freeChisel() ? " or a statue" : "") + ": " + keyOf(Keys::LiftSculpture) + " lifts it off to carry it");
         } else {
             net->sendStatuePack(table);
         }
@@ -6701,23 +6708,29 @@ void Application::reconcile() {
         const double now = glfwGetTime();
         auto found = table != 0 ? sculpts.find(table) : sculpts.end();
         if (table == 0) {
-            showMessage("Aim the chisel at the block over a sculpting table within reach: " + keyOf(Keys::ClearBlock) + " (twice) clears it");
+            showMessage(std::string("Aim the chisel at ") + (freeChisel() ? "a statue or the block over a sculpting table" : "the block over a sculpting table") + " within reach: " + keyOf(Keys::ClearBlock) + " (twice) clears it");
         } else if (Tomulo::Terrain::bestChiselTier(carried()) < 0) {
             showMessage("You have no chisel");
             Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
         } else if (found == sculpts.end() || found->second.block.empty()) {
             showMessage("The block is empty: " + keyOf(Keys::FillBlock) + " fills it, " + keyOf(Keys::Use) + " adds");
         } else if (clearArmTable == table && now < clearArmUntil) {
+            // A standing statue cleared is gone (carved to nothing), so there is nothing to undo it on.
+            const bool statue = standingStatue(table);
             net->sendSculpt(table, Net::SculptRequestMessage::Clear, -1, -1, 0, 0);
-            rememberStroke(table);
+            if (!statue) {
+                rememberStroke(table);
+            }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f, 1.4f);
-            showMessage("Clearing the block: " + Tomulo::Sculpt::billText(found->second.block) + " back to your bag (" + keyOf(Keys::UndoStroke) + " undoes it)");
+            showMessage(statue ? "Carving the statue away: " + Tomulo::Sculpt::billText(found->second.block) + " back to your bag"
+                               : "Clearing the block: " + Tomulo::Sculpt::billText(found->second.block) + " back to your bag (" + keyOf(Keys::UndoStroke) + " undoes it)");
             clearArmTable = 0;
             return true;
         } else {
             clearArmTable = table;
             clearArmUntil = now + ClearSeconds;
-            showMessage("Again to clear the whole block (" + Tomulo::Sculpt::billText(found->second.block) + " back to your bag)");
+            showMessage(standingStatue(table) ? "Again to carve the whole statue away (" + Tomulo::Sculpt::billText(found->second.block) + " back to your bag, for good)"
+                                              : "Again to clear the whole block (" + Tomulo::Sculpt::billText(found->second.block) + " back to your bag)");
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f);
         }
         return false;
@@ -15162,9 +15175,11 @@ void Application::reconcile() {
                 }
             } else {
                 lines.push_back(chiselGround ? "ON THE GROUND" : freeChisel() ? "AIM AT A TABLE, STATUE OR GROUND" : "AIM AT A SCULPTING TABLE");
-                if (carriedStatues > 0) {
+                if (carriedSculptures() > 0) {
                     row(keyUp(Keys::PutSculpture), "PUT DOWN SCULPTURE");
-                    row(keyUp(Keys::TurnPiece), "TURN IT");
+                    if (!chiselGround) {
+                        row(keyUp(Keys::TurnPiece), "TURN IT");
+                    }
                 }
                 bool gems = false;
                 for (int gem = 0; gem < Tomulo::Terrain::GemKinds && !gems; gem++) {
@@ -15346,27 +15361,14 @@ void Application::reconcile() {
                            + " CARRIED, " + count + " CELLS");
             }
             row += (std::min(choices.size(), PerRow * 8) + PerRow - 1) / PerRow + 1;
-            // The sculpture on the table aimed at as it opened (a standing statue: only its cells and undo).
-            if (table != 0 && standingStatue(table)) {
+            // The sculpture on the table (or the standing statue) aimed at as it opened.
+            if (table != 0) {
                 static const Tomulo::Sculpt::Block emptyBlock;
-                const Tomulo::Sculpt::Block& block = view != sculpts.end() ? view->second.block : emptyBlock;
-                const size_t cells = static_cast<size_t>(std::count_if(block.cells.begin(), block.cells.end(), [](uint8_t cell) { return cell != 0; }));
-                put(row, 0, "STATUE");
-                put(row++, Label, (std::to_string(cells) + " CELLS: " + shouted(Tomulo::Sculpt::billText(block))).substr(0, Columns - Label));
-                put(row++, 0, "SHAPED WHERE IT STANDS, STROKE BY STROKE. ITS BEHAVIOURS, FILLING,");
-                put(row++, 0, "CLEARING AND LIFTING IT OFF ARE AT A SCULPTING TABLE.");
-                row++;
-                if (const long undo = static_cast<long>(std::count(chiselStrokes.begin(), chiselStrokes.end(), table)); undo > 0) {
-                    button(row, 0, "UNDO (" + keyUp(Keys::UndoStroke) + ")", Undo, 0, false,
-                           "UNDOES YOUR LAST STROKE ON THIS STATUE (" + std::to_string(undo) + " TO UNDO HERE)");
-                    row += 2;
-                }
-            } else if (table != 0) {
-                static const Tomulo::Sculpt::Block emptyBlock;
+                const bool statue = standingStatue(table);
                 const Tomulo::Sculpt::Block& block = view != sculpts.end() ? view->second.block : emptyBlock;
                 const Tomulo::Sculpt::State state = view != sculpts.end() ? view->second.state : Tomulo::Sculpt::State();
                 const size_t cells = static_cast<size_t>(std::count_if(block.cells.begin(), block.cells.end(), [](uint8_t cell) { return cell != 0; }));
-                put(row, 0, "SCULPTURE");
+                put(row, 0, statue ? "STATUE" : "SCULPTURE");
                 put(row++, Label, (cells == 0 ? std::string("NOTHING ON THE TABLE YET") : std::to_string(cells) + " CELLS: " + shouted(Tomulo::Sculpt::billText(block)))
                                       .substr(0, Columns - Label));
                 put(row, 0, "BEHAVIOURS");
@@ -15388,10 +15390,14 @@ void Application::reconcile() {
                     {Clear, (clearArmTable == table && glfwGetTime() < clearArmUntil ? "SURE? CLICK AGAIN" : "CLEAR (" + keyUp(Keys::ClearBlock) + " TWICE)")},
                     {Lift, "LIFT OFF (" + keyUp(Keys::LiftSculpture) + ")"},
                     {Undo, "UNDO (" + keyUp(Keys::UndoStroke) + ")"}};
-                const std::string actionAbout[] = {"FILLS THE BLOCK WITH THE MATERIAL, WHOLE LAYERS FROM THE TABLE UP, TO CARVE A SHAPE OUT OF",
-                                                   "CARVES THE WHOLE BLOCK, EVERY CELL BACK TO YOUR BAG (UNDO BRINGS IT BACK)",
-                                                   "LIFTS THE SCULPTURE OFF TO CARRY, WITH ITS BLUEPRINT (" + keyUp(Keys::PutSculpture) + " PUTS IT DOWN)",
-                                                   "UNDOES YOUR LAST STROKE AT THIS TABLE (" + std::to_string(undo) + " TO UNDO HERE)"};
+                const std::string actionAbout[] = {
+                    statue ? std::string("FILLS THE BLOCK WITH THE MATERIAL, WHOLE LAYERS FROM ITS FLOOR UP, TO CARVE A SHAPE OUT OF")
+                           : std::string("FILLS THE BLOCK WITH THE MATERIAL, WHOLE LAYERS FROM THE TABLE UP, TO CARVE A SHAPE OUT OF"),
+                    statue ? std::string("CARVES THE WHOLE STATUE AWAY, EVERY CELL BACK TO YOUR BAG (FOR GOOD: NO UNDO)")
+                           : std::string("CARVES THE WHOLE BLOCK, EVERY CELL BACK TO YOUR BAG (UNDO BRINGS IT BACK)"),
+                    (statue ? "TAKES THE STATUE UP TO CARRY, WITH ITS BLUEPRINT (" : "LIFTS THE SCULPTURE OFF TO CARRY, WITH ITS BLUEPRINT (") + keyUp(Keys::PutSculpture)
+                        + " PUTS IT DOWN)",
+                    (statue ? "UNDOES YOUR LAST STROKE ON THIS STATUE (" : "UNDOES YOUR LAST STROKE AT THIS TABLE (") + std::to_string(undo) + " TO UNDO HERE)"};
                 for (size_t i = 0; i < 4; i++) {
                     if (actions[i].first == Undo && undo == 0) {
                         continue;

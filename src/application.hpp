@@ -279,12 +279,14 @@ namespace Tomulo {
             // it first thing, updateChisel shows it again).
             int brushPreviewCells = 0;
             bool brushPreviewShown = false;
-            // The stroke would carve a standing statue's last cell (the server refuses it: Sculpt::FreeChiselLevel).
+            // The stroke would carve a standing statue's last cell away (and the statue with it).
             bool brushPreviewEmpties = false;
-            // A statue standing in the world (not a sculpting table's block): what the chisel may do to it is less.
+            // A statue standing in the world (not a sculpting table's block).
             bool standingStatue(uint32_t id) const;
             // Our Sculpting level lets the chisel shape statues where they stand.
             bool freeChisel() const;
+            // The sculptures we carry that can be put down (not their blueprints).
+            int carriedSculptures() const;
             // Without changes: the mesh already built for key, placed on the table again.
             void showBrushPreview(uint32_t table, const std::vector<Tomulo::Sculpt::Change>* changes, const std::string& key, const char* material);
             // The same over a block that is not there yet (a sculpture started on the ground), its frame and turn given.
