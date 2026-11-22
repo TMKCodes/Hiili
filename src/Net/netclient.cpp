@@ -1129,7 +1129,7 @@ namespace Tomulo {
         message.items = items;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
-    void NetClient::sendSculpt(uint32_t table, uint8_t action, int filled, int empty, uint8_t radius, uint8_t material) {
+    void NetClient::sendSculpt(uint32_t table, uint8_t action, int filled, int empty, uint8_t radius, uint8_t material, uint8_t shape, uint8_t mirror) {
         Net::SculptRequestMessage message;
         message.table = table;
         message.action = action;
@@ -1137,6 +1137,21 @@ namespace Tomulo {
         message.empty = empty >= 0 ? static_cast<uint16_t>(empty) : Net::SculptRequestMessage::NoCell;
         message.radius = radius;
         message.material = material;
+        message.shape = shape;
+        message.mirror = mirror;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendSculptGround(const glm::dvec3& position, float yaw, uint8_t action, int empty, uint8_t radius, uint8_t material, uint8_t shape, uint8_t mirror) {
+        Net::SculptRequestMessage message;
+        message.table = 0;
+        message.action = action;
+        message.empty = empty >= 0 ? static_cast<uint16_t>(empty) : Net::SculptRequestMessage::NoCell;
+        message.radius = radius;
+        message.material = material;
+        message.shape = shape;
+        message.mirror = mirror;
+        message.ground = position;
+        message.groundYaw = yaw;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
     void NetClient::sendSculptConfig(uint32_t table, uint8_t slot, uint8_t behavior) {

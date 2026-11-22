@@ -333,6 +333,20 @@ namespace Tomulo {
                 const char* how = "";
             };
             static constexpr size_t RecentChatLines = 10;
+            // A stroke of the chisel as undo sees it (handleSculpt): the table's uid and each cell it changed, before and after.
+            // A player's last SculptUndoDepth strokes are kept (only while they are on, and at most SculptUndoCells cells in
+            // all: a whole block cleared is 32768).
+            struct SculptStroke {
+                uint64_t table = 0;
+                struct Cell {
+                    uint16_t cell = 0;
+                    uint8_t before = 0;
+                    uint8_t after = 0;
+                };
+                std::vector<Cell> cells;
+            };
+            static constexpr size_t SculptUndoDepth = Sculpt::UndoDepth;
+            static constexpr size_t SculptUndoCells = 4 * Sculpt::Cells;
             // Player names as registered, in the order given, and the same in lower case, sorted, to look one up (has).
             struct NameList {
                 std::vector<std::string> names;
@@ -517,6 +531,8 @@ namespace Tomulo {
                 double lastPetWarning = -1.0e9;
                 double buildTokens = BuildBurst;
                 double digTokens = DigBurst;
+                // The chisel's last strokes, newest last (SculptStroke).
+                std::deque<SculptStroke> sculptUndo;
                 Terrain::Inventory inventory;
                 // Movement state besides the position (World::applyInput).
                 float verticalSpeed = 0.0f;

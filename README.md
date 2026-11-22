@@ -410,17 +410,49 @@ fit) and shows the change to everyone who has the chest open. Taking a chest dow
 
 Craft a sculpting table (wood wood wood / wood wood wood / wood (empty) wood, one kind of wood) and place it. Over its
 top (1 x 1 m, all of it) stands an invisible 1 m block of 32 x 32 x 32 cells (3 cm each). Hold the chisel (it is on the hotbar, slot 5 for a
-new player, or the last free slot) and aim at the block within 4 m: the left button adds cells of material from your
-bag (hold to keep adding), X (or Delete) carves (hold to keep carving). The brush is a cube: one cell and the cells
-round it, 3 cells across, or 7 across with Shift. A green box shows where the left button adds, a red one what X
-carves. The line over the hotbar shows the
-material the chisel adds: Z and C step through the materials you carry, a middle click on the sculpture takes the
-material of the cell you aim at, and picking a material stack on the hotbar chooses it too. Material is conserved: each cell costs a little of the bag's material and carving gives it back. Cells only go on
-the table's top or against other cells. The server keeps the blocks in the world file and shows every change to
-everyone. A table with something on it can't be taken down: carve it away first.
+new player, or the last free slot) and aim at the block within 4 m. X (or Delete) always carves (hold to keep carving);
+the left button does what the chisel's tool is (R steps through them, hold to keep going):
 
-A sculpture can do things. With the chisel, aim at it and press J for its first behaviour and K for its second; each
-press steps to the next one: turn on E (the whole sculpture turns a quarter round), light on E (it glows like a lantern,
+- **Add** puts cells of material from your bag on the face you aim at. Cells only go on the table's top or against
+  other cells, so nothing floats.
+- **Paint** gives the cells on the surface under the brush the material; their old material comes back to your bag.
+- **Smooth** carves the cells that stick out (spikes, lumps, sharp corners) and fills pits and inner corners with the
+  material around them, a little each stroke. A wall one cell thick stays.
+
+The brush has a shape (T steps through them): a **cube** (adding, it rests on the face you aim at and reaches out;
+carving, it reaches in), a **ball** centred on the cell you aim at, or a **flat** square one cell thick lying on the face,
+for layers and trims. Shift + the mouse wheel sizes it, from 1 to 9 cells across. The cells the next stroke changes are
+drawn over the block: green adding, red carving, and the target colour painting or smoothing, exactly as the server will
+do it with what you carry. Backspace undoes your last stroke at the table (the server keeps your last 24 strokes while
+you are on, and undoing gives back or takes the material again, like any stroke).
+
+The chisel's panel at the right of the view shows its tool, brush and material (with the material's colour), how many
+cells the stroke under the crosshair changes, and its keys. Tab opens the chisel's window, worked with the mouse: the
+tool, the shape, the size, **mirroring** (every stroke is also done on the other side of the block's middle, left to
+right, front to back, or both ways: four at once), the material from everything you carry, and for the table you aimed
+at as it opened its sculpture's behaviours, and buttons to fill, clear, lift it off and undo. The brush and the tool are
+kept in your options.
+
+Z and C step through the materials you carry, a middle click on the sculpture takes the material of the cell you aim
+at, and picking a material stack on the hotbar chooses it too. Material is conserved: each cell costs a little of the
+bag's material and carving gives it back. Insert fills the block with the material, whole layers from the table's top up
+(as many as you carry), to carve a shape out of; End twice clears it, all of it back to your bag. The server keeps the
+blocks in the world file and shows every change to everyone. A table with something on it can't be taken down: carve it
+away first.
+
+From Sculpting level 75 no table is needed. With the chisel's add tool, the left button on the ground within 4 m starts
+a sculpture right there: a statue's block is put down where it would stand (as L puts a carried one down, turned the
+same way) with the stroke's cells on its floor, green in the preview where it fits and red where something is in the
+way. Insert on the ground starts one as a block, whole layers of the material, to carve down. (Uncut gems you can cut
+come first: with some in the bag, the left button cuts them, and Insert still starts a block.) From then on, and on any
+standing statue, the chisel adds, carves, paints, smooths and undoes where it stands, and its box follows its cells.
+Carving its last cell takes it away, all its material back in your bag (so undoing the first stroke takes it away too);
+taken down with a pickaxe, it is carried like any sculpture. Filling, clearing, lifting off and the behaviours of a
+standing statue stay at a sculpting table. Someone else's parcel keeps its ground and statues as it keeps its tables.
+
+A sculpture can do things. With the chisel, aim at it and open the window with Tab: a left click on a behaviour sets
+the first one, a right click the second, and the window says what each does under the mouse. (J and K still step the
+first and the second through the list.) The behaviours: turn on E (the whole sculpture turns a quarter round), light on E (it glows like a lantern,
 E again puts it out), spin on E (it starts or stops turning slowly), always spin, swing on E (a statue swings open a
 quarter round one end of its longer side, like a door, and shut again; it swings what you sculpted, so carve the door
 as a slab, and an open one lets you through)

@@ -261,12 +261,22 @@ namespace Tomulo {
             }
         }
 
+        namespace {
+            // Fills the empty ones of these cells with the material, pass after pass (see add).
+            void addCells(Block& block, const std::vector<int>& cells, uint8_t material, uint32_t maxCells, std::vector<Change>& changes);
+        }
+
         void add(Block& block, const Box& box, uint8_t material, uint32_t maxCells, std::vector<Change>& changes) {
             if (!placeable(material)) {
                 return;
             }
             std::vector<int> cells;
             boxCells(box, cells);
+            addCells(block, cells, material, maxCells, changes);
+        }
+
+        namespace {
+        void addCells(Block& block, const std::vector<int>& cells, uint8_t material, uint32_t maxCells, std::vector<Change>& changes) {
             auto supported = [&](int cell) {
                 int x, y, z;
                 coords(cell, x, y, z);
@@ -300,6 +310,313 @@ namespace Tomulo {
                     }
                 }
             }
+        }
+        }
+
+        const char* toolName(uint8_t tool) {
+            switch (tool) {
+                case ToolAdd: return "add";
+                case ToolPaint: return "paint";
+                case ToolSmooth: return "smooth";
+                default: return "?";
+            }
+        }
+        const char* shapeName(uint8_t shape) {
+            switch (shape) {
+                case ShapeCube: return "cube";
+                case ShapeBall: return "ball";
+                case ShapeFlat: return "flat";
+                default: return "?";
+            }
+        }
+        const char* mirrorName(uint8_t mirror) {
+            switch (mirror & MirrorBoth) {
+                case MirrorX: return "left-right";
+                case MirrorZ: return "front-back";
+                case MirrorBoth: return "both ways";
+                default: return "off";
+            }
+        }
+
+        bool brushCells(int filled, int empty, const Brush& brush, Action action, std::vector<int>& cells) {
+            cells.clear();
+            const bool adding = action == Add;
+            const int at = adding ? empty : filled;
+            if (at < 0 || at >= Cells || filled >= Cells || empty >= Cells || brush.shape >= ShapeCount) {
+                return false;
+            }
+            // Smoothing looks at a cell's neighbours on both sides of the surface: never a single cell.
+            const int radius = std::clamp(brush.radius, action == Smooth ? 1 : 0, MaxBrush);
+            int a[3];
+            coords(at, a[0], a[1], a[2]);
+            // The face the aim crossed (from the filled cell to the empty one before it), else up off the table's top.
+            int n[3] = {0, 1, 0};
+            if (filled >= 0 && empty >= 0) {
+                int f[3], e[3];
+                coords(filled, f[0], f[1], f[2]);
+                coords(empty, e[0], e[1], e[2]);
+                for (int i = 0; i < 3; i++) {
+                    n[i] = e[i] - f[i];
+                }
+                if (std::abs(n[0]) + std::abs(n[1]) + std::abs(n[2]) != 1) {
+                    return false;
+                }
+            }
+            std::vector<uint8_t> marked(static_cast<size_t>(Cells), 0);
+            auto mark = [&](int x, int y, int z) {
+                const int mirrors[4][2] = {{x, z}, {Side - 1 - x, z}, {x, Side - 1 - z}, {Side - 1 - x, Side - 1 - z}};
+                for (int m = 0; m < 4; m++) {
+                    if ((m & ~brush.mirror & MirrorBoth) != 0) {
+                        continue;
+                    }
+                    if (inside(mirrors[m][0], y, mirrors[m][1])) {
+                        marked[static_cast<size_t>(index(mirrors[m][0], y, mirrors[m][1]))] = 1;
+                    }
+                }
+            };
+            if (brush.shape == ShapeCube) {
+                // Adding, the cube rests on the face and reaches out from it; carving and painting, it reaches in;
+                // smoothing, it is centred on the cell. Across the face it is centred on the aimed cell.
+                int lo[3], hi[3];
+                for (int i = 0; i < 3; i++) {
+                    lo[i] = a[i] - radius;
+                    hi[i] = a[i] + radius;
+                    if (n[i] != 0 && action != Smooth) {
+                        const int out = adding ? n[i] : -n[i];
+                        lo[i] = out > 0 ? a[i] : a[i] - 2 * radius;
+                        hi[i] = out > 0 ? a[i] + 2 * radius : a[i];
+                    }
+                }
+                for (int y = lo[1]; y <= hi[1]; y++) {
+                    for (int z = lo[2]; z <= hi[2]; z++) {
+                        for (int x = lo[0]; x <= hi[0]; x++) {
+                            mark(x, y, z);
+                        }
+                    }
+                }
+            } else {
+                // A ball: the cells whose middles are within radius + a half of the aimed cell's (radius 1 is the 3 x 3 x 3
+                // cube without its corners). Flat: the square across the face, one cell thick.
+                const int limit = radius * radius + radius;
+                for (int dy = -radius; dy <= radius; dy++) {
+                    for (int dz = -radius; dz <= radius; dz++) {
+                        for (int dx = -radius; dx <= radius; dx++) {
+                            const int d[3] = {dx, dy, dz};
+                            if (brush.shape == ShapeBall ? dx * dx + dy * dy + dz * dz > limit : (n[0] != 0 && dx != 0) || (n[1] != 0 && dy != 0) || (n[2] != 0 && dz != 0)) {
+                                continue;
+                            }
+                            mark(a[0] + d[0], a[1] + d[1], a[2] + d[2]);
+                        }
+                    }
+                }
+            }
+            for (int cell = 0; cell < Cells; cell++) {
+                if (marked[static_cast<size_t>(cell)] != 0) {
+                    cells.push_back(cell);
+                }
+            }
+            return !cells.empty();
+        }
+
+        namespace {
+            // What is next to a cell: -1 the table's top (under the bottom layer), 0 air (also outside the block), else
+            // the cell's material.
+            int neighbour(const Block& block, int x, int y, int z) {
+                if (y < 0) {
+                    return -1;
+                }
+                return inside(x, y, z) ? block.cells[static_cast<size_t>(index(x, y, z))] : 0;
+            }
+            // A bill's kind for a cell: its material, or its wool's.
+            int billKind(uint8_t cell) { return isWoolCell(cell) ? woolBillIndex(woolShade(cell)) : cell; }
+        }
+
+        void stroke(const Block& block, Action action, int filled, int empty, const Brush& brush, uint8_t material, uint32_t maxCells,
+                    std::vector<Change>& changes) {
+            changes.clear();
+            std::vector<int> cells;
+            if (!brushCells(filled, empty, brush, action, cells)) {
+                return;
+            }
+            const int faces[6][3] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
+            switch (action) {
+                case Carve:
+                    for (int cell : cells) {
+                        if (block.cells[static_cast<size_t>(cell)] != 0) {
+                            changes.push_back({static_cast<uint16_t>(cell), 0});
+                        }
+                    }
+                    break;
+                case Add: {
+                    if (!placeable(material)) {
+                        return;
+                    }
+                    Block grown = block;
+                    addCells(grown, cells, material, maxCells, changes);
+                    break;
+                }
+                case Paint: {
+                    if (!placeable(material)) {
+                        return;
+                    }
+                    // Only what shows: a cell with a side open to air. Cells deep inside would cost and show nothing.
+                    for (int cell : cells) {
+                        const uint8_t value = block.cells[static_cast<size_t>(cell)];
+                        if (value == 0 || value == material || changes.size() >= maxCells) {
+                            continue;
+                        }
+                        int x, y, z;
+                        coords(cell, x, y, z);
+                        bool open = false;
+                        for (const auto& f : faces) {
+                            open = open || neighbour(block, x + f[0], y + f[1], z + f[2]) == 0;
+                        }
+                        if (open) {
+                            changes.push_back({static_cast<uint16_t>(cell), material});
+                        }
+                    }
+                    break;
+                }
+                case Smooth:
+                    // Read from the block as it was, so the stroke does not feed on itself. A filled cell held by at most
+                    // one side (a spike, a lump on a face) or with at most 7 of its 26 neighbours filled (a corner) is
+                    // carved; an empty one walled on five sides (a pit) or with 18 or more neighbours filled (an inner
+                    // corner) is filled with the material most of its neighbours are of. A one cell thick wall (four sides,
+                    // eight neighbours) stays.
+                    for (int cell : cells) {
+                        int x, y, z;
+                        coords(cell, x, y, z);
+                        int sides = 0, around = 0;
+                        std::array<uint8_t, 256> counts{};
+                        uint8_t most = 0;
+                        for (int dy = -1; dy <= 1; dy++) {
+                            for (int dz = -1; dz <= 1; dz++) {
+                                for (int dx = -1; dx <= 1; dx++) {
+                                    if (dx == 0 && dy == 0 && dz == 0) {
+                                        continue;
+                                    }
+                                    const int value = neighbour(block, x + dx, y + dy, z + dz);
+                                    if (value == 0) {
+                                        continue;
+                                    }
+                                    around++;
+                                    sides += std::abs(dx) + std::abs(dy) + std::abs(dz) == 1 ? 1 : 0;
+                                    if (value > 0 && ++counts[static_cast<size_t>(value)] > counts[most]) {
+                                        most = static_cast<uint8_t>(value);
+                                    }
+                                }
+                            }
+                        }
+                        const uint8_t value = block.cells[static_cast<size_t>(cell)];
+                        if (value != 0 && (sides <= 1 || around <= 7)) {
+                            changes.push_back({static_cast<uint16_t>(cell), 0});
+                        } else if (value == 0 && most != 0 && (sides >= 5 || around >= 18)) {
+                            changes.push_back({static_cast<uint16_t>(cell), most});
+                        }
+                    }
+                    break;
+            }
+        }
+
+        uint32_t cellsHave(const Tomulo::Terrain::Inventory& bag, uint8_t cell) {
+            if (isWoolCell(cell)) {
+                return woolCellsHave(bag, woolShade(cell));
+            }
+            return cell != 0 && placeable(cell) ? bag.units[cell] / cellCost(cell, 1) : 0;
+        }
+
+        bool settle(Tomulo::Terrain::Inventory& bag, const Block& block, std::vector<Change>& changes, uint32_t& dropped) {
+            dropped = 0;
+            std::stable_partition(changes.begin(), changes.end(), [](const Change& change) { return change.material == 0; });
+            // Cells of each kind there are to pay with: the bag's, and what the changes so far gave back.
+            std::array<int64_t, BillKinds> have{};
+            for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
+                have[static_cast<size_t>(m)] = cellsHave(bag, static_cast<uint8_t>(m));
+            }
+            for (int shade = 0; shade < WoolShades; shade++) {
+                have[static_cast<size_t>(woolBillIndex(shade))] = woolCellsHave(bag, shade);
+            }
+            std::array<int64_t, BillKinds> net{};
+            std::vector<Change> kept;
+            kept.reserve(changes.size());
+            for (const Change& change : changes) {
+                if (change.cell >= Cells || (change.material != 0 && !placeable(change.material))) {
+                    dropped++;
+                    continue;
+                }
+                const uint8_t old = block.cells[change.cell];
+                if (old == change.material) {
+                    continue;
+                }
+                if (change.material != 0) {
+                    const size_t kind = static_cast<size_t>(billKind(change.material));
+                    if (have[kind] <= 0) {
+                        dropped++;
+                        continue;
+                    }
+                    have[kind]--;
+                    net[kind]--;
+                }
+                if (old != 0 && placeable(old)) {
+                    const size_t kind = static_cast<size_t>(billKind(old));
+                    have[kind]++;
+                    net[kind]++;
+                }
+                kept.push_back(change);
+            }
+            // Into a copy first: if anything that comes back does not fit, nothing changes.
+            Tomulo::Terrain::Inventory after = bag;
+            for (int m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
+                const int64_t cells = net[static_cast<size_t>(m)];
+                const uint32_t units = cellCost(static_cast<uint8_t>(m), static_cast<uint32_t>(cells < 0 ? -cells : cells));
+                if (cells > 0) {
+                    if (after.roomFor(Tomulo::Terrain::materialItem(static_cast<uint8_t>(m))) < units) {
+                        return false;
+                    }
+                    after.units[static_cast<size_t>(m)] += units;
+                } else if (cells < 0) {
+                    after.units[static_cast<size_t>(m)] -= units;
+                }
+            }
+            for (int shade = 0; shade < WoolShades; shade++) {
+                const int64_t cells = net[static_cast<size_t>(woolBillIndex(shade))];
+                if (cells > 0 && !giveWool(after, shade, static_cast<uint32_t>(cells))) {
+                    return false;
+                }
+                if (cells < 0 && !spendWool(after, shade, static_cast<uint32_t>(-cells))) {
+                    return false;
+                }
+            }
+            bag = after;
+            changes = std::move(kept);
+            return true;
+        }
+
+        bool fillBox(const Block& block, uint32_t maxCells, Box& box, uint32_t& needed) {
+            needed = 0;
+            uint32_t total = 0;
+            int top = -1;
+            for (int y = 0; y < Side; y++) {
+                uint32_t layer = 0;
+                for (int i = y * Side * Side; i < (y + 1) * Side * Side; i++) {
+                    layer += block.cells[static_cast<size_t>(i)] == 0 ? 1u : 0u;
+                }
+                if (total + layer > maxCells) {
+                    if (total == 0) {
+                        needed = layer;
+                    }
+                    break;
+                }
+                total += layer;
+                top = y;
+            }
+            if (total == 0) {
+                return false;
+            }
+            box.lo[0] = box.lo[1] = box.lo[2] = 0;
+            box.hi[0] = box.hi[2] = Side - 1;
+            box.hi[1] = top;
+            return true;
         }
 
         void apply(Block& block, const std::vector<Change>& changes) {
@@ -381,6 +698,26 @@ namespace Tomulo {
                 case PushOnE: return "push next on E";
                 case PullOnE: return "pull next on E";
                 default: return "nothing";
+            }
+        }
+        const char* behaviorAbout(uint8_t behavior) {
+            switch (behavior) {
+                case TurnOnE: return "E turns it a quarter round, cells and all";
+                case LightOnE: return "E lights it up like a lantern, or puts the light out";
+                case SpinOnE: return "E sets it spinning slowly, or stops it";
+                case AlwaysSpin: return "It spins slowly all the time (not while a chisel is near)";
+                case SwingOnE: return "E swings it open like a door, round one side, and shut again";
+                case PassOn: return "E also wakes the sculptures next to it a moment later: chains";
+                case MirrorOnE: return "E mirrors it left to right";
+                case FlipOnE: return "E turns it upside down";
+                case AlwaysLit: return "It is lit like a lantern all the time";
+                case AlwaysBob: return "It bobs gently up and down all the time";
+                case PublicE: return "Anyone may use its E, also in a parcel that is not theirs";
+                case TurnBackOnE: return "E turns it a quarter round the other way";
+                case SitOnE: return "E sits the player on its top, like on a bench";
+                case PushOnE: return "E pushes the statue next to it a metre along the way it faces";
+                case PullOnE: return "E pulls the statue next to it a metre back toward this one";
+                default: return "No behaviour in this slot";
             }
         }
 

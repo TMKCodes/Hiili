@@ -249,16 +249,99 @@ namespace Tomulo {
                 // How far it has spun (degrees), while it spins, and how far a statue has swung open (0 to Building::StatueSwing).
                 float spin = 0.0f;
                 float swing = 0.0f;
+                // How high (metres) it is bobbing now (Sculpt::AlwaysBob), 0 while still.
+                float bob = 0.0f;
                 uint32_t sceneId = 0;
                 Tomulo::Model* model = nullptr;
                 bool dirty = true;
+                // Counts the changes the server sent (the brush preview is built again after one).
+                uint32_t revision = 0;
             };
             std::map<uint32_t, SculptView> sculpts;
             // When the chisel may strike again while a button is held, and what it adds: the last material stack picked on
             // the hotbar (0: what the bag holds most of).
             double chiselReadyTime = 0.0;
             uint8_t sculptMaterial = 0;
+            // The chisel's brush (size, shape, mirroring) and what the left button does with it (Sculpt::Tool): kept in the
+            // options file.
+            Tomulo::Sculpt::Brush chiselBrush;
+            uint8_t chiselTool = Tomulo::Sculpt::ToolAdd;
+            // The tables (object ids) of our last strokes, newest last, as the server keeps them to undo (Sculpt::UndoDepth).
+            std::deque<uint32_t> chiselStrokes;
+            void rememberStroke(uint32_t table);
+            // The cells the next stroke changes, drawn over the block in the ghost's colours (green adding, red carving,
+            // the target's painting or smoothing); its mesh is built again only when its key (the aim, the brush, the
+            // block's cells) changes.
+            uint32_t brushPreviewId = 0;
+            Tomulo::Model* brushPreviewModel = nullptr;
+            std::string brushPreviewKey;
+            // How many cells it changes (for the chisel's panel), and whether it is shown this frame (updateInteraction hides
+            // it first thing, updateChisel shows it again).
+            int brushPreviewCells = 0;
+            bool brushPreviewShown = false;
+            // The stroke would carve a standing statue's last cell (the server refuses it: Sculpt::FreeChiselLevel).
+            bool brushPreviewEmpties = false;
+            // A statue standing in the world (not a sculpting table's block): what the chisel may do to it is less.
+            bool standingStatue(uint32_t id) const;
+            // Our Sculpting level lets the chisel shape statues where they stand.
+            bool freeChisel() const;
+            // Without changes: the mesh already built for key, placed on the table again.
+            void showBrushPreview(uint32_t table, const std::vector<Tomulo::Sculpt::Change>* changes, const std::string& key, const char* material);
+            // The same over a block that is not there yet (a sculpture started on the ground), its frame and turn given.
+            void showBrushPreview(const Tomulo::Sculpt::Frame& frame, const glm::vec3& rotation, const std::vector<Tomulo::Sculpt::Change>* changes,
+                                  const std::string& key, const char* material);
+            // Where a sculpture would be started on the ground under the crosshair (Sculpt::FreeChiselLevel): the new
+            // statue's place and turn, and the cell on its block's floor the first stroke starts from. valid: it can stand
+            // there.
+            struct GroundSpot {
+                bool found = false;
+                bool valid = false;
+                glm::dvec3 position = glm::dvec3(0.0);
+                glm::vec3 rotation = glm::vec3(0.0f);
+                Tomulo::Sculpt::Frame frame;
+                int cell = -1;
+            };
+            GroundSpot groundSpot(const glm::dvec3& origin, const glm::vec3& direction);
+            // A sculpture started on the ground waits for its statue to arrive (ObjectAdded, ours) to keep the stroke for
+            // undo; until this time.
+            double groundStrokeUntil = 0.0;
+            // The chisel aims at ground a sculpture can be started on (for its panel).
+            bool chiselGround = false;
+            void hideBrushPreview();
+            // What the left button does now with the chisel at this aim: the stroke's action and the cells it changes.
+            Tomulo::Sculpt::Action chiselAction(bool carving) const;
+            // The chisel's panel at the right of the view while the chisel is in the hand (what it does, its brush, its
+            // material and the keys), with a square of the material's colour.
+            uint32_t chiselHudPanelId = 0;
+            std::vector<uint32_t> chiselHudGlyphIds;
+            uint32_t chiselSwatchId = 0;
+            void updateChiselHud(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth,
+                                 float halfHeight, float halfWidth);
+            // Tab with the chisel: its window, worked with the mouse. Tool, shape, size and mirroring, the material from
+            // what we carry, and for the table aimed at when it opened: its sculpture's two behaviours, filling, clearing
+            // and lifting it off.
+            bool chiselOpen = false;
+            uint32_t chiselWindowTable = 0;
+            uint32_t chiselWindowPanelId = 0;
+            std::vector<uint32_t> chiselWindowGlyphIds;
+            // Bars behind the choice under the mouse and the ones chosen.
+            uint32_t chiselHoverId = 0;
+            std::vector<uint32_t> chiselMarkIds;
+            void updateChiselWindow(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth, float halfHeight);
+            void openChiselWindow(bool open);
+            // Clearing a whole block takes a second press (or click) within a moment, at the same table: true when this one
+            // clears (the request is sent), false when it only asked.
+            bool clearBlockPressed(uint32_t table);
+            // The block's other actions at a table (0: says to aim at one): filled with the material (whole layers, as many as
+            // we carry), our last stroke there undone, its sculpture lifted off to carry, a behaviour slot (0, 1) set.
+            void fillBlock(uint32_t table);
+            void undoStroke(uint32_t table);
+            void liftSculpture(uint32_t table);
+            void setBehaviour(uint32_t table, int slot, uint8_t behaviour);
             void applySculpt(const Net::SculptMessage& message);
+            // Someone sitting on a statue that spins or bobs is drawn going round and up and down with it (both are only
+            // drawn, so the server does not move them): the body's drawn feet and yaw, moved as the statue under them is.
+            void rideStatue(glm::dvec3& feet, float& yaw) const;
             // Builds the meshes of changed blocks and keeps them on their tables; drops the ones whose table is gone.
             void updateSculpts(double frameSeconds);
             // The chisel in the hand: aims at the nearest block within reach, adds (left button) or carves (X or Delete).
@@ -1308,8 +1391,10 @@ namespace Tomulo {
             // "1.2 KM NORTHEAST" from us to a place.
             std::string directionTo(double x, double z);
             // A panel of lines of text over the middle of the view (the NPC's, the quests'): made the first time, then kept.
+            // (poolRows: letters for that many rows are made, for a panel whose rows change with what it says; the rows past
+            // rows are hidden.)
             void layoutTextPanel(uint32_t& panelId, std::vector<uint32_t>& glyphIds, const std::string& name, const std::vector<std::string>& lines, size_t columns, size_t rows,
-                                 const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth);
+                                 const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth, size_t poolRows = 0);
             // A closed panel of text (the notice board, the skills, the spell book, the NPC's, the quests', a report): true when
             // it is not shown, after hiding its panel, letters and the rest (extra) the first frame it is not. Its caller then
             // lays nothing out: a closed panel's thousands of letters were hidden one by one every frame.
@@ -1571,6 +1656,9 @@ namespace Tomulo {
             Tomulo::GameObject* ownPlayerObject();
             // The sculpting table (or statue) the chisel aims at this frame, 0 for none: for the chisel's line on the HUD.
             uint32_t chiselTable = 0;
+            // The clear key asks twice: the table its first press was at, and until when (glfwGetTime) a second clears it.
+            uint32_t clearArmTable = 0;
+            double clearArmUntil = 0.0;
             // E at a cloning machine: shows what the sculpture or blueprint on the hotbar takes, and asks the server.
             void useCloner(uint32_t machine);
             // E at a dismantler: shows what the item on the hotbar would come apart into, and asks the server.

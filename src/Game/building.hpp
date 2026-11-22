@@ -270,6 +270,10 @@ namespace Tomulo {
         // A statue's box: its sculpture's cells, tight (or the whole block while it has none). Its scene object takes this box
         // (PlacedObjects::fitStatue), so it is what players bump into, aim at and what swings.
         bool statueBox(const std::string& assetId, const glm::dvec3& position, const glm::vec3& rotation, const Tomulo::Sculpt::Block* block, glm::dvec3& center, glm::vec3& size);
+        // Where someone sitting on a statue (Sculpt::SitOnE) has their hips: on its seat, the flat top that most of its
+        // columns of cells share (a chair's seat, not its back), back against whatever rises higher behind it. hasBack:
+        // something does, and yaw (Transform rotation.y) faces away from it; without one the sitter keeps their own yaw.
+        bool statueSeat(const std::string& assetId, const glm::dvec3& position, const glm::vec3& rotation, const Tomulo::Sculpt::Block* block, glm::dvec3& hips, float& yaw, bool& hasBack);
         // The hinge of a statue's box swinging by `degrees`, and the turn round it (see StatueSwing).
         void statueHinge(const glm::dvec3& center, const glm::mat3& axes, const glm::vec3& size, float degrees, glm::dvec3& hinge, glm::mat3& turn);
         // A block's frame turned like its statue's box swinging by `degrees`.

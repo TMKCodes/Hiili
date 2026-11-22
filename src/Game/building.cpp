@@ -4767,6 +4767,95 @@ namespace Tomulo {
             size = (high - low) * Tomulo::Sculpt::CellSize;
             return true;
         }
+        bool statueSeat(const std::string& assetId, const glm::dvec3& position, const glm::vec3& rotation, const Tomulo::Sculpt::Block* block, glm::dvec3& hips, float& yaw, bool& hasBack) {
+            using namespace Tomulo::Sculpt;
+            hasBack = false;
+            yaw = 0.0f;
+            Frame frame;
+            glm::dvec3 center;
+            glm::vec3 size;
+            if (!sculptFrame(assetId, position, rotation, frame) || !statueBox(assetId, position, rotation, block, center, size)) {
+                return false;
+            }
+            // How high (cells) each column's top is, -1 where it is empty.
+            std::vector<int> tops(static_cast<size_t>(Side * Side), -1);
+            std::array<int, Side + 1> count{};
+            int columns = 0;
+            if (block != nullptr) {
+                for (int z = 0; z < Side; z++) {
+                    for (int x = 0; x < Side; x++) {
+                        for (int y = Side - 1; y >= 0; y--) {
+                            if (block->cells[static_cast<size_t>(index(x, y, z))] != 0) {
+                                tops[static_cast<size_t>(z * Side + x)] = y + 1;
+                                count[static_cast<size_t>(y + 1)]++;
+                                columns++;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            if (columns == 0) {
+                hips = center + glm::dvec3(frame.axes[1] * (size.y * 0.5f + 0.08f));
+                return true;
+            }
+            // The seat: the height whose columns (with those up to Slack cells under it, a seat need not be dead flat) cover
+            // the most ground; the lower one when two tie.
+            constexpr int Slack = 2;
+            int seat = 0, best = -1;
+            for (int h = 1; h <= Side; h++) {
+                int covered = 0;
+                for (int d = 0; d <= Slack && h - d >= 1; d++) {
+                    covered += count[static_cast<size_t>(h - d)];
+                }
+                if (covered > best) {
+                    best = covered;
+                    seat = h;
+                }
+            }
+            glm::vec2 seatSum(0.0f), backSum(0.0f);
+            int seatCount = 0, backCount = 0;
+            for (int z = 0; z < Side; z++) {
+                for (int x = 0; x < Side; x++) {
+                    const int top = tops[static_cast<size_t>(z * Side + x)];
+                    const glm::vec2 middle(static_cast<float>(x) + 0.5f, static_cast<float>(z) + 0.5f);
+                    if (top > seat) {
+                        backSum += middle;
+                        backCount++;
+                    } else if (top >= seat - Slack && top > 0) {
+                        seatSum += middle;
+                        seatCount++;
+                    }
+                }
+            }
+            glm::vec2 spot = seatSum / static_cast<float>(seatCount);
+            if (backCount > 0) {
+                // Facing away from the back, along whichever of the block's sides is nearest that way (sculptures are made
+                // square to the block), the hips a torso's half depth in front of the seat's back edge.
+                const glm::vec2 away = spot - backSum / static_cast<float>(backCount);
+                if (glm::length(away) > 0.5f) {
+                    const glm::vec2 ahead = std::fabs(away.x) >= std::fabs(away.y) ? glm::vec2(away.x > 0.0f ? 1.0f : -1.0f, 0.0f)
+                                                                                    : glm::vec2(0.0f, away.y > 0.0f ? 1.0f : -1.0f);
+                    float backEdge = 1e9f;
+                    for (int z = 0; z < Side; z++) {
+                        for (int x = 0; x < Side; x++) {
+                            const int top = tops[static_cast<size_t>(z * Side + x)];
+                            if (top >= seat - Slack && top > 0 && top <= seat) {
+                                backEdge = std::min(backEdge, glm::dot(glm::vec2(static_cast<float>(x), static_cast<float>(z)), ahead));
+                            }
+                        }
+                    }
+                    const float along = glm::dot(spot, ahead);
+                    const float wanted = std::min(along, backEdge + 0.14f / CellSize);
+                    spot += ahead * (wanted - along);
+                    const glm::vec3 world = frame.axes * glm::vec3(ahead.x, 0.0f, ahead.y);
+                    yaw = -glm::degrees(std::atan2(world.z, world.x));
+                    hasBack = true;
+                }
+            }
+            hips = frame.toWorld(glm::vec3(spot.x, static_cast<float>(seat), spot.y) * CellSize) + glm::dvec3(0.0, 0.08, 0.0);
+            return true;
+        }
         void swingFrame(Tomulo::Sculpt::Frame& frame, const glm::dvec3& boxCenter, const glm::mat3& axes, const glm::vec3& boxSize, float degrees) {
             glm::dvec3 hinge;
             glm::mat3 turn;

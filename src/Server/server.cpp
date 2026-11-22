@@ -6084,19 +6084,81 @@ namespace {
     }
 
     void Server::handleSculpt(Player& player, const Net::SculptRequestMessage& request) {
-        const Building::PlacedObject* table = world.find(request.table);
+        // Table 0: a sculpture started on the ground (Sculpt::FreeChiselLevel). A statue is put down there for the stroke,
+        // and taken away again (nobody has seen it yet) unless the stroke goes through.
+        struct Unplace {
+            Building::PlacedObjects& world;
+            Tomulo::Scene& scene;
+            uint32_t id = 0;
+            ~Unplace() {
+                if (id != 0) {
+                    world.remove(scene, id);
+                }
+            }
+        } unplace{world, scene};
+        uint32_t started = 0;
+        if (request.table == 0) {
+            const Tomulo::GameObject* body = scene.findById(player.id);
+            const Building::Asset* statueAsset = Building::findAsset(Building::StatueAsset);
+            if (request.action != Net::SculptRequestMessage::Add && request.action != Net::SculptRequestMessage::Fill) {
+                reject(player, 0, Building::Result::BadRequest);
+                return;
+            }
+            if (player.experience.level(Skills::Sculpting) < Sculpt::FreeChiselLevel) {
+                tellPlayer(player, "Sculpting straight on the ground takes Sculpting level " + std::to_string(Sculpt::FreeChiselLevel) + ": use a sculpting table");
+                reject(player, 0, Building::Result::NeedLevel);
+                return;
+            }
+            if (statueAsset == nullptr || body == nullptr || glm::distance(body->transform.position, request.ground) > Sculpt::Reach + 2.5f) {
+                reject(player, 0, Building::Result::OutOfReach);
+                return;
+            }
+            if (Terrain::bestChiselTier(player.inventory) < 0) {
+                reject(player, 0, Building::Result::NeedTool);
+                return;
+            }
+            if (foreignParcel(player, request.ground, 0.5f * glm::length(statueAsset->size)) != nullptr) {
+                reject(player, 0, Building::Result::ParcelProtected);
+                return;
+            }
+            if (!takeBuildToken(player)) {
+                reject(player, 0, Building::Result::RateLimited);
+                return;
+            }
+            Building::PlacedObject base;
+            const Building::Result result = world.place(scene, Building::StatueAsset, request.ground, glm::vec3(0.0f, request.groundYaw, 0.0f), player.name, &base);
+            if (result != Building::Result::Ok) {
+                reject(player, 0, result);
+                return;
+            }
+            started = base.id;
+            unplace.id = started;
+        }
+        const Building::PlacedObject* table = world.find(started != 0 ? started : request.table);
         const Building::Asset* asset = table != nullptr ? Building::findAsset(table->asset) : nullptr;
         const Tomulo::GameObject* self = scene.findById(player.id);
         Sculpt::Frame frame;
+        // A sculpting table's block, or (from Sculpt::FreeChiselLevel) a statue's where it stands.
+        const bool statue = asset != nullptr && Building::isStatue(asset->id);
         // A little more reach than the client allows: the player may have moved on.
-        if (asset == nullptr || asset->woodPiece != Terrain::PieceSculptTable || self == nullptr
+        if (asset == nullptr || (asset->woodPiece != Terrain::PieceSculptTable && !statue) || self == nullptr
             || glm::distance(self->transform.position, table->position) > Sculpt::Reach + 2.5f
-            || !Sculpt::frameOf(asset->size, table->position, Building::pieceAxes(table->rotation), frame)) {
+            || !Building::sculptFrame(table->asset, table->position, table->rotation, frame)) {
             reject(player, 0, Building::Result::OutOfReach);
             return;
         }
         if (foreignParcel(player, table->position) != nullptr) {
             reject(player, 0, Building::Result::ParcelProtected);
+            return;
+        }
+        if (statue && player.experience.level(Skills::Sculpting) < Sculpt::FreeChiselLevel) {
+            tellPlayer(player, "Shaping a statue where it stands takes Sculpting level " + std::to_string(Sculpt::FreeChiselLevel) + ": lift it onto a sculpting table");
+            reject(player, 0, Building::Result::NeedLevel);
+            return;
+        }
+        // (Filled only as it is started on the ground.)
+        if (statue && started == 0 && (request.action == Net::SculptRequestMessage::Fill || request.action == Net::SculptRequestMessage::Clear)) {
+            reject(player, 0, Building::Result::BadRequest);
             return;
         }
         const int chiselTier = Terrain::bestChiselTier(player.inventory);
@@ -6116,66 +6178,154 @@ namespace {
         Sculpt::Block block = stored != nullptr ? *stored : Sculpt::Block();
         const int filled = request.filled == Net::SculptRequestMessage::NoCell ? -1 : request.filled;
         const int empty = request.empty == Net::SculptRequestMessage::NoCell ? -1 : request.empty;
-        const bool adding = request.action == Net::SculptRequestMessage::Add;
-        Sculpt::Box box;
-        if (!Sculpt::brushBox(filled, empty, request.radius, adding, box)) {
-            reject(player, 0, Building::Result::BadRequest);
-            return;
-        }
+        const bool fill = request.action == Net::SculptRequestMessage::Fill;
+        const bool clear = request.action == Net::SculptRequestMessage::Clear;
+        const bool undo = request.action == Net::SculptRequestMessage::Undo;
+        const bool adding = request.action == Net::SculptRequestMessage::Add || request.action == Net::SculptRequestMessage::Paint || fill;
+        // Every stroke is a list of cells and what each becomes; settle then pays for it from the bag and gives back what
+        // is carved or painted over (all of it the same price, Sculpt::cellCost).
         std::vector<Sculpt::Change> changes;
-        if (request.action == Net::SculptRequestMessage::Carve) {
-            Sculpt::Bill gained{};
-            Sculpt::carve(block, box, changes, gained);
-            // What is carved goes back to the bag; if it does not fit, nothing is carved.
-            for (int m = 0; m < Terrain::MaterialCount; m++) {
-                if (gained[static_cast<size_t>(m)] > 0 && player.inventory.roomFor(Terrain::materialItem(static_cast<uint8_t>(m))) < gained[static_cast<size_t>(m)]) {
-                    reject(player, 0, Building::Result::InventoryFull);
-                    return;
+        auto newestUndo = std::find_if(player.sculptUndo.rbegin(), player.sculptUndo.rend(), [&](const SculptStroke& done) { return done.table == table->uid; });
+        if (undo) {
+            if (newestUndo == player.sculptUndo.rend()) {
+                return;
+            }
+            // Only the cells that are still as the stroke left them (someone else may have carved there since).
+            for (const SculptStroke::Cell& cell : newestUndo->cells) {
+                if (block.cells[cell.cell] == cell.after) {
+                    changes.push_back({cell.cell, cell.before});
                 }
             }
-            for (int shade = 0; shade < Sculpt::WoolShades; shade++) {
-                if (!Sculpt::woolFits(player.inventory, shade, gained[static_cast<size_t>(Sculpt::woolBillIndex(shade))])) {
-                    reject(player, 0, Building::Result::InventoryFull);
-                    return;
+        } else if (clear) {
+            for (int cell = 0; cell < Sculpt::Cells; cell++) {
+                if (block.cells[static_cast<size_t>(cell)] != 0) {
+                    changes.push_back({static_cast<uint16_t>(cell), 0});
                 }
-            }
-            for (int m = 0; m < Terrain::MaterialCount; m++) {
-                player.inventory.units[static_cast<size_t>(m)] += gained[static_cast<size_t>(m)];
-            }
-            for (int shade = 0; shade < Sculpt::WoolShades; shade++) {
-                Sculpt::giveWool(player.inventory, shade, gained[static_cast<size_t>(Sculpt::woolBillIndex(shade))]);
             }
         } else {
-            if (!Sculpt::placeable(request.material)) {
+            if (adding && !Sculpt::placeable(request.material)) {
                 reject(player, 0, Building::Result::BadRequest);
                 return;
             }
-            const bool wool = Sculpt::isWoolCell(request.material);
-            const uint32_t have = wool ? Sculpt::woolCellsHave(player.inventory, Sculpt::woolShade(request.material))
-                                       : player.inventory.units[request.material] / Sculpt::cellCost(request.material, 1);
-            if (have == 0) {
+            const uint32_t have = adding ? Sculpt::cellsHave(player.inventory, request.material) : 0;
+            if (adding && have == 0) {
                 reject(player, 0, Building::Result::NothingToPlace);
                 return;
             }
-            Sculpt::add(block, box, request.material, have, changes);
-            if (wool) {
-                Sculpt::spendWool(player.inventory, Sculpt::woolShade(request.material), static_cast<uint32_t>(changes.size()));
+            if (fill) {
+                // As many whole layers as the bag pays for (none: nothing to place, or the block is full already).
+                Sculpt::Box box;
+                uint32_t needed = 0;
+                if (!Sculpt::fillBox(block, have, box, needed)) {
+                    if (needed > 0) {
+                        reject(player, 0, Building::Result::NothingToPlace);
+                    }
+                    return;
+                }
+                Sculpt::Block grown = block;
+                Sculpt::add(grown, box, request.material, have, changes);
             } else {
-                player.inventory.units[request.material] -= Sculpt::cellCost(request.material, static_cast<uint32_t>(changes.size()));
+                static const Sculpt::Action Actions[] = {Sculpt::Carve, Sculpt::Add, Sculpt::Carve, Sculpt::Carve, Sculpt::Paint, Sculpt::Smooth};
+                Sculpt::Brush brush;
+                brush.radius = request.radius;
+                brush.shape = request.shape;
+                brush.mirror = request.mirror;
+                std::vector<int> cells;
+                if (!Sculpt::brushCells(filled, empty, brush, Actions[request.action], cells)) {
+                    reject(player, 0, Building::Result::BadRequest);
+                    return;
+                }
+                Sculpt::stroke(block, Actions[request.action], filled, empty, brush, request.material, have, changes);
             }
         }
-        if (changes.empty()) {
+        uint32_t dropped = 0;
+        const Terrain::Inventory bagBefore = player.inventory;
+        if (!Sculpt::settle(player.inventory, block, changes, dropped)) {
+            reject(player, 0, Building::Result::InventoryFull);
             return;
         }
+        if (undo && dropped > 0) {
+            // Undone whole or not at all: half an undo could leave cells hanging in the air.
+            player.inventory = bagBefore;
+            reject(player, 0, Building::Result::NothingToPlace);
+            return;
+        }
+        if (changes.empty()) {
+            if (dropped > 0) {
+                reject(player, 0, Building::Result::NothingToPlace);
+            }
+            return;
+        }
+        // What the cells were, for undo (before they change).
+        SculptStroke done;
+        done.table = table->uid;
+        done.cells.reserve(changes.size());
+        for (const Sculpt::Change& change : changes) {
+            done.cells.push_back({change.cell, block.cells[change.cell], change.material});
+        }
+        Sculpt::apply(block, changes);
+        if (undo) {
+            player.sculptUndo.erase(std::next(newestUndo).base());
+        } else {
+            // Kept for undo, the oldest dropped first past SculptUndoDepth strokes or SculptUndoCells cells.
+            player.sculptUndo.push_back(std::move(done));
+            size_t kept = 0;
+            for (const SculptStroke& stroke : player.sculptUndo) {
+                kept += stroke.cells.size();
+            }
+            while (player.sculptUndo.size() > 1 && (player.sculptUndo.size() > SculptUndoDepth || kept > SculptUndoCells)) {
+                kept -= player.sculptUndo.front().cells.size();
+                player.sculptUndo.pop_front();
+            }
+        }
         world.setSculpt(table->uid, block);
+        if (started != 0) {
+            // The stroke went through: the new statue stays, and everyone sees it put down (its cells follow).
+            unplace.id = 0;
+            std::cout << "[server] " << player.name << " started a sculpture on the ground (object " << table->id << ") at (" << table->position.x << ", "
+                      << table->position.y << ", " << table->position.z << ")" << std::endl;
+            sendAt(table->position, Net::encode(objectAddMessage(*table)));
+        }
+        // A statue carved to nothing (or the stroke that started it undone) is gone; its material is back in the bag.
+        const bool carvedAway = statue && block.empty();
+        if (statue && !carvedAway) {
+            // Its box is as big as its cells (to bump into, aim at, sit on and swing).
+            world.fitStatue(scene, table->id, world.getSculpt(table->uid));
+        }
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
-        grantXp(player, Skills::Sculpting, Skills::SculptingXpPerStroke);
-        questDeed(player, Quests::Kind::Sculpt, table->position, 0, 1);
+        if (!undo) {
+            grantXp(player, Skills::Sculpting, Skills::SculptingXpPerStroke);
+            questDeed(player, Quests::Kind::Sculpt, table->position, 0, 1);
+        }
+        if (carvedAway) {
+            const uint32_t id = table->id;
+            const uint64_t uid = table->uid;
+            const glm::dvec3 where = table->position;
+            std::cout << "[server] " << player.name << " carved away statue " << id << std::endl;
+            player.sculptUndo.erase(std::remove_if(player.sculptUndo.begin(), player.sculptUndo.end(), [&](const SculptStroke& stroke) { return stroke.table == uid; }),
+                                    player.sculptUndo.end());
+            world.setSculpt(uid, Sculpt::Block());
+            world.setSculptState(uid, Sculpt::State());
+            world.statueNames.erase(uid);
+            woodHits.erase(id);
+            world.remove(scene, id);
+            sendObjectRemoved(id, where);
+            reclaimLooseTorches();
+            return;
+        }
         Net::SculptMessage message;
         message.table = table->id;
-        for (const Sculpt::Change& change : changes) {
-            message.changes.push_back({change.cell, change.material});
+        // Many cells changed (a fill, a clear, a big mirrored brush or its undo): the block's runs when they are shorter.
+        if (changes.size() > 256) {
+            Sculpt::runs(block, message.runs);
+            message.whole = message.runs.size() < changes.size();
+        }
+        if (!message.whole) {
+            message.runs.clear();
+            for (const Sculpt::Change& change : changes) {
+                message.changes.push_back({change.cell, change.material});
+            }
         }
         sendAt(table->position, Net::encode(message));
     }
@@ -6245,9 +6395,10 @@ namespace {
         if (self == nullptr || player.seat != 0 || player.riding || player.passengerOf != 0 || player.boatWood >= 0) {
             return;
         }
-        glm::dvec3 center;
-        glm::vec3 size;
-        if (!Building::statueBox(statue.asset, statue.position, statue.rotation, world.getSculpt(statue.uid), center, size)
+        glm::dvec3 hips;
+        float yaw = 0.0f;
+        bool hasBack = false;
+        if (!Building::statueSeat(statue.asset, statue.position, statue.rotation, world.getSculpt(statue.uid), hips, yaw, hasBack)
             || glm::distance(self->transform.position, statue.position) > Building::SeatReach + 2.5f) {
             reject(player, 0, Building::Result::NoSeat);
             return;
@@ -6258,14 +6409,16 @@ namespace {
                 return;
             }
         }
-        // The hips on the middle of the top, facing the way the player already looks (the camera stays).
-        const glm::dvec3 hips(center.x, center.y + size.y * 0.5f, center.z);
+        // The hips on its seat (Building::statueSeat), facing away from its back, or without one the way the player
+        // already looks. Getting up goes off the side faced first (standUp).
+        const float facingYaw = hasBack ? yaw : self->transform.rotation.y;
+        const glm::vec3 ahead(std::cos(glm::radians(facingYaw)), 0.0f, -std::sin(glm::radians(facingYaw)));
         player.seat = statue.id;
         player.seatPlace = 0;
-        player.seatFacing = 1.0f;
+        player.seatFacing = glm::dot(ahead, Building::pieceAxes(statue.rotation)[2]) >= 0.0f ? 1.0f : -1.0f;
         player.seatPose = Building::SeatPose::Sit;
         self->transform.position = hips - glm::dvec3(0.0, Building::HipHeight, 0.0);
-        self->transform.rotation = glm::vec3(0.0f, self->transform.rotation.y, 0.0f);
+        self->transform.rotation = glm::vec3(0.0f, facingYaw, 0.0f);
         self->snap();
         player.verticalSpeed = 0.0f;
         player.push = glm::vec3(0.0f);

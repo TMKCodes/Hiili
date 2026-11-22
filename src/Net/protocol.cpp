@@ -1838,6 +1838,10 @@ namespace Tomulo {
             w.u16(message.empty);
             w.u8(message.radius);
             w.u8(message.material);
+            w.u8(message.shape);
+            w.u8(message.mirror);
+            w.dvec3(message.ground);
+            w.f32(message.groundYaw);
             return w.take();
         }
         bool decode(const uint8_t* data, size_t size, SculptRequestMessage& message) {
@@ -1849,7 +1853,13 @@ namespace Tomulo {
             message.empty = r.u16();
             message.radius = r.u8();
             message.material = r.u8();
-            return finish(r) && message.action <= SculptRequestMessage::Add;
+            message.shape = r.u8();
+            message.mirror = r.u8();
+            message.ground = r.dvec3();
+            message.groundYaw = r.f32();
+            return finish(r) && message.action <= SculptRequestMessage::Undo && message.shape < Tomulo::Sculpt::ShapeCount
+                && (message.mirror & ~Tomulo::Sculpt::MirrorBoth) == 0 && std::isfinite(message.ground.x) && std::isfinite(message.ground.y)
+                && std::isfinite(message.ground.z) && std::isfinite(message.groundYaw);
         }
         std::vector<uint8_t> encode(const SculptMessage& message) {
             Writer w = begin(MessageType::Sculpt);

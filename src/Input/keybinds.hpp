@@ -24,7 +24,7 @@ namespace Tomulo {
             // Building: the piece in hand.
             TurnPiece, PitchPiece, RollPiece, ResetRotation, Smaller, Larger,
             // The chisel.
-            Behaviour1, Behaviour2, LiftSculpture, PutSculpture, PickMaterial,
+            Behaviour1, Behaviour2, LiftSculpture, PutSculpture, PickMaterial, FillBlock, ClearBlock, ChiselTool, ChiselShape, ChiselWindow, UndoStroke,
             // Fighting.
             Skill1, Skill2, Skill3, Skill4, CombatStyle,
             // Windows.

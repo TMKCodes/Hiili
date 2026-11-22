@@ -11,6 +11,7 @@
 #include "Game/gems.hpp"
 #include "Game/herblore.hpp"
 #include "Game/jewellery.hpp"
+#include "Game/sculpt.hpp"
 #include "Game/sorcery.hpp"
 #include "Net/protocol.hpp"
 #include "Terrain/terrain.hpp"
@@ -123,6 +124,9 @@ namespace Tomulo {
                         add(Farming::levelNeeded(seed), std::string("Plant ") + Farming::seedName(seed));
                     }
                     break;
+                case Skills::Sculpting:
+                    add(Sculpt::FreeChiselLevel, "Sculpt straight on the ground, and shape statues where they stand");
+                    break;
                 case Skills::Breeding:
                     // Every kind a wooden tag goes on, at the level it takes to tag and to breed.
                     for (int species = 0; species < Beasts::FirstSpecies + Beasts::Count; species++) {
@@ -170,7 +174,7 @@ namespace Tomulo {
                 case Skills::Farming: return "Gates the seeds you can plant.";
                 case Skills::Crafting: return "Everything else made at a table, and cutting gems.";
                 case Skills::Construction: return "Placing built wood pieces trains it. Nothing is gated.";
-                case Skills::Sculpting: return "Carving at a sculpting table trains it. Nothing is gated.";
+                case Skills::Sculpting: return "Carving at a sculpting table trains it; works the chisel faster.";
                 case Skills::Sailing: return "Rowing a boat trains it. Nothing is gated.";
                 case Skills::Breeding: return "[E] tags animals. Pairs breed at dawn; mixed ones: hybrids";
                 default: return "";

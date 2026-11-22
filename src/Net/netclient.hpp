@@ -254,7 +254,9 @@ namespace Tomulo {
             // Puts armour on or takes it off (Net::EquipMessage); the Inventory event shows what is worn.
             void sendEquip(const Net::EquipMessage& message);
             // The chisel on a sculpting table's block (Net::SculptRequestMessage); answered with a Sculpt event to everyone.
-            void sendSculpt(uint32_t table, uint8_t action, int filled, int empty, uint8_t radius, uint8_t material);
+            void sendSculpt(uint32_t table, uint8_t action, int filled, int empty, uint8_t radius, uint8_t material, uint8_t shape = 0, uint8_t mirror = 0);
+            // A new statue put down on the ground at position (turned yaw degrees) with the first stroke on it (Add or Fill).
+            void sendSculptGround(const glm::dvec3& position, float yaw, uint8_t action, int empty, uint8_t radius, uint8_t material, uint8_t shape, uint8_t mirror);
             // Sets a behaviour slot (0 or 1) of a sculpture, and E at one (Net::SculptConfigMessage, SculptUseMessage).
             void sendSculptConfig(uint32_t table, uint8_t slot, uint8_t behavior);
             void sendSculptUse(uint32_t table);

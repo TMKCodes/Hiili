@@ -293,7 +293,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 182;
+        constexpr uint16_t ProtocolVersion = 184;
         // The Terms of Service a new login has to accept: raise this when they change enough to ask again. The server keeps which
         // one each account accepted, and when.
         constexpr uint16_t TermsVersion = 1;
@@ -1425,6 +1425,19 @@ namespace Tomulo {
         struct SculptRequestMessage {
             static constexpr uint8_t Carve = 0;
             static constexpr uint8_t Add = 1;
+            // The whole block with the material, layer by layer from the table's top (Sculpt::fillBox); filled, empty and
+            // radius are not used.
+            static constexpr uint8_t Fill = 2;
+            // Carves the whole block, all of it back to the bag (or nothing, when it does not fit); filled, empty, radius
+            // and material are not used.
+            static constexpr uint8_t Clear = 3;
+            // The surface cells under the brush take the material (their old one back to the bag: Sculpt::Paint).
+            static constexpr uint8_t Paint = 4;
+            // Cells sticking out under the brush are carved, pits filled (Sculpt::Smooth); material is not used.
+            static constexpr uint8_t Smooth = 5;
+            // Undoes this player's last stroke at the table (the server keeps a few, Server::SculptUndoDepth), paid for
+            // and given back like any stroke; only the table is used.
+            static constexpr uint8_t Undo = 6;
             static constexpr uint16_t NoCell = 0xFFFF;
             uint32_t table = 0;
             uint8_t action = Carve;
@@ -1432,6 +1445,13 @@ namespace Tomulo {
             uint16_t empty = NoCell;
             uint8_t radius = 1;
             uint8_t material = Tomulo::Terrain::Soil;
+            // The brush's Sculpt::Shape and mirroring (Sculpt::MirrorX, MirrorZ).
+            uint8_t shape = 0;
+            uint8_t mirror = 0;
+            // table 0: a new statue's block put down on the ground here (its base's middle, turned groundYaw degrees round
+            // the vertical), and the stroke (Add or Fill only) made on it at once (Sculpt::FreeChiselLevel).
+            glm::dvec3 ground = glm::dvec3(0.0);
+            float groundYaw = 0.0f;
         };
         struct SculptMessage {
             uint32_t table = 0;

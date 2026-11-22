@@ -383,6 +383,25 @@ else()
   target_link_libraries(hiili_dyeprobe Threads::Threads)
 endif()
 
+# Sculpt probe: the chisel's brush shapes, mirroring, strokes (add, carve, paint, smooth), conservation and undo, with no
+# server and no window. See tools/sculptprobe.cpp.
+add_executable(hiili_sculptprobe tools/sculptprobe.cpp)
+target_link_libraries(hiili_sculptprobe HiiliShared)
+if (WIN32)
+  target_link_libraries(hiili_sculptprobe winmm)
+else()
+  target_link_libraries(hiili_sculptprobe Threads::Threads)
+endif()
+
+# The chisel away from a sculpting table (Sculpt::FreeChiselLevel) on a real server. See tools/chiselprobe.cpp.
+add_executable(hiili_chiselprobe tools/chiselprobe.cpp)
+target_link_libraries(hiili_chiselprobe HiiliShared)
+if (WIN32)
+  target_link_libraries(hiili_chiselprobe winmm)
+else()
+  target_link_libraries(hiili_chiselprobe Threads::Threads)
+endif()
+
 add_executable(hiili_logintest tools/logintest.cpp)
 target_link_libraries(hiili_logintest HiiliShared)
 if(WIN32)

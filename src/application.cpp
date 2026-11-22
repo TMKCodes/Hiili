@@ -1589,7 +1589,7 @@ namespace Tomulo {
             // Drawing a bow the mouse turns the view (aimed with the crosshair in the middle) without the right button.
             updateAutoRaid(frameSeconds);
             cameraController->setLookForced(bowDrawStart >= 0.0 && heldItem().kind == Tomulo::Items::Kind::Bow);
-            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, !(inventoryOpen || tradeOpen || menuOpen || craftOpen || spellbookOpen || skillsOpen || mapOpen));
+            cameraController->update(*camera, static_cast<float>(std::min(frameSeconds, 0.1)), false, !(inventoryOpen || tradeOpen || menuOpen || craftOpen || spellbookOpen || skillsOpen || mapOpen || chiselOpen));
 
             // The world advances in fixed steps (our player's prediction included), then is drawn
             // interpolated between the last two.
@@ -1882,6 +1882,11 @@ namespace Tomulo {
                         bindRenderResources(*sceneObject);
                     }
                     fixPlaced(added);
+                    // The statue of a sculpture we just started on the ground: its first stroke is undone like any.
+                    if (object.owner == config.playerName && Tomulo::Building::isStatue(object.asset) && glfwGetTime() < groundStrokeUntil) {
+                        rememberStroke(object.id);
+                        groundStrokeUntil = 0.0;
+                    }
                     // Our own place already sounded when we asked. The first second is the saved world arriving. Something
                     // dropped only falls softly.
                     if (object.owner != config.playerName && glfwGetTime() >= buildSoundsAt) {
@@ -3062,7 +3067,7 @@ namespace Tomulo {
             }
             // Where the body is drawn: interpolated between simulation steps (others are already
             // interpolated between snapshots, so previous equals the current there).
-            const glm::dvec3 position = Tomulo::Transform::lerpPosition(root->previous, root->transform, simulation->interpolationAlpha());
+            glm::dvec3 position = Tomulo::Transform::lerpPosition(root->previous, root->transform, simulation->interpolationAlpha());
             Tomulo::World::collidersNear(*scene, position, NearBoxReach, colliders);
             float yaw = root->transform.rotation.y;
             if (own) {
@@ -3144,6 +3149,10 @@ namespace Tomulo {
                 }
                 if (pose != 0) {
                     yaw = root->transform.rotation.y;
+                }
+                // On a statue that spins or bobs: going round and up and down with it.
+                if (pose == static_cast<uint8_t>(Tomulo::Building::SeatPose::Sit)) {
+                    rideStatue(position, yaw);
                 }
                 const float ease = std::min(1.0f, dt * 8.0f);
                 rig.sit += ((pose == static_cast<uint8_t>(Tomulo::Building::SeatPose::Sit) ? 1.0f : 0.0f) - rig.sit) * ease;
@@ -4540,6 +4549,19 @@ void Application::reconcile() {
         }
         bool control = cameraController->down(Keys::Zoom);
         bool changed = false;
+        // Shift + the wheel sizes the chisel's brush instead of choosing a slot.
+        const bool shiftDown = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
+        if (heldItem().kind == Tomulo::Items::Kind::Chisel && shiftDown && !control && std::round(scroll) != 0.0) {
+            const int radius = std::clamp(chiselBrush.radius + (scroll > 0.0 ? 1 : -1), 0, Tomulo::Sculpt::MaxBrush);
+            if (radius != chiselBrush.radius) {
+                chiselBrush.radius = radius;
+                Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.2f, 0.9f + 0.1f * static_cast<float>(radius));
+                saveOptions();
+            }
+            const int across = 2 * radius + 1;
+            showMessage("Brush: " + std::to_string(across) + " x " + std::to_string(across) + " cells", 1.2);
+            scroll = 0.0;
+        }
         if (control) {
             // Ctrl + wheel zooms the third person camera.
             followDistance = std::clamp(followDistance - static_cast<float>(scroll) * 0.75f, 2.5f, 15.0f);
@@ -4561,6 +4583,7 @@ void Application::reconcile() {
                 inventoryOpen = !inventoryOpen;
                 craftOpen = false;
                 spellbookOpen = false;
+                chiselOpen = false;
             }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
@@ -4570,6 +4593,14 @@ void Application::reconcile() {
                 closeNpc();
             }
             openSpellbook(!spellbookOpen);
+        }
+        // Tab with the chisel in the hand opens its window: the mouse chooses the tool, the brush, the material and the
+        // sculpture's behaviours.
+        if (cameraController->pressed(Keys::ChiselWindow) && !tradeOpen && !chatOpen && !menuOpen && (chiselOpen || heldItem().kind == Tomulo::Items::Kind::Chisel)) {
+            if (npcOpen) {
+                closeNpc();
+            }
+            openChiselWindow(!chiselOpen);
         }
         // H changes the melee combat style (Shift: the other way): what a landed melee hit trains, as in Old School RuneScape.
         if (cameraController->pressed(Keys::CombatStyle) && !tradeOpen && !chatOpen && !menuOpen) {
@@ -4585,6 +4616,7 @@ void Application::reconcile() {
             } else {
                 skillsOpen = !skillsOpen;
                 spellbookOpen = false;
+                chiselOpen = false;
             }
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         }
@@ -4599,6 +4631,7 @@ void Application::reconcile() {
                 craftOpen = false;
                 skillsOpen = false;
                 spellbookOpen = false;
+                chiselOpen = false;
                 // (The tracked one chosen first.)
                 questSelected = 0;
                 for (size_t i = 0; i < quests.size(); i++) {
@@ -4837,8 +4870,11 @@ void Application::reconcile() {
         // R turns around the vertical axis, T pitches and Y rolls (like Transform: yaw, then pitch, then roll).
         bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
         const std::pair<Keys::Action, int> rotationKeys[] = {{Keys::PitchPiece, 0}, {Keys::TurnPiece, 1}, {Keys::RollPiece, 2}};
+        // With the chisel R, T and Backspace work the brush (updateChisel), except while a sculpture we carry is shown where
+        // it would stand: then they turn it.
+        const bool chiselKeys = heldItem().kind == Tomulo::Items::Kind::Chisel && !(chiselTable == 0 && carriedStatues > 0);
         for (const auto& key : rotationKeys) {
-            if (cameraController->pressed(key.first)) {
+            if (!chiselKeys && cameraController->pressed(key.first)) {
                 placeRotation[key.second] = Tomulo::Building::snapYaw(placeRotation[key.second] + (shift ? -1.0f : 1.0f) * Tomulo::Building::RotationStep);
                 changed = true;
             }
@@ -4860,7 +4896,7 @@ void Application::reconcile() {
                 showMessage(text.str());
             }
         }
-        if (cameraController->pressed(Keys::ResetRotation)) {
+        if (!chiselKeys && cameraController->pressed(Keys::ResetRotation)) {
             placeRotation = glm::vec3(0.0f);
             changed = true;
         }
@@ -4900,8 +4936,15 @@ void Application::reconcile() {
     }
 
     void Application::updateInteraction() {
-        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping || npcOpen || questsOpen || spellbookOpen || skillsOpen || mapOpen || reportOpen) {
-            // The mouse works the inventory (updateInventory), or the spell book (updateSpellbook).
+        // The chisel's brush preview shows only while updateChisel says so, this frame.
+        hideBrushPreview();
+        if (chiselOpen && heldItem().kind != Tomulo::Items::Kind::Chisel) {
+            // The chisel was put away: its window goes with it.
+            chiselOpen = false;
+        }
+        if (inventoryOpen || tradeOpen || chatOpen || menuOpen || craftOpen || noticeTyping || npcOpen || questsOpen || spellbookOpen || skillsOpen || mapOpen || reportOpen
+            || chiselOpen) {
+            // The mouse works the inventory (updateInventory), the spell book (updateSpellbook) or the chisel's window.
             if (bowDrawStart >= 0.0) {
                 bowDrawStart = -1.0;
                 showBowArc(false);
@@ -5091,7 +5134,7 @@ void Application::reconcile() {
                 // No brush box or statue to show: the marker shows where it aims, like the other tools.
                 const Tomulo::GameObject* ghost = ghostSceneId != 0 ? scene->findById(ghostSceneId) : nullptr;
                 Tomulo::Building::RayHit aimHit;
-                if ((ghost == nullptr || !ghost->visible) && toolRaycast(origin, direction, Tomulo::Building::MaxReach, aimHit, false)) {
+                if ((ghost == nullptr || !ghost->visible) && !(brushPreviewShown && brushPreviewCells > 0) && toolRaycast(origin, direction, Tomulo::Building::MaxReach, aimHit, false)) {
                     const bool inReach = glm::distance(reachOrigin(), aimHit.point) <= Tomulo::Terrain::Reach;
                     showAimMarker(aimHit.point, inReach, inReach);
                 }
@@ -5993,6 +6036,7 @@ void Application::reconcile() {
             Tomulo::Sculpt::apply(view.block, changes);
         }
         view.dirty = true;
+        view.revision++;
         // A statue is as big as its sculpture (to bump into, aim at and swing).
         placed.fitStatue(*scene, message.table, view.block.empty() ? nullptr : &view.block);
     }
@@ -6071,8 +6115,10 @@ void Application::reconcile() {
                     rotation.y += size.x >= size.z ? view.swing : -view.swing;
                 }
                 // Bobbing gently (Sculpt::AlwaysBob), held still like the spinning while a chisel is near.
+                view.bob = 0.0f;
                 if (view.state.has(Tomulo::Sculpt::AlwaysBob) && !chiselNear) {
-                    corner.y += Tomulo::Sculpt::BobHeight * (0.5f + 0.5f * std::sin(static_cast<float>(glfwGetTime()) * Tomulo::Sculpt::BobPerSecond * 6.2831853f));
+                    view.bob = Tomulo::Sculpt::BobHeight * (0.5f + 0.5f * std::sin(static_cast<float>(glfwGetTime()) * Tomulo::Sculpt::BobPerSecond * 6.2831853f));
+                    corner.y += view.bob;
                 }
                 object->transform = Tomulo::Transform(corner, rotation, glm::vec3(1.0f));
                 object->snap();
@@ -6085,6 +6131,40 @@ void Application::reconcile() {
         }
     }
 
+    void Application::rideStatue(glm::dvec3& feet, float& yaw) const {
+        // Through the grid: only the pieces round the body, not every statue of a town.
+        std::vector<const Tomulo::Building::PlacedObject*> near;
+        placed.within(feet.x, feet.z, Tomulo::Sculpt::BlockSize * 1.5f, near);
+        for (const Tomulo::Building::PlacedObject* statue : near) {
+            if (!Tomulo::Building::isStatue(statue->asset)) {
+                continue;
+            }
+            auto found = sculpts.find(statue->id);
+            if (found == sculpts.end() || (found->second.spin == 0.0f && found->second.bob == 0.0f)) {
+                continue;
+            }
+            Tomulo::Sculpt::Frame frame;
+            if (!Tomulo::Building::sculptFrame(statue->asset, statue->position, statue->rotation, frame)) {
+                continue;
+            }
+            // Sitting on it: over its block (a little past its edges, a back can push the hips there), the feet hanging
+            // somewhere between under its bottom and on its top.
+            const glm::vec3 local = frame.toLocal(feet);
+            const float edge = 0.15f;
+            if (local.x < -edge || local.z < -edge || local.x > Tomulo::Sculpt::BlockSize + edge || local.z > Tomulo::Sculpt::BlockSize + edge
+                || local.y < -Tomulo::Building::HipHeight - 0.2f || local.y > Tomulo::Sculpt::BlockSize + 0.2f) {
+                continue;
+            }
+            // Turned as its cells are (updateSculpts): round the block's upright middle, from its axes still to its axes spun.
+            const SculptView& view = found->second;
+            const glm::dvec3 middle = frame.toWorld(glm::vec3(Tomulo::Sculpt::BlockSize * 0.5f, 0.0f, Tomulo::Sculpt::BlockSize * 0.5f));
+            const glm::mat3 turn = Tomulo::Building::pieceAxes(statue->rotation + glm::vec3(0.0f, view.spin, 0.0f)) * glm::transpose(frame.axes);
+            feet = middle + glm::dvec3(turn * glm::vec3(feet - middle)) + glm::dvec3(0.0, view.bob, 0.0);
+            yaw += view.spin;
+            return;
+        }
+    }
+
     namespace {
         // Can a stroke add this cell from the bag: a material's units, or a whole wool of the shade (the server also counts the
         // cells left over from one, which the bag we are shown does not tell).
@@ -6093,6 +6173,21 @@ void Application::reconcile() {
                 return bag.loot[static_cast<size_t>(Tomulo::Dyeing::woolLoot(Tomulo::Sculpt::woolShade(cell)))] > 0;
             }
             return cell < Tomulo::Terrain::MaterialCount && Tomulo::Sculpt::placeable(cell) && bag.units[cell] >= Tomulo::Sculpt::UnitsPerCell;
+        }
+        // What the chisel can add from this bag, in the order Z and C step through it: the materials, then the wools.
+        std::vector<uint8_t> chiselChoices(const Tomulo::Terrain::Inventory& bag) {
+            std::vector<uint8_t> choices;
+            for (uint8_t m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
+                if (canSculptWith(bag, m)) {
+                    choices.push_back(m);
+                }
+            }
+            for (int shade = 0; shade < Tomulo::Sculpt::WoolShades; shade++) {
+                if (canSculptWith(bag, Tomulo::Sculpt::woolCell(shade))) {
+                    choices.push_back(Tomulo::Sculpt::woolCell(shade));
+                }
+            }
+            return choices;
         }
     }
 
@@ -6167,22 +6262,52 @@ void Application::reconcile() {
 
     void Application::updateChisel(const glm::dvec3& origin, const glm::vec3& direction, bool leftPressed, bool carvePressed) {
         int bestFilled = -1, bestEmpty = -1;
-        const uint32_t bestTable = sculptAimed(origin, direction, bestFilled, bestEmpty);
+        // From Sculpt::FreeChiselLevel the statues standing about too.
+        const uint32_t bestTable = sculptAimed(origin, direction, bestFilled, bestEmpty, freeChisel());
+        const bool statue = standingStatue(bestTable);
         chiselTable = bestTable;
+        // Aiming at no block from that level: the ground under the crosshair, where a sculpture can be started (the first
+        // stroke, or Insert, puts its statue down there).
+        const GroundSpot ground = bestTable == 0 && freeChisel() ? groundSpot(origin, direction) : GroundSpot();
+        chiselGround = ground.found;
+        auto startOnGround = [&](uint8_t request) {
+            const uint8_t material = chiselMaterial();
+            const Tomulo::Terrain::Inventory bag = carried();
+            if (!ground.valid) {
+                showMessage("A sculpture can't be started there: something is in the way");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+                return;
+            }
+            if (Tomulo::Terrain::bestChiselTier(bag) < 0) {
+                showMessage("You have no chisel");
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+                return;
+            }
+            if (material == 0) {
+                showMessage("Nothing to sculpt with: carry some soil, clay, stone, sand, ... (pick a stack on the hotbar to choose which)");
+                return;
+            }
+            if (request == Net::SculptRequestMessage::Fill) {
+                static const Tomulo::Sculpt::Block emptyBlock;
+                Tomulo::Sculpt::Box box;
+                uint32_t needed = 0;
+                if (!Tomulo::Sculpt::fillBox(emptyBlock, Tomulo::Sculpt::cellsHave(bag, material), box, needed)) {
+                    showMessage("Not enough " + Tomulo::Sculpt::cellName(material) + " for a layer of a block");
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+                    return;
+                }
+            }
+            net->sendSculptGround(ground.position, ground.rotation.y, request, ground.cell, static_cast<uint8_t>(std::clamp(chiselBrush.radius, 0, Tomulo::Sculpt::MaxBrush)),
+                                  material, chiselBrush.shape, chiselBrush.mirror);
+            // The stroke is kept for undo once its statue arrives (ObjectAdded).
+            groundStrokeUntil = glfwGetTime() + 1.0;
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f, request == Net::SculptRequestMessage::Fill ? 0.7f : 0.8f);
+            swingAge = 0.0;
+        };
         // The material it adds: Z and C step through what we carry, a middle click takes the one of the cell aimed at.
         {
             const Tomulo::Terrain::Inventory bag = carried();
-            std::vector<uint8_t> choices;
-            for (uint8_t m = 1; m < Tomulo::Terrain::MaterialCount; m++) {
-                if (Tomulo::Sculpt::placeable(m) && bag.units[m] >= Tomulo::Sculpt::UnitsPerCell) {
-                    choices.push_back(m);
-                }
-            }
-            for (int shade = 0; shade < Tomulo::Sculpt::WoolShades; shade++) {
-                if (canSculptWith(bag, Tomulo::Sculpt::woolCell(shade))) {
-                    choices.push_back(Tomulo::Sculpt::woolCell(shade));
-                }
-            }
+            const std::vector<uint8_t> choices = chiselChoices(bag);
             const int step = (cameraController->pressed(Keys::Larger) ? 1 : 0) - (cameraController->pressed(Keys::Smaller) ? 1 : 0);
             if (step != 0) {
                 if (choices.empty()) {
@@ -6209,30 +6334,58 @@ void Application::reconcile() {
                 Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f);
             }
         }
-        // J and K step the sculpture's two behaviours through the list (Sculpt::Behavior).
-        for (int slot = 0; slot < 2; slot++) {
+        // R steps what the left button does, T the brush's shape (Shift + the wheel its size: handleHotbarKeys). Away from a
+        // table while carrying a sculpture they turn its preview instead (handleBuildKeys).
+        if (!(bestTable == 0 && carriedStatues > 0)) {
+            if (cameraController->pressed(Keys::ChiselTool)) {
+                chiselTool = static_cast<uint8_t>((chiselTool + 1) % Tomulo::Sculpt::ToolCount);
+                static const char* Says[] = {"adds the material", "paints the surface with the material", "smooths the surface"};
+                showMessage(std::string("The chisel ") + Says[chiselTool] + " (" + keyOf(Keys::ChiselTool) + ": next tool, " + keyOf(Keys::Remove) + " always carves)", 2.0);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f);
+                saveOptions();
+            }
+            if (cameraController->pressed(Keys::ChiselShape)) {
+                chiselBrush.shape = static_cast<uint8_t>((chiselBrush.shape + 1) % Tomulo::Sculpt::ShapeCount);
+                showMessage(std::string("Brush: ") + Tomulo::Sculpt::shapeName(chiselBrush.shape) + " (" + keyOf(Keys::ChiselShape) + ": next shape)", 2.0);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f);
+                saveOptions();
+            }
+        }
+        // Insert fills the block, End clears it (twice), Backspace undoes our last stroke there, P lifts the sculpture off.
+        // A standing statue is only shaped stroke by stroke (and undone): the rest is at a sculpting table.
+        const bool tableOnly = cameraController->pressed(Keys::FillBlock) || cameraController->pressed(Keys::ClearBlock) || cameraController->pressed(Keys::LiftSculpture)
+                               || cameraController->pressed(Keys::Behaviour1) || cameraController->pressed(Keys::Behaviour2);
+        if (statue && tableOnly) {
+            showMessage("A standing statue is shaped stroke by stroke: filling, clearing, lifting off and its behaviours are at a sculpting table");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+        }
+        if (cameraController->pressed(Keys::FillBlock) && !statue) {
+            if (bestTable == 0 && ground.found) {
+                startOnGround(Net::SculptRequestMessage::Fill);
+            } else {
+                fillBlock(bestTable);
+            }
+        }
+        if (cameraController->pressed(Keys::ClearBlock) && !statue) {
+            clearBlockPressed(bestTable);
+        }
+        if (cameraController->pressed(Keys::UndoStroke) && !(bestTable == 0 && carriedStatues > 0)) {
+            undoStroke(bestTable);
+        }
+        if (cameraController->pressed(Keys::LiftSculpture) && !statue) {
+            liftSculpture(bestTable);
+        }
+        // J and K step the sculpture's two behaviours through the list (Sculpt::Behavior); the chisel's window picks them.
+        for (int slot = 0; slot < 2 && !statue; slot++) {
             if (!cameraController->pressed(slot == 0 ? Keys::Behaviour1 : Keys::Behaviour2)) {
                 continue;
             }
             if (bestTable == 0) {
-                showMessage("Aim the chisel at a sculpture within reach: " + keyOf(Keys::Behaviour1) + " and " + keyOf(Keys::Behaviour2) + " choose what it does");
+                showMessage("Aim the chisel at a sculpture within reach: " + keyOf(Keys::Behaviour1) + " and " + keyOf(Keys::Behaviour2) + " choose what it does ("
+                            + keyOf(Keys::ChiselWindow) + ": all of them)");
                 continue;
             }
-            const Tomulo::Sculpt::State state = sculpts[bestTable].state;
-            const uint8_t next = static_cast<uint8_t>((state.behaviors[slot] + 1) % Tomulo::Sculpt::BehaviorCount);
-            net->sendSculptConfig(bestTable, static_cast<uint8_t>(slot), next);
-            const uint8_t other = state.behaviors[1 - slot];
-            showMessage(std::string("Sculpture: ") + Tomulo::Sculpt::behaviorName(slot == 0 ? next : other) + ", " + Tomulo::Sculpt::behaviorName(slot == 0 ? other : next)
-                        + " (" + keyOf(Keys::Behaviour1) + ", " + keyOf(Keys::Behaviour2) + " change; " + keyOf(Keys::Interact) + " uses)");
-        }
-        // P lifts the sculpture off the table under the crosshair: we carry it.
-        if (cameraController->pressed(Keys::LiftSculpture)) {
-            auto found = sculpts.find(bestTable);
-            if (bestTable == 0 || found == sculpts.end() || found->second.block.empty()) {
-                showMessage("Aim the chisel at a sculpture on a sculpting table: " + keyOf(Keys::LiftSculpture) + " lifts it off to carry it");
-            } else {
-                net->sendStatuePack(bestTable);
-            }
+            setBehaviour(bestTable, slot, static_cast<uint8_t>((sculpts[bestTable].state.behaviors[slot] + 1) % Tomulo::Sculpt::BehaviorCount));
         }
         // Carrying a sculpture and not aiming at a table: a preview where it would stand, and L puts it down there.
         if (bestTable == 0 && carriedStatues > 0) {
@@ -6273,41 +6426,68 @@ void Application::reconcile() {
             showMessage(carriedStatues == 0 ? "You carry no sculpture: " + keyOf(Keys::LiftSculpture) + " (with the chisel, at a sculpting table) lifts one off"
                                             : "Aim away from the sculpting table, where the statue should stand: " + keyOf(Keys::PutSculpture) + " puts it down");
         }
-        const bool shift = cameraController->keyDown(GLFW_KEY_LEFT_SHIFT) || cameraController->keyDown(GLFW_KEY_RIGHT_SHIFT);
-        const uint8_t radius = static_cast<uint8_t>(shift ? Tomulo::Sculpt::BigBrush : Tomulo::Sculpt::SmallBrush);
-        const bool carveHeld = cameraController->down(Keys::Remove);
-        // The brush under the crosshair, as the server will cut it (Sculpt::brushBox): green where the left button adds, red
-        // over the cells X carves (while it is held, or when there is no room to add).
+        const uint8_t radius = static_cast<uint8_t>(std::clamp(chiselBrush.radius, 0, Tomulo::Sculpt::MaxBrush));
+        const bool carveHeld = cameraController->down(Keys::Remove) || carvePressed;
+        // What the next stroke does here: X carves; else the tool's (adding needs an empty cell to start from, so with
+        // none it shows the carving).
+        Tomulo::Sculpt::Action action = chiselAction(carveHeld);
+        if (action == Tomulo::Sculpt::Add && bestEmpty < 0) {
+            action = Tomulo::Sculpt::Carve;
+        }
+        const uint8_t strokeMaterial = action == Tomulo::Sculpt::Add || action == Tomulo::Sculpt::Paint ? chiselMaterial() : 0;
+        // The cells it changes, as the server will (Sculpt::stroke) with what we carry: drawn over the block.
         if (bestTable != 0 && (bestFilled >= 0 || bestEmpty >= 0)) {
-            const Tomulo::Building::PlacedObject* table = placed.find(bestTable);
-            const Tomulo::Building::Asset* asset = table != nullptr ? Tomulo::Building::findAsset(table->asset) : nullptr;
-            Tomulo::Sculpt::Frame frame;
-            const bool showCarve = bestFilled >= 0 && (carveHeld || bestEmpty < 0);
-            Tomulo::Sculpt::Box box;
-            if (asset != nullptr && Tomulo::Sculpt::brushBox(bestFilled, bestEmpty, radius, !showCarve, box)
-                && Tomulo::Building::sculptFrame(table->asset, table->position, table->rotation, frame)) {
-                const glm::vec3 lo(static_cast<float>(box.lo[0]), static_cast<float>(box.lo[1]), static_cast<float>(box.lo[2]));
-                const glm::vec3 hi(static_cast<float>(box.hi[0] + 1), static_cast<float>(box.hi[1] + 1), static_cast<float>(box.hi[2] + 1));
-                const glm::dvec3 center = frame.toWorld((lo + hi) * 0.5f * Tomulo::Sculpt::CellSize);
-                Tomulo::GameObject* ghost = ghostSceneId != 0 ? scene->findById(ghostSceneId) : nullptr;
-                if (ghost == nullptr) {
-                    ghost = &scene->addObject("preview", nullptr, nullptr);
-                    ghost->solid = false;
-                    ghostSceneId = ghost->id;
+            static const Tomulo::Sculpt::Block emptyBlock;
+            auto found = sculpts.find(bestTable);
+            const Tomulo::Sculpt::Block& block = found != sculpts.end() ? found->second.block : emptyBlock;
+            const uint32_t have = strokeMaterial != 0 ? Tomulo::Sculpt::cellsHave(carried(), strokeMaterial) : 0;
+            std::ostringstream key;
+            key << bestTable << ":" << bestFilled << ":" << bestEmpty << ":" << static_cast<int>(action) << ":" << static_cast<int>(radius) << ":"
+                << static_cast<int>(chiselBrush.shape) << ":" << static_cast<int>(chiselBrush.mirror) << ":" << static_cast<int>(strokeMaterial) << ":" << have << ":"
+                << (found != sculpts.end() ? found->second.revision : 0);
+            if (key.str() != brushPreviewKey) {
+                Tomulo::Sculpt::Brush brush = chiselBrush;
+                brush.radius = radius;
+                std::vector<Tomulo::Sculpt::Change> changes;
+                Tomulo::Sculpt::stroke(block, action, bestFilled, bestEmpty, brush, strokeMaterial, have, changes);
+                // A standing statue keeps its last cell: what the stroke leaves of it.
+                brushPreviewEmpties = false;
+                if (statue) {
+                    long left = static_cast<long>(std::count_if(block.cells.begin(), block.cells.end(), [](uint8_t cell) { return cell != 0; }));
+                    for (const Tomulo::Sculpt::Change& change : changes) {
+                        left += (change.material != 0 ? 1 : 0) - (block.cells[change.cell] != 0 ? 1 : 0);
+                    }
+                    brushPreviewEmpties = left <= 0;
                 }
-                ghost->modelName = "models/cube.obj";
-                ghost->model = resolveModel(ghost->modelName);
-                ghost->material = renderer->getAssets()->loadMaterial(showCarve ? GhostInvalidMaterial : GhostValidMaterial);
-                // A hair bigger than the cells, so it shows over their faces.
-                ghost->transform = Tomulo::Transform(center, table->rotation, (hi - lo) * Tomulo::Sculpt::CellSize + glm::vec3(0.006f));
-                ghost->lightRadius = 0.0f;
-                ghost->snap();
-                ghost->visible = true;
+                const char* look = action == Tomulo::Sculpt::Add ? GhostValidMaterial : action == Tomulo::Sculpt::Carve ? GhostInvalidMaterial : TargetMaterial;
+                showBrushPreview(bestTable, &changes, key.str(), look);
+            } else {
+                showBrushPreview(bestTable, nullptr, key.str(), nullptr);
+            }
+        } else if (ground.found && chiselAction(carveHeld) == Tomulo::Sculpt::Add) {
+            // The first stroke of a sculpture started on the ground, on the floor of a block not there yet.
+            static const Tomulo::Sculpt::Block emptyBlock;
+            const uint8_t material = chiselMaterial();
+            const uint32_t have = material != 0 ? Tomulo::Sculpt::cellsHave(carried(), material) : 0;
+            std::ostringstream key;
+            key.precision(17);
+            key << "ground:" << ground.position.x << ":" << ground.position.y << ":" << ground.position.z << ":" << ground.rotation.y << ":" << ground.cell << ":"
+                << static_cast<int>(radius) << ":" << static_cast<int>(chiselBrush.shape) << ":" << static_cast<int>(chiselBrush.mirror) << ":"
+                << static_cast<int>(material) << ":" << have << ":" << ground.valid;
+            if (key.str() != brushPreviewKey) {
+                Tomulo::Sculpt::Brush brush = chiselBrush;
+                brush.radius = radius;
+                std::vector<Tomulo::Sculpt::Change> changes;
+                Tomulo::Sculpt::stroke(emptyBlock, Tomulo::Sculpt::Add, -1, ground.cell, brush, material, have, changes);
+                brushPreviewEmpties = false;
+                showBrushPreview(ground.frame, ground.rotation, &changes, key.str(), ground.valid ? GhostValidMaterial : GhostInvalidMaterial);
+            } else {
+                showBrushPreview(ground.frame, ground.rotation, nullptr, key.str(), nullptr);
             }
         }
         const double now = glfwGetTime();
         const bool leftHeld = cameraController->down(Keys::Use);
-        const bool carve = carvePressed || (carveHeld && now >= chiselReadyTime);
+        const bool carve = carvePressed || (cameraController->down(Keys::Remove) && now >= chiselReadyTime);
         const bool add = !carve && (leftPressed || (leftHeld && now >= chiselReadyTime));
         if (!carve && !add) {
             return;
@@ -6340,31 +6520,297 @@ void Application::reconcile() {
                 Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f, 1.8f);
                 chiselReadyTime = now + Tomulo::Gems::CutSeconds / Tomulo::Terrain::toolTierSpeed(chiselTier);
                 swingAge = 0.0;
+            } else if (ground.found && leftPressed && !carve) {
+                // A fresh press only: holding the button goes on adding once the new statue is there to aim at.
+                if (chiselAction(false) != Tomulo::Sculpt::Add) {
+                    showMessage("A sculpture is started on the ground by adding: " + keyOf(Keys::ChiselTool) + " picks the add tool (or "
+                                + keyOf(Keys::FillBlock) + " starts it as a filled block)");
+                } else if (glfwGetTime() >= groundStrokeUntil) {
+                    startOnGround(Net::SculptRequestMessage::Add);
+                }
+                chiselReadyTime = now + Tomulo::Sculpt::StrokeSeconds / Tomulo::Terrain::toolTierSpeed(chiselTier);
             } else if (locked >= 0 && leftPressed) {
                 showMessage("You need Crafting level " + std::to_string(Tomulo::Gems::cutLevel(locked)) + " to cut an "
                             + Tomulo::Terrain::lootName(Tomulo::Gems::uncutLoot(locked)));
                 Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
             } else if (leftPressed || carvePressed) {
-                showMessage("Aim the chisel at the block over a sculpting table within reach: " + keyOf(Keys::Use) + " adds, " + keyOf(Keys::Remove)
-                            + " carves (or cuts uncut gems away from one)");
+                showMessage(std::string(freeChisel() ? "Aim the chisel at a statue, or the block over a sculpting table, within reach: "
+                                                     : "Aim the chisel at the block over a sculpting table within reach: ")
+                            + keyOf(Keys::Use) + " adds, " + keyOf(Keys::Remove) + " carves (or cuts uncut gems away from one)");
             }
             return;
         }
-        if (carve && bestFilled >= 0) {
-            net->sendSculpt(bestTable, Net::SculptRequestMessage::Carve, bestFilled, bestEmpty, radius, 0);
-            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f, 1.6f);
-        } else if (add && bestEmpty >= 0) {
-            const uint8_t material = chiselMaterial();
-            if (material == 0) {
-                showMessage("Nothing to add: carry some soil, clay, stone, sand, ... (pick a stack on the hotbar to choose which)");
-                chiselReadyTime = now + 0.5;
-                return;
-            }
-            net->sendSculpt(bestTable, Net::SculptRequestMessage::Add, bestFilled, bestEmpty, radius, material);
-            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.2f, 0.8f);
+        // The left button with nothing to add onto (aiming from inside the block) does nothing; the rest need a filled cell,
+        // adding an empty one.
+        if (add && chiselAction(false) == Tomulo::Sculpt::Add && bestEmpty < 0) {
+            return;
         }
+        if (action == Tomulo::Sculpt::Add ? bestEmpty < 0 : bestFilled < 0) {
+            return;
+        }
+        if ((action == Tomulo::Sculpt::Add || action == Tomulo::Sculpt::Paint) && strokeMaterial == 0) {
+            showMessage(std::string("Nothing to ") + (action == Tomulo::Sculpt::Add ? "add" : "paint with")
+                        + ": carry some soil, clay, stone, sand, ... (pick a stack on the hotbar to choose which)");
+            chiselReadyTime = now + 0.5;
+            return;
+        }
+        static const uint8_t Requests[] = {Net::SculptRequestMessage::Carve, Net::SculptRequestMessage::Add, Net::SculptRequestMessage::Paint,
+                                           Net::SculptRequestMessage::Smooth};
+        net->sendSculpt(bestTable, Requests[action], bestFilled, bestEmpty, radius, strokeMaterial, chiselBrush.shape, chiselBrush.mirror);
+        // (The server keeps only strokes that changed something: the preview says whether this one does.)
+        if (brushPreviewShown && brushPreviewCells > 0) {
+            rememberStroke(bestTable);
+        }
+        static const float Pitches[] = {1.6f, 0.8f, 1.1f, 1.3f};
+        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, action == Tomulo::Sculpt::Add ? 0.2f : 0.25f, Pitches[action]);
         chiselReadyTime = now + Tomulo::Sculpt::StrokeSeconds / Tomulo::Terrain::toolTierSpeed(chiselTier);
         swingAge = 0.0;
+    }
+
+    Tomulo::Sculpt::Action Application::chiselAction(bool carving) const {
+        if (carving) {
+            return Tomulo::Sculpt::Carve;
+        }
+        return chiselTool == Tomulo::Sculpt::ToolPaint ? Tomulo::Sculpt::Paint : chiselTool == Tomulo::Sculpt::ToolSmooth ? Tomulo::Sculpt::Smooth : Tomulo::Sculpt::Add;
+    }
+
+    bool Application::standingStatue(uint32_t id) const {
+        const Tomulo::Building::PlacedObject* object = id != 0 ? placed.find(id) : nullptr;
+        return object != nullptr && Tomulo::Building::isStatue(object->asset);
+    }
+
+    bool Application::freeChisel() const {
+        return skills.level(Tomulo::Skills::Sculpting) >= Tomulo::Sculpt::FreeChiselLevel;
+    }
+
+    Application::GroundSpot Application::groundSpot(const glm::dvec3& origin, const glm::vec3& direction) {
+        GroundSpot spot;
+        const Tomulo::GameObject* self = ownPlayerObject();
+        const Tomulo::Building::Asset* statue = Tomulo::Building::findAsset(Tomulo::Building::StatueAsset);
+        Tomulo::Building::RayHit hit;
+        if (self == nullptr || statue == nullptr || !toolRaycast(origin, direction, Tomulo::Building::MaxReach, hit, false)) {
+            return spot;
+        }
+        // Where a statue put down there would stand (as L puts a carried one down), and within the chisel's reach.
+        glm::vec3 rotation(0.0f, placeRotation.y, 0.0f);
+        glm::dvec3 position;
+        if (!Tomulo::Building::placementSnapped(placed, &hit, origin, direction, *statue, rotation, position, &terrain)
+            || glm::distance(self->transform.position, position) > Tomulo::Sculpt::Reach
+            || !Tomulo::Building::sculptFrame(statue->id, position, rotation, spot.frame)) {
+            return spot;
+        }
+        // The cell on its block's floor under the crosshair.
+        static const Tomulo::Sculpt::Block emptyBlock;
+        int filled = -1, empty = -1;
+        float distance = 0.0f;
+        if (!Tomulo::Sculpt::raycast(emptyBlock, spot.frame, origin, direction, Tomulo::Building::MaxReach, filled, empty, distance) || empty < 0) {
+            return spot;
+        }
+        spot.found = true;
+        spot.valid = placed.canPlace(statue->id, position, rotation) == Tomulo::Building::Result::Ok;
+        spot.position = position;
+        spot.rotation = rotation;
+        spot.cell = empty;
+        return spot;
+    }
+
+    void Application::rememberStroke(uint32_t table) {
+        chiselStrokes.push_back(table);
+        while (chiselStrokes.size() > static_cast<size_t>(Tomulo::Sculpt::UndoDepth)) {
+            chiselStrokes.pop_front();
+        }
+    }
+
+    void Application::fillBlock(uint32_t table) {
+        // Whole layers from the table's top up (as many as we carry), to carve a shape out of.
+        const uint8_t material = chiselMaterial();
+        const Tomulo::Terrain::Inventory bag = carried();
+        if (table == 0) {
+            showMessage("Aim the chisel at the block over a sculpting table within reach: " + keyOf(Keys::FillBlock) + " fills it with the material");
+        } else if (Tomulo::Terrain::bestChiselTier(bag) < 0) {
+            showMessage("You have no chisel");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+        } else if (material == 0) {
+            showMessage("Nothing to fill with: carry some soil, clay, stone, sand, ... (pick a stack on the hotbar to choose which)");
+        } else {
+            static const Tomulo::Sculpt::Block emptyBlock;
+            auto found = sculpts.find(table);
+            const Tomulo::Sculpt::Block& block = found != sculpts.end() ? found->second.block : emptyBlock;
+            Tomulo::Sculpt::Box box;
+            uint32_t needed = 0;
+            if (Tomulo::Sculpt::fillBox(block, Tomulo::Sculpt::cellsHave(bag, material), box, needed)) {
+                net->sendSculpt(table, Net::SculptRequestMessage::Fill, -1, -1, 0, material);
+                rememberStroke(table);
+                Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f, 0.7f);
+                const int layers = box.hi[1] + 1;
+                showMessage(layers == Tomulo::Sculpt::Side ? "Filling the block with " + Tomulo::Sculpt::cellName(material)
+                                                           : "Filling " + std::to_string(layers) + " of " + std::to_string(Tomulo::Sculpt::Side) + " layers with "
+                                                                 + Tomulo::Sculpt::cellName(material) + " (all you carry pays for)");
+            } else if (needed > 0) {
+                // A bill's kind: the material, or wool's own (counted in cells).
+                const bool wool = Tomulo::Sculpt::isWoolCell(material);
+                const uint8_t kind = wool ? static_cast<uint8_t>(Tomulo::Sculpt::woolBillIndex(Tomulo::Sculpt::woolShade(material))) : material;
+                showMessage("Not enough " + Tomulo::Sculpt::cellName(material) + " for the next layer: it takes "
+                            + Tomulo::Sculpt::amountText(kind, wool ? needed : Tomulo::Sculpt::cellCost(material, needed)));
+                Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+            } else {
+                showMessage("The block is full: " + keyOf(Keys::Remove) + " carves");
+            }
+        }
+    }
+
+    void Application::undoStroke(uint32_t table) {
+        auto last = std::find(chiselStrokes.rbegin(), chiselStrokes.rend(), table);
+        if (table == 0) {
+            showMessage("Aim the chisel at the block over a sculpting table within reach: " + keyOf(Keys::UndoStroke) + " undoes your last stroke there");
+        } else if (last == chiselStrokes.rend()) {
+            showMessage(standingStatue(table) ? "Nothing of yours to undo on this statue" : "Nothing of yours to undo at this table");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+        } else {
+            net->sendSculpt(table, Net::SculptRequestMessage::Undo, -1, -1, 0, 0);
+            chiselStrokes.erase(std::next(last).base());
+            const long left = static_cast<long>(std::count(chiselStrokes.begin(), chiselStrokes.end(), table));
+            showMessage("Undone" + (left > 0 ? " (" + std::to_string(left) + " more to undo here)" : std::string()), 1.5);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f, 1.2f);
+        }
+    }
+
+    void Application::liftSculpture(uint32_t table) {
+        // We carry it, with its blueprint (a cloning machine makes copies of that).
+        auto found = sculpts.find(table);
+        if (table == 0 || found == sculpts.end() || found->second.block.empty()) {
+            showMessage("Aim the chisel at a sculpture on a sculpting table: " + keyOf(Keys::LiftSculpture) + " lifts it off to carry it");
+        } else {
+            net->sendStatuePack(table);
+        }
+    }
+
+    void Application::setBehaviour(uint32_t table, int slot, uint8_t behaviour) {
+        const Tomulo::Sculpt::State state = sculpts[table].state;
+        net->sendSculptConfig(table, static_cast<uint8_t>(slot), behaviour);
+        const uint8_t first = slot == 0 ? behaviour : state.behaviors[0];
+        const uint8_t second = slot == 1 ? behaviour : state.behaviors[1];
+        showMessage(std::string("Sculpture: ") + Tomulo::Sculpt::behaviorName(first) + ", " + Tomulo::Sculpt::behaviorName(second) + " (" + keyOf(Keys::Interact)
+                    + " uses)");
+        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f);
+    }
+
+    bool Application::clearBlockPressed(uint32_t table) {
+        // It undoes a whole sculpture, so it asks for a second press at the same table within ClearSeconds.
+        constexpr double ClearSeconds = 2.0;
+        const double now = glfwGetTime();
+        auto found = table != 0 ? sculpts.find(table) : sculpts.end();
+        if (table == 0) {
+            showMessage("Aim the chisel at the block over a sculpting table within reach: " + keyOf(Keys::ClearBlock) + " (twice) clears it");
+        } else if (Tomulo::Terrain::bestChiselTier(carried()) < 0) {
+            showMessage("You have no chisel");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f);
+        } else if (found == sculpts.end() || found->second.block.empty()) {
+            showMessage("The block is empty: " + keyOf(Keys::FillBlock) + " fills it, " + keyOf(Keys::Use) + " adds");
+        } else if (clearArmTable == table && now < clearArmUntil) {
+            net->sendSculpt(table, Net::SculptRequestMessage::Clear, -1, -1, 0, 0);
+            rememberStroke(table);
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f, 1.4f);
+            showMessage("Clearing the block: " + Tomulo::Sculpt::billText(found->second.block) + " back to your bag (" + keyOf(Keys::UndoStroke) + " undoes it)");
+            clearArmTable = 0;
+            return true;
+        } else {
+            clearArmTable = table;
+            clearArmUntil = now + ClearSeconds;
+            showMessage("Again to clear the whole block (" + Tomulo::Sculpt::billText(found->second.block) + " back to your bag)");
+            Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.22f);
+        }
+        return false;
+    }
+
+    void Application::hideBrushPreview() {
+        brushPreviewShown = false;
+        if (Tomulo::GameObject* preview = brushPreviewId != 0 ? scene->findById(brushPreviewId) : nullptr) {
+            preview->visible = false;
+        }
+    }
+
+    void Application::showBrushPreview(uint32_t table, const std::vector<Tomulo::Sculpt::Change>* changes, const std::string& key, const char* material) {
+        const Tomulo::Building::PlacedObject* piece = placed.find(table);
+        Tomulo::Sculpt::Frame frame;
+        if (piece == nullptr || !Tomulo::Building::sculptFrame(piece->asset, piece->position, piece->rotation, frame)) {
+            hideBrushPreview();
+            return;
+        }
+        showBrushPreview(frame, piece->rotation, changes, key, material);
+    }
+
+    void Application::showBrushPreview(const Tomulo::Sculpt::Frame& frame, const glm::vec3& rotation, const std::vector<Tomulo::Sculpt::Change>* changes,
+                                       const std::string& key, const char* material) {
+        Tomulo::Assets* assets = renderer->getAssets();
+        Tomulo::GameObject* preview = brushPreviewId != 0 ? scene->findById(brushPreviewId) : nullptr;
+        if (changes != nullptr) {
+            brushPreviewKey = key;
+            brushPreviewCells = static_cast<int>(changes->size());
+            // The outer faces of the cells that change, pushed out a hair so they show over the cells' own faces.
+            std::vector<uint8_t> marked(static_cast<size_t>(Tomulo::Sculpt::Cells), 0);
+            for (const Tomulo::Sculpt::Change& change : *changes) {
+                marked[change.cell] = 1;
+            }
+            std::vector<Tomulo::Vertex> vertices;
+            std::vector<uint32_t> indices;
+            const float s = Tomulo::Sculpt::CellSize;
+            const float out = 0.003f;
+            struct Face { int dx, dy, dz; glm::vec3 normal, u, v; float shade; };
+            const Face faces[6] = {
+                {1, 0, 0, {1, 0, 0}, {0, 0, 1}, {0, 1, 0}, 0.85f}, {-1, 0, 0, {-1, 0, 0}, {0, 1, 0}, {0, 0, 1}, 0.85f},
+                {0, 1, 0, {0, 1, 0}, {1, 0, 0}, {0, 0, 1}, 1.0f}, {0, -1, 0, {0, -1, 0}, {0, 0, 1}, {1, 0, 0}, 0.6f},
+                {0, 0, 1, {0, 0, 1}, {0, 1, 0}, {1, 0, 0}, 0.92f}, {0, 0, -1, {0, 0, -1}, {1, 0, 0}, {0, 1, 0}, 0.92f},
+            };
+            for (const Tomulo::Sculpt::Change& change : *changes) {
+                int x, y, z;
+                Tomulo::Sculpt::coords(change.cell, x, y, z);
+                for (const Face& face : faces) {
+                    const int nx = x + face.dx, ny = y + face.dy, nz = z + face.dz;
+                    if (Tomulo::Sculpt::inside(nx, ny, nz) && marked[static_cast<size_t>(Tomulo::Sculpt::index(nx, ny, nz))] != 0) {
+                        continue;
+                    }
+                    // The face's corner (on the far side of the cell for a positive normal), and its edges a hair wider.
+                    const glm::vec3 base = glm::vec3(static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)) * s
+                        + glm::max(face.normal, glm::vec3(0.0f)) * s + face.normal * out - (face.u + face.v) * out;
+                    const float edge = s + 2.0f * out;
+                    const glm::vec3 tint(face.shade);
+                    const glm::vec2 uv(0.5f, 0.5f);
+                    const uint32_t first = static_cast<uint32_t>(vertices.size());
+                    vertices.push_back({base, tint, uv, face.normal});
+                    vertices.push_back({base + face.u * edge, tint, uv, face.normal});
+                    vertices.push_back({base + (face.u + face.v) * edge, tint, uv, face.normal});
+                    vertices.push_back({base + face.v * edge, tint, uv, face.normal});
+                    for (uint32_t i : {0u, 2u, 1u, 0u, 3u, 2u}) {
+                        indices.push_back(first + i);
+                    }
+                }
+            }
+            if (preview != nullptr) {
+                scene->removeObject(preview->id);
+                preview = nullptr;
+                brushPreviewId = 0;
+            }
+            if (brushPreviewModel != nullptr) {
+                assets->retireModel(brushPreviewModel);
+                brushPreviewModel = nullptr;
+            }
+            if (!indices.empty()) {
+                brushPreviewModel = assets->createDynamicModel(vertices, indices);
+                Tomulo::GameObject& object = scene->addObject("brush preview", brushPreviewModel, assets->loadMaterial(material));
+                object.materialName = material;
+                object.solid = false;
+                brushPreviewId = object.id;
+                preview = &object;
+            }
+        }
+        brushPreviewShown = true;
+        if (preview != nullptr) {
+            preview->transform = Tomulo::Transform(frame.corner, rotation, glm::vec3(1.0f));
+            preview->lightRadius = 0.0f;
+            preview->snap();
+            preview->visible = true;
+        }
     }
 
     uint8_t Application::heldWeapon() const {
@@ -10608,6 +11054,8 @@ void Application::reconcile() {
             questsOpen = false;
         } else if (spellbookOpen) {
             spellbookOpen = false;
+        } else if (chiselOpen) {
+            chiselOpen = false;
         } else {
             menuOpen = true;
             menuPage = 0;
@@ -11271,6 +11719,10 @@ void Application::reconcile() {
             else if (key == "volume") Tomulo::Audio::setVolume(static_cast<float>(value));
             else if (key == "music") Tomulo::Audio::setMusic(value != 0.0);
             else if (key == "nature") Tomulo::Audio::setNature(value != 0.0);
+            else if (key == "chiselRadius") chiselBrush.radius = std::clamp(static_cast<int>(value), 0, Tomulo::Sculpt::MaxBrush);
+            else if (key == "chiselShape") chiselBrush.shape = static_cast<uint8_t>(std::clamp(static_cast<int>(value), 0, Tomulo::Sculpt::ShapeCount - 1));
+            else if (key == "chiselMirror") chiselBrush.mirror = static_cast<uint8_t>(static_cast<int>(value) & Tomulo::Sculpt::MirrorBoth);
+            else if (key == "chiselTool") chiselTool = static_cast<uint8_t>(std::clamp(static_cast<int>(value), 0, Tomulo::Sculpt::ToolCount - 1));
         }
         renderer->setDisplayMode(fullscreen, resWidth, resHeight);
     }
@@ -11310,7 +11762,11 @@ void Application::reconcile() {
              << "sound " << (Tomulo::Audio::muted() ? 0 : 1) << "\n"
              << "volume " << Tomulo::Audio::volume() << "\n"
              << "music " << (Tomulo::Audio::music() ? 1 : 0) << "\n"
-             << "nature " << (Tomulo::Audio::nature() ? 1 : 0) << "\n";
+             << "nature " << (Tomulo::Audio::nature() ? 1 : 0) << "\n"
+             << "chiselRadius " << chiselBrush.radius << "\n"
+             << "chiselShape " << static_cast<int>(chiselBrush.shape) << "\n"
+             << "chiselMirror " << static_cast<int>(chiselBrush.mirror) << "\n"
+             << "chiselTool " << static_cast<int>(chiselTool) << "\n";
     }
 
     void Application::createHud() {
@@ -11544,35 +12000,7 @@ void Application::reconcile() {
                     bag << "   HOLD " << keyUp(Keys::Use) << ": DRAW   LET GO: SHOOT";
                 }
             } else if (heldItem().kind == Tomulo::Items::Kind::Chisel) {
-                // The chisel's own line: what it adds and how to change it.
-                const uint8_t material = chiselMaterial();
-                std::string name = material != 0 ? Tomulo::Sculpt::cellName(material) : "nothing";
-                std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-                bag << "CHISEL: " << name << "   " << keyUp(Keys::Smaller) << " " << keyUp(Keys::Larger) << ": MATERIAL   " << keyUp(Keys::Use) << ": ADD   "
-                    << keyUp(Keys::Remove) << ": CARVE";
-                // At a sculpture: its two behaviours (J the first, K the second, E does them) and P, which lifts it off
-                // to carry with its blueprint (a cloning machine makes copies of that). Carrying one: L puts it down.
-                auto shown = chiselTable != 0 ? sculpts.find(chiselTable) : sculpts.end();
-                if (shown != sculpts.end()) {
-                    std::string first = Tomulo::Sculpt::behaviorName(shown->second.state.behaviors[0]);
-                    std::string second = Tomulo::Sculpt::behaviorName(shown->second.state.behaviors[1]);
-                    for (std::string* text : {&first, &second}) {
-                        std::transform(text->begin(), text->end(), text->begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-                    }
-                    bag << "   " << keyUp(Keys::Behaviour1) << ": BEHAVIOUR 1 (" << first << ")   " << keyUp(Keys::Behaviour2) << ": BEHAVIOUR 2 (" << second << ")   "
-                        << keyUp(Keys::Interact) << ": USE";
-                    if (!shown->second.block.empty()) {
-                        bag << "   " << keyUp(Keys::LiftSculpture) << ": LIFT OFF + BLUEPRINT";
-                    }
-                } else if (carriedStatues > 0) {
-                    bag << "   " << keyUp(Keys::PutSculpture) << ": PUT DOWN SCULPTURE";
-                }
-                for (int gem = 0; gem < Tomulo::Terrain::GemKinds; gem++) {
-                    if (carried().loot[static_cast<size_t>(Tomulo::Gems::uncutLoot(gem))] > 0) {
-                        bag << "   " << keyUp(Keys::Use) << " (NO TABLE): CUT GEMS";
-                        break;
-                    }
-                }
+                // The chisel's panel at the right says it all (updateChiselHud).
             } else if (const int cast = heldSpell(); cast >= 0) {
                 // The spell, and what casting it takes: a gem in the hand goes with each cast, a staff stays (and casts the one
                 // chosen in the book).
@@ -11855,6 +12283,8 @@ void Application::reconcile() {
             updateQuestPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth);
             updateSkillsPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth, halfHeight);
             updateSpellbook(front * distance + up * (halfHeight * 0.33f), right, up, front, glyphWidth, halfHeight);
+            updateChiselHud(front * distance, right, up, front, glyphWidth, halfHeight, halfHeight * static_cast<float>(width) / static_cast<float>(std::max(1, height)));
+            updateChiselWindow(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth, halfHeight);
             updateReportPanel(front * distance + up * (halfHeight * 0.2f), right, up, front, glyphWidth, halfHeight);
         }
         // Where you are (X east, Z south, in meters from the spawn point), right aligned in the top right corner.
@@ -13953,7 +14383,8 @@ void Application::reconcile() {
     }
 
     void Application::layoutTextPanel(uint32_t& panelId, std::vector<uint32_t>& glyphIds, const std::string& name, const std::vector<std::string>& lines, size_t columns,
-                                      size_t rows, const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth) {
+                                      size_t rows, const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth,
+                                      size_t poolRows) {
         if (panelId == 0) {
             Tomulo::GameObject& panel = scene->addObject("hud:" + name + " panel", nullptr, nullptr);
             panel.modelName = HudQuadModel;
@@ -13962,7 +14393,7 @@ void Application::reconcile() {
             panel.visible = false;
             bindRenderResources(panel);
             panelId = panel.id;
-            for (size_t i = 0; i < columns * rows; i++) {
+            for (size_t i = 0; i < columns * std::max(rows, poolRows); i++) {
                 Tomulo::GameObject& glyph = scene->addObject("hud:" + name + " glyph", nullptr, nullptr);
                 glyph.modelName = "primitive:glyph_0";
                 glyph.materialName = FontMaterial;
@@ -13987,8 +14418,8 @@ void Application::reconcile() {
             }
         }
         const glm::vec3 topLeft = center - right * (glyphWidth * static_cast<float>(columns) * 0.5f) + up * (lineHeight * static_cast<float>(rows - 1) * 0.5f);
-        for (size_t row = 0; row < rows; row++) {
-            const std::string text = row < lines.size() ? lines[row].substr(0, columns) : std::string();
+        for (size_t row = 0; row * columns < glyphIds.size(); row++) {
+            const std::string text = row < lines.size() && row < rows ? lines[row].substr(0, columns) : std::string();
             for (size_t column = 0; column < columns; column++) {
                 Tomulo::GameObject* glyph = row * columns + column < glyphIds.size() ? scene->findById(glyphIds[row * columns + column]) : nullptr;
                 if (glyph == nullptr) {
@@ -14433,6 +14864,7 @@ void Application::reconcile() {
             inventoryOpen = false;
             craftOpen = false;
             skillsOpen = false;
+            chiselOpen = false;
         }
         Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
     }
@@ -14639,6 +15071,431 @@ void Application::reconcile() {
                                                      - front * 0.0005f, eulerYXZ(facing), glm::vec3(glyphWidth, glyphHeight, 1.0f));
                 glyph->snap();
             }
+        }
+    }
+
+    namespace {
+        std::string shouted(std::string text) {
+            std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+            return text;
+        }
+        // A count of cells as the chisel's panels show it: 412, 12.3K, 104K.
+        std::string cellCount(uint32_t cells) {
+            if (cells < 10000) {
+                return std::to_string(cells);
+            }
+            std::ostringstream text;
+            if (cells < 100000) {
+                text << std::fixed << std::setprecision(1) << static_cast<double>(cells) / 1000.0 << "K";
+            } else {
+                text << cells / 1000 << "K";
+            }
+            return text.str();
+        }
+        // A material's colour as primitive:hudcolor_ takes it (RRGGBB).
+        std::string colourHex(const glm::vec3& colour) {
+            char text[8];
+            const glm::vec3 c = glm::clamp(colour, glm::vec3(0.0f), glm::vec3(1.0f)) * 255.0f;
+            std::snprintf(text, sizeof(text), "%02x%02x%02x", static_cast<int>(c.r + 0.5f), static_cast<int>(c.g + 0.5f), static_cast<int>(c.b + 0.5f));
+            return text;
+        }
+        const char* ToolVerbs[Tomulo::Sculpt::ToolCount] = {"ADD", "PAINT", "SMOOTH"};
+    }
+
+    void Application::updateChiselHud(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth,
+                                      float halfHeight, float halfWidth) {
+        // A short panel at the right of the view: what the chisel does now, then the keys, two columns (key, what).
+        constexpr size_t Columns = 30;
+        constexpr size_t MaxRows = 20;
+        constexpr size_t KeyWidth = 13;
+        const bool shown = heldItem().kind == Tomulo::Items::Kind::Chisel && !inventoryOpen && !tradeOpen && !craftOpen && !menuOpen && !chiselOpen && !spellbookOpen
+                           && !skillsOpen && !questsOpen && !npcOpen && !noticeOpen && !mapOpen && !reportOpen;
+        std::vector<std::string> lines;
+        int swatchRow = -1;
+        uint8_t material = 0;
+        if (shown) {
+            auto row = [&](const std::string& key, const std::string& what) {
+                std::string text = key;
+                text.resize(std::max(text.size() + 1, KeyWidth), ' ');
+                lines.push_back(text + what);
+            };
+            const Tomulo::Terrain::Inventory bag = carried();
+            material = chiselMaterial();
+            const int across = 2 * std::clamp(chiselBrush.radius, 0, Tomulo::Sculpt::MaxBrush) + 1;
+            lines.push_back("CHISEL: " + std::string(ToolVerbs[chiselTool % Tomulo::Sculpt::ToolCount]));
+            lines.push_back(shouted(Tomulo::Sculpt::shapeName(chiselBrush.shape)) + " " + std::to_string(across) + "X" + std::to_string(across)
+                            + (chiselBrush.mirror != 0 ? "  MIRROR " + shouted(Tomulo::Sculpt::mirrorName(chiselBrush.mirror)) : std::string()));
+            swatchRow = static_cast<int>(lines.size());
+            lines.push_back(material != 0 ? "   " + shouted(Tomulo::Sculpt::cellName(material)) + "  " + cellCount(Tomulo::Sculpt::cellsHave(bag, material))
+                                          : "   NOTHING TO ADD");
+            const bool statue = standingStatue(chiselTable);
+            if (statue) {
+                lines.push_back("A STANDING STATUE");
+            }
+            if (chiselTable != 0 && brushPreviewShown) {
+                lines.push_back(statue && brushPreviewEmpties ? std::string("CARVES THE STATUE AWAY")
+                                : brushPreviewCells > 0       ? "CHANGES " + std::to_string(brushPreviewCells) + (brushPreviewCells == 1 ? " CELL" : " CELLS")
+                                                              : std::string("CHANGES NOTHING HERE"));
+            }
+            lines.push_back("");
+            if (chiselTable != 0) {
+                row(keyUp(Keys::Use), ToolVerbs[chiselTool % Tomulo::Sculpt::ToolCount]);
+                row(keyUp(Keys::Remove), "CARVE");
+                row(keyUp(Keys::ChiselTool) + " " + keyUp(Keys::ChiselShape), "TOOL, SHAPE");
+                row("SHIFT+WHEEL", "SIZE");
+                row(keyUp(Keys::Smaller) + " " + keyUp(Keys::Larger), "MATERIAL");
+                if (const long undo = static_cast<long>(std::count(chiselStrokes.begin(), chiselStrokes.end(), chiselTable)); undo > 0) {
+                    row(keyUp(Keys::UndoStroke), "UNDO (" + std::to_string(undo) + ")");
+                }
+                // A sculpture that does something: its behaviours, and E when it uses E.
+                auto view = sculpts.find(chiselTable);
+                if (view != sculpts.end() && (view->second.state.behaviors[0] != 0 || view->second.state.behaviors[1] != 0)) {
+                    lines.push_back("");
+                    for (int slot = 0; slot < 2; slot++) {
+                        if (view->second.state.behaviors[slot] != 0) {
+                            lines.push_back(std::to_string(slot + 1) + ": " + shouted(Tomulo::Sculpt::behaviorName(view->second.state.behaviors[slot])));
+                        }
+                    }
+                    if (view->second.state.usesE()) {
+                        row(keyUp(Keys::Interact), "USE");
+                    }
+                }
+            } else {
+                lines.push_back(chiselGround ? "ON THE GROUND" : freeChisel() ? "AIM AT A TABLE, STATUE OR GROUND" : "AIM AT A SCULPTING TABLE");
+                if (carriedStatues > 0) {
+                    row(keyUp(Keys::PutSculpture), "PUT DOWN SCULPTURE");
+                    row(keyUp(Keys::TurnPiece), "TURN IT");
+                }
+                bool gems = false;
+                for (int gem = 0; gem < Tomulo::Terrain::GemKinds && !gems; gem++) {
+                    gems = bag.loot[static_cast<size_t>(Tomulo::Gems::uncutLoot(gem))] > 0 && skills.level(Tomulo::Skills::Crafting) >= Tomulo::Gems::cutLevel(gem);
+                }
+                if (gems) {
+                    row(keyUp(Keys::Use), "CUT GEMS");
+                }
+                // (Gems we can cut come first: the left button cuts them.)
+                if (chiselGround) {
+                    if (!gems && chiselTool == Tomulo::Sculpt::ToolAdd) {
+                        row(keyUp(Keys::Use), "START A SCULPTURE");
+                    }
+                    row(keyUp(Keys::FillBlock), "START IT AS A BLOCK");
+                    row(keyUp(Keys::ChiselTool) + " " + keyUp(Keys::ChiselShape), "TOOL, SHAPE");
+                    row("SHIFT+WHEEL", "SIZE");
+                    row(keyUp(Keys::Smaller) + " " + keyUp(Keys::Larger), "MATERIAL");
+                }
+            }
+            row(keyUp(Keys::ChiselWindow), "MORE OPTIONS");
+        }
+        const size_t rows = std::min(lines.size(), MaxRows);
+        lines.resize(rows);
+        const float gw = glyphWidth * 0.68f;
+        const float lineHeight = gw * (32.0f / 24.0f) * 1.3f;
+        const float panelWidth = gw * static_cast<float>(Columns + 4);
+        const float panelHeight = lineHeight * (static_cast<float>(rows) + 2.0f);
+        // At the right edge, its top a little above the middle of the view.
+        const glm::vec3 middle = center + right * (halfWidth - halfHeight * 0.04f - panelWidth * 0.5f) + up * (halfHeight * 0.5f - panelHeight * 0.5f);
+        layoutTextPanel(chiselHudPanelId, chiselHudGlyphIds, "chisel", lines, Columns, std::max<size_t>(rows, 1), middle, right, up, front, gw, MaxRows);
+        // The square of the material's colour, before its name.
+        if (chiselSwatchId == 0) {
+            const std::string model = "primitive:hudcolor_ffffff";
+            Tomulo::GameObject& swatch = scene->addObject("hud:chisel swatch", resolveModel(model), renderer->getAssets()->loadMaterial(PlayerMaterial));
+            swatch.modelName = model;
+            swatch.materialName = PlayerMaterial;
+            swatch.solid = false;
+            swatch.visible = false;
+            chiselSwatchId = swatch.id;
+        }
+        if (Tomulo::GameObject* swatch = scene->findById(chiselSwatchId)) {
+            swatch->visible = shown && swatchRow >= 0 && material != 0;
+            if (swatch->visible) {
+                const std::string model = "primitive:hudcolor_" + colourHex(sculptColor(material));
+                if (swatch->modelName != model) {
+                    swatch->modelName = model;
+                    swatch->model = resolveModel(model);
+                }
+                const glm::vec3 topLeft = middle - right * (gw * static_cast<float>(Columns) * 0.5f) + up * (lineHeight * static_cast<float>(rows - 1) * 0.5f);
+                const glm::mat3 facing(right, up, -front);
+                swatch->transform = Tomulo::Transform(topLeft + right * gw - up * (static_cast<float>(swatchRow) * lineHeight) - front * 0.0002f, eulerYXZ(facing),
+                                                      glm::vec3(gw * 1.7f, lineHeight * 0.75f, 1.0f));
+                swatch->snap();
+            }
+        }
+    }
+
+    void Application::openChiselWindow(bool open) {
+        chiselOpen = open;
+        if (open) {
+            inventoryOpen = false;
+            craftOpen = false;
+            skillsOpen = false;
+            spellbookOpen = false;
+            questsOpen = false;
+            // The table aimed at as it opens is the one its sculpture's part is about.
+            chiselWindowTable = chiselTable;
+        }
+        Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+    }
+
+    void Application::updateChiselWindow(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth, float halfHeight) {
+        constexpr size_t Columns = 72;
+        constexpr size_t MaxRows = 32;
+        constexpr size_t Marks = 8;
+        constexpr size_t Label = 14;
+        const bool shown = chiselOpen && !inventoryOpen && !craftOpen && !tradeOpen && !noticeOpen && !npcOpen && !menuOpen && !skillsOpen && !spellbookOpen && !questsOpen;
+        if (chiselHoverId == 0) {
+            for (size_t i = 0; i <= Marks; i++) {
+                const std::string model = i == 0 ? "primitive:hudcolor_6b5a2e" : "primitive:hudcolor_3d2f63";
+                Tomulo::GameObject& bar = scene->addObject("hud:chisel row", resolveModel(model), renderer->getAssets()->loadMaterial(PlayerMaterial));
+                bar.modelName = model;
+                bar.materialName = PlayerMaterial;
+                bar.solid = false;
+                bar.visible = false;
+                (i == 0 ? chiselHoverId : chiselMarkIds.emplace_back()) = bar.id;
+            }
+        }
+        // Every choice is a button: a piece of a row the mouse clicks.
+        enum Kind { Tool, Shape, Size, Mirror, Material, Behaviour, Fill, Clear, Lift, Undo, Close };
+        struct Button {
+            size_t row, column, length;
+            Kind kind;
+            int value;
+            bool chosen;
+            std::string about;
+        };
+        std::vector<std::string> lines;
+        std::vector<Button> buttons;
+        auto put = [&](size_t row, size_t column, const std::string& text) {
+            if (lines.size() <= row) {
+                lines.resize(row + 1);
+            }
+            std::string& line = lines[row];
+            line.resize(std::max(line.size(), column + text.size()), ' ');
+            line.replace(column, text.size(), text);
+        };
+        auto button = [&](size_t row, size_t column, const std::string& text, Kind kind, int value, bool chosen, const std::string& about) {
+            put(row, column, text);
+            buttons.push_back({row, column, text.size(), kind, value, chosen, about});
+        };
+        const uint32_t table = chiselWindowTable;
+        auto view = table != 0 ? sculpts.find(table) : sculpts.end();
+        size_t aboutRow = 0;
+        if (shown) {
+            const std::string close = keyUp(Keys::ChiselWindow) + " OR ESC: CLOSE";
+            put(0, 0, "CHISEL");
+            button(0, Columns - close.size(), close, Close, 0, false, "");
+            size_t row = 2;
+            // What the left button does.
+            static const char* ToolAbout[] = {"ADDS THE MATERIAL ON THE FACE AIMED AT (NOTHING FLOATS)",
+                                              "GIVES THE SURFACE UNDER THE BRUSH THE MATERIAL (THE OLD ONE COMES BACK)",
+                                              "CARVES WHAT STICKS OUT AND FILLS PITS, A LITTLE EACH STROKE"};
+            put(row, 0, keyUp(Keys::Use));
+            for (int tool = 0; tool < Tomulo::Sculpt::ToolCount; tool++) {
+                button(row, Label + static_cast<size_t>(tool) * 10, ToolVerbs[tool], Tool, tool, chiselTool == tool, ToolAbout[tool]);
+            }
+            put(row, Label + 34, "(" + keyUp(Keys::Remove) + " ALWAYS CARVES)");
+            row++;
+            static const char* ShapeAbout[] = {"ADDING, IT RESTS ON THE FACE AIMED AT; CARVING, IT REACHES IN",
+                                               "ROUND, ITS MIDDLE ON THE CELL AIMED AT",
+                                               "ONE CELL THICK, LYING ON THE FACE AIMED AT: LAYERS AND TRIMS"};
+            put(row, 0, "SHAPE");
+            for (int shape = 0; shape < Tomulo::Sculpt::ShapeCount; shape++) {
+                button(row, Label + static_cast<size_t>(shape) * 10, shouted(Tomulo::Sculpt::shapeName(static_cast<uint8_t>(shape))), Shape, shape,
+                       chiselBrush.shape == shape, ShapeAbout[shape]);
+            }
+            put(row, Label + 34, "(" + keyUp(Keys::ChiselShape) + ")");
+            row++;
+            put(row, 0, "SIZE");
+            for (int radius = 0; radius <= Tomulo::Sculpt::MaxBrush; radius++) {
+                const int across = 2 * radius + 1;
+                button(row, Label + static_cast<size_t>(radius) * 4, std::to_string(across), Size, radius, chiselBrush.radius == radius,
+                       std::to_string(across) + " X " + std::to_string(across) + " CELLS ACROSS");
+            }
+            put(row, Label + 34, "(SHIFT+WHEEL)");
+            row++;
+            put(row, 0, "MIRROR");
+            static const uint8_t Mirrors[] = {0, Tomulo::Sculpt::MirrorX, Tomulo::Sculpt::MirrorZ, Tomulo::Sculpt::MirrorBoth};
+            size_t at = Label;
+            for (uint8_t mirror : Mirrors) {
+                const std::string name = shouted(Tomulo::Sculpt::mirrorName(mirror));
+                button(row, at, name, Mirror, mirror, chiselBrush.mirror == mirror,
+                       mirror == 0 ? "EVERY STROKE ONLY WHERE IT IS AIMED" : "EVERY STROKE ALSO ON THE OTHER SIDE OF THE BLOCK'S MIDDLE, " + name);
+                at += name.size() + 4;
+            }
+            row += 2;
+            // The materials we carry, four to a row, with the cells each pays for.
+            put(row, 0, "MATERIAL");
+            put(row, Label, "(" + keyUp(Keys::Smaller) + " " + keyUp(Keys::Larger) + ", OR " + keyUp(Keys::PickMaterial) + " ON A CELL TAKES ITS MATERIAL)");
+            row++;
+            const Tomulo::Terrain::Inventory bag = carried();
+            const std::vector<uint8_t> choices = chiselChoices(bag);
+            const uint8_t material = chiselMaterial();
+            if (choices.empty()) {
+                put(row++, 0, "YOU CARRY NOTHING TO SCULPT WITH: DIG SOME SOIL, CLAY, STONE, SAND, ...");
+            }
+            constexpr size_t PerRow = 4, Width = 18;
+            for (size_t i = 0; i < choices.size() && i < PerRow * 8; i++) {
+                std::string name = shouted(Tomulo::Sculpt::cellName(choices[i]));
+                const std::string count = cellCount(Tomulo::Sculpt::cellsHave(bag, choices[i]));
+                name = name.substr(0, Width - 2 - count.size());
+                name.resize(Width - 1 - count.size(), ' ');
+                button(row + i / PerRow, (i % PerRow) * Width, name + count, Material, choices[i], choices[i] == material,
+                       shouted(Tomulo::Sculpt::cellName(choices[i])) + ": " + shouted(Tomulo::Sculpt::amountText(
+                           static_cast<uint8_t>(Tomulo::Sculpt::isWoolCell(choices[i]) ? Tomulo::Sculpt::woolBillIndex(Tomulo::Sculpt::woolShade(choices[i])) : choices[i]),
+                           Tomulo::Sculpt::isWoolCell(choices[i]) ? Tomulo::Sculpt::cellsHave(bag, choices[i])
+                                                                  : Tomulo::Sculpt::cellCost(choices[i], Tomulo::Sculpt::cellsHave(bag, choices[i]))))
+                           + " CARRIED, " + count + " CELLS");
+            }
+            row += (std::min(choices.size(), PerRow * 8) + PerRow - 1) / PerRow + 1;
+            // The sculpture on the table aimed at as it opened (a standing statue: only its cells and undo).
+            if (table != 0 && standingStatue(table)) {
+                static const Tomulo::Sculpt::Block emptyBlock;
+                const Tomulo::Sculpt::Block& block = view != sculpts.end() ? view->second.block : emptyBlock;
+                const size_t cells = static_cast<size_t>(std::count_if(block.cells.begin(), block.cells.end(), [](uint8_t cell) { return cell != 0; }));
+                put(row, 0, "STATUE");
+                put(row++, Label, (std::to_string(cells) + " CELLS: " + shouted(Tomulo::Sculpt::billText(block))).substr(0, Columns - Label));
+                put(row++, 0, "SHAPED WHERE IT STANDS, STROKE BY STROKE. ITS BEHAVIOURS, FILLING,");
+                put(row++, 0, "CLEARING AND LIFTING IT OFF ARE AT A SCULPTING TABLE.");
+                row++;
+                if (const long undo = static_cast<long>(std::count(chiselStrokes.begin(), chiselStrokes.end(), table)); undo > 0) {
+                    button(row, 0, "UNDO (" + keyUp(Keys::UndoStroke) + ")", Undo, 0, false,
+                           "UNDOES YOUR LAST STROKE ON THIS STATUE (" + std::to_string(undo) + " TO UNDO HERE)");
+                    row += 2;
+                }
+            } else if (table != 0) {
+                static const Tomulo::Sculpt::Block emptyBlock;
+                const Tomulo::Sculpt::Block& block = view != sculpts.end() ? view->second.block : emptyBlock;
+                const Tomulo::Sculpt::State state = view != sculpts.end() ? view->second.state : Tomulo::Sculpt::State();
+                const size_t cells = static_cast<size_t>(std::count_if(block.cells.begin(), block.cells.end(), [](uint8_t cell) { return cell != 0; }));
+                put(row, 0, "SCULPTURE");
+                put(row++, Label, (cells == 0 ? std::string("NOTHING ON THE TABLE YET") : std::to_string(cells) + " CELLS: " + shouted(Tomulo::Sculpt::billText(block)))
+                                      .substr(0, Columns - Label));
+                put(row, 0, "BEHAVIOURS");
+                put(row++, Label, "LEFT CLICK: THE FIRST   RIGHT CLICK: THE SECOND   " + keyUp(Keys::Interact) + ": USE");
+                constexpr size_t BehaviourWidth = 18;
+                for (int behaviour = 0; behaviour < Tomulo::Sculpt::BehaviorCount; behaviour++) {
+                    const bool first = state.behaviors[0] == behaviour, second = state.behaviors[1] == behaviour;
+                    const std::string mark = first && second ? "12" : first ? "1 " : second ? " 2" : "  ";
+                    button(row + static_cast<size_t>(behaviour) / 4, (static_cast<size_t>(behaviour) % 4) * BehaviourWidth,
+                           mark + " " + shouted(Tomulo::Sculpt::behaviorName(static_cast<uint8_t>(behaviour))), Behaviour, behaviour, first || second,
+                           shouted(Tomulo::Sculpt::behaviorAbout(static_cast<uint8_t>(behaviour))));
+                }
+                row += static_cast<size_t>(Tomulo::Sculpt::BehaviorCount + 3) / 4 + 1;
+                // The whole block at once.
+                const long undo = static_cast<long>(std::count(chiselStrokes.begin(), chiselStrokes.end(), table));
+                at = 0;
+                const std::pair<Kind, std::string> actions[] = {
+                    {Fill, "FILL (" + keyUp(Keys::FillBlock) + ")"},
+                    {Clear, (clearArmTable == table && glfwGetTime() < clearArmUntil ? "SURE? CLICK AGAIN" : "CLEAR (" + keyUp(Keys::ClearBlock) + " TWICE)")},
+                    {Lift, "LIFT OFF (" + keyUp(Keys::LiftSculpture) + ")"},
+                    {Undo, "UNDO (" + keyUp(Keys::UndoStroke) + ")"}};
+                const std::string actionAbout[] = {"FILLS THE BLOCK WITH THE MATERIAL, WHOLE LAYERS FROM THE TABLE UP, TO CARVE A SHAPE OUT OF",
+                                                   "CARVES THE WHOLE BLOCK, EVERY CELL BACK TO YOUR BAG (UNDO BRINGS IT BACK)",
+                                                   "LIFTS THE SCULPTURE OFF TO CARRY, WITH ITS BLUEPRINT (" + keyUp(Keys::PutSculpture) + " PUTS IT DOWN)",
+                                                   "UNDOES YOUR LAST STROKE AT THIS TABLE (" + std::to_string(undo) + " TO UNDO HERE)"};
+                for (size_t i = 0; i < 4; i++) {
+                    if (actions[i].first == Undo && undo == 0) {
+                        continue;
+                    }
+                    const std::string& about = actionAbout[i];
+                    button(row, at, actions[i].second, actions[i].first, 0, false, about);
+                    at += actions[i].second.size() + 4;
+                }
+                row += 2;
+            } else {
+                put(row, 0, "AIM AT A SCULPTING TABLE BEFORE " + keyUp(Keys::ChiselWindow) + " TO SET ITS SCULPTURE'S BEHAVIOURS,");
+                put(row + 1, 0, "FILL, CLEAR OR LIFT IT OFF HERE.");
+                row += 3;
+                if (freeChisel()) {
+                    put(row, 0, "FROM SCULPTING " + std::to_string(Tomulo::Sculpt::FreeChiselLevel) + " ADDING ON THE GROUND STARTS A SCULPTURE");
+                    put(row + 1, 0, "THERE (" + keyUp(Keys::FillBlock) + ": AS A BLOCK), AND STATUES ARE SHAPED WHERE THEY STAND.");
+                    row += 3;
+                }
+            }
+            aboutRow = row;
+            put(aboutRow, 0, "");
+        }
+        const size_t rows = std::min(lines.size(), MaxRows);
+        lines.resize(rows);
+
+        // The mouse on the panel's plane (the HUD's camera is at the origin), as the spell book finds it.
+        const float gw = glyphWidth * 0.8f;
+        const float lineHeight = gw * (32.0f / 24.0f) * 1.3f;
+        const glm::vec3 topLeft = center - right * (gw * static_cast<float>(Columns) * 0.5f) + up * (lineHeight * static_cast<float>(std::max<size_t>(rows, 1) - 1) * 0.5f);
+        int hovered = -1;
+        if (shown) {
+            int windowWidth = 0, windowHeight = 0;
+            glfwGetWindowSize(renderer->getWindow(), &windowWidth, &windowHeight);
+            double mouseX = 0.0, mouseY = 0.0;
+            glfwGetCursorPos(renderer->getWindow(), &mouseX, &mouseY);
+            const float aspect = windowHeight > 0 ? static_cast<float>(windowWidth) / static_cast<float>(windowHeight) : 1.0f;
+            const float ndcX = windowWidth > 0 ? static_cast<float>(mouseX / windowWidth * 2.0 - 1.0) : 0.0f;
+            const float ndcY = windowHeight > 0 ? static_cast<float>(1.0 - mouseY / windowHeight * 2.0) : 0.0f;
+            const glm::vec3 mouse = front * glm::dot(center, front) + right * (ndcX * halfHeight * aspect) + up * (ndcY * halfHeight);
+            const float column = glm::dot(mouse - topLeft, right) / gw;
+            const float rowAt = -glm::dot(mouse - topLeft, up) / lineHeight + 0.5f;
+            for (size_t i = 0; i < buttons.size(); i++) {
+                const Button& b = buttons[i];
+                if (rowAt >= static_cast<float>(b.row) && rowAt < static_cast<float>(b.row + 1) && column >= static_cast<float>(b.column) - 0.5f
+                    && column < static_cast<float>(b.column + b.length) + 0.5f) {
+                    hovered = static_cast<int>(i);
+                }
+            }
+            // What the one under the mouse does, at the bottom.
+            if (hovered >= 0 && aboutRow < lines.size()) {
+                lines[aboutRow] = buttons[static_cast<size_t>(hovered)].about.substr(0, Columns);
+            }
+            const bool left = cameraController->mousePressed(GLFW_MOUSE_BUTTON_LEFT);
+            const bool rightClick = cameraController->mousePressed(GLFW_MOUSE_BUTTON_RIGHT);
+            if (hovered >= 0 && (left || rightClick)) {
+                const Button& b = buttons[static_cast<size_t>(hovered)];
+                bool saved = false;
+                switch (b.kind) {
+                    case Tool: chiselTool = static_cast<uint8_t>(b.value); saved = true; break;
+                    case Shape: chiselBrush.shape = static_cast<uint8_t>(b.value); saved = true; break;
+                    case Size: chiselBrush.radius = b.value; saved = true; break;
+                    case Mirror: chiselBrush.mirror = static_cast<uint8_t>(b.value); saved = true; break;
+                    case Material: sculptMaterial = static_cast<uint8_t>(b.value); break;
+                    case Behaviour: setBehaviour(table, rightClick ? 1 : 0, static_cast<uint8_t>(b.value)); break;
+                    case Fill: fillBlock(table); break;
+                    case Clear: clearBlockPressed(table); break;
+                    case Lift: liftSculpture(table); chiselOpen = false; break;
+                    case Undo: undoStroke(table); break;
+                    case Close: chiselOpen = false; break;
+                }
+                if (saved) {
+                    saveOptions();
+                }
+                if (b.kind != Behaviour && b.kind != Fill && b.kind != Clear && b.kind != Undo) {
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.25f);
+                }
+            }
+        }
+
+        layoutTextPanel(chiselWindowPanelId, chiselWindowGlyphIds, "chisel window", lines, Columns, std::max<size_t>(rows, 1), center, right, up, front, gw, MaxRows);
+        // The bars: under the mouse, and behind what is chosen.
+        const glm::mat3 facing(right, up, -front);
+        auto placeBar = [&](uint32_t id, const Button* b) {
+            Tomulo::GameObject* bar = scene->findById(id);
+            if (bar == nullptr) {
+                return;
+            }
+            bar->visible = shown && b != nullptr;
+            if (bar->visible) {
+                bar->transform = Tomulo::Transform(topLeft + right * ((static_cast<float>(b->column) + static_cast<float>(b->length) * 0.5f) * gw)
+                                                       - up * (static_cast<float>(b->row) * lineHeight) + front * 0.0002f,
+                                                   eulerYXZ(facing), glm::vec3(gw * static_cast<float>(b->length + 1), lineHeight * 0.95f, 1.0f));
+                bar->snap();
+            }
+        };
+        placeBar(chiselHoverId, hovered >= 0 ? &buttons[static_cast<size_t>(hovered)] : nullptr);
+        size_t mark = 0;
+        for (size_t i = 0; i < buttons.size() && mark < chiselMarkIds.size(); i++) {
+            if (buttons[i].chosen && static_cast<int>(i) != hovered) {
+                placeBar(chiselMarkIds[mark++], &buttons[i]);
+            }
+        }
+        for (; mark < chiselMarkIds.size(); mark++) {
+            placeBar(chiselMarkIds[mark], nullptr);
         }
     }
 
