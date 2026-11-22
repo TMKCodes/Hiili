@@ -934,7 +934,8 @@ namespace Tomulo {
             if (syncedAreas.count(key) != 0) {
                 return true;
             }
-            const glm::dvec3 eye = camera->getPosition();
+            // (While the loading screen shows, the camera is not where we are: the ground is built around where the server put us.)
+            const glm::dvec3 eye = loadingGround ? loadingAround : camera->getPosition();
             const double cx = Tomulo::Terrain::OriginX + (ax + 0.5) * Tomulo::Terrain::AreaSize;
             const double cz = Tomulo::Terrain::OriginZ + (az + 0.5) * Tomulo::Terrain::AreaSize;
             // (The server tells only the areas within Net::AreaKnownRange.)
@@ -951,6 +952,9 @@ namespace Tomulo {
         if (pendingDetailFull > 0 && pendingDetailHalf > 0) {
             terrainView->setDetailRings(pendingDetailFull, pendingDetailHalf);
         }
+        // (Before the first view is built: set by the first frame instead, the loading screen meshed every chunk at full detail
+        // and the game's first frames then meshed the far rings all over again, coarser.)
+        applyPixelAngle();
         applyGrass();
         digEffects = new Tomulo::DigEffects(renderer->getAssets(), scene);
         fireView = new Tomulo::FireView(renderer->getAssets(), scene);
@@ -1629,6 +1633,9 @@ namespace Tomulo {
                     terrain.prepareTiles(at.x, at.z, reach);
                 }
             }
+            // (What comes into view waits to show all at once only where the land far off is there to stand in for it.)
+            terrainView->setStandIn(farGroundView != nullptr && farViewOn
+                                    && farGroundView->covers(camera->getPosition(), terrainView->getViewDistance() + Tomulo::Terrain::ChunkVoxels * Tomulo::Terrain::VoxelSize * 2.0));
             terrainView->rebuild(terrain, camera->getPosition(), arriving ? 60.0 : Tomulo::TerrainView::FrameBudgetMs);
             frameLaps.lap("terrain-rebuild");
             terrainView->update(static_cast<float>(std::min(frameSeconds, 0.1)));
@@ -1958,13 +1965,6 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::AreaSync:
                     applyAreaSync(event);
-                    herbPlantsDirty = true;
-                    if (!parcelMap.empty()) {
-                        constexpr double AreaMeters = Tomulo::Terrain::AreaVoxels * Tomulo::Terrain::VoxelSize;
-                        const double lowX = Tomulo::Terrain::OriginX + event.area.areaX * AreaMeters;
-                        const double lowZ = Tomulo::Terrain::OriginZ + event.area.areaZ * AreaMeters;
-                        noteParcelGround(lowX, lowZ, lowX + AreaMeters, lowZ + AreaMeters);
-                    }
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::TreeFelled:
                     applyFelledTrees(event.trees);
@@ -7882,6 +7882,10 @@ void Application::reconcile() {
         const float cheer = cheerAge < 0.5f ? 5.0f * cheerStrength * std::sin(3.14159265f * cheerAge / 0.5f) : 0.0f;
         // (Less in third person: the camera has come in over the shoulder already.)
         camera->setFov(std::min(baseFov + widen + cheer, 130.0f) - (cameraMode == CameraMode::FirstPerson ? 22.0f : 12.0f) * bowZoom);
+        applyPixelAngle();
+    }
+
+    void Application::applyPixelAngle() {
         // The terrain's detail by how big a pixel is (the options' view, not its widening and narrowing as we run or aim).
         if (terrainView != nullptr) {
             int width = 0, height = 0;
@@ -12973,6 +12977,35 @@ void Application::reconcile() {
         terrainSecond.bytesReceived += event.bytes;
         if (syncedAreas.insert(Tomulo::Terrain::areaKey(message.areaX, message.areaZ)).second) {
             terrainView->requestScan();
+        }
+        herbPlantsDirty = true;
+        if (!parcelMap.empty()) {
+            constexpr double AreaMeters = Tomulo::Terrain::AreaVoxels * Tomulo::Terrain::VoxelSize;
+            const double lowX = Tomulo::Terrain::OriginX + message.areaX * AreaMeters;
+            const double lowZ = Tomulo::Terrain::OriginZ + message.areaZ * AreaMeters;
+            noteParcelGround(lowX, lowZ, lowX + AreaMeters, lowZ + AreaMeters);
+        }
+    }
+
+    void Application::applyLoadingAreas(double budgetSeconds) {
+        for (Tomulo::NetClient::WorldEvent& arrived : net->takeWorldEvents()) {
+            pendingWorldEvents.push_back(std::move(arrived));
+        }
+        // Only the areas: the rest wait, in order, for the game's first frame (they want the HUD and what the frame loop sets up).
+        // Taking an area ahead of what came before it is safe: what changes in an area comes only after the area itself
+        // (Server::streamAreas), and nothing before it concerns an area we did not have.
+        const double started = glfwGetTime();
+        for (auto it = pendingWorldEvents.begin(); it != pendingWorldEvents.end();) {
+            if (it->type != Tomulo::NetClient::WorldEvent::Type::AreaSync) {
+                ++it;
+                continue;
+            }
+            if (glfwGetTime() - started > budgetSeconds) {
+                break;
+            }
+            const Tomulo::NetClient::WorldEvent event = std::move(*it);
+            it = pendingWorldEvents.erase(it);
+            applyAreaSync(event);
         }
     }
 

@@ -261,6 +261,30 @@ namespace Tomulo {
         wake.notify_one();
     }
 
+    bool FarGroundView::covers(const glm::dvec3& camera, double radius) const {
+        if (!seeded) {
+            return false;
+        }
+        const double worldHalf = static_cast<double>(Tomulo::Terrain::HalfWidthMm) * 0.001;
+        const int32_t x0 = static_cast<int32_t>(std::floor((camera.x - radius) / TileSize)), x1 = static_cast<int32_t>(std::floor((camera.x + radius) / TileSize));
+        const int32_t z0 = static_cast<int32_t>(std::floor((camera.z - radius) / TileSize)), z1 = static_cast<int32_t>(std::floor((camera.z + radius) / TileSize));
+        for (int32_t tz = z0; tz <= z1; tz++) {
+            for (int32_t tx = x0; tx <= x1; tx++) {
+                // (The square's nearest point; none past the edge of the world, as scan makes them.)
+                const double nearX = std::clamp(camera.x, tx * TileSize, (tx + 1) * TileSize), nearZ = std::clamp(camera.z, tz * TileSize, (tz + 1) * TileSize);
+                if (std::hypot(nearX - camera.x, nearZ - camera.z) > radius || tx * TileSize >= worldHalf || tz * TileSize >= worldHalf
+                    || (tx + 1) * TileSize <= -worldHalf || (tz + 1) * TileSize <= -worldHalf) {
+                    continue;
+                }
+                auto found = tiles.find(keyOf(tx, tz));
+                if (found == tiles.end() || found->second.cells == 0) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     void FarGroundView::update(uint32_t seed, const glm::dvec3& camera, Tomulo::Renderer& renderer) {
         if (material == nullptr) {
             material = assets->loadMaterial("textures/terrain.png");

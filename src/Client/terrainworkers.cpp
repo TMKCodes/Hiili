@@ -21,7 +21,7 @@ namespace Tomulo {
 
     TerrainWorkers::TerrainWorkers(int threads) {
         for (int i = 0; i < std::max(1, threads); i++) {
-            pool.emplace_back([this] { work(); });
+            pool.emplace_back([this] { work(false); });
         }
     }
     TerrainWorkers::~TerrainWorkers() {
@@ -33,9 +33,37 @@ namespace Tomulo {
         for (std::thread& thread : pool) {
             thread.join();
         }
+        for (std::thread& thread : extra) {
+            thread.join();
+        }
     }
     int TerrainWorkers::threads() const {
-        return static_cast<int>(pool.size());
+        return static_cast<int>(pool.size() + extra.size());
+    }
+
+    void TerrainWorkers::setExtraThreads(int count) {
+        if (static_cast<int>(extra.size()) == std::max(count, 0)) {
+            return;
+        }
+        // (Always all of them first: then the ones wanted from scratch.)
+        if (!extra.empty()) {
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                extraStopping = true;
+            }
+            wake.notify_all();
+            for (std::thread& thread : extra) {
+                thread.join();
+            }
+            extra.clear();
+        }
+        {
+            std::lock_guard<std::mutex> lock(mutex);
+            extraStopping = false;
+        }
+        for (int i = 0; i < count; i++) {
+            extra.emplace_back([this] { work(true); });
+        }
     }
 
     void TerrainWorkers::submit(const Tomulo::Terrain::Field& field, const std::vector<Tomulo::Terrain::ChunkIndex>& chunks, std::function<void(const Tomulo::Terrain::Field&)> run,
@@ -86,7 +114,7 @@ namespace Tomulo {
         made = tilesMade.exchange(0, std::memory_order_relaxed);
     }
 
-    void TerrainWorkers::work() {
+    void TerrainWorkers::work(bool isExtra) {
 #ifdef _WIN32
         // The frame comes first: this is what is left of the machine.
         SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
@@ -98,8 +126,8 @@ namespace Tomulo {
             Job job;
             {
                 std::unique_lock<std::mutex> lock(mutex);
-                wake.wait(lock, [this] { return stopping || !jobs.empty(); });
-                if (stopping) {
+                wake.wait(lock, [this, isExtra] { return stopping || (isExtra && extraStopping) || !jobs.empty(); });
+                if (stopping || (isExtra && extraStopping)) {
                     return;
                 }
                 job = std::move(jobs.front());

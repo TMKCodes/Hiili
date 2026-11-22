@@ -47,8 +47,12 @@ namespace Tomulo {
         // the ground arrive tens of seconds after the town on it.
         // On a small machine (under eight threads: two cores with two threads each) one, as it always was: the two threads of a
         // core share it whatever their priority, and the frame's would lose half of it.
+        workers = std::make_unique<Tomulo::TerrainWorkers>(usualThreads());
+    }
+
+    int TerrainView::usualThreads() {
         const int hardware = Tomulo::hardwareThreads();
-        workers = std::make_unique<Tomulo::TerrainWorkers>(hardware >= 8 ? std::min(hardware / 2, 8) : 1);
+        return hardware >= 8 ? std::min(hardware / 2, 8) : 1;
     }
 
     TerrainView::Made::~Made() {
@@ -598,10 +602,13 @@ namespace Tomulo {
             object->grass = true;
             placeAt(*object, columnCorner(column));
             entry.grassObjectId = object->id;
+            if (newColumns.count(column) != 0) {
+                hold(*object);
+            }
         }
         if (object != nullptr) {
             object->model = model;
-            object->visible = model != nullptr;
+            object->visible = model != nullptr && !isHeld(object->id);
         }
         if (old != nullptr) {
             assets->retireModel(old);
@@ -625,10 +632,13 @@ namespace Tomulo {
             object->fixedLayer = Tomulo::Scene::FixedGround;
             placeAt(*object, columnCorner(column));
             entry.objectId = object->id;
+            if (newColumns.count(column) != 0) {
+                hold(*object);
+            }
         }
         if (object != nullptr) {
             object->model = entry.model;
-            object->visible = entry.model != nullptr;
+            object->visible = entry.model != nullptr && !isHeld(object->id);
             replaceMesh(*object, old, detailOnly);
             settle(*object);
         } else if (old != nullptr) {
@@ -686,7 +696,8 @@ namespace Tomulo {
     }
 
     void TerrainView::replaceMesh(Tomulo::GameObject& object, Tomulo::Model* old, bool detailOnly) {
-        if (old != nullptr && detailOnly && object.model != nullptr) {
+        // (Not one still held: its old mesh was never shown, and the fading one would show it.)
+        if (old != nullptr && detailOnly && object.model != nullptr && !isHeld(object.id)) {
             startFade(object, old);
             return;
         }
@@ -796,6 +807,9 @@ namespace Tomulo {
         object.transparent = true;
         placeAt(object, columnCorner(column));
         entry.waterObjectId = object.id;
+        if (newColumns.count(column) != 0) {
+            hold(object);
+        }
     }
 
     void TerrainView::refreshTrees(int32_t xMm, int32_t zMm) {
@@ -950,6 +964,67 @@ namespace Tomulo {
         lodCx = -1;
         lodCz = -1;
         redetail.clear();
+        held.clear();
+        coarser.clear();
+        newColumns.clear();
+    }
+
+    void TerrainView::hold(Tomulo::GameObject& object) {
+        if (held.empty()) {
+            holdSince = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+        held.insert(object.id);
+        object.visible = false;
+    }
+
+    bool TerrainView::makingNew() const {
+        if (!waiting.empty()) {
+            return true;
+        }
+        // (Small: what the workers have; the chunks in view being meshed again are loaded already.)
+        for (const auto& entry : meshing) {
+            if (loaded.count(entry.first) == 0) {
+                return true;
+            }
+        }
+        // A new column's trees and blades (the queues hold the changed old ones too, which do not count).
+        for (TileIndex column : treeQueue) {
+            if (newColumns.count(column) != 0) {
+                return true;
+            }
+        }
+        for (TileIndex column : grassQueue) {
+            if (newColumns.count(column) != 0) {
+                return true;
+            }
+        }
+        for (const auto& entry : planting) {
+            if (newColumns.count(entry.first) != 0) {
+                return true;
+            }
+        }
+        for (const auto& entry : plantingGrass) {
+            if (newColumns.count(entry.first) != 0) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void TerrainView::reveal() {
+        for (uint32_t id : held) {
+            Tomulo::GameObject* object = scene->findById(id);
+            if (object == nullptr) {
+                continue;
+            }
+            object->visible = object->model != nullptr;
+            if (object->fixed) {
+                scene->touch(*object);
+            }
+        }
+        held.clear();
+        newColumns.clear();
+        holesDirty = true;
     }
 
     int TerrainView::stepOf(int cx, int cz) const {
@@ -1040,12 +1115,17 @@ namespace Tomulo {
         if (step > 1 && stepOf(cx, cz + 1) < step) {
             detail |= 32;
         }
-        // Skirts (Terrain::SkirtLowX...) on every side where the neighbour is meshed at another level, finer or coarser.
+        // Skirts (Terrain::SkirtLowX...) on every side where the neighbour is meshed at another level, finer or coarser; a
+        // coarse chunk has them all round. As we move the levels change, and a chunk and its neighbour are meshed again one
+        // after the other: a coarse one meshed beside one as coarse had no skirt there, and when that neighbour came to full
+        // detail first, the sky showed through the seam where this one's edge stood over its (until this one was meshed
+        // again too: seconds, when going fast). With skirts all round it has one whatever its neighbours are, and it need not
+        // be meshed again when they change. (Two of the same level meet exactly; a skirt there hangs out of sight under both.)
         int skirts = 0;
-        if (stepOf(cx - 1, cz) != step) skirts |= Tomulo::Terrain::SkirtLowX;
-        if (stepOf(cx + 1, cz) != step) skirts |= Tomulo::Terrain::SkirtHighX;
-        if (stepOf(cx, cz - 1) != step) skirts |= Tomulo::Terrain::SkirtLowZ;
-        if (stepOf(cx, cz + 1) != step) skirts |= Tomulo::Terrain::SkirtHighZ;
+        if (step > 1 || stepOf(cx - 1, cz) != step) skirts |= Tomulo::Terrain::SkirtLowX;
+        if (step > 1 || stepOf(cx + 1, cz) != step) skirts |= Tomulo::Terrain::SkirtHighX;
+        if (step > 1 || stepOf(cx, cz - 1) != step) skirts |= Tomulo::Terrain::SkirtLowZ;
+        if (step > 1 || stepOf(cx, cz + 1) != step) skirts |= Tomulo::Terrain::SkirtHighZ;
         return detail | skirts << 6;
     }
 
@@ -1112,7 +1192,8 @@ namespace Tomulo {
         }
         // ...but those with a chunk drawn.
         for (const auto& entry : loaded) {
-            if (entry.second.model == nullptr) {
+            // (One held is not drawn yet: the land far off shows there until it is.)
+            if (entry.second.model == nullptr || isHeld(entry.second.objectId)) {
                 continue;
             }
             int cx, cy, cz;
@@ -1311,6 +1392,7 @@ namespace Tomulo {
     }
 
     void TerrainView::dropTreeColumn(TileIndex column) {
+        newColumns.erase(column);
         planting.erase(column);
         plantingGrass.erase(column);
         auto found = treeColumns.find(column);
@@ -1417,7 +1499,7 @@ namespace Tomulo {
         using Tomulo::Terrain::ChunksX;
         using Tomulo::Terrain::ChunksY;
         using Tomulo::Terrain::ChunksZ;
-        const int radius = viewChunks;
+        const int radius = viewChunks + loadMargin;
         // The view is the chunks around the line from the camera's chunk down to floorCy (the ground under a camera high
         // over it; the camera's own layer otherwise, a sphere): how far a layer is over or under that line. Upwards it reaches
         // four times as far (a squashed sphere), so a mountain hundreds of meters over the camera shows to its peak.
@@ -1455,6 +1537,7 @@ namespace Tomulo {
         // A column of chunks at a time: which of them have a surface comes from the same tiles (Field::columnHasSurface).
         std::vector<bool> has;
         bool held = false;
+        heldColumns = 0;
         for (int cz = std::max(centerCz - radius, 0); cz <= std::min<int>(centerCz + radius, ChunksZ - 1); cz++) {
             for (int cx = std::max(centerCx - radius, 0); cx <= std::min<int>(centerCx + radius, ChunksX - 1); cx++) {
                 const int dx = cx - centerCx, dz = cz - centerCz;
@@ -1466,6 +1549,7 @@ namespace Tomulo {
                 // changes when the area comes).
                 if (areaGate && !areaGate(cx / Tomulo::Terrain::AreaChunks, cz / Tomulo::Terrain::AreaChunks)) {
                     held = true;
+                    heldColumns++;
                     continue;
                 }
                 int reach = 0;
@@ -1530,11 +1614,35 @@ namespace Tomulo {
                 }
             }
         }
-        workers->submit(field, chunks, [out, models, chunk, detail](const Tomulo::Terrain::Field& own) {
+        // A skirt too toward a neighbour still drawn at another level than this one's (its mesh at its new level is on the way,
+        // or not asked for yet): until it comes, the seam needs this one's skirt as well. Left out of the detail kept, so it
+        // asks for no meshing again; it stays until this chunk is meshed again for something else.
+        int skirtsNow = (detail >> 6) & 15;
+        {
+            // (The layers over and under too: a slope goes from one to the next across the seam.)
+            auto drawnOther = [&](int nx, int nz) {
+                if (nx < 0 || nz < 0 || nx >= Tomulo::Terrain::ChunksX || nz >= Tomulo::Terrain::ChunksZ) {
+                    return false;
+                }
+                for (int ny = std::max(cy - 1, 0); ny <= std::min(cy + 1, Tomulo::Terrain::ChunksY - 1); ny++) {
+                    auto found = loaded.find((ny * Tomulo::Terrain::ChunksZ + nz) * Tomulo::Terrain::ChunksX + nx);
+                    if (found != loaded.end() && found->second.drawnStep != 0 && found->second.drawnStep != (detail & 15)) {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            if (drawnOther(cx - 1, cz)) skirtsNow |= Tomulo::Terrain::SkirtLowX;
+            if (drawnOther(cx + 1, cz)) skirtsNow |= Tomulo::Terrain::SkirtHighX;
+            if (drawnOther(cx, cz - 1)) skirtsNow |= Tomulo::Terrain::SkirtLowZ;
+            if (drawnOther(cx, cz + 1)) skirtsNow |= Tomulo::Terrain::SkirtHighZ;
+        }
+        work[stamp].skirts = skirtsNow;
+        workers->submit(field, chunks, [out, models, chunk, detail, skirtsNow](const Tomulo::Terrain::Field& own) {
             const auto start = std::chrono::steady_clock::now();
             std::vector<Tomulo::Terrain::MeshVertex> mesh;
             std::vector<uint32_t> indices;
-            Tomulo::Terrain::buildCoarseChunkMesh(own, chunk, detail & 15, (detail & 16) != 0, (detail & 32) != 0, (detail >> 6) & 15, mesh, indices);
+            Tomulo::Terrain::buildCoarseChunkMesh(own, chunk, detail & 15, (detail & 16) != 0, (detail & 32) != 0, skirtsNow, mesh, indices);
             if (!indices.empty()) {
                 std::vector<Tomulo::Vertex> vertices(mesh.size());
                 // (Built around the chunk's corner already: Terrain::MeshVertex.)
@@ -1589,6 +1697,10 @@ namespace Tomulo {
             if (columnChunks[column]++ == 0) {
                 treeQueue.push_back(column);
                 grassQueue.push_back(column);
+                // (Its trees, blades and lake sheet are shown with the rest that is new: held.)
+                if (standIn) {
+                    newColumns.insert(column);
+                }
                 if (treeColumns.count(column) == 0) {
                     TreeColumn& trees = treeColumns[column];
                     trees.detail = stepOf(cx, cz);
@@ -1611,6 +1723,7 @@ namespace Tomulo {
         }
         Tomulo::Model* old = entry.model;
         entry.model = made.adopt(assets);
+        entry.drawnStep = detail & 15;
         if ((old == nullptr) != (entry.model == nullptr)) {
             holesDirty = true;
         }
@@ -1623,9 +1736,15 @@ namespace Tomulo {
             object->solid = false;
             placeAt(*object, chunkCorner(chunk));
             entry.objectId = object->id;
+            // Held with the rest of its new column. (Not a new chunk under one in view: one dug into shows at once.)
+            int cx, cy, cz;
+            Tomulo::Terrain::Field::chunkCoords(chunk, cx, cy, cz);
+            if (newColumns.count(cz * Tomulo::Terrain::ChunksX + cx) != 0) {
+                hold(*object);
+            }
         }
         object->model = entry.model;
-        object->visible = entry.model != nullptr;
+        object->visible = entry.model != nullptr && !isHeld(object->id);
         // Its lava lights the ground round it (the renderer gathers the lights of the objects near the camera, flickering).
         object->lightRadius = made.lavaRadius;
         object->lightOffset = made.lavaAt;
@@ -1665,11 +1784,15 @@ namespace Tomulo {
                 object->transparent = true;
                 placeAt(*object, chunkCorner(chunk));
                 entry.waterObjectId = object->id;
+                // (Shown with its chunk's ground.)
+                if (isHeld(entry.objectId)) {
+                    hold(*object);
+                }
             }
         }
         if (object != nullptr) {
             object->model = entry.waterModel;
-            object->visible = entry.waterModel != nullptr;
+            object->visible = entry.waterModel != nullptr && !isHeld(object->id);
         }
     }
 
@@ -2032,8 +2155,21 @@ namespace Tomulo {
                 if (wanted == meshing.end() || wanted->second != finished[used]) {
                     continue;
                 }
+                // (Coarser than the mesh drawn: it waits for its finer neighbours' skirts, see coarser.)
+                auto drawn = loaded.find(done.chunk);
+                if (done.detailOnly && drawn != loaded.end() && drawn->second.drawnStep != 0 && (done.detail & 15) > drawn->second.drawnStep) {
+                    meshMs += done.made->ms;
+                    done.stamp = finished[used];
+                    done.since = std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
+                    coarser[done.chunk] = std::move(done);
+                    continue;
+                }
                 meshing.erase(wanted);
                 apply(field, done.chunk, *done.made, done.detail, done.detailOnly, uploadMs);
+                drawn = loaded.find(done.chunk);
+                if (drawn != loaded.end()) {
+                    drawn->second.drawnSkirts = done.skirts;
+                }
                 meshMs += done.made->ms;
                 built++;
                 applied++;
@@ -2059,6 +2195,7 @@ namespace Tomulo {
             }
         }
         finished.erase(finished.begin(), finished.begin() + static_cast<std::ptrdiff_t>(used));
+        applyCoarser(field, uploadMs, built);
         if (built > 0) {
             double ms = meshMs + uploadMs;
             second.rebuilds++;
@@ -2068,7 +2205,90 @@ namespace Tomulo {
             second.meshMsSum += meshMs;
             second.uploadMsSum += uploadMs;
         }
+        // What is new shows all at once: when nothing new is still coming, or it has waited long enough (held).
+        if (!held.empty()) {
+            const double now = std::chrono::duration<double>(Clock::now().time_since_epoch()).count();
+            if (!makingNew() || now - holdSince >= RevealHoldSeconds) {
+                reveal();
+            }
+        }
         return built;
+    }
+
+    bool TerrainView::finerSkirted(ChunkIndex chunk, int step, const std::unordered_set<ChunkIndex>& going) const {
+        using Tomulo::Terrain::ChunksX;
+        using Tomulo::Terrain::ChunksY;
+        using Tomulo::Terrain::ChunksZ;
+        int cx, cy, cz;
+        Tomulo::Terrain::Field::chunkCoords(chunk, cx, cy, cz);
+        // Each side's neighbours (the layers over and under too: a slope goes from one to the next across the seam) and the
+        // skirt of theirs that faces this chunk.
+        struct Side {
+            int dx, dz, theirs;
+        };
+        const Side sides[4] = {{-1, 0, Tomulo::Terrain::SkirtHighX}, {1, 0, Tomulo::Terrain::SkirtLowX}, {0, -1, Tomulo::Terrain::SkirtHighZ}, {0, 1, Tomulo::Terrain::SkirtLowZ}};
+        for (const Side& side : sides) {
+            const int nx = cx + side.dx, nz = cz + side.dz;
+            if (nx < 0 || nz < 0 || nx >= ChunksX || nz >= ChunksZ) {
+                continue;
+            }
+            for (int ny = std::max(cy - 1, 0); ny <= std::min(cy + 1, ChunksY - 1); ny++) {
+                const ChunkIndex next = (ny * ChunksZ + nz) * ChunksX + nx;
+                auto found = loaded.find(next);
+                if (found == loaded.end() || found->second.drawnStep == 0 || found->second.drawnStep >= step || (found->second.drawnSkirts & side.theirs) != 0
+                    || going.count(next) != 0) {
+                    continue;
+                }
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void TerrainView::applyCoarser(const Tomulo::Terrain::Field& field, double& uploadMs, int& built) {
+        if (coarser.empty()) {
+            return;
+        }
+        // (Dropped when the chunk was asked for again since, or went out of view.)
+        for (auto it = coarser.begin(); it != coarser.end();) {
+            auto wanted = meshing.find(it->first);
+            if (wanted == meshing.end() || wanted->second != it->second.stamp || loaded.count(it->first) == 0) {
+                it = coarser.erase(it);
+            } else {
+                ++it;
+            }
+        }
+        // Those ready, all together: every finer neighbour has its skirt, or goes coarser now too (a fixed point: one whose
+        // neighbour has to wait waits as well). One that waited long enough goes anyway.
+        const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        std::unordered_set<ChunkIndex> going;
+        for (const auto& entry : coarser) {
+            going.insert(entry.first);
+        }
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (auto it = going.begin(); it != going.end();) {
+                const Work& waiting = coarser.at(*it);
+                if (now - waiting.since < CoarserWaitSeconds && !finerSkirted(*it, waiting.detail & 15, going)) {
+                    it = going.erase(it);
+                    changed = true;
+                } else {
+                    ++it;
+                }
+            }
+        }
+        for (ChunkIndex chunk : going) {
+            auto found = coarser.find(chunk);
+            Work done = std::move(found->second);
+            coarser.erase(found);
+            meshing.erase(chunk);
+            apply(field, chunk, *done.made, done.detail, done.detailOnly, uploadMs);
+            auto drawn = loaded.find(chunk);
+            if (drawn != loaded.end()) {
+                drawn->second.drawnSkirts = done.skirts;
+            }
+            built++;
+        }
     }
 
     size_t TerrainView::loadedChunks() const {
@@ -2082,7 +2302,9 @@ namespace Tomulo {
     bool TerrainView::settled() const {
         // (What only changes what is already drawn, an edit or running water, is left out: a flood near the spawn changes
         // it every step, and the old mesh shows until then.)
-        if (rescan || !waiting.empty() || !redetail.empty() || !grassQueue.empty() || !plantingGrass.empty()) {
+        // (Chunks the area gate holds back are in view but not in waiting: without gateHeld the loading screen ended while the
+        // server's areas were still coming, and most of the view was built in the game.)
+        if (rescan || gateHeld || !held.empty() || !waiting.empty() || !redetail.empty() || !grassQueue.empty() || !plantingGrass.empty()) {
             return false;
         }
         for (const auto& entry : meshing) {
@@ -2108,7 +2330,9 @@ namespace Tomulo {
             columnsDone += found != treeColumns.end() && found->second.planted ? 1 : 0;
         }
         const size_t done = loaded.size() + columnsDone;
-        const size_t total = done + waiting.size() + meshing.size() + (columnChunks.size() - columnsDone);
+        // A column the area gate holds back brings as many chunks as the drawn ones have (some 4) and its trees.
+        const size_t perColumn = 1 + (columnChunks.empty() ? 4 : std::max<size_t>(1, loaded.size() / columnChunks.size()));
+        const size_t total = done + waiting.size() + meshing.size() + (columnChunks.size() - columnsDone) + heldColumns * perColumn;
         return total > 0 ? static_cast<float>(done) / static_cast<float>(total) : 0.0f;
     }
 
@@ -2120,6 +2344,29 @@ namespace Tomulo {
         total.add(second);
         second = Stats();
         return result;
+    }
+
+    void TerrainView::setLoading(bool loading) {
+        // All but two of the machine's threads (the loading screen's and the tiles made ahead), with the usual ones: on six
+        // cores with two threads each, ten instead of six made the big town's first view (5400 chunks) 15.6 s -> 12.6 s.
+        workers->setExtraThreads(loading ? std::max(Tomulo::hardwareThreads() - 2 - usualThreads(), 0) : 0);
+        // A chunk more all round while loading: the game's camera is a few meters from where the ground was built around (behind
+        // us, over us), and its view reached a chunk past it on that side: some 170 chunks at the edge came one by one after the
+        // screen. Unloading keeps them (a chunk and a half past the view).
+        loadMargin = loading ? 1 : 0;
+        rescan = true;
+        holesDirty = true;
+    }
+
+    void TerrainView::setStandIn(bool on) {
+        if (on == standIn) {
+            return;
+        }
+        standIn = on;
+        // (Nothing to stand in for what waits: it shows now.)
+        if (!standIn && !held.empty()) {
+            reveal();
+        }
     }
 
     void TerrainView::resetStats() {

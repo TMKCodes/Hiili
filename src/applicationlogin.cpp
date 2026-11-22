@@ -743,7 +743,16 @@ namespace Tomulo {
         // Until the server has said where we stand, and the whole view there is built: the chunks, then each column's
         // trees, grass and lake sheet (made after the chunks: leaving with only the chunks showed bare lake beds with the
         // fish over them) and the rings of detail (TerrainView::settled).
+        // The ground near us waits for the server's word on its area (the area gate, Application::createScene), so the areas
+        // that come are put in while the screen shows, and the gate measures from where we stand, not from the camera up here.
+        // Before this the areas were left for the game's frames and the gate measured from the camera: the screen ended with
+        // a quarter of the view built, and the rest (and the town's pieces) came in over the game's first twenty seconds.
         bool located = false;
+        loadingGround = true;
+        loadingAround = around;
+        terrainView->setLoading(true);
+        auto lastLoop = std::chrono::steady_clock::now();
+        double farReadyMs = -1.0;
         while (net->isConnected() && !renderer->shouldClose()) {
             glfwPollEvents();
             drawScreen();
@@ -752,12 +761,39 @@ namespace Tomulo {
             auto me = entities.find(net->getPlayerId());
             if (me != entities.end()) {
                 around = me->second.spawnTransform.position;
+                loadingAround = around;
                 located = true;
             }
+            // (Some tens of milliseconds a loop at most: the town's areas are some each, and the screen keeps moving.)
+            applyLoadingAreas(0.03);
+            // (Asks the gate again each second, which lets an area go that the server is slow to tell of.)
+            const auto now = std::chrono::steady_clock::now();
+            terrainView->update(static_cast<float>(std::min(std::chrono::duration<double>(now - lastLoop).count(), 0.1)));
+            lastLoop = now;
+            if (!located) {
+                // (Nothing is built before we know where: the middle of the world, built first, was mostly thrown away.)
+                if (std::chrono::steady_clock::now() - start > std::chrono::seconds(90)) {
+                    break;
+                }
+                continue;
+            }
             const int built = terrainView->rebuild(terrain, around, 200.0);
+            // The land far off too, as far as it is drawn: else the game began with the sky past the edge of the voxels' view
+            // and in the gaps of what was still coming, until its squares were made one by one (a thread of their own).
+            bool farReady = true;
+            if (farGroundView != nullptr && farViewOn) {
+                for (const Net::FarEditsMessage& tile : net->takeFarEdits()) {
+                    farGroundView->setEdits(tile);
+                }
+                farGroundView->update(terrain.getSeed(), around, *renderer);
+                farReady = farGroundView->covers(around, Tomulo::FarGroundView::ShownReach);
+                if (farReady && farReadyMs < 0.0) {
+                    farReadyMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+                }
+            }
             // Never backwards (more comes in view when the server moves us, and the columns come with the chunks).
             progress = std::max(progress, std::min(terrainView->buildProgress(), 0.99f));
-            if (located && built == 0 && terrainView->settled()) {
+            if (located && built == 0 && terrainView->settled() && farReady) {
                 break;
             }
             // The rest streams in once the frame loop is running. Don't sit here forever.
@@ -765,6 +801,7 @@ namespace Tomulo {
                 break;
             }
         }
+        terrainView->setLoading(false);
         // Full, for a moment, before the game. This frame also puts what the last rebuild made on the GPU (Assets::recordUploads),
         // so the game's first frame has all of it.
         progress = 1.0f;
@@ -779,9 +816,12 @@ namespace Tomulo {
             scene->removeObject(glyph->id);
         }
         camera->setPosition(cameraWas);
+        // From here the gate measures from the camera again (it follows us from the first frame).
+        loadingGround = false;
+        terrainView->requestScan();
         terrainView->resetStats();
         std::cout << std::fixed << std::setprecision(1) << "Terrain meshed: " << terrainView->loadedChunks() << " chunks in view in "
-                  << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms" << std::endl;
+                  << std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() << " ms, " << syncedAreas.size() << " areas from the server" << ", the land far off in " << farReadyMs << " ms" << std::endl;
         std::cout.unsetf(std::ios::floatfield);
         std::cout.precision(6);
     }

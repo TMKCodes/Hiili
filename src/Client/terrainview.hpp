@@ -81,7 +81,8 @@ namespace Tomulo {
             size_t waitingChunks() const;
             // Everything in the view around the last rebuild's centre is drawn: every chunk with a surface has its mesh on the
             // GPU, every column its trees, grass and lake sheet, and the rings of detail have caught up. (Edits and running
-            // water still being built again over what is drawn do not count.) The loading screen waits for it.
+            // water still being built again over what is drawn do not count.) Not while the area gate holds chunks in view back,
+            // nor while what was made waits to be shown (all at once: held). The loading screen waits for it.
             bool settled() const;
             // How much of that is done, 0 to 1 (it can go back as what comes into view brings more with it).
             float buildProgress() const;
@@ -104,6 +105,15 @@ namespace Tomulo {
             void takeWorkerTileStats(uint64_t& copied, uint64_t& made);
             // Forgets all statistics (after the first full build, so they show the edits only).
             void resetStats();
+            // While the loading screen shows, the meshing has nearly all the machine (no frame to leave room for): the first
+            // view of a far, detailed render distance is thousands of chunks, some 14 ms each at full detail.
+            void setLoading(bool loading);
+            // Whether the land far off is drawn all round the view (FarGroundView::covers), so what comes into view can wait
+            // for the rest of it and show all at once (held): where a chunk is not drawn yet the land far off is. Without it
+            // (just started or teleported, or the far view is off) that would be a hole to the sky: each shows as it comes.
+            void setStandIn(bool on);
+            // The mesh threads while the game runs.
+            static int usualThreads();
             // The lakes rose or fell: their sheets are built again at the new level (a few a frame, nearest first).
             void refreshLakes(const Tomulo::Terrain::Field& field);
             // Drained lakes (Field::setLakeRegions) changed from before to after: the sheets and water over those lakes again
@@ -162,6 +172,10 @@ namespace Tomulo {
                 double waterBuilt = 0.0;
                 // The detail (detailOf) of the newest mesh asked for.
                 int detail = 0;
+                // The step (1, 2, 4) of the mesh drawn now (0: none yet).
+                int drawnStep = 0;
+                // And the skirts it has (Terrain::SkirtLowX...).
+                int drawnSkirts = 0;
             };
             // The detail centre (a chunk column; -1 before the first rebuild), see LodFullChunks.
             int lodCx = -1;
@@ -268,6 +282,8 @@ namespace Tomulo {
             // Chunks to load, farthest first (the nearest is taken from the back).
             std::vector<ChunkIndex> waiting;
             int viewChunks = DefaultViewChunks;
+            // Chunks past viewChunks that load too (setLoading).
+            int loadMargin = 0;
             ChunkIndex centerChunk = -1;
             // holeMask's: the camera's column at the last rebuild, the mask and the column it was made around.
             int viewCx = -1;
@@ -282,6 +298,8 @@ namespace Tomulo {
             bool rescan = true;
             std::function<bool(int, int)> areaGate;
             bool gateHeld = false;
+            // The columns of chunks in view the gate held back at the last scan (buildProgress counts what they will bring).
+            size_t heldColumns = 0;
             float gateClock = 0.0f;
             std::vector<ChunkIndex> touched;
             std::unique_ptr<Tomulo::TerrainWorkers> workers;
@@ -313,7 +331,19 @@ namespace Tomulo {
                 int detail = 0;
                 bool detailOnly = false;
                 std::shared_ptr<Made> made;
+                // The skirts the mesh has (Terrain::SkirtLowX...), and (waiting in coarser) its stamp and since when.
+                int skirts = 0;
+                uint64_t stamp = 0;
+                double since = 0.0;
             };
+            // A chunk's mesh coarser than the one it has (the rings of detail moved away) waits here until its finer neighbours
+            // have a skirt toward it (they are meshed again for that), or CoarserWaitSeconds: shown before them, the sky showed
+            // through the seam where their edge stood over its. Two going coarser side by side go together. (Still in meshing.)
+            std::unordered_map<ChunkIndex, Work> coarser;
+            static constexpr double CoarserWaitSeconds = 2.0;
+            // Whether every neighbour of chunk drawn finer than step has a skirt toward it, or is in going (shown with it).
+            bool finerSkirted(ChunkIndex chunk, int step, const std::unordered_set<ChunkIndex>& going) const;
+            void applyCoarser(const Tomulo::Terrain::Field& field, double& uploadMs, int& built);
             // Handed to the workers and not back yet, by stamp.
             std::unordered_map<uint64_t, Work> work;
             uint64_t nextStamp = 0;
@@ -338,6 +368,21 @@ namespace Tomulo {
                 float age = 0.0f;
             };
             std::unordered_map<uint32_t, Fade> fades;
+            // What comes into view is shown all at once, not chunk by chunk as the meshes come: the new objects (a chunk's
+            // ground and poured water, a new column's trees, blades and lake sheet) wait hidden, on the GPU already, until
+            // nothing new is still being made, or RevealHoldSeconds have gone since the first of them. Until then the land far
+            // off is drawn there (holeMask); only while it is drawn all round the view (setStandIn).
+            static constexpr double RevealHoldSeconds = 1.5;
+            std::unordered_set<uint32_t> held;
+            // The columns that came into view since the last reveal: their objects are held.
+            std::unordered_set<TileIndex> newColumns;
+            double holdSince = 0.0;
+            bool standIn = false;
+            void hold(Tomulo::GameObject& object);
+            bool isHeld(uint32_t objectId) const { return !held.empty() && held.count(objectId) != 0; }
+            // Something new for the view is still waiting or being made (edits and changes of detail do not count).
+            bool makingNew() const;
+            void reveal();
             // object now draws its new mesh: old fades out under it (a fade already going on it is ended first).
             void startFade(Tomulo::GameObject& object, Tomulo::Model* old);
             // The old mesh gone and the new one whole.

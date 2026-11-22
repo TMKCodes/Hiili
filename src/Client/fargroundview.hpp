@@ -50,6 +50,9 @@ namespace Tomulo {
             // A server's answer.
             void setEdits(const Net::FarEditsMessage& message);
             size_t shownCount() const { return tiles.size(); }
+            // Whether every square within radius meters of the camera (across the ground) is drawn: has its mesh shown, or
+            // has nothing to show. Where it is, the land far off stands in for the voxels' ground not drawn yet.
+            bool covers(const glm::dvec3& camera, double radius) const;
         private:
             static constexpr int MeshesPerFrame = 4;
             struct Tile {

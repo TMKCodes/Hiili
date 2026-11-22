@@ -38,7 +38,11 @@ namespace Tomulo {
             void cancel();
             // Work handed in and not taken back yet.
             size_t pending() const;
+            // The threads working now (with the extra ones).
             int threads() const;
+            // Extra threads for while nothing else wants the machine (the loading screen): count of them, 0 to end them (each
+            // finishes the work it has first; their fields go with them).
+            void setExtraThreads(int count);
             // For the stats: the tiles the threads copied from the game's field and made themselves since the last call.
             void takeTileStats(uint64_t& copied, uint64_t& made);
         private:
@@ -59,9 +63,11 @@ namespace Tomulo {
             size_t outstanding = 0;
             bool stopping = false;
             std::vector<std::thread> pool;
+            std::vector<std::thread> extra;
+            bool extraStopping = false;
             std::vector<Tomulo::Terrain::Voxel> copy;
             std::atomic<uint64_t> tilesCopied{0};
             std::atomic<uint64_t> tilesMade{0};
-            void work();
+            void work(bool isExtra);
     };
 }

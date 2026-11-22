@@ -1812,6 +1812,14 @@ namespace Tomulo {
             void applyTerrainEdit(const Tomulo::NetClient::WorldEvent& event);
             // An area of the world as the server has it (Net::AreaSyncMessage): its ground, water and objects in place of ours.
             void applyAreaSync(const Tomulo::NetClient::WorldEvent& event);
+            // While the loading screen shows (loadGround): the areas that came, for up to budgetSeconds (at least one). The
+            // ground there waits for them (the area gate), and is built while the screen still shows, not after it.
+            void applyLoadingAreas(double budgetSeconds);
+            // The loading screen shows, building the ground around loadingAround (the area gate measures from there).
+            bool loadingGround = false;
+            glm::dvec3 loadingAround = glm::dvec3(0.0);
+            // The terrain's rings of detail end where a voxel comes to two pixels (TerrainView::setPixelAngle).
+            void applyPixelAngle();
             // The areas the server has told of (TerrainView::setAreaGate), and when a not yet told one was first wanted (seconds).
             std::unordered_set<uint32_t> syncedAreas;
             std::unordered_map<uint32_t, double> areasWaited;
