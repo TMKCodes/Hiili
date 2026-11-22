@@ -195,6 +195,8 @@ namespace Tomulo {
             std::string owner;
             // A door: standing open (saved in the world file; see setDoorOpen).
             bool open = false;
+            // A door: the side its mate of a double door is on (DoorJoin; not saved, PlacedObjects works it out).
+            uint8_t join = 0;
             // A sign: its text, empty for nothing written yet (saved in the world file; see setSignText).
             std::string text;
         };
@@ -214,6 +216,17 @@ namespace Tomulo {
         constexpr float DoorReach = 4.0f;
         // How far an open leaf swings (degrees) around its hinge, toward the door's local -Z.
         constexpr float DoorSwing = 90.0f;
+        // Double doors: two doors (or two fence gates) side by side in one wall, of one kind and size, turned the same way
+        // or round, are one doorway: the posts between them go, each leaf reaches to the middle, hinged on its outer post,
+        // and E on either opens or shuts both (PlacedObjects pairs a row of them two by two from one end, doorMate).
+        // Which side of a door, along its own X, its mate stands on (PlacedObject::join, GameObject::doorJoin).
+        enum DoorJoin : uint8_t { DoorJoinNone = 0, DoorJoinMinusX = 1, DoorJoinPlusX = 2 };
+        // The opening between a door's posts, x0 to x1 along its own X (meters from its center): a joined side has no post.
+        inline void doorOpening(const glm::vec3& size, uint8_t join, float& x0, float& x1) {
+            const float post = doorPostWidth(size);
+            x0 = -size.x * 0.5f + (join == DoorJoinMinusX ? 0.0f : post);
+            x1 = size.x * 0.5f - (join == DoorJoinPlusX ? 0.0f : post);
+        }
         bool isDoor(const std::string& assetId);
         bool isWindow(const std::string& assetId);
         // Signs (Terrain::PieceSign): a post and a board whose text (Net::SignMessage) is painted on it, for anyone
@@ -388,6 +401,8 @@ namespace Tomulo {
                 Tomulo::Terrain::Inventory getChest(uint64_t uid) const;
                 // Opens or closes a door (also its scene object's open flag, for collisions). False if id is no door.
                 bool setDoorOpen(Tomulo::Scene& scene, uint32_t id, bool open);
+                // The other door of the double door this one is half of (DoorJoin), 0 if it stands alone.
+                uint32_t doorMate(uint32_t id) const;
                 // Moves an object to another position (same turn): refused out of bounds or into another object's box.
                 // Its uid (and so what is saved for it) stays; the caller refits a statue and tells the clients.
                 Result move(Tomulo::Scene& scene, uint32_t id, const glm::dvec3& to);
@@ -626,6 +641,17 @@ namespace Tomulo {
                 }
                 void gridAdd(const PlacedObject& object);
                 void gridRemove(const PlacedObject& object);
+                // The doors (and gates) by DoorCell square of their position, for finding the one beside a door.
+                static constexpr float DoorCell = 2.0f;
+                std::unordered_map<int64_t, std::vector<uint32_t>> doorCells;
+                void doorCellAdd(const PlacedObject& door);
+                void doorCellRemove(const PlacedObject& door);
+                // The door standing right beside this one in its wall (see DoorJoin), side -1 or 1 along the wall's
+                // direction (doorRowDirection, the same for every door of the row); 0 if none.
+                uint32_t doorBeside(const PlacedObject& door, int side) const;
+                // Works out again the joins of the row of doors side by side through this one (pairs from its -1 end), and
+                // gives each door's scene object its join.
+                void rejoinDoorRow(Tomulo::Scene& scene, uint32_t id);
                 using Entry = std::pair<const uint32_t, PlacedObject>;
                 // The objects whose position is within radius (horizontally) of a point, in the order of objects (by id),
                 // so a search through them finds what a search through all of them found first.

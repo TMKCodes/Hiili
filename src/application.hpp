@@ -1137,6 +1137,7 @@ namespace Tomulo {
                 // (Scene::setFixed) and left alone until either changes.
                 uint32_t settledFrame = 0;
                 bool settledOpen = false;
+                uint8_t settledJoin = 0;
             };
             std::map<uint32_t, DoorView> doorViews;
             // placed.getRevision() last time the door list was collected. The swing runs while a leaf moves.

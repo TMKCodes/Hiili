@@ -1307,6 +1307,8 @@ namespace Tomulo {
                 sceneObject.lightOffset = asset->lightOffset;
             }
             PlacedObject object = source;
+            // (Worked out again below, with the doors beside it here.)
+            object.join = DoorJoinNone;
             object.sceneId = sceneObject.id;
             if (object.id == 0) {
                 object.id = sceneObject.id;
@@ -1319,12 +1321,19 @@ namespace Tomulo {
                 nextUid = std::max(nextUid, object.uid + 1);
             }
             dirty = true;
+            // The rows of doors to pair again: the one this door was in (when it is moved or replaced) and the one it joins.
+            uint32_t rows[3] = {0, 0, 0};
             auto existing = objects.find(object.id);
             if (existing != objects.end()) {
                 sceneIds.erase(existing->second.sceneId);
                 blockTerrain(existing->second, -1);
                 gridRemove(existing->second);
                 uidIndex.erase(existing->second.uid);
+                if (isDoor(existing->second.asset)) {
+                    rows[0] = doorBeside(existing->second, -1);
+                    rows[1] = doorBeside(existing->second, 1);
+                    doorCellRemove(existing->second);
+                }
             }
             PlacedObject& stored = objects[object.id];
             stored = object;
@@ -1335,6 +1344,8 @@ namespace Tomulo {
                 const int piece = asset->woodPiece;
                 if (piece == Tomulo::Terrain::PieceDoor || piece == Tomulo::Terrain::PieceFenceGate) {
                     fittings[static_cast<int>(Fitting::Door)].insert(stored.id);
+                    doorCellAdd(stored);
+                    rows[2] = stored.id;
                 } else if (piece == Tomulo::Terrain::PieceWindow) {
                     fittings[static_cast<int>(Fitting::Window)].insert(stored.id);
                 } else if (piece == Tomulo::Terrain::PieceSign) {
@@ -1347,7 +1358,127 @@ namespace Tomulo {
             blockTerrain(stored, 1);
             gridAdd(stored);
             revision++;
+            for (uint32_t row : rows) {
+                if (row != 0) {
+                    rejoinDoorRow(scene, row);
+                }
+            }
             return stored;
+        }
+
+        namespace {
+            glm::mat3 doorAxes(const PlacedObject& door) {
+                return glm::mat3_cast(Tomulo::Transform(glm::vec3(0.0f), door.rotation).orientation());
+            }
+            // The way along a door's wall that every door of its row shares (doorBeside's side 1): its own X or the opposite,
+            // whichever points toward +x (toward +z for a wall along z).
+            glm::vec3 doorRowDirection(const glm::mat3& axes) {
+                const glm::vec3 x = axes[0];
+                return x.x > 1e-3f || (std::fabs(x.x) <= 1e-3f && x.z > 0.0f) ? x : -x;
+            }
+        }
+        void PlacedObjects::doorCellAdd(const PlacedObject& door) {
+            doorCells[gridKey(gridCoord(door.position.x, DoorCell), gridCoord(door.position.z, DoorCell))].push_back(door.id);
+        }
+        void PlacedObjects::doorCellRemove(const PlacedObject& door) {
+            auto cell = doorCells.find(gridKey(gridCoord(door.position.x, DoorCell), gridCoord(door.position.z, DoorCell)));
+            if (cell == doorCells.end()) {
+                return;
+            }
+            auto& ids = cell->second;
+            ids.erase(std::remove(ids.begin(), ids.end(), door.id), ids.end());
+            if (ids.empty()) {
+                doorCells.erase(cell);
+            }
+        }
+        uint32_t PlacedObjects::doorBeside(const PlacedObject& door, int side) const {
+            const Asset* asset = findAsset(door.asset);
+            if (asset == nullptr) {
+                return 0;
+            }
+            const glm::mat3 axes = doorAxes(door);
+            // Upright only: a tilted door is no half of a doorway.
+            if (axes[1].y < 0.999f) {
+                return 0;
+            }
+            const glm::dvec3 at = door.position + glm::dvec3(doorRowDirection(axes) * (static_cast<float>(side) * asset->size.x));
+            const int cx = gridCoord(at.x, DoorCell);
+            const int cz = gridCoord(at.z, DoorCell);
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    auto cell = doorCells.find(gridKey(cx + dx, cz + dz));
+                    if (cell == doorCells.end()) {
+                        continue;
+                    }
+                    for (uint32_t id : cell->second) {
+                        auto it = objects.find(id);
+                        if (id == door.id || it == objects.end() || glm::distance(it->second.position, at) > 0.05) {
+                            continue;
+                        }
+                        // The same kind (a door with a door, a gate with a gate) and size, in the same wall, either way round.
+                        const Asset* other = findAsset(it->second.asset);
+                        const glm::mat3 otherAxes = doorAxes(it->second);
+                        if (other == nullptr || other->woodPiece != asset->woodPiece || other->size != asset->size
+                            || otherAxes[1].y < 0.999f || std::fabs(glm::dot(otherAxes[0], axes[0])) < 0.999f) {
+                            continue;
+                        }
+                        return id;
+                    }
+                }
+            }
+            return 0;
+        }
+        void PlacedObjects::rejoinDoorRow(Tomulo::Scene& scene, uint32_t id) {
+            if (objects.find(id) == objects.end()) {
+                return;
+            }
+            auto setJoin = [&](PlacedObject& door, uint8_t join) {
+                door.join = join;
+                Tomulo::GameObject* sceneObject = scene.findById(door.sceneId);
+                if (sceneObject != nullptr && sceneObject->doorJoin != join) {
+                    sceneObject->doorJoin = join;
+                    scene.touch(*sceneObject);
+                    boxChanged(door.sceneId);
+                    revision++;
+                }
+            };
+            // The side of this door its mate at side along the row is on, in the door's own X.
+            auto joinToward = [](const PlacedObject& door, int side) -> uint8_t {
+                const glm::mat3 axes = doorAxes(door);
+                return (glm::dot(doorRowDirection(axes), axes[0]) > 0.0f) == (side > 0) ? DoorJoinPlusX : DoorJoinMinusX;
+            };
+            // From the row's -1 end, two by two (the server and every client pair the same, whichever door they came
+            // to first); one left over at the far end stands alone. (A row is a few doors: the bound is for a strange world.)
+            constexpr int Longest = 256;
+            uint32_t at = id;
+            for (int i = 0; i < Longest; i++) {
+                const uint32_t before = doorBeside(objects.at(at), -1);
+                if (before == 0) {
+                    break;
+                }
+                at = before;
+            }
+            for (int i = 0; i < Longest && at != 0; i += 2) {
+                PlacedObject& first = objects.at(at);
+                const uint32_t next = doorBeside(first, 1);
+                if (next == 0) {
+                    setJoin(first, DoorJoinNone);
+                    break;
+                }
+                PlacedObject& second = objects.at(next);
+                setJoin(first, joinToward(first, 1));
+                setJoin(second, joinToward(second, -1));
+                at = doorBeside(second, 1);
+            }
+        }
+        uint32_t PlacedObjects::doorMate(uint32_t id) const {
+            auto it = objects.find(id);
+            if (it == objects.end() || it->second.join == DoorJoinNone) {
+                return 0;
+            }
+            const glm::mat3 axes = doorAxes(it->second);
+            const bool alongRow = glm::dot(doorRowDirection(axes), axes[0]) > 0.0f;
+            return doorBeside(it->second, (it->second.join == DoorJoinPlusX) == alongRow ? 1 : -1);
         }
 
         void PlacedObjects::fitStatue(Tomulo::Scene& scene, uint32_t id, const Tomulo::Sculpt::Block* block) {
@@ -1429,9 +1560,21 @@ namespace Tomulo {
             for (std::set<uint32_t>& kind : fittings) {
                 kind.erase(id);
             }
+            // The doors on either side are paired again without it.
+            uint32_t before = 0, after = 0;
+            if (isDoor(it->second.asset)) {
+                before = doorBeside(it->second, -1);
+                after = doorBeside(it->second, 1);
+                doorCellRemove(it->second);
+            }
             objects.erase(it);
             revision++;
             dirty = true;
+            for (uint32_t row : {before, after}) {
+                if (row != 0) {
+                    rejoinDoorRow(scene, row);
+                }
+            }
             return true;
         }
         void PlacedObjects::clear(Tomulo::Scene& scene) {
@@ -1447,6 +1590,7 @@ namespace Tomulo {
             uidIndex.clear();
             sceneIds.clear();
             grid.clear();
+            doorCells.clear();
             areaObjects.clear();
             areaRevisions.clear();
             areaEpoch++;

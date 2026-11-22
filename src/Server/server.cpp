@@ -6017,11 +6017,19 @@ namespace {
             return;
         }
         player.digTokens -= 1.0;
-        if (!request.open && door->open) {
+        // Half of a double door (Building::DoorJoin): both leaves open and shut together.
+        std::vector<const Building::PlacedObject*> leaves{door};
+        if (const Building::PlacedObject* mate = world.find(world.doorMate(door->id)); mate != nullptr && foreignParcel(player, mate->position) == nullptr) {
+            leaves.push_back(mate);
+        }
+        if (!request.open) {
             // It does not close onto anyone standing in the doorway.
-            const Tomulo::GameObject* object = scene.findById(door->sceneId);
-            if (object != nullptr) {
-                const World::Box leaf = World::doorLeafBox(object->transform);
+            for (const Building::PlacedObject* leafDoor : leaves) {
+                const Tomulo::GameObject* object = leafDoor->open ? scene.findById(leafDoor->sceneId) : nullptr;
+                if (object == nullptr) {
+                    continue;
+                }
+                const World::Box leaf = World::doorLeafBox(object->transform, object->doorJoin);
                 for (const auto& entry : players) {
                     const Tomulo::GameObject* body = scene.findById(entry.second.id);
                     if (body == nullptr) {
@@ -6037,12 +6045,16 @@ namespace {
                 }
             }
         }
-        world.setDoorOpen(scene, door->id, request.open);
-        std::cout << "[server] " << player.name << (request.open ? " opened" : " closed") << " door " << door->id << std::endl;
-        Net::DoorMessage state;
-        state.door = door->id;
-        state.open = request.open;
-        sendAt(door->position, Net::encode(state));
+        for (const Building::PlacedObject* leafDoor : leaves) {
+            const uint32_t id = leafDoor->id;
+            const glm::dvec3 position = leafDoor->position;
+            world.setDoorOpen(scene, id, request.open);
+            std::cout << "[server] " << player.name << (request.open ? " opened" : " closed") << " door " << id << std::endl;
+            Net::DoorMessage state;
+            state.door = id;
+            state.open = request.open;
+            sendAt(position, Net::encode(state));
+        }
     }
     void Server::handleSign(Player& player, const Net::SignMessage& request) {
         const Building::PlacedObject* sign = world.find(request.sign);

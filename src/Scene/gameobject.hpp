@@ -79,6 +79,8 @@ namespace Tomulo {
             uint8_t fixedLayer = 0;
             // A door standing open (Building::PlacedObjects::setDoorOpen): players walk through its opening.
             bool open = false;
+            // A door half of a double door (Building::DoorJoin, set by PlacedObjects): no post on that side, the leaf wider.
+            uint8_t doorJoin = 0;
             // A point light, for a torch. 0 means this object gives none. The light sits at
             // position + orientation * lightOffset and reaches lightRadius meters, in lightColor.
             float lightRadius = 0.0f;

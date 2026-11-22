@@ -1225,20 +1225,29 @@ namespace Tomulo {
             }
             return assets->createModel(name, vertices, indices);
         }
-        if (name == "primitive:wood_door_frame" || name == "primitive:door_leaf") {
-            if (name == "primitive:door_leaf") {
-                Tomulo::Primitives::doorLeaf(vertices, indices);
-            } else {
-                Tomulo::Primitives::doorFrame(vertices, indices);
+        // A door's or a gate's frame, "_l" or "_r" after it for half of a double door (no post on its -X or +X side:
+        // Building::DoorJoin, updateDoors).
+        for (const bool gate : {false, true}) {
+            const std::string frame = gate ? "primitive:wood_gate_frame" : "primitive:wood_door_frame";
+            const uint8_t joins[3] = {Tomulo::Building::DoorJoinNone, Tomulo::Building::DoorJoinMinusX, Tomulo::Building::DoorJoinPlusX};
+            const char* suffixes[3] = {"", "_l", "_r"};
+            for (int i = 0; i < 3; i++) {
+                if (name == frame + suffixes[i]) {
+                    if (gate) {
+                        Tomulo::Primitives::gateFrame(vertices, indices, joins[i]);
+                    } else {
+                        Tomulo::Primitives::doorFrame(vertices, indices, joins[i]);
+                    }
+                    return assets->createModel(name, vertices, indices);
+                }
             }
+        }
+        if (name == "primitive:door_leaf") {
+            Tomulo::Primitives::doorLeaf(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
-        if (name == "primitive:wood_gate_frame" || name == "primitive:gate_leaf") {
-            if (name == "primitive:gate_leaf") {
-                Tomulo::Primitives::gateLeaf(vertices, indices);
-            } else {
-                Tomulo::Primitives::gateFrame(vertices, indices);
-            }
+        if (name == "primitive:gate_leaf") {
+            Tomulo::Primitives::gateLeaf(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
         if (name == "primitive:window_glass") {
@@ -9798,13 +9807,16 @@ void Application::reconcile() {
                 // A fence gate shows and swings the same way a door does, just at its own (fence) size.
                 const Tomulo::Building::Asset* doorAsset = Tomulo::Building::findAsset(door.asset);
                 const bool gate = doorAsset != nullptr && doorAsset->woodPiece == Tomulo::Terrain::PieceFenceGate;
-                // The placed door shows only its frame; the leaf is its own object, so it can turn.
-                static const std::string FrameModel = "primitive:wood_door_frame";
-                static const std::string GateFrameModel = "primitive:wood_gate_frame";
-                const std::string& frameModel = gate ? GateFrameModel : FrameModel;
+                // The placed door shows only its frame; the leaf is its own object, so it can turn. Half of a double door
+                // (Building::DoorJoin) has no post on its mate's side.
+                static const std::string FrameModels[2][3] = {
+                    {"primitive:wood_door_frame", "primitive:wood_door_frame_l", "primitive:wood_door_frame_r"},
+                    {"primitive:wood_gate_frame", "primitive:wood_gate_frame_l", "primitive:wood_gate_frame_r"}};
+                const std::string& frameModel = FrameModels[gate ? 1 : 0][std::min<uint8_t>(frame->doorJoin, 2)];
                 if (frame->modelName != frameModel) {
                     frame->modelName = frameModel;
                     frame->model = resolveModel(frameModel);
+                    scene->touch(*frame);
                 }
                 DoorView& view = doorViews[entry.first];
                 Tomulo::GameObject* leaf = view.leafId != 0 ? scene->findById(view.leafId) : nullptr;
@@ -9840,7 +9852,7 @@ void Application::reconcile() {
             if (door == nullptr || frame == nullptr || leaf == nullptr) {
                 continue;
             }
-            if (view.settledFrame == door->sceneId && view.settledOpen == door->open && leaf->fixed) {
+            if (view.settledFrame == door->sceneId && view.settledOpen == door->open && view.settledJoin == frame->doorJoin && leaf->fixed) {
                 continue;
             }
             // Moving: back among the objects that change (a fixed one would wait for its square to be made again each frame).
@@ -9851,17 +9863,23 @@ void Application::reconcile() {
             const Tomulo::Building::Asset* doorAsset = Tomulo::Building::findAsset(door->asset);
             const bool gate = doorAsset != nullptr && doorAsset->woodPiece == Tomulo::Terrain::PieceFenceGate;
             const glm::vec3 size = glm::abs(frame->transform.scale);
-            const glm::vec3 leafSize = gate ? Tomulo::Primitives::gateLeafSize(size) : Tomulo::Primitives::doorLeafSize(size);
+            const uint8_t join = frame->doorJoin;
+            const glm::vec3 leafSize = gate ? Tomulo::Primitives::gateLeafSize(size, join) : Tomulo::Primitives::doorLeafSize(size, join);
             const glm::mat3 axes = glm::mat3_cast(frame->transform.orientation());
-            const glm::mat3 swing = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(view.angle), glm::vec3(0.0f, 1.0f, 0.0f)));
-            const glm::vec3 local = (gate ? Tomulo::Primitives::gateHinge(size) : Tomulo::Primitives::doorHinge(size)) + swing * glm::vec3(leafSize.x * 0.5f, 0.0f, 0.0f);
-            leaf->transform = Tomulo::Transform(frame->transform.position + glm::dvec3(axes * local), eulerYXZ(axes * swing), leafSize);
+            // Joined on its -X side, the leaf hangs on the +X post: it reaches toward -X from the hinge, swings the other
+            // way round to open toward -Z all the same, and is turned half round (the handle by the mate's).
+            const float hand = join == Tomulo::Building::DoorJoinMinusX ? -1.0f : 1.0f;
+            const glm::mat3 swing = glm::mat3(glm::rotate(glm::mat4(1.0f), glm::radians(hand * view.angle), glm::vec3(0.0f, 1.0f, 0.0f)));
+            const glm::mat3 turn = hand < 0.0f ? glm::mat3(glm::vec3(-1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, -1.0f)) : glm::mat3(1.0f);
+            const glm::vec3 local = (gate ? Tomulo::Primitives::gateHinge(size, join) : Tomulo::Primitives::doorHinge(size, join)) + swing * glm::vec3(hand * leafSize.x * 0.5f, 0.0f, 0.0f);
+            leaf->transform = Tomulo::Transform(frame->transform.position + glm::dvec3(axes * local), eulerYXZ(axes * swing * turn), leafSize);
             leaf->visible = frame->visible;
             leaf->snap();
             if (view.angle == target && leaf->model != nullptr && leaf->material != nullptr && leaf->model->isLit()) {
                 scene->setFixed(*leaf, true);
                 view.settledFrame = door->sceneId;
                 view.settledOpen = door->open;
+                view.settledJoin = join;
             } else {
                 settled = false;
             }

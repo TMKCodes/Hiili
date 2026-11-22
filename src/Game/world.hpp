@@ -129,12 +129,13 @@ namespace Tomulo {
         // The boxes of one scene object, as collidersFor takes them (false: it is no obstacle: not solid, spinning, or no
         // box shape).
         bool objectColliders(const Tomulo::GameObject& object, std::vector<Box>& boxes);
-        // The parts of a door (a scene object scaled to its size) players collide with, open or closed as given.
-        void doorBoxes(const Tomulo::Transform& door, bool open, std::vector<Box>& boxes);
+        // The parts of a door (a scene object scaled to its size) players collide with, open or closed as given, joined to a
+        // mate on that side (Building::DoorJoin: no post there).
+        void doorBoxes(const Tomulo::Transform& door, bool open, uint8_t join, std::vector<Box>& boxes);
         // The steps of a stair piece (Building::isStairsModel) players collide with: one box per step, so they walk up.
         void stairBoxes(const Tomulo::Transform& stairs, std::vector<Box>& boxes);
         // The closed leaf of a door: what would hit a player standing in the doorway when it closes.
-        Box doorLeafBox(const Tomulo::Transform& door);
+        Box doorLeafBox(const Tomulo::Transform& door, uint8_t join);
         // Do these feet stand on top of one of the boxes? (Off its edge too, as far as the body can be and still stand on it.)
         bool standsOnBox(const std::vector<Box>& boxes, const glm::dvec3& feet);
         // Distance along the ray (unit direction) to the nearest box within maxDistance; false if none is hit.

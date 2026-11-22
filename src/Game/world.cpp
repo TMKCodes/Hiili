@@ -46,20 +46,30 @@ namespace Tomulo {
             return collidersFor(scene);
         }
 
-        // A door's parts in its own axes (meters from its center), from its size: posts at the sides, the header above the
-        // opening, the leaf in the opening.
-        static void doorLayout(const glm::vec3& size, glm::vec3 centers[4], glm::vec3 halves[4]) {
+        // A door's parts in its own axes (meters from its center), from its size: posts at the sides (none on the side joined
+        // to its mate's, Building::DoorJoin), the header above the opening, the leaf in the opening. How many, the leaf last.
+        static int doorLayout(const glm::vec3& size, uint8_t join, glm::vec3 centers[4], glm::vec3 halves[4]) {
             const float post = Tomulo::Building::doorPostWidth(size);
             const float top = std::min(-size.y * 0.5f + Tomulo::Building::DoorOpeningHeight, size.y * 0.5f - 0.05f);
-            const float inner = size.x * 0.5f - post;
+            float x0 = 0.0f, x1 = 0.0f;
+            Tomulo::Building::doorOpening(size, join, x0, x1);
+            const float middle = (x0 + x1) * 0.5f;
+            const float inner = (x1 - x0) * 0.5f;
+            int count = 0;
             for (int side = 0; side < 2; side++) {
-                centers[side] = glm::vec3((side == 0 ? -1.0f : 1.0f) * (inner + post * 0.5f), 0.0f, 0.0f);
-                halves[side] = glm::vec3(post * 0.5f, size.y * 0.5f, size.z * 0.5f);
+                if (join == (side == 0 ? Tomulo::Building::DoorJoinMinusX : Tomulo::Building::DoorJoinPlusX)) {
+                    continue;
+                }
+                centers[count] = glm::vec3((side == 0 ? -1.0f : 1.0f) * (size.x - post) * 0.5f, 0.0f, 0.0f);
+                halves[count] = glm::vec3(post * 0.5f, size.y * 0.5f, size.z * 0.5f);
+                count++;
             }
-            centers[2] = glm::vec3(0.0f, (top + size.y * 0.5f) * 0.5f, 0.0f);
-            halves[2] = glm::vec3(inner, (size.y * 0.5f - top) * 0.5f, size.z * 0.5f);
-            centers[3] = glm::vec3(0.0f, (top - size.y * 0.5f) * 0.5f, 0.0f);
-            halves[3] = glm::vec3(inner, (top + size.y * 0.5f) * 0.5f, std::min(Tomulo::Building::DoorLeafThickness, size.z) * 0.5f);
+            centers[count] = glm::vec3(middle, (top + size.y * 0.5f) * 0.5f, 0.0f);
+            halves[count] = glm::vec3(inner, (size.y * 0.5f - top) * 0.5f, size.z * 0.5f);
+            count++;
+            centers[count] = glm::vec3(middle, (top - size.y * 0.5f) * 0.5f, 0.0f);
+            halves[count] = glm::vec3(inner, (top + size.y * 0.5f) * 0.5f, std::min(Tomulo::Building::DoorLeafThickness, size.z) * 0.5f);
+            return count + 1;
         }
         void stairBoxes(const Tomulo::Transform& stairs, std::vector<Box>& boxes) {
             const glm::mat3 axes = glm::mat3_cast(stairs.orientation());
@@ -73,24 +83,24 @@ namespace Tomulo {
                 boxes.push_back({stairs.position + glm::dvec3(axes * (center * scale)), half * scale, axes});
             }
         }
-        void doorBoxes(const Tomulo::Transform& door, bool open, std::vector<Box>& boxes) {
+        void doorBoxes(const Tomulo::Transform& door, bool open, uint8_t join, std::vector<Box>& boxes) {
             const glm::mat3 axes = glm::mat3_cast(door.orientation());
             glm::vec3 centers[4], halves[4];
-            doorLayout(glm::abs(door.scale), centers, halves);
-            for (int i = 0; i < (open ? 3 : 4); i++) {
+            const int count = doorLayout(glm::abs(door.scale), join, centers, halves);
+            for (int i = 0; i < (open ? count - 1 : count); i++) {
                 boxes.push_back({door.position + glm::dvec3(axes * centers[i]), halves[i], axes});
             }
         }
-        Box doorLeafBox(const Tomulo::Transform& door) {
+        Box doorLeafBox(const Tomulo::Transform& door, uint8_t join) {
             const glm::mat3 axes = glm::mat3_cast(door.orientation());
             glm::vec3 centers[4], halves[4];
-            doorLayout(glm::abs(door.scale), centers, halves);
-            return {door.position + glm::dvec3(axes * centers[3]), halves[3], axes};
+            const int leaf = doorLayout(glm::abs(door.scale), join, centers, halves) - 1;
+            return {door.position + glm::dvec3(axes * centers[leaf]), halves[leaf], axes};
         }
 
         static void appendCollider(const Tomulo::GameObject& object, std::vector<Box>& boxes) {
             if (Tomulo::Building::isDoorModel(object.modelName)) {
-                doorBoxes(object.transform, object.open, boxes);
+                doorBoxes(object.transform, object.open, object.doorJoin, boxes);
                 return;
             }
             if (Tomulo::Building::isStairsModel(object.modelName)) {
@@ -116,6 +126,7 @@ namespace Tomulo {
                 glm::vec3 rotation{0.0f};
                 glm::vec3 scale{0.0f};
                 bool open = false;
+                uint8_t doorJoin = 0;
                 std::string modelName;
                 std::vector<Box> boxes;
             };
@@ -171,7 +182,7 @@ namespace Tomulo {
                 auto found = cache.slots.find(object.id);
                 if (found != cache.slots.end()) {
                     ColliderSlot& slot = found->second;
-                    if (slot.position == object.transform.position && slot.rotation == object.transform.rotation && slot.scale == object.transform.scale && slot.open == object.open && slot.modelName == object.modelName) {
+                    if (slot.position == object.transform.position && slot.rotation == object.transform.rotation && slot.scale == object.transform.scale && slot.open == object.open && slot.doorJoin == object.doorJoin && slot.modelName == object.modelName) {
                         slot.stamp = stamp;
                         continue;
                     }
@@ -188,6 +199,7 @@ namespace Tomulo {
                 slot.rotation = object.transform.rotation;
                 slot.scale = object.transform.scale;
                 slot.open = object.open;
+                slot.doorJoin = object.doorJoin;
                 slot.modelName = object.modelName;
                 slot.boxes.clear();
                 appendCollider(object, slot.boxes);

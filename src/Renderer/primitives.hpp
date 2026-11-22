@@ -260,20 +260,22 @@ namespace Tomulo {
             static void gableEnd(int width, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A placed door is drawn in two parts: the frame (posts and header, in the door's unit cube) and the leaf (its own
             // unit cube, scaled to the leaf's size and turned around its hinge by the client). woodForm's door is both, closed.
-            static void doorFrame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // join (Building::DoorJoin): half of a double door, no post on that side.
+            static void doorFrame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, uint8_t join = 0);
             static void doorLeaf(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // The glass of a placed window: one sheet in the opening of woodForm's window, in the same unit cube. The client
             // draws it as its own see-through object (GameObject::veil); u is marked for shader.frag (4096 to 8192).
             static void windowGlass(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // The size of a door's leaf (meters) for a door of the given size, and where its hinge axis is (from the door's
-            // center, in the door's axes).
-            static glm::vec3 doorLeafSize(const glm::vec3& doorSize);
-            static glm::vec3 doorHinge(const glm::vec3& doorSize);
+            // center, in the door's axes). Half of a double door (join) has its leaf reach to the middle, hinged on the
+            // outer post: on +X when joined at -X (the client turns that leaf round, so it swings the same way).
+            static glm::vec3 doorLeafSize(const glm::vec3& doorSize, uint8_t join = 0);
+            static glm::vec3 doorHinge(const glm::vec3& doorSize, uint8_t join = 0);
             // A placed fence gate, drawn the same way as a door: a static frame (here just two posts, fence-height,
             // no header) and a leaf (two rails between them) that swings on a hinge at the client.
-            static void gateFrame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void gateFrame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, uint8_t join = 0);
             static void gateLeaf(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
-            static glm::vec3 gateLeafSize(const glm::vec3& gateSize);
-            static glm::vec3 gateHinge(const glm::vec3& gateSize);
+            static glm::vec3 gateLeafSize(const glm::vec3& gateSize, uint8_t join = 0);
+            static glm::vec3 gateHinge(const glm::vec3& gateSize, uint8_t join = 0);
     };
 }

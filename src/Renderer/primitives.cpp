@@ -3462,16 +3462,28 @@ namespace Tomulo {
         part({0.0f, -0.05f, 0.0f}, {0.76f, 0.04f, 1.0f});
         part({0.36f, -0.1f, 0.0f}, {0.06f, 0.03f, 2.4f});
     }
-    void Primitives::doorFrame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    // The opening between the posts in a unit cube (Building::doorOpening): x0 to x1.
+    static void openingUnit(const glm::vec3& size, uint8_t join, float& x0, float& x1) {
+        Tomulo::Building::doorOpening(size, join, x0, x1);
+        x0 /= size.x;
+        x1 /= size.x;
+    }
+    void Primitives::doorFrame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, uint8_t join) {
         vertices.clear();
         indices.clear();
         const float post = doorPostUnit();
         const float top = doorTopUnit();
-        addWoodBox(vertices, indices, {-0.5f + post * 0.5f, 0.0f, 0.0f}, {post, 1.0f, 1.0f}, DoorUv);
-        addWoodBox(vertices, indices, {0.5f - post * 0.5f, 0.0f, 0.0f}, {post, 1.0f, 1.0f}, DoorUv);
-        // The header over the opening, boarded like a wall, with a lintel along its bottom.
-        addWoodBox(vertices, indices, {0.0f, (top + 0.5f) * 0.5f, 0.0f}, {1.0f - 2.0f * post, 0.5f - top, 0.85f}, DoorUv);
-        addWoodBox(vertices, indices, {0.0f, top + 0.02f, 0.0f}, {1.0f - 2.0f * post, 0.04f, 1.0f}, DoorUv);
+        float x0 = 0.0f, x1 = 0.0f;
+        openingUnit(doorSizeMeters(), join, x0, x1);
+        if (join != Tomulo::Building::DoorJoinMinusX) {
+            addWoodBox(vertices, indices, {-0.5f + post * 0.5f, 0.0f, 0.0f}, {post, 1.0f, 1.0f}, DoorUv);
+        }
+        if (join != Tomulo::Building::DoorJoinPlusX) {
+            addWoodBox(vertices, indices, {0.5f - post * 0.5f, 0.0f, 0.0f}, {post, 1.0f, 1.0f}, DoorUv);
+        }
+        // The header over the opening, boarded like a wall, with a lintel along its bottom (on to the mate's, joined).
+        addWoodBox(vertices, indices, {(x0 + x1) * 0.5f, (top + 0.5f) * 0.5f, 0.0f}, {x1 - x0, 0.5f - top, 0.85f}, DoorUv);
+        addWoodBox(vertices, indices, {(x0 + x1) * 0.5f, top + 0.02f, 0.0f}, {x1 - x0, 0.04f, 1.0f}, DoorUv);
     }
     // The window's opening in its unit cube: from the sill (0.9 m up) to the lintel (2.5 m), between the posts.
     static float windowSill() {
@@ -3504,14 +3516,17 @@ namespace Tomulo {
         const glm::vec3 leaf = doorLeafSize(doorSizeMeters());
         doorLeafParts(vertices, indices, glm::vec3(0.0f), glm::vec3(1.0f), leaf / glm::vec3(1.0f, 2.0f, 0.16f));
     }
-    glm::vec3 Primitives::doorLeafSize(const glm::vec3& doorSize) {
-        const float post = Tomulo::Building::doorPostWidth(doorSize);
+    glm::vec3 Primitives::doorLeafSize(const glm::vec3& doorSize, uint8_t join) {
+        float x0 = 0.0f, x1 = 0.0f;
+        Tomulo::Building::doorOpening(doorSize, join, x0, x1);
         const float top = std::min(-doorSize.y * 0.5f + Tomulo::Building::DoorOpeningHeight, doorSize.y * 0.5f - 0.05f);
-        return glm::vec3(doorSize.x - 2.0f * post, top + doorSize.y * 0.5f, std::min(Tomulo::Building::DoorLeafThickness, doorSize.z));
+        return glm::vec3(x1 - x0, top + doorSize.y * 0.5f, std::min(Tomulo::Building::DoorLeafThickness, doorSize.z));
     }
-    glm::vec3 Primitives::doorHinge(const glm::vec3& doorSize) {
-        const glm::vec3 leaf = doorLeafSize(doorSize);
-        return glm::vec3(-leaf.x * 0.5f, -doorSize.y * 0.5f + leaf.y * 0.5f, 0.0f);
+    glm::vec3 Primitives::doorHinge(const glm::vec3& doorSize, uint8_t join) {
+        float x0 = 0.0f, x1 = 0.0f;
+        Tomulo::Building::doorOpening(doorSize, join, x0, x1);
+        const glm::vec3 leaf = doorLeafSize(doorSize, join);
+        return glm::vec3(join == Tomulo::Building::DoorJoinMinusX ? x1 : x0, -doorSize.y * 0.5f + leaf.y * 0.5f, 0.0f);
     }
 
     // The fence gate: like the door (Building::isDoor), but fence-sized and with no header - the frame is just the
@@ -3541,12 +3556,16 @@ namespace Tomulo {
         part({0.0f, 0.28f, 0.0f}, {0.82f, 0.14f, 0.42f});
         part({0.0f, -0.28f, 0.0f}, {0.82f, 0.14f, 0.42f});
     }
-    void Primitives::gateFrame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+    void Primitives::gateFrame(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, uint8_t join) {
         vertices.clear();
         indices.clear();
         const float post = gatePostUnit();
-        addWoodBox(vertices, indices, {-0.5f + post * 0.5f, 0.0f, 0.0f}, {post, 1.0f, 1.0f}, GateUv);
-        addWoodBox(vertices, indices, {0.5f - post * 0.5f, 0.0f, 0.0f}, {post, 1.0f, 1.0f}, GateUv);
+        if (join != Tomulo::Building::DoorJoinMinusX) {
+            addWoodBox(vertices, indices, {-0.5f + post * 0.5f, 0.0f, 0.0f}, {post, 1.0f, 1.0f}, GateUv);
+        }
+        if (join != Tomulo::Building::DoorJoinPlusX) {
+            addWoodBox(vertices, indices, {0.5f - post * 0.5f, 0.0f, 0.0f}, {post, 1.0f, 1.0f}, GateUv);
+        }
     }
     void Primitives::gateLeaf(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
@@ -3554,13 +3573,15 @@ namespace Tomulo {
         const glm::vec3 leaf = gateLeafSize(gateSizeMeters());
         gateLeafParts(vertices, indices, glm::vec3(0.0f), glm::vec3(1.0f), leaf / glm::vec3(1.0f, 1.0f, 0.18f));
     }
-    glm::vec3 Primitives::gateLeafSize(const glm::vec3& gateSize) {
-        const float post = Tomulo::Building::doorPostWidth(gateSize);
-        return glm::vec3(gateSize.x - 2.0f * post, gateSize.y, std::min(Tomulo::Building::DoorLeafThickness, gateSize.z));
+    glm::vec3 Primitives::gateLeafSize(const glm::vec3& gateSize, uint8_t join) {
+        float x0 = 0.0f, x1 = 0.0f;
+        Tomulo::Building::doorOpening(gateSize, join, x0, x1);
+        return glm::vec3(x1 - x0, gateSize.y, std::min(Tomulo::Building::DoorLeafThickness, gateSize.z));
     }
-    glm::vec3 Primitives::gateHinge(const glm::vec3& gateSize) {
-        const glm::vec3 leaf = gateLeafSize(gateSize);
-        return glm::vec3(-leaf.x * 0.5f, 0.0f, 0.0f);
+    glm::vec3 Primitives::gateHinge(const glm::vec3& gateSize, uint8_t join) {
+        float x0 = 0.0f, x1 = 0.0f;
+        Tomulo::Building::doorOpening(gateSize, join, x0, x1);
+        return glm::vec3(join == Tomulo::Building::DoorJoinMinusX ? x1 : x0, 0.0f, 0.0f);
     }
 
     // A rowing boat along X in the unit cube (the boat asset scales it): a thick bottom whose top is over the waterline
