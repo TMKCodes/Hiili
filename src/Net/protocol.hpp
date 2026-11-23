@@ -293,7 +293,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 186;
+        constexpr uint16_t ProtocolVersion = 187;
         // The Terms of Service a new login has to accept: raise this when they change enough to ask again. The server keeps which
         // one each account accepted, and when.
         constexpr uint16_t TermsVersion = 1;

@@ -377,6 +377,14 @@ you go), Shift gallops, Space jumps it and E gets you off on its side. A unicorn
 then the horse; a pig trots and a cow plods, and neither jumps as high as you do on foot. Everyone sees you in the
 saddle. A heavy blow, like a cow's ram, throws you off. Let go of it, and it is a wild animal again and wanders off.
 
+About a third of the world is sea: seas 20 to 60 km across between the lands, with islands, somewhere to take a boat (at
+a boat's best, about 3.9 m/s, a kilometre is some four minutes of rowing). The spawn stands on a continent of its own.
+A coast has a beach behind a low rise and a shallow shelf before the bed falls away to some 30 to 45 m deep; small islands
+rise out of the open sea, and a volcano out there is an island of its own. In the arctic north the sea is frozen over.
+Nothing built before the oceans came went under: the land round every square a save held something in (objects, where
+players last stood, parcels, dug ground) is as it was, as an island or a stretch of coast (`tools/ocean_keep.py` lists
+those squares from the server's data into `src/Terrain/oceankeep.inc`).
+
 Sky islands float high over the land, about one in every five squares of 512 m: grassy meadows, thick forests, bare
 crags with pinnacles of rock, flat mesas and snowy peaks, each with its own trees (aetherwood and yews among them more
 often than below), over a rocky underside that narrows to a craggy point, a flat slab or a long hanging spire, spikes of

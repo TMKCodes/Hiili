@@ -859,7 +859,7 @@ namespace Tomulo {
             // Within its biomes, the lie of the land it wants.
             switch (beast.land) {
                 case Land::Grass: return !grove && ground > lake + 0.5f && ground < 60.0f;
-                case Land::Forest: return wood && ground < 80.0f;
+                case Land::Forest: return wood && ground > lake + 0.5f && ground < 80.0f;
                 case Land::Mountain: return ground >= 30.0f;
                 case Land::Snow: return ground > lake + 0.5f;
                 case Land::Hot: return !grove && ground > lake + 0.5f && ground < 140.0f;

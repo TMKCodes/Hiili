@@ -577,12 +577,134 @@ namespace Tomulo {
             int64_t coldAt(int32_t xMm, int32_t zMm, uint32_t seed) {
                 return coldOf(regionMix(xMm, zMm, seed));
             }
+            // --- Oceans (hotspot generator only): about a third of the world is sea, seas some 20 to 60 km across between
+            // the lands, so there is somewhere to sail. A continent noise (cells of 32, 13, 5 and 1.8 km, its input warped by up
+            // to 5 km so the coasts do not follow the lattice) says how far inland a place is (oceanInland): in 64ths of a
+            // unit of the noise, a unit being very roughly 35 m along the ground at a coast, and under 0 out at sea. Spawn
+            // stands on a continent (it is raised within OceanSpawnNearMm, fading out by OceanSpawnFarMm, and is land for
+            // certain within OceanSpawnLandMm), islands rise out of the open sea where a 7 km noise peaks, and in the default
+            // seed's world the squares people had built on before the oceans came stay land (OceanKeepCells).
+            // makeColumn shapes the ground from it: from CoastInlandFU inland the land is as it was, nearer the coast it is
+            // pressed down to a beach (CoastMm, just over the lakes at their highest) behind a low rise, and out to sea the
+            // bed falls over a shallow shelf to some 30 to 45 m deep. ---
+            constexpr int64_t CoastInlandFU = 25 * HeightScale;
+            constexpr int64_t OceanDeepFU = 100 * HeightScale;
+            constexpr int64_t CoastMm = WaterLevelMm + 1300;
+            // Where the continent noise meets the sea: under its middle (500 units), so about a third of the world is sea.
+            constexpr int64_t OceanLevelFU = 420 * HeightScale;
+            constexpr int64_t OceanSpawnNearMm = 25000000;
+            constexpr int64_t OceanSpawnFarMm = 60000000;
+            constexpr int64_t OceanSpawnRiseFU = 250 * HeightScale;
+            constexpr int64_t OceanSpawnLandMm = 6000000;
+            constexpr int64_t OceanSlopeMm = 35000;
+            // The kept squares (tools/ocean_keep.py writes them from the live world's saves): land as it was within
+            // KeepFlatMm of a kept square's middle and, where a 3 km noise says, up to 1 km further (only ever more land, so
+            // the coast round them wanders), the coast about 1 km beyond that, the bed back down to the open sea's within
+            // some 6.5 km.
+            constexpr uint32_t OceanKeepSeed = DefaultSeed & ~HotspotSeedBit;
+            constexpr int32_t KeepCellMm = 256000;
+            constexpr int64_t KeepFlatMm = 500000;
+            constexpr int64_t KeepSlopeMm = 40000;
+            constexpr int32_t KeepBucketMm = 7000000;
+#include "oceankeep.inc"
+            // The middles (mm) of the kept squares by buckets of 7 km: each bucket lists those in it and in the 8 round it,
+            // so every kept square within 7 km of a place is in its bucket's list (and nothing further out moves the ground).
+            struct KeepIndex {
+                std::unordered_map<uint64_t, std::vector<std::array<int32_t, 2>>> byBucket;
+            };
+            TERRAIN_INLINE uint64_t keepBucketKey(int32_t bx, int32_t bz) {
+                return (static_cast<uint64_t>(static_cast<uint32_t>(bz)) << 32) | static_cast<uint32_t>(bx);
+            }
+            const KeepIndex& keepIndex() {
+                static const KeepIndex index = [] {
+                    KeepIndex made;
+                    for (int i = 0; i < OceanKeepCount; i++) {
+                        const int32_t x = OceanKeepCells[i][0] * KeepCellMm + KeepCellMm / 2;
+                        const int32_t z = OceanKeepCells[i][1] * KeepCellMm + KeepCellMm / 2;
+                        const int32_t bx = floorDiv(x, KeepBucketMm);
+                        const int32_t bz = floorDiv(z, KeepBucketMm);
+                        for (int32_t dz = -1; dz <= 1; dz++) {
+                            for (int32_t dx = -1; dx <= 1; dx++) {
+                                made.byBucket[keepBucketKey(bx + dx, bz + dz)].push_back({x, z});
+                            }
+                        }
+                    }
+                    return made;
+                }();
+                return index;
+            }
+            // The bucket last asked, kept while a tile's columns are made.
+            struct KeepMemo {
+                int32_t bx = 0, bz = 0;
+                bool set = false;
+                const std::vector<std::array<int32_t, 2>>* cells = nullptr;
+            };
+            // How far (mm) the middle of the nearest kept square is, or -1 when none is within the bucket's list.
+            int64_t keepDistance(int32_t xMm, int32_t zMm, KeepMemo* memo) {
+                const int32_t bx = floorDiv(xMm, KeepBucketMm);
+                const int32_t bz = floorDiv(zMm, KeepBucketMm);
+                KeepMemo own;
+                KeepMemo& kept = memo != nullptr ? *memo : own;
+                if (!kept.set || kept.bx != bx || kept.bz != bz) {
+                    kept.set = true;
+                    kept.bx = bx;
+                    kept.bz = bz;
+                    const KeepIndex& index = keepIndex();
+                    const auto found = index.byBucket.find(keepBucketKey(bx, bz));
+                    kept.cells = found != index.byBucket.end() ? &found->second : nullptr;
+                }
+                if (kept.cells == nullptr) {
+                    return -1;
+                }
+                int64_t best = std::numeric_limits<int64_t>::max();
+                for (const std::array<int32_t, 2>& cell : *kept.cells) {
+                    const int64_t dx = static_cast<int64_t>(xMm) - cell[0];
+                    const int64_t dz = static_cast<int64_t>(zMm) - cell[1];
+                    best = std::min(best, dx * dx + dz * dz);
+                }
+                return isqrt(best);
+            }
+            int64_t oceanInland(NoiseMemo* noise, int32_t xMm, int32_t zMm, uint32_t seed, int64_t radius, KeepMemo* keep) {
+                const int32_t warpX = (valueNoiseM(noise, xMm, zMm, 16000000, seed + 1201) - 500) * 10000;
+                const int32_t warpZ = (valueNoiseM(noise, xMm, zMm, 16000000, seed + 1202) - 500) * 10000;
+                const int32_t x = xMm + warpX;
+                const int32_t z = zMm + warpZ;
+                int64_t inland = (valueNoiseFineM(noise, x, z, 32000000, seed + 1203) * 55 + valueNoiseFineM(noise, x, z, 13000000, seed + 1204) * 28
+                                  + valueNoiseFineM(noise, x, z, 5000000, seed + 1205) * 12 + valueNoiseFineM(noise, x, z, 1800000, seed + 1206) * 5) / 100
+                                 - OceanLevelFU;
+                inland += OceanSpawnRiseFU * (HeightUnit - smoothRampFine(radius, OceanSpawnNearMm, OceanSpawnFarMm)) / HeightUnit;
+                inland = std::max(inland, CoastInlandFU + (OceanSpawnLandMm - radius) * HeightScale / OceanSlopeMm);
+                if (inland >= CoastInlandFU) {
+                    return inland;
+                }
+                // (The bed is as deep as it gets from OceanDeepFU out: nothing further out is told apart.)
+                inland = std::max(inland, -OceanDeepFU);
+                inland += smoothRampFine(valueNoiseFineM(noise, xMm, zMm, 7000000, seed + 1207), 790 * HeightScale, 900 * HeightScale) * (140 * HeightScale) / HeightUnit;
+                if (seed == OceanKeepSeed && inland < CoastInlandFU) {
+                    const int64_t d = keepDistance(xMm, zMm, keep);
+                    if (d >= 0) {
+                        const int64_t more = valueNoiseM(noise, xMm, zMm, 3000000, seed + 1208) * 1000;
+                        inland = std::max(inland, CoastInlandFU + (KeepFlatMm + more - d) * HeightScale / KeepSlopeMm);
+                    }
+                }
+                return inland;
+            }
+            // Out at sea (the bed some 3 m under the water and deeper): the lakes' bookkeeping (Field::lakeLost) never
+            // measures the sea, and a lake found to reach it is the sea. Far too big to drain, it stays at the lakes' level.
+            bool openSeaAt(int32_t xMm, int32_t zMm, uint32_t fullSeed) {
+                if ((fullSeed & HotspotSeedBit) == 0) {
+                    return false;
+                }
+                const int64_t radius = isqrt(static_cast<int64_t>(xMm) * xMm + static_cast<int64_t>(zMm) * zMm);
+                return oceanInland(nullptr, xMm, zMm, fullSeed & ~HotspotSeedBit, radius, nullptr) < -6 * HeightScale;
+            }
             // What makeColumn keeps between the columns of one tile (or of one dungeon's look at the ground): the noises'
-            // lattice corners, the region sites, the hotspots. The same ground as made without.
+            // lattice corners, the region sites, the hotspots, the kept squares near. The same ground as made without.
             struct ColumnMemo {
                 NoiseMemo noise;
                 SiteMemo sites;
                 HotspotMemo hotspots;
+                KeepMemo keep;
             };
             // The generated ground of one place, in millimeters.
             Column makeColumn(int32_t xMm, int32_t zMm, uint32_t fullSeed, ColumnMemo* memo = nullptr) {
@@ -675,6 +797,33 @@ namespace Tomulo {
                 if (hot) {
                     surface = std::max<int64_t>(surface, WaterLevelMm + 500);
                 }
+                // Oceans (oceanInland): near the coast the land is pressed down to a beach, which rises some 3 m over its
+                // first 4 units behind it; out at sea the bed falls 3.5 m over the first 6 units, then on over a shelf to
+                // about 37 m (give or take 6 m on a 2.5 km noise). The rim at the world's edge stands as it did. The
+                // mountains' other marks (crevices, thin soil) fade out with the land, and so does the swamp below. A volcano
+                // stands on the ground its middle had before the sea (volcanoDepth: that look skips this), so out at sea it
+                // is an island, and the land round one that the sea leaves is as it was.
+                int64_t landWeight = HeightUnit;
+                if (hot && volcanoDepth == 0) {
+                    const int64_t inland = oceanInland(noise, xMm, zMm, seed, radius, memo != nullptr ? &memo->keep : nullptr);
+                    if (inland < CoastInlandFU) {
+                        landWeight = smoothRampFine(inland, 0, CoastInlandFU);
+                        const int64_t ground = surface - rim;
+                        int64_t shaped = 0;
+                        if (inland >= 0) {
+                            shaped = CoastMm + (ground - CoastMm) * landWeight / HeightUnit
+                                     + 3000 * smoothRampFine(inland, 0, 4 * HeightScale) / HeightUnit * (HeightUnit - landWeight) / HeightUnit;
+                        } else {
+                            const int64_t out = -inland;
+                            int64_t depth = 3500 * smoothRampFine(out, 0, 6 * HeightScale) / HeightUnit + 9000 * smoothRampFine(out, 3 * HeightScale, 20 * HeightScale) / HeightUnit
+                                            + 24000 * smoothRampFine(out, 15 * HeightScale, 80 * HeightScale) / HeightUnit;
+                            depth += (valueNoiseM(noise, xMm, zMm, 2500000, seed + 1209) - 500) * 12 * smoothRampFine(out, 20 * HeightScale, 60 * HeightScale) / HeightUnit;
+                            shaped = CoastMm - depth;
+                        }
+                        surface = shaped + rim;
+                        mountain = mountain * landWeight / HeightUnit;
+                    }
+                }
                 // Crevices: narrow cracks (about 6 m wide, 20 to 50 m deep, with sheer walls) in the mountains, along the lines
                 // where a noise crosses its middle (cells of 140 m), in about half of the mountain country.
                 // The side used to fade in over about 2 m. On the half-metre grid that fade is a few treads, each one a
@@ -731,7 +880,7 @@ namespace Tomulo {
                 }
                 // Swamp: the low ground pressed flat to just over the water, with shallow pools (a 25 m noise) in it.
                 if (biomes.w[BiomeSwamp] > 0 && surface < WaterLevelMm + 30000) {
-                    const int64_t ws = biomes.w[BiomeSwamp] * (1024 - smoothRamp(surface, WaterLevelMm + 15000, WaterLevelMm + 30000)) / 1024;
+                    const int64_t ws = biomes.w[BiomeSwamp] * (1024 - smoothRamp(surface, WaterLevelMm + 15000, WaterLevelMm + 30000)) / 1024 * landWeight / HeightUnit;
                     surface -= (surface - (WaterLevelMm + 300)) * ws * 85 / (1024 * 100);
                     const int64_t pool = smoothRamp(valueNoiseM(noise, xMm, zMm, 25000, seed + 7305), 600, 680);
                     if (pool > 0 && surface > WaterLevelMm - 800) {
@@ -5519,6 +5668,10 @@ namespace Tomulo {
             }
             Lake* lake = lakeOf(x, z);
             if (lake == nullptr) {
+                // The sea is not measured: it is as good as endless (openSeaAt).
+                if (openSeaAt(OriginXMm + VoxelMm * x + VoxelMm / 2, OriginZMm + VoxelMm * z + VoxelMm / 2, seed)) {
+                    return;
+                }
                 // A lake that has not lost water before: found from here.
                 lakes.push_back(Lake{});
                 lake = &lakes.back();
@@ -5615,7 +5768,8 @@ namespace Tomulo {
                         continue;
                     }
                     lake.wet.push_back(square);
-                    if (lake.wet.size() > LakeMaxSquares) {
+                    // (Out to the open sea: the sea, too big at once, instead of after a million squares.)
+                    if (lake.wet.size() > LakeMaxSquares || openSeaAt(OriginXMm + VoxelMm * (sx * 4 + 2), OriginZMm + VoxelMm * (sz * 4 + 2), seed)) {
                         lake.tooBig = true;
                         break;
                     }
