@@ -2219,6 +2219,11 @@ namespace Tomulo {
         }
 
         namespace {
+            // A player of a higher combat level than the animal: it is not gone for unprovoked (a wolf at night, an aggressive
+            // beast, a griffin after a flyer), only fought back when it strikes. A raid's beasts guard their rooms all the same.
+            bool fearsome(const Target& player, const Chicken& animal) {
+                return animal.raid == 0 && player.combatLevel > Net::combatLevel(animal.species);
+            }
             // How fast an animal at its prey turns to face it (degrees a second): between its blows it backs off, steps to its
             // own side of the prey and comes in again, and facing each of those ways in turn it spun from left to right; so there
             // it keeps facing the prey, and turns no faster than a body does. Only there: one still running to its prey faces
@@ -2261,7 +2266,7 @@ namespace Tomulo {
                     const bool unseen = chicken.raid != 0 && chicken.homeHalf.x > 0.0f
                                         && (std::fabs(player.position.x - chicken.home.x) > chicken.homeHalf.x || std::fabs(player.position.z - chicken.home.y) > chicken.homeHalf.y
                                             || std::fabs(player.position.y - chicken.homeFloor) > 2.5f);
-                    if (!player.safe && !unseen && distance < nearest && std::fabs(player.position.y - chicken.position.y) < 4.0f) {
+                    if (!player.safe && !unseen && !fearsome(player, chicken) && distance < nearest && std::fabs(player.position.y - chicken.position.y) < 4.0f) {
                         nearest = distance;
                         prey = &player;
                     }
@@ -3610,7 +3615,7 @@ namespace Tomulo {
                 float nearest = fighting->sense;
                 for (const Target& candidate : players) {
                     const float distance = static_cast<float>(glm::distance(glm::dvec2(candidate.position.x, candidate.position.z), here));
-                    if (!candidate.safe && candidate.aloft && distance < nearest) {
+                    if (!candidate.safe && candidate.aloft && !fearsome(candidate, griffin) && distance < nearest) {
                         nearest = distance;
                         player = &candidate;
                     }
@@ -3723,7 +3728,8 @@ namespace Tomulo {
             const glm::dvec2 here(chicken.position.x, chicken.position.z);
             // A player close by comes first (Flock::step picks him).
             for (const Target& player : players) {
-                if (!player.safe && glm::distance(glm::dvec2(player.position.x, player.position.z), here) < fighting->sense && std::fabs(player.position.y - chicken.position.y) < 4.0f) {
+                if (!player.safe && !fearsome(player, chicken) && glm::distance(glm::dvec2(player.position.x, player.position.z), here) < fighting->sense
+                    && std::fabs(player.position.y - chicken.position.y) < 4.0f) {
                     chicken.animalTarget = 0;
                     return false;
                 }

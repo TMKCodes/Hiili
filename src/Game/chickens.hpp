@@ -464,6 +464,9 @@ namespace Tomulo {
             // something built, on a ledge of placed pieces. The only players a griffin goes for unprovoked. One of another
             // server's is taken to be on the ground.
             bool aloft = false;
+            // Its combat level (Skills::combatLevel; 0 not known yet): an animal of a lower level does not go for it unprovoked
+            // (fearsome, chickens.cpp), though it still fights back when struck.
+            int combatLevel = 0;
         };
         struct Ram {
             uint32_t animal = 0;

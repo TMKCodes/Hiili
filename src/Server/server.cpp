@@ -3016,6 +3016,7 @@ namespace {
                         // A sanctuary potion keeps the animals and monsters off, as a safe parcel does (and their blows below).
                         Tomulo::Chickens::Target target{entry.first, at, entry.second.yaw, true, parcelMap.safe(at.x, at.z) || entry.second.potionOn(Herblore::SanctuaryPotion)};
                         target.remote = entry.second.remote();
+                        target.combatLevel = entry.second.combatLevel;
                         // (The boss's quake passes under a player in the air. One of another server's is taken to be on the
                         // ground: its server knows, and the ground there need not be made here. The others are looked at
                         // below, on the movers' threads.)
