@@ -427,7 +427,14 @@ namespace Tomulo {
         // Then the koi (462; Game/fishing.hpp's Koi, a catch that is no part of the fish numbered from FirstFishLoot): a live fish
         // caught with the rod, put back in the water with a click, where it stays as a pet that swims (Chickens::Species::Koi).
         constexpr int KoiLoot = FirstDyedWoolLoot + DyeShades;
-        constexpr int LootKinds = KoiLoot + 1;
+        // Then a ship's cannon (463; cast of iron on a wooden carriage, a part of a brigantine or a galleon in the making) and
+        // the cannon shot it fires (464; World's cannons), an iron ball with its charge of powder.
+        constexpr int CannonLoot = KoiLoot + 1;
+        constexpr int CannonShotLoot = CannonLoot + 1;
+        // Then a rope (465; twisted of wool at a crafting table): put down, it hangs four metres and is climbed as a ladder is
+        // (Building::RopeAsset, World::Box::climb).
+        constexpr int RopeLoot = CannonShotLoot + 1;
+        constexpr int LootKinds = RopeLoot + 1;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;
@@ -558,9 +565,28 @@ namespace Tomulo {
             // Pieces from here on are item kinds from LaterPieceBase3 (1000) on: the second bucket filled up too.
             // A market stall: a counter under an awning that shows up to 12 lots of its owner's goods, which anyone buys
             // with KAS from their own wallet (Game/market.hpp).
-            PieceStall = 27
+            PieceStall = 27,
+            // The bigger boats (World::BoatKind), each made round a rowing boat of its wood (Crafting::samePiece) and rowed,
+            // sailed or steered like it (World::rowBoat): a fishing skiff with a live well and rod holders, a sloop with a mast
+            // and a sail the wind drives, and a longship with six oars for a crew.
+            PieceSkiff = 28,
+            PieceSloop = 29,
+            PieceLongship = 30,
+            // The ships (World::isShip): a brigantine out of two sloops and a longship, a galleon out of two brigantines and a
+            // longship, a man-of-war out of two galleons and a longship, each with cannons along its sides (Terrain::CannonLoot
+            // in the recipe) and a deck to walk on moored.
+            PieceBrigantine = 31,
+            PieceGalleon = 32,
+            PieceManOfWar = 33,
+            // A ladder: two stiles and rungs, a storey tall and thin as a wall's boards, put up against a wall or anything.
+            // It is no wall itself: whoever is in it climbs (World::Box::climb), up with Forward or Space, down with Ctrl.
+            PieceLadder = 34,
+            // A flying ship (World::flies): a galleon on wings of feathers, lifted by sunstones set in an aetherwood keel. It sails
+            // the air as the others sail the sea, climbs and comes down, and moors wherever it is (on the water, on the ground or
+            // in the air).
+            PieceFlyingShip = 35
         };
-        constexpr int WoodPieceCount = 28;
+        constexpr int WoodPieceCount = 36;
         constexpr int FirstLaterPiece = 19;
         // The second "any wood" bucket of later pieces, after the first one (FirstLaterPiece on) filled up.
         constexpr int FirstLaterPiece2 = 23;

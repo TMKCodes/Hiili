@@ -180,6 +180,15 @@ namespace Tomulo {
     //                                                bow held (Combat's archery)
     //   Arrow          server -> client  reliable    id u32, shooter u32, state u8 (ArrowMessage::Flying ...), position vec3 (the tip),
     //                                                velocity vec3: an arrow shot (the client flies it the same), stuck, struck or gone
+    //                                                (spell ArrowMessage::CannonBall: a cannon's shot, flying from the muzzle)
+    //   CannonRequest  client -> server  reliable    direction vec3: fires the cannon of the ship's seat the player sits at (World's
+    //                                                cannons), toward where it looks
+    //   Hull           server -> client  reliable    rower u32, left u16, whole u16, cause u8 (HullMessage::Hit ...): how much of the hull
+    //                                                of the boat that player rows is left, to its crew and to whoever's shot struck it
+    //   ShipPlace      client -> server  reliable    boat u32, moored u8, place i8: go to that place of a ship (World::boatSeat; -1 its
+    //                                                wheel): of the one boat (a player sailing it), or of the moored one (a placed object)
+    //   ShipPieces     server -> client  reliable    rower u32, count var, each: asset str, position vec3 f32, rotation vec3 f32: the
+    //                                                pieces built on the ship that player sails, to draw on it (none: it carries none)
     //   NoticeRequest  client -> server  reliable    action u8 (open, close, post, fill, cancel, collect), board u32, notice u32, want kind u16,
     //                                                want count u32, pay kind u16, pay count u32, text str (write: a note; remove: take one
     //                                                down): a notice board within reach (Game/notices.hpp)
@@ -293,7 +302,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 187;
+        constexpr uint16_t ProtocolVersion = 192;
         // The Terms of Service a new login has to accept: raise this when they change enough to ask again. The server keeps which
         // one each account accepted, and when.
         constexpr uint16_t TermsVersion = 1;
@@ -482,7 +491,11 @@ namespace Tomulo {
             MapPets = 109,
             // What players changed far off, for the far view (Net/faredits.hpp).
             FarEditsRequest = 110,
-            FarEdits = 111
+            FarEdits = 111,
+            CannonRequest = 112,
+            Hull = 113,
+            ShipPlace = 114,
+            ShipPieces = 115
         };
 
         // Sent as ENet disconnect data.
@@ -610,7 +623,7 @@ namespace Tomulo {
             static constexpr uint8_t Seated = 1 << 1;
             static constexpr uint8_t Lying = 1 << 2;
             // Rowing a boat (Seated too): the client draws the boat under the body and predicts with World::rowBoat. The
-            // boat's wood is boatWood (bits 4 to 6 held it when there were no more than 8 kinds of wood).
+            // boat is boatWood (World::packBoat: its wood, and its kind; bits 4 to 6 of flags held the wood when there were no more than 8 kinds).
             static constexpr uint8_t Boat = 1 << 3;
             // A passenger in someone's boat (Seated too; the rower's snapshot carries the boat).
             static constexpr uint8_t Passenger = 1 << 7;
@@ -651,8 +664,12 @@ namespace Tomulo {
             uint8_t mountTail = 255;
             uint8_t mountWings = 255;
             bool mountShiny = false;
-            // Players rowing (Boat): the boat's kind of wood (Terrain::woodName).
+            // Players rowing (Boat): the boat, its kind of wood (Terrain::woodName) and its kind (World::packBoat: a longship with its crew pulling).
             uint8_t boatWood = 0;
+            // A ship's helmsman (sent after boatWood for a ship only): at its wheel or at one of its cannons (World::packHelm);
+            // and how much of its hull is left (after helm, a ship only: 255 whole, 0 gone), shown over it to others.
+            uint8_t helm = 0;
+            uint8_t hull = 255;
             // Players: what the hand shows (as in HeldMessage).
             uint16_t held = 0;
             // Players: the ring and the necklace worn (Jewellery::pack), drawn on the body.
@@ -906,12 +923,49 @@ namespace Tomulo {
         // arrow): it flies straight, never sticks, and is gone where it meets the ground (a Burst spell bursts there).
         struct ArrowMessage {
             enum State : uint8_t { Flying = 0, Stuck = 1, Struck = 2, Gone = 3 };
+            // spell for a cannon's shot (World's cannons): it flies under World::CannonGravity; struck is a hit on a boat or a
+            // player, gone a splash in the water or a thud on the ground.
+            static constexpr uint8_t CannonBall = 255;
             uint32_t id = 0;
             uint32_t shooter = 0;
             uint8_t state = Flying;
             glm::dvec3 position{0.0};
             glm::vec3 velocity{0.0f};
             uint8_t spell = 0;
+        };
+        // Firing the cannon of the ship's seat the player sits at (World::boatCannon), toward direction (World::cannonAim holds
+        // it to where the cannon turns).
+        struct CannonRequestMessage {
+            glm::vec3 direction{1.0f, 0.0f, 0.0f};
+        };
+        // Going to a place of a ship (World::boatSeat, -1 its wheel): of the one boat sails (boat its helmsman's id), or of a
+        // moored one (moored, boat the placed object's id). Its helmsman to a cannon or back to the wheel, its crew from place to
+        // place, or aboard at that place from beside it.
+        struct ShipPlaceMessage {
+            uint32_t boat = 0;
+            bool moored = false;
+            int8_t place = -1;
+        };
+        // The pieces built on a ship someone sails (rower; Building::fitsOnShip), to draw on it: each one's asset, where it stands
+        // on the ship and how it is turned, in the ship's frame (from the middle of its box, along it as +X; Euler degrees as
+        // PlacedObject::rotation, the ship's own turn taken off). None: it carries none, or sails no more. To everyone.
+        struct ShipPiecesMessage {
+            static constexpr size_t MostPieces = 4096;
+            struct Piece {
+                std::string asset;
+                glm::vec3 position{0.0f};
+                glm::vec3 rotation{0.0f};
+            };
+            uint32_t rower = 0;
+            std::vector<Piece> pieces;
+        };
+        // The hull of the boat a player rows (rower): left of whole (World::BoatSpec::hull), and what changed it.
+        struct HullMessage {
+            enum Cause : uint8_t { Hit = 0, Mended = 1, Sunk = 2, Aboard = 3 };
+            uint32_t rower = 0;
+            uint16_t left = 0;
+            uint16_t whole = 0;
+            uint8_t cause = Hit;
         };
         // A blow, an arrow or a spell landed (Server::strikePlayer, strikeAnimal): what it took, in hit points (Skills::hitpoints;
         // 0 for one that took nothing), shown flying off the one struck at position, marked by what struck (kind: Melee, an
@@ -1298,6 +1352,8 @@ namespace Tomulo {
             uint8_t mountWings = 255;
             bool mountShiny = false;
             uint8_t boatWood = 0;
+            uint8_t helm = 0;
+            uint8_t hull = 255;
             uint8_t pitch = 0;
             uint8_t roll = 0;
             glm::vec3 scale = glm::vec3(1.0f);
@@ -1945,6 +2001,10 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const HitSplatMessage& message);
         std::vector<uint8_t> encode(const SpellEffectMessage& message);
         std::vector<uint8_t> encode(const ArrowMessage& message);
+        std::vector<uint8_t> encode(const CannonRequestMessage& message);
+        std::vector<uint8_t> encode(const ShipPlaceMessage& message);
+        std::vector<uint8_t> encode(const HullMessage& message);
+        std::vector<uint8_t> encode(const ShipPiecesMessage& message);
         std::vector<uint8_t> encode(const StatueInfoMessage& message);
         std::vector<uint8_t> encode(const StatueNameMessage& message);
         std::vector<uint8_t> encode(const StatuePackMessage& message);
@@ -2039,6 +2099,10 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, HitSplatMessage& message);
         bool decode(const uint8_t* data, size_t size, SpellEffectMessage& message);
         bool decode(const uint8_t* data, size_t size, ArrowMessage& message);
+        bool decode(const uint8_t* data, size_t size, CannonRequestMessage& message);
+        bool decode(const uint8_t* data, size_t size, ShipPlaceMessage& message);
+        bool decode(const uint8_t* data, size_t size, HullMessage& message);
+        bool decode(const uint8_t* data, size_t size, ShipPiecesMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueInfoMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueNameMessage& message);
         bool decode(const uint8_t* data, size_t size, StatuePackMessage& message);

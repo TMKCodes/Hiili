@@ -44,6 +44,12 @@ I've started learning Vulkan 3D programming through [Vulkan Tutorial](https://vu
 
 2.11.2026 Fire: with a torch in hand, crouch (Ctrl) and left click to set grass, a tree or anything wooden alight. It spreads over the grass, to the trees and buildings it reaches and from tree to tree, but one touch only goes so far: it burns a patch and dies out by itself, unless you touch it again or water puts it out first. Trees go black and crumble away, wooden pieces burn away, herbs, bushes, hay, logs and stumps burn with the grass, and the ground heals by itself over about 20 minutes, from black ash to young grass to meadow, with the herbs and, in time, new trees. Rain speeds it up four times, and pouring water on it brings it to young grass at once. Lava and the fire spells set things alight too. Throw water from a bucket at the flames (left button), pour it on the ground under them, or wait for rain, which puts out everything and stops the spreading; wet ground is a firebreak. It burns whoever stands in it (a fire resistance potion keeps it off), and animals run from it. It does not cross into someone else's parcel and does not touch a village's buildings. Where no player is near it rests until someone comes.
 
+23.11.2026 Ships to fight in: a brigantine (16 m, two masts, three cannons a side, ten crew) built of two sloops and a longship, and a galleon (26 m, three masts, five cannons a side, sixteen crew) of two brigantines and a longship. A man-of-war (36 m, three masts, seven cannons a side, twenty-two crew) of two galleons and a longship, sailed with Seafaring 90. Their crew man the cannons and fire cannon shot (iron and coal) at other boats and players (E at a place aboard goes there; the helmsman may leave the wheel for a cannon, the ship holding its course, and so fight it alone); a hull takes so many shots and sinks, and mends out of the fight with the helmsman's wood. Sail them with Seafaring 60 and 80. Boats run into one another, sailing or moored, instead of passing through: one stops against another's hull, or slides along it struck at a slant. A ship has a hold under its deck to walk about in, down stairs under a hatch amidships, with its cargo and lanterns, and a galleon's stern castle is a cabin you walk into through its door. Each ship has a chest (the galleon's in its cabin, the brigantine's in its hold) that keeps what you put in it as you sail; sink a ship and what was in its chest floats off for anyone to pick up. Pieces may be built on a moored ship to make it your own (planks, walls, furniture, chests, signs, lanterns...): they sail with it, drawn on it for everyone, and stand on it again just so when it is moored. A moored boat is walked about in (its bottom, a ship's deck behind its bulwark) instead of on a lid over it, nothing is built on a smaller boat, and a boat is easier to get into with E (it reaches along the boat, not to its middle). A boat put down faces the way you look and goes out as far as it takes to float. Sharks and crocodiles leave those aboard alone. See Crafting.
+
+23.11.2026 Bigger boats, each built round a rowing boat of its wood: a fishing skiff (fish bite sooner from it, and the rarer ones more often), a sloop the wind drives (fastest with the wind across it, never within 30 degrees of it; the wind veers and freshens as the clock goes, and blows a gale in a storm) and a longship whose crew each pull an oar. Each takes a Seafaring level to take out (skiff 10, sloop 30, longship 50); anyone can sit in one. See Crafting.
+
+24.11.2026 A flying ship (Crafting and Seafaring 95): a galleon on wings of feathers, lifted by sunstones, that sails the air. Space climbs, Ctrl comes down, and it comes down on the water or on the ground; E moors it wherever it is, in the air too, where it hangs with a deck to walk on. See Crafting.
+
 # Building
 
 Builds with CMake on Linux and on Windows (MinGW).
@@ -327,11 +333,99 @@ is carried like what animals drop and is saved with the player.
 | 1 barrel | wood iron ingot wood / wood (empty) wood / wood wood wood |
 | 1 lantern | (empty) iron ingot (empty) / glass torch glass / (empty) wood (empty) |
 | 1 campfire | (empty) wood (empty) / wood wood wood / stone stone stone |
+| 1 rowing boat | wood (empty) wood / wood wood wood |
+| 1 fishing skiff | fishing rod (empty) fishing rod / wood boat wood |
+| 1 sloop | (empty) wood wool / (empty) wood wool / wood boat wood |
+| 1 longship | wood iron ingot wood / boat wood boat |
+| 1 cannon | iron ingot iron ingot iron ingot / wood iron ingot wood |
+| 4 cannon shot | iron ingot / coal |
+| 1 brigantine | cannon sloop cannon / cannon longship cannon / cannon sloop cannon |
+| 1 galleon | cannon brigantine cannon / wood longship wood / cannon brigantine cannon |
+| 1 man-of-war | cannon galleon cannon / cannon longship cannon / cannon galleon cannon |
+| 1 flying ship | sunstone feather sunstone / feather galleon feather / sunstone feather sunstone |
 
 Everything from planks down is a building piece of one kind of wood: oak wood makes oak planks, and a mix of woods
 makes nothing. The table, bench, bed, barrel and lantern are furniture. A window is as big as a wall and stands in a
 row of walls (its glass is clear, but you can't walk through it). A lantern gives light like a torch and stands on
 anything: the ground, a table, a shelf.
+
+The bigger boats are built round a rowing boat ("boat" in the table) of the same wood as the rest: an oak sloop takes an
+oak boat and oak wood, and a pine boat with oak wood makes nothing. The dismantler gives the boat back. Put one down on
+water deep enough for it (a sloop or a longship wants 0.6 m, and all of its length over the water) and E gets in, as into
+a rowing boat; each takes a Seafaring level to take out, and a Crafting level to make:
+
+- Fishing skiff (Crafting 10, Seafaring 10): a rowing boat with a live well, rod holders and a lantern. Rowed a little
+  slower than a rowing boat. Fishing from it (rowing it or sitting in it), a fish bites in about two thirds of the time
+  and the rarer ones bite as for an angler ten Fishing levels higher.
+- Sloop (Crafting 25, Seafaring 30): a mast and a sail. The wind fills the sail while W, A, S, D take it where you look:
+  fastest with the wind across the boat, a little slower with it behind, slower and slower as the bow comes up into it, and
+  nothing within 30 degrees of where it blows from (row there, slowly). The wind is the same for everyone: it veers right
+  round in about an hour and a half, freshens and drops off, and blows a gale in a storm. At the helm you are told where it
+  blows from and how hard, and again when it changes. In a fresh wind across it an oak sloop goes about twice as fast as an
+  oak rowing boat; no boat goes over 24 m/s. Two more sit in it.
+- Longship (Crafting 40, Seafaring 50): 7.5 m long, with six oars on three benches and painted shields along its sides.
+  The helmsman steers it (slowly, alone); each of the six who sit on its benches and hold W pulls an oar, and with all six
+  pulling it goes 2.4 times as fast as a rowing boat. Pulling an oar trains Seafaring as rowing does.
+- Brigantine (Crafting 60, Seafaring 60): a two-masted ship 16 m long from the bowsprit to its stern cabin, square sails
+  on both masts, a black flag at the mainhead and three cannons along either side. It wants 1.5 m of water under its
+  middle (the sea, or a big lake). Its sails drive it a little faster than a sloop's; it turns slowly. Ten crew.
+- Galleon (Crafting 75, Seafaring 80): three masts, 26 m, a stern castle over the wheel and a forecastle at the bow, a
+  gilded wale, five cannons along either side and sixteen crew. It wants 2.4 m of water; under sail it goes as fast as a
+  sloop, and turns slower still.
+- Man-of-war (Crafting 90, Seafaring 90): the biggest, 36 m from the bowsprit to its stern, three tall masts, a stern
+  castle and a forecastle, a gilded wale over two rows of painted ports, seven cannons along either side and twenty-two
+  crew. It wants 3.3 m of water (the open sea), sails a little slower than a galleon, turns slower still, and takes 100
+  shots to sink. Its hold is half a meter taller than a galleon's and its stern castle is a cabin too.
+- Flying ship (Crafting 95, Seafaring 95): a galleon (of its wood) on wings of feathers, lifted by four sunstones set in
+  its keel that glow under it. It sails the air as the others sail the sea: W, A, S, D steer it over land and water alike,
+  its sails take the wind up there too and its sunstones drive it on a little even in a calm, Space climbs and Ctrl brings
+  it down (4 m/s, as high as the top of the world). Its keel never goes into the ground: rising ground lifts it, a cliff
+  stops it until you climb over it. Brought down, it floats on the water as a ship does or rests on its keel on dry
+  ground. E moors it wherever it is, up in the air too: it hangs there, a deck to walk on, and E at its wheel takes it out
+  again from there. Who goes over its side up in the air falls. It has a galleon's deck, hold, cabin and five cannons a
+  side, sixteen crew, takes as many shots, and passes over the boats under it.
+
+A cannon is cast of iron (Smithing 40), and an iron ingot and a coal make four cannon shot (Smithing 20). A ship is put
+down from the shore like any boat (it faces the way you look and goes out along the aim until it floats), and with it
+moored you walk about its deck: up its gangway (the gap in the bulwark amidships) from a pier, or E from the water. E at
+it takes the wheel, or E at one of its cannons takes it there; whoever stands on its deck then is its crew. Its crew are
+those who come aboard with E by its side (from the water, the shore or another boat alongside): at the place you aim at
+(a cannon or a place on the deck), else the first free one (the cannons, port and starboard in turn from the bow, then the
+open deck). Aboard, E at another place goes there (or at a boat alongside, to board it), and jump goes over the side. The
+helmsman too may leave the wheel for a cannon (E at it; E at the wheel takes it again), and so fight the ship alone:
+nobody steers meanwhile, and it holds its course, under way if it was, else lying still. A cannon is aimed as a bow is
+drawn: hold the attack button and the view zooms in (over the shoulder in third person), the mouse turns it with the
+crosshair in the middle, dots show the ball's flight from the muzzle and a marker where it lands (on the water too), and
+the bar shows it loading; let go and it fires toward where you look: out of its side, turned up to 50 degrees toward the
+bow or the stern and tipped from 12 degrees down to 20 up, a shot from your bag each time, reloading in 5 seconds. A ball flies some 300 m at the most and drops as an arrow does. On any boat (rowed or
+moored) it takes 30 off the hull: a rowing boat takes 2 shots, a longship 10, a brigantine 30, a galleon 60 and a man-of-war 100. On a
+player it strikes very hard (by your Seafaring level, against their Toughness and armour), and the splinters strike
+those within 2.5 m. Nothing is harmed by a shot fired from a parcel or landing in one. Hitting another's boat or a player
+trains Seafaring. The crew are told how much of their hull is left at each hit, and over every other ship within 160 m
+(sailing, or lying moored once hit) its name and a bar show how much of its hull is left; when it is gone the ship sinks, its crew
+in the water, and it is lost for good. Under a moored ship's deck is its hold: down the stairs under the hatch amidships,
+a planked room below the waterline (dry: the sea stays outside the hull) with crates, barrels and two lanterns, the masts
+coming down through it; whoever is down there when someone takes the wheel comes along as crew. The stern castle of a
+galleon or a man-of-war is the captain's cabin: through the doorway beside the wheel, with a table, a chest, a lantern and
+the stern windows. The ship's chest (in that cabin, the brigantine's in its hold by the crates) opens with E like any chest
+and holds as much (no sculptures): what is in it sails with the ship and is in it again when it is moored. A ship with
+anything in its chest is not taken down, and when a ship sinks or cannot be moored, what was in its chest floats on the
+water where it went, a drop for anyone to pick up. A moored ship can be made your own: building pieces, furniture,
+chests, signs, lanterns, crates and pillars go on its deck, in its hold or its cabin (not a bed, a torch, a statue, a
+notice board, a stall or a machine; nothing on a smaller boat), lined up with its own deck whichever way it lies. They are
+the ship's: taken out, it carries them (everyone sees them on it, a chest's things and a sign's words with them), and
+moored again each stands on it where it stood. A ship with anything built on it is not taken down (take them off first),
+and when it sinks they float off with what was in its chest. Boats do not pass through one another: rowed or sailed into another boat (sailing or
+lying moored) one stops against its hull, or slides along it if it struck at a slant. Kill the helmsman and the ship lies moored where it was, for anyone to take the
+wheel (or sink at their leisure). A hull mends once nobody has fired on it for half a minute: a point a second for each
+of its crew, a piece of wood from the helmsman's bag for every five. Moored, a boat keeps the damage it has (in the world
+file). Sailing: the wind at the wheel as for a sloop; when you moor (E or jump), the helmsman and the crew stand up on its
+deck.
+
+Every boat lying moored is solid as it is built (its bottom, its sides, a ship's deck, bulwark, masts and cannons), so
+you walk in it rather than over a lid at the top of its sides, and the aim goes past the air over it. Nothing can be
+built on a boat (it would hang in the air when the boat is taken out). Sharks, whales, octopuses and crocodiles do not go
+for anyone aboard a boat, nor on a ship's deck or a pier over the water.
 
 Health does not come back by itself: you heal by eating. Put a campfire down (any woods mix in it), select raw
 chicken, raw beef, raw duck, frog legs, raw meat or a fish (not an old boot or a pearl) on the hotbar, aim at the fire within 4 m
@@ -378,7 +472,8 @@ then the horse; a pig trots and a cow plods, and neither jumps as high as you do
 saddle. A heavy blow, like a cow's ram, throws you off. Let go of it, and it is a wild animal again and wanders off.
 
 About a third of the world is sea: seas 20 to 60 km across between the lands, with islands, somewhere to take a boat (at
-a boat's best, about 3.9 m/s, a kilometre is some four minutes of rowing). The spawn stands on a continent of its own.
+a boat's best, about 3.9 m/s, a kilometre is some four minutes of rowing; a sloop or a ship in a good wind or a longship
+with its crew pulling goes about twice as fast: see Crafting). The spawn stands on a continent of its own.
 A coast has a beach behind a low rise and a shallow shelf before the bed falls away to some 30 to 45 m deep; small islands
 rise out of the open sea, and a volcano out there is an island of its own. In the arctic north the sea is frozen over.
 Nothing built before the oceans came went under: the land round every square a save held something in (objects, where

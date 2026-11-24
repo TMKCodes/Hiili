@@ -471,6 +471,9 @@ namespace Tomulo {
         skyShades = islands;
         skyViewChunks = viewChunks;
     }
+    void Renderer::setShipHolds(const std::vector<ShipHoldShape>& holds) {
+        shipHolds = holds;
+    }
     void Renderer::setFarGround(float reach) {
         farGroundReach = reach;
     }
@@ -547,6 +550,16 @@ namespace Tomulo {
                 ubo.holeInfo = glm::vec4(static_cast<float>(holeCorner.x - patternOrigin.x), holeCell, static_cast<float>(holeCorner.y - patternOrigin.z),
                                          static_cast<float>(Side));
                 std::memcpy(ubo.holeBits, holeBits.data(), holeBits.size() * sizeof(uint32_t));
+            }
+        }
+        {
+            constexpr int Most = Tomulo::UniformBuffers::UniformBufferObject::MaxShipHolds;
+            const int count = std::min<int>(Most, static_cast<int>(shipHolds.size()));
+            ubo.holdInfo = glm::vec4(static_cast<float>(count), 0.0f, 0.0f, 0.0f);
+            for (int i = 0; i < count; i++) {
+                const ShipHoldShape& hold = shipHolds[static_cast<size_t>(i)];
+                ubo.holdA[i] = glm::vec4(static_cast<float>(hold.middle.x - patternOrigin.x), static_cast<float>(hold.middle.z - patternOrigin.z), hold.half.x, hold.half.y);
+                ubo.holdB[i] = glm::vec4(hold.ahead.x, hold.ahead.y, static_cast<float>(hold.bottom - patternOrigin.y), static_cast<float>(hold.top - patternOrigin.y));
             }
         }
         {

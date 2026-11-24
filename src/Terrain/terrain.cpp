@@ -2787,7 +2787,7 @@ namespace Tomulo {
             static const char* names[WoodPieceCount] = {
                 "plank", "beam", "wall", "stairs", "fence", "door", "shelf", "stool", "crate", "pillar", "chest",
                 "table", "bench", "bed", "window", "barrel", "lantern", "plinth", "boat", "noticeboard", "roof", "cloner", "dismantler",
-                "gate", "planter", "bookshelf", "sign", "stall"
+                "gate", "planter", "bookshelf", "sign", "stall", "skiff", "sloop", "longship", "brigantine", "galleon", "man-of-war", "ladder", "flying-ship"
             };
             return piece >= 0 && piece < WoodPieceCount ? names[piece] : "piece";
         }
@@ -2854,7 +2854,7 @@ namespace Tomulo {
                                                     "indigo dye", "violet dye", "magenta dye", "pink dye", "brown dye", "white dye", "grey dye", "black dye",
                                                     "red wool", "orange wool", "yellow wool", "lime wool", "green wool", "teal wool", "cyan wool", "blue wool",
                                                     "indigo wool", "violet wool", "magenta wool", "pink wool", "brown wool", "white wool", "grey wool", "black wool",
-                                                    "koi"};
+                                                    "koi", "cannon", "cannon shot", "rope"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

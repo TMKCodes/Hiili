@@ -26,7 +26,14 @@ namespace Tomulo {
         }
         // The wood of the boat being rowed, -1 for none.
         int boatOf(const Net::EntityState& state) {
-            return (state.flags & Net::EntityState::Boat) != 0 ? state.boatWood : -1;
+            return (state.flags & Net::EntityState::Boat) != 0 ? Tomulo::World::boatWoodOf(state.boatWood) : -1;
+        }
+        // Its kind and its crew pulling (World::packBoat), 0 for none.
+        uint8_t boatKindOf(const Net::EntityState& state) {
+            return (state.flags & Net::EntityState::Boat) != 0 ? static_cast<uint8_t>(Tomulo::World::boatKindOfPacked(state.boatWood)) : 0;
+        }
+        int boatCrewOf(const Net::EntityState& state) {
+            return (state.flags & Net::EntityState::Boat) != 0 ? Tomulo::World::boatCrewOf(state.boatWood) : 0;
         }
     }
     NetClient::NetClient() {
@@ -467,6 +474,9 @@ namespace Tomulo {
                         ownPush = glm::vec3(state.pushX, 0.0f, state.pushZ);
                         ownPoseState = poseOf(state.flags);
                         ownBoatState = boatOf(state);
+                        ownBoatKindState = boatKindOf(state);
+                        ownBoatCrewState = boatCrewOf(state);
+                        ownHelmState = (state.flags & Net::EntityState::Boat) != 0 ? state.helm : 0;
                         ownPassengerState = (state.flags & Net::EntityState::Passenger) != 0;
                         ownMountState = state.mount;
                         ownMountHeadState = state.mountHead;
@@ -508,6 +518,10 @@ namespace Tomulo {
                     }
                     it->second.pose = poseOf(state.flags);
                     it->second.boat = boatOf(state);
+                    it->second.boatKind = boatKindOf(state);
+                    it->second.boatCrew = boatCrewOf(state);
+                    it->second.helm = (state.flags & Net::EntityState::Boat) != 0 ? state.helm : 0;
+                    it->second.hull = state.hull;
                     it->second.passenger = (state.flags & Net::EntityState::Passenger) != 0;
                     it->second.mount = state.mount;
                     it->second.mountHead = state.mountHead;
@@ -740,6 +754,22 @@ namespace Tomulo {
                 WorldEvent event;
                 if (Net::decode(data, size, event.arrow)) {
                     event.type = WorldEvent::Type::Arrow;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::Hull: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.hull)) {
+                    event.type = WorldEvent::Type::Hull;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
+            case Net::MessageType::ShipPieces: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.shipPieces)) {
+                    event.type = WorldEvent::Type::ShipPieces;
                     worldEvents.push_back(event);
                 }
                 break;
@@ -1212,6 +1242,18 @@ namespace Tomulo {
         message.bow = bow;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
+    void NetClient::sendCannon(const glm::vec3& direction) {
+        Net::CannonRequestMessage message;
+        message.direction = direction;
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
+    void NetClient::sendShipPlace(uint32_t boat, bool moored, int place) {
+        Net::ShipPlaceMessage message;
+        message.boat = boat;
+        message.moored = moored;
+        message.place = static_cast<int8_t>(std::clamp(place, -1, 29));
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
     void NetClient::sendCast(Tomulo::Terrain::ItemKind gem, const glm::vec3& direction, int spell) {
         Net::CastRequestMessage message;
         message.gem = gem;
@@ -1320,6 +1362,15 @@ namespace Tomulo {
     }
     int NetClient::ownBoat() const {
         return ownBoatState;
+    }
+    Tomulo::World::BoatKind NetClient::ownBoatKind() const {
+        return static_cast<Tomulo::World::BoatKind>(ownBoatKindState);
+    }
+    int NetClient::ownBoatCrew() const {
+        return ownBoatCrewState;
+    }
+    uint8_t NetClient::ownHelm() const {
+        return ownHelmState;
     }
     bool NetClient::ownPassenger() const {
         return ownPassengerState;

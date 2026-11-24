@@ -1,6 +1,7 @@
 #include "building.hpp"
 #include "Game/cooking.hpp"
 #include "Game/drops.hpp"
+#include "Game/storage.hpp"
 #include "Game/world.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -21,6 +22,8 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <functional>
+#include <map>
 #include <iomanip>
 #include <limits>
 #include <sstream>
@@ -67,6 +70,9 @@ namespace Tomulo {
                 // behind its door. Cooks as the campfire does (Game/cooking.hpp), indoors; a soft light from the door.
                 {Tomulo::Cooking::StoveAsset, "stove", StoveModel, "textures/player_base.png", glm::vec3(0.9f, 1.3f, 0.7f), 0, Tomulo::Terrain::StoveLoot, 1,
                  true, 7.0f, glm::vec3(1.1f, 0.5f, 0.18f), glm::vec3(0.0f, -0.35f, 0.3f)},
+                // A rope from the bag (twisted of wool at a crafting table): it hangs RopeLength from where it is put, thin,
+                // and is climbed (World::Box::climb), not bumped into.
+                {RopeAsset, "rope", RopeModel, "textures/player_base.png", glm::vec3(RopeThickness, RopeLength, RopeThickness), 0, Tomulo::Terrain::RopeLoot, 1},
             };
             // Same order as Terrain::WoodPiece. The mesh fills the unit cube; size is the placed box.
             const glm::vec3 shapeSize[Tomulo::Terrain::WoodPieceCount] = {
@@ -116,6 +122,22 @@ namespace Tomulo {
                 glm::vec3(0.9f, 1.5f, 0.08f),
                 // A market stall: a counter two metres wide under an awning a tall player walks up to.
                 glm::vec3(2.0f, 2.3f, 1.1f),
+                // The bigger boats (World::BoatKind), long along local X like the rowing boat: the skiff a little longer and
+                // wider, the sloop's box up to the top of its mast (its hull is the lowest SloopHullHeight), the longship's long,
+                // up to the tops of its stem and stern posts over sides LongshipHullHeight high.
+                glm::vec3(2.6f, 0.55f, 1.15f),
+                glm::vec3(3.8f, SloopHeight, 1.4f),
+                glm::vec3(7.5f, LongshipHeight, 1.7f),
+                // The ships, from the end of the bowsprit to the stern and from the keel to the top of the mainmast: the
+                // brigantine's hull 13.6 m long and 4.4 m in the beam, the galleon's 23 m and 6.6 m.
+                glm::vec3(16.0f, BrigantineHeight, 4.6f),
+                glm::vec3(26.0f, GalleonHeight, 6.8f),
+                // The man-of-war's hull 32 m long and 8.4 m in the beam.
+                glm::vec3(36.0f, ManOfWarHeight, 8.6f),
+                // The ladder: a storey tall (so one goes up a wall to the floor over it), as thin as a wall's boards.
+                glm::vec3(LadderWidth, StoreyHeight, LadderDepth),
+                // The flying ship: a galleon's hull (shipForm), as broad as its wings spread (FlyingShipWing out of either side).
+                glm::vec3(26.0f, GalleonHeight, 2.0f * (3.3f + FlyingShipWing) + 0.2f),
             };
             for (int piece = 0; piece < Tomulo::Terrain::WoodPieceCount; piece++) {
                 for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
@@ -231,7 +253,14 @@ namespace Tomulo {
             return Tomulo::Terrain::woodPieceItem(asset->woodPiece, asset->wood);
         }
         bool occupiesBox(const std::string& model) {
-            return model == CubeModel || model == TableModel || model == StatueModel || model == CampfireModel || model == StoveModel || model == "primitive:roof" || model.rfind("primitive:gable", 0) == 0 || model.rfind("primitive:wood_", 0) == 0;
+            return model == CubeModel || model == TableModel || model == StatueModel || model == CampfireModel || model == StoveModel || model == RopeModel || model == "primitive:roof" || model.rfind("primitive:gable", 0) == 0 || model.rfind("primitive:wood_", 0) == 0;
+        }
+        bool isLadderModel(const std::string& model) {
+            static const std::string ladder = std::string("primitive:wood_") + Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceLadder);
+            return model == ladder;
+        }
+        bool isClimbModel(const std::string& model) {
+            return model == RopeModel || isLadderModel(model);
         }
         bool isDoor(const std::string& assetId) {
             const Asset* asset = findAsset(assetId);
@@ -306,6 +335,374 @@ namespace Tomulo {
         }
         bool isStairsModel(const std::string& model) {
             return model == std::string("primitive:wood_") + Tomulo::Terrain::woodPieceName(Tomulo::Terrain::PieceStairs);
+        }
+        int boatPieceOfModel(const std::string& model) {
+            static const char Prefix[] = "primitive:wood_";
+            if (model.size() < sizeof(Prefix) || model.compare(0, sizeof(Prefix) - 1, Prefix) != 0) {
+                return -1;
+            }
+            static const std::vector<std::pair<std::string, int>> boats = [] {
+                std::vector<std::pair<std::string, int>> all;
+                for (int i = 0; i < static_cast<int>(Tomulo::World::BoatKind::Count); i++) {
+                    const int piece = Tomulo::World::boatSpec(static_cast<Tomulo::World::BoatKind>(i)).piece;
+                    all.emplace_back(std::string(Prefix) + Tomulo::Terrain::woodPieceName(piece), piece);
+                }
+                return all;
+            }();
+            for (const auto& boat : boats) {
+                if (model == boat.first) {
+                    return boat.second;
+                }
+            }
+            return -1;
+        }
+        int shipForm(int piece) {
+            return piece == Tomulo::Terrain::PieceFlyingShip ? Tomulo::Terrain::PieceGalleon : piece;
+        }
+        std::vector<ShipMast> shipMasts(int piece) {
+            // A brigantine's foremast and mainmast, the main the taller, its head at the top of the box (BrigantineHeight); a
+            // galleon's and a man-of-war's foremast, mainmast and the shorter mizzen.
+            piece = shipForm(piece);
+            if (piece == Tomulo::Terrain::PieceBrigantine) {
+                return {{3.6f, 11.8f}, {-1.3f, BrigantineHeight - BrigantineDeck}};
+            }
+            if (piece == Tomulo::Terrain::PieceGalleon) {
+                return {{7.5f, 15.0f}, {0.5f, GalleonHeight - GalleonDeck}, {-5.5f, 11.7f}};
+            }
+            if (piece == Tomulo::Terrain::PieceManOfWar) {
+                return {{11.0f, 20.0f}, {1.0f, ManOfWarHeight - ManOfWarDeck}, {-8.0f, 16.0f}};
+            }
+            return {};
+        }
+        const ShipShape* shipShape(int piece) {
+            static const ShipShape brigantine = {-6.8f, 6.8f, 6.4f, 2.2f, BrigantineDeck, 0.8f, 1.8f, 0.22f, 2.6f, 1.4f, -6.2f, 1.4f, 0.0f, 0.0f, false, 0, 5.5f};
+            static const ShipShape galleon = {-11.5f, 11.5f, 10.8f, 3.3f, GalleonDeck, 1.0f, 2.2f, 0.3f, 3.2f, 2.4f, -8.6f, 2.2f, 9.8f, 1.5f, true, 1, 7.0f};
+            static const ShipShape manOfWar = {-16.0f, 16.0f, 15.2f, 4.2f, ManOfWarDeck, 1.2f, 2.4f, 0.35f, 3.6f, 3.2f, -12.0f, 2.4f, 13.6f, 1.6f, true, 2, 9.0f};
+            switch (shipForm(piece)) {
+                case Tomulo::Terrain::PieceBrigantine: return &brigantine;
+                case Tomulo::Terrain::PieceGalleon: return &galleon;
+                case Tomulo::Terrain::PieceManOfWar: return &manOfWar;
+                default: return nullptr;
+            }
+        }
+        ShipHold shipHold(int piece) {
+            // Between the brigantine's first two gunners (World::boatSeat, 0.6 m either side of the middle) and its masts; on
+            // the galleon between the mainmast and the crew's places before it. The hold's sides stand inside the narrowest of
+            // the hull's layers at its height (Primitives' ship hull), its ends inside the hull's.
+            // The man-of-war's between its mainmast and the crew's places before it, as the galleon's (its stairs' foot clear of the
+            // mainmast), its floor on the hull's
+            // second layer: half a meter taller still.
+            piece = shipForm(piece);
+            if (piece == Tomulo::Terrain::PieceGalleon) {
+                return {-8.0f, 8.4f, 2.1f, 0.53f, 1.4f, 3.8f, 0.6f, 8, 0.27f, 0.5f};
+            }
+            if (piece == Tomulo::Terrain::PieceManOfWar) {
+                return {-11.5f, 12.0f, 2.9f, 1.03f, 2.5f, 5.2f, 0.6f, 10, 0.27f, 0.5f};
+            }
+            // (The hatch from the middle aft of the stairs' foot by more than a stride at a 20 Hz step, sprinting: off the lowest
+            // step the head is still under the hatch, not caught on the deck's planks.)
+            return {-4.6f, 4.4f, 1.15f, 0.05f, 0.0f, 2.2f, 0.55f, 6, 0.25f, 0.48f};
+        }
+        const ShipCabin* shipCabin(int piece) {
+            static const ShipCabin galleon = {-8.6f, 2.2f, 0.16f, 0.3f, 0.15f, 0.55f, 1.45f, 1.95f,
+                                              {-10.6f, -9.6f, -1.3f, 0.1f, 0.78f}, {-11.15f, -10.5f, 2.2f, 3.0f, 0.55f}};
+            static const ShipCabin manOfWar = {-12.0f, 2.4f, 0.16f, 0.3f, 0.15f, 0.55f, 1.45f, 2.05f,
+                                               {-14.5f, -13.3f, -1.6f, 0.2f, 0.78f}, {-15.55f, -14.8f, 2.8f, 3.8f, 0.6f}};
+            piece = shipForm(piece);
+            return piece == Tomulo::Terrain::PieceGalleon ? &galleon : piece == Tomulo::Terrain::PieceManOfWar ? &manOfWar : nullptr;
+        }
+        bool shipChest(int piece, ShipChest& chest) {
+            if (const ShipCabin* cabin = shipCabin(piece)) {
+                const float* box = cabin->chest;
+                chest = {box[0], box[1], box[2], box[3], shipShape(piece)->deck, box[4]};
+                return true;
+            }
+            if (piece == Tomulo::Terrain::PieceBrigantine) {
+                // In the hold, aft, by the crates (out of the way down its middle).
+                chest = {-3.6f, -3.0f, -1.15f, -0.55f, shipHold(piece).floor, 0.5f};
+                return true;
+            }
+            return false;
+        }
+        bool keepsItems(const std::string& assetId) {
+            if (Tomulo::Storage::isChest(assetId)) {
+                return true;
+            }
+            const Asset* asset = findAsset(assetId);
+            ShipChest chest;
+            return asset != nullptr && shipChest(asset->woodPiece, chest);
+        }
+        bool fitsOnShip(const Asset& asset) {
+            if (isBoat(asset) || isStatue(asset.id) || asset.id == TorchAsset) {
+                return false;
+            }
+            if (asset.woodPiece >= 0) {
+                switch (asset.woodPiece) {
+                    case Tomulo::Terrain::PieceBed:
+                    case Tomulo::Terrain::PieceNoticeBoard:
+                    case Tomulo::Terrain::PieceStall:
+                    case Tomulo::Terrain::PieceCloner:
+                    case Tomulo::Terrain::PieceDismantler:
+                    case Tomulo::Terrain::PieceSculptTable:
+                        return false;
+                    default:
+                        return true;
+                }
+            }
+            // (A rope tied on sails with it too.)
+            return asset.id == "crate" || asset.id == "pillar" || asset.id == RopeAsset;
+        }
+        namespace {
+            // A moored ship's chest: its box's middle and halves in the ship's frame (from the middle of the ship's box), and the
+            // ship's axes.
+            bool shipChestFrame(const PlacedObject& ship, glm::vec3& middle, glm::vec3& half, glm::mat3& axes) {
+                const Asset* asset = findAsset(ship.asset);
+                ShipChest chest;
+                if (asset == nullptr || !shipChest(asset->woodPiece, chest)) {
+                    return false;
+                }
+                middle = glm::vec3((chest.x0 + chest.x1) * 0.5f, chest.bottom + chest.height * 0.5f - asset->size.y * 0.5f, (chest.z0 + chest.z1) * 0.5f);
+                half = glm::vec3(chest.x1 - chest.x0, chest.height, chest.z1 - chest.z0) * 0.5f;
+                axes = pieceAxes(ship.rotation);
+                return true;
+            }
+        }
+        bool chestSpot(const PlacedObject& object, glm::dvec3& spot) {
+            if (Tomulo::Storage::isChest(object.asset)) {
+                spot = object.position;
+                return true;
+            }
+            glm::vec3 middle, half;
+            glm::mat3 axes;
+            if (!shipChestFrame(object, middle, half, axes)) {
+                return false;
+            }
+            spot = object.position + glm::dvec3(axes * middle);
+            return true;
+        }
+        bool onShipChest(const PlacedObject& ship, const glm::dvec3& point) {
+            glm::vec3 middle, half;
+            glm::mat3 axes;
+            if (!shipChestFrame(ship, middle, half, axes)) {
+                return false;
+            }
+            const glm::vec3 local = glm::transpose(axes) * glm::vec3(point - ship.position) - middle;
+            const glm::vec3 slack(0.15f);
+            return std::fabs(local.x) <= half.x + slack.x && std::fabs(local.y) <= half.y + slack.y && std::fabs(local.z) <= half.z + slack.z;
+        }
+        const std::vector<ShipCargo>& shipCargo(int piece) {
+            // Crates stacked at the aft end, barrels along the sides and before the foremast; clear of the stairs and the way
+            // to them.
+            static const std::vector<ShipCargo> brigantine = {
+                {-4.6f, -3.8f, -1.15f, -0.45f, 0.8f, false}, {-4.6f, -3.9f, 0.45f, 1.15f, 0.6f, false}, {-3.7f, -3.1f, 0.6f, 1.15f, 0.9f, true},
+                {3.95f, 4.4f, -1.1f, -0.55f, 0.9f, true}, {3.95f, 4.4f, 0.55f, 1.1f, 0.9f, true},
+            };
+            static const std::vector<ShipCargo> manOfWar = {
+                {-11.5f, -10.2f, -2.9f, -1.6f, 1.1f, false}, {-11.5f, -10.4f, 1.7f, 2.9f, 0.9f, false}, {-10.1f, -9.3f, 1.9f, 2.9f, 0.7f, false},
+                {-5.5f, -4.7f, 2.1f, 2.9f, 0.95f, true},     {-4.6f, -3.8f, 2.1f, 2.9f, 0.95f, true},   {-5.5f, -4.7f, -2.9f, -2.1f, 0.95f, true},
+                {6.0f, 6.8f, -2.9f, -2.1f, 0.95f, true},     {6.0f, 7.2f, 1.8f, 2.9f, 0.9f, false},     {11.5f, 12.0f, -1.8f, -0.9f, 0.95f, true},
+                {11.5f, 12.0f, 0.9f, 1.8f, 0.95f, true},
+            };
+            static const std::vector<ShipCargo> galleon = {
+                {-8.0f, -6.8f, -2.1f, -1.0f, 1.0f, false}, {-8.0f, -7.0f, 1.1f, 2.1f, 0.8f, false}, {-6.7f, -6.0f, 1.3f, 2.1f, 0.6f, false},
+                {-3.6f, -2.9f, 1.4f, 2.1f, 0.9f, true},    {-2.8f, -2.1f, 1.4f, 2.1f, 0.9f, true},   {-3.6f, -2.9f, -2.1f, -1.4f, 0.9f, true},
+                {5.0f, 5.7f, -2.1f, -1.4f, 0.9f, true},    {5.0f, 6.0f, 1.3f, 2.1f, 0.8f, false},   {7.9f, 8.4f, -1.6f, -0.7f, 0.9f, true},
+                {7.9f, 8.4f, 0.7f, 1.6f, 0.9f, true},
+            };
+            piece = shipForm(piece);
+            return piece == Tomulo::Terrain::PieceManOfWar ? manOfWar : piece == Tomulo::Terrain::PieceGalleon ? galleon : brigantine;
+        }
+        const std::vector<ShipLadder>& shipLadders(int piece) {
+            static std::map<int, std::vector<ShipLadder>> made;
+            auto found = made.find(piece);
+            if (found != made.end()) {
+                return found->second;
+            }
+            std::vector<ShipLadder>& ladders = made[piece];
+            const ShipShape* shapeOf = shipShape(piece);
+            if (shapeOf == nullptr) {
+                return ladders;
+            }
+            const ShipShape& shape = *shapeOf;
+            const float deck = shape.deck, beam = shape.beam;
+            // How far out from its face one reaches into a ladder to climb it (a little more than the rungs stand off it).
+            constexpr float reach = 0.32f;
+            // Up the hull's side at either gangway, from under the water (a swimmer comes up its foot) to over the deck.
+            for (int side = 0; side < 2; side++) {
+                const float s = side == 0 ? 1.0f : -1.0f;
+                const float z0 = s * beam, z1 = s * (beam + reach);
+                ladders.push_back({shape.gap0 + 0.12f, shape.gap1 - 0.12f, -0.6f, deck + 0.3f, std::min(z0, z1), std::max(z0, z1), side == 0 ? 2 : 3});
+            }
+            // Up the aft face of each mast to its top: out of the platform's notch a hair, so the climber comes up through it.
+            for (const ShipMast& mast : shipMasts(piece)) {
+                const float top = deck + mast.height * ShipTopShare + ShipTopThickness * 0.5f;
+                ladders.push_back({mast.along - shape.mast - reach, mast.along - shape.mast, deck, top + 0.05f, -0.28f, 0.28f, 1});
+            }
+            // Up the front of the cabin to its roof, off the wheel: a brigantine's toward the ship's right, a stern castle's past
+            // its doorway (on the left).
+            const ShipCabin* cabin = shipCabin(piece);
+            const float cabinTop = deck + (cabin != nullptr ? cabin->height : shape.cabinHeight);
+            const float across = cabin != nullptr ? cabin->door1 + 0.75f : -beam * 0.4f;
+            ladders.push_back({shape.cabinFront, shape.cabinFront + reach, deck, cabinTop + 0.05f, across - 0.35f, across + 0.35f, 0});
+            // And up the aft face of the forecastle to its top.
+            if (shape.forecastle > 0.0f) {
+                ladders.push_back({shape.forecastle - reach, shape.forecastle, deck, deck + shape.forecastleHeight + 0.05f, -0.35f, 0.35f, 1});
+            }
+            return ladders;
+        }
+        const std::vector<BoatBox>& boatBoxes(int piece, const glm::vec3& size) {
+            // Made once for each kind (its box is the same in every wood).
+            static std::map<int, std::vector<BoatBox>> made;
+            auto found = made.find(piece);
+            if (found != made.end()) {
+                return found->second;
+            }
+            std::vector<BoatBox>& boxes = made[piece];
+            // A box from x0 to x1 along the boat, y0 to y1 over its bottom and z0 to z1 across, as a center and halves from the
+            // middle of the boat's box.
+            auto add = [&](float x0, float x1, float y0, float y1, float z0, float z1) {
+                boxes.push_back({glm::vec3((x0 + x1) * 0.5f, (y0 + y1) * 0.5f - size.y * 0.5f, (z0 + z1) * 0.5f),
+                                 glm::abs(glm::vec3(x1 - x0, y1 - y0, z1 - z0)) * 0.5f});
+            };
+            const float hx = size.x * 0.5f, hz = size.z * 0.5f;
+            switch (piece) {
+                case Tomulo::Terrain::PieceSloop: {
+                    const float h = SloopHullHeight;
+                    add(-1.45f, 1.45f, 0.0f, 0.22f, -0.6f, 0.6f);
+                    add(-1.45f, 1.45f, 0.0f, h, 0.56f, 0.7f);
+                    add(-1.45f, 1.45f, 0.0f, h, -0.7f, -0.56f);
+                    add(1.4f, hx, 0.0f, h, -0.6f, 0.6f);
+                    add(-1.57f, -1.43f, 0.0f, h, -0.63f, 0.63f);
+                    // The mast.
+                    add(0.49f, 0.61f, 0.0f, size.y, -0.06f, 0.06f);
+                    break;
+                }
+                case Tomulo::Terrain::PieceLongship: {
+                    const float h = LongshipHullHeight;
+                    add(-3.1f, 3.1f, 0.0f, 0.24f, -0.7f, 0.7f);
+                    add(-3.1f, 3.1f, 0.0f, h, 0.71f, 0.85f);
+                    add(-3.1f, 3.1f, 0.0f, h, -0.85f, -0.71f);
+                    add(3.05f, hx, 0.0f, h, -0.62f, 0.62f);
+                    add(-hx, -3.05f, 0.0f, h, -0.62f, 0.62f);
+                    break;
+                }
+                case Tomulo::Terrain::PieceBrigantine:
+                case Tomulo::Terrain::PieceGalleon:
+                case Tomulo::Terrain::PieceManOfWar:
+                case Tomulo::Terrain::PieceFlyingShip: {
+                    // The hull's ends (the bowsprit goes on past the bow, over the water), its deck, the bulwark round it,
+                    // open amidships on either side (a gangway, between the cannons), the masts, a forecastle and a stern
+                    // castle to walk into (a galleon's and a man-of-war's); a brigantine's low cabin at the stern.
+                    const ShipShape& shape = *shipShape(piece);
+                    const float stern = shape.stern, bow = shape.bow, beam = shape.beam, deck = shape.deck;
+                    const float rail = deck + ShipBulwark;
+                    const float wall = 0.15f;
+                    const float gap0 = shape.gap0, gap1 = shape.gap1;
+                    // The hull round its hold (shipHold): solid under the hold's floor and beyond either end of it, its sides
+                    // either side of it, the deck's planks over it, open at the hatch over the stairs.
+                    const ShipHold hold = shipHold(piece);
+                    const float under = deck - ShipDeckSolid;
+                    add(stern, bow, 0.0f, hold.floor, -beam, beam);
+                    add(stern, hold.aft, hold.floor, deck, -beam, beam);
+                    add(hold.fore, bow, hold.floor, deck, -beam, beam);
+                    for (float side : {-1.0f, 1.0f}) {
+                        add(hold.aft, hold.fore, hold.floor, deck, side * hold.half, side * beam);
+                    }
+                    add(hold.aft, hold.hatchAft, under, deck, -hold.half, hold.half);
+                    add(hold.hatchFore, hold.fore, under, deck, -hold.half, hold.half);
+                    for (float side : {-1.0f, 1.0f}) {
+                        add(hold.hatchAft, hold.hatchFore, under, deck, side * hold.hatchHalf, side * hold.half);
+                    }
+                    // Its floor once more, marking the room over it up to the deck as out of the water (World::inHold).
+                    add(hold.aft, hold.fore, hold.floor - 0.05f, hold.floor, -hold.half, hold.half);
+                    boxes.back().dryAbove = deck - hold.floor;
+                    // The stairs, a step at a time up toward the bow to the hatch's fore edge (the last rise is onto the deck).
+                    const float rise = (deck - hold.floor) / static_cast<float>(hold.steps);
+                    for (int step = 1; step < hold.steps; step++) {
+                        const float x1 = hold.hatchFore - hold.tread * static_cast<float>(hold.steps - 1 - step);
+                        add(x1 - hold.tread, x1, hold.floor, hold.floor + rise * static_cast<float>(step), -hold.stairHalf, hold.stairHalf);
+                    }
+                    for (const ShipCargo& cargo : shipCargo(piece)) {
+                        add(cargo.x0, cargo.x1, hold.floor, hold.floor + cargo.height, cargo.z0, cargo.z1);
+                    }
+                    // (One with a stern castle has its chest in it, below.)
+                    if (ShipChest chest; shipCabin(piece) == nullptr && shipChest(piece, chest)) {
+                        add(chest.x0, chest.x1, chest.bottom, chest.bottom + chest.height, chest.z0, chest.z1);
+                    }
+                    for (float side : {-1.0f, 1.0f}) {
+                        add(stern, gap0, deck, rail, side * beam, side * (beam - wall));
+                        add(gap1, bow, deck, rail, side * beam, side * (beam - wall));
+                    }
+                    add(bow - 0.4f, bow, deck, rail + 0.3f, -beam, beam);
+                    add(stern, stern + 0.3f, deck, rail, -beam, beam);
+                    if (const ShipCabin* castle = shipCabin(piece)) {
+                        // The stern castle, a cabin to walk into: its stern, sides and roof, and its front wall round the
+                        // doorway (shipCabin); its table and chest.
+                        const ShipCabin& cabin = *castle;
+                        const float top = deck + cabin.height;
+                        add(stern, stern + cabin.back, deck, top, -beam, beam);
+                        for (float side : {-1.0f, 1.0f}) {
+                            add(stern, cabin.front, deck, top, side * (beam - cabin.wall), side * beam);
+                        }
+                        add(stern, cabin.front, top - cabin.roof, top, -beam, beam);
+                        add(cabin.front - cabin.wall, cabin.front, deck, top, -beam, cabin.door0);
+                        add(cabin.front - cabin.wall, cabin.front, deck, top, cabin.door1, beam);
+                        add(cabin.front - cabin.wall, cabin.front, deck + cabin.doorHeight, top, cabin.door0, cabin.door1);
+                        for (const float* thing : {cabin.table, cabin.chest}) {
+                            add(thing[0], thing[1], deck, deck + thing[4], thing[2], thing[3]);
+                        }
+                    } else {
+                        add(stern, shape.cabinFront, deck, deck + shape.cabinHeight, -beam, beam);
+                    }
+                    if (shape.forecastle > 0.0f) {
+                        add(shape.forecastle, bow - 0.4f, deck, deck + shape.forecastleHeight, -beam, beam);
+                    }
+                    const float mast = shape.mast;
+                    for (const ShipMast& standing : shipMasts(piece)) {
+                        add(standing.along - mast, standing.along + mast, deck, deck + standing.height, -mast, mast);
+                        // (And down through the hold to its floor.)
+                        if (standing.along > hold.aft && standing.along < hold.fore) {
+                            add(standing.along - mast, standing.along + mast, hold.floor, under, -mast, mast);
+                        }
+                        // Its top to stand on, open aft of the mast over its ladder (the notch), and the rail round it but there.
+                        const float x = standing.along, h = ShipTopHalf, notch = ShipTopNotch;
+                        const float topY = deck + standing.height * ShipTopShare + ShipTopThickness * 0.5f;
+                        const float floorY = topY - ShipTopThickness, railY = topY + ShipTopRail;
+                        constexpr float rail = 0.06f;
+                        add(x - mast, x + h, floorY, topY, -h, h);
+                        for (float side : {-1.0f, 1.0f}) {
+                            add(x - h, x - mast, floorY, topY, side * notch, side * h);
+                            add(x - h, x + h, topY, railY, side * (h - rail), side * h);
+                            add(x - h, x - h + rail, topY, railY, side * notch, side * (h - rail));
+                        }
+                        add(x + h - rail, x + h, topY, railY, -h + rail, h - rail);
+                    }
+                    // The ladders (shipLadders): what one climbs, not what one bumps into.
+                    for (const ShipLadder& ladder : shipLadders(piece)) {
+                        add(ladder.x0, ladder.x1, ladder.y0, ladder.y1, ladder.z0, ladder.z1);
+                        boxes.back().climb = true;
+                    }
+                    // The cannons on their carriages, by the bulwark (World::boatSeat's gunners sit inboard of them).
+                    Tomulo::World::BoatKind kind = Tomulo::World::BoatKind::Brigantine;
+                    Tomulo::World::boatKindOf(piece, kind);
+                    for (int seat = 0; seat < 2 * Tomulo::World::boatSpec(kind).cannons; seat++) {
+                        const glm::vec2 at = Tomulo::World::boatSeat(kind, seat);
+                        const float side = static_cast<float>(Tomulo::World::boatCannon(kind, seat));
+                        add(at.x - 0.35f, at.x + 0.35f, deck, deck + 0.55f, side * (beam - wall - 0.15f), side * (beam - wall - 1.0f));
+                    }
+                    break;
+                }
+                default: {
+                    // A rowing boat or a skiff (Primitives' boat hull, in its unit cube): a bottom, two sides and the ends.
+                    add(-0.4f * size.x, 0.4f * size.x, 0.0f, 0.18f * size.y / 0.5f, -hz * 0.8f, hz * 0.8f);
+                    add(-0.37f * size.x, 0.37f * size.x, 0.0f, size.y, 0.38f * size.z, 0.5f * size.z);
+                    add(-0.37f * size.x, 0.37f * size.x, 0.0f, size.y, -0.5f * size.z, -0.38f * size.z);
+                    add(0.36f * size.x, hx, 0.0f, size.y, -0.4f * size.z, 0.4f * size.z);
+                    add(-hx, -0.36f * size.x, 0.0f, size.y, -0.4f * size.z, 0.4f * size.z);
+                    break;
+                }
+            }
+            return boxes;
         }
         bool isDoorModel(const std::string& model) {
             // A fence gate's frame ("primitive:wood_gate", and the frame-only model after it) swings and collides the
@@ -499,6 +896,7 @@ namespace Tomulo {
                 case Result::WorldAway: return "the world can't be changed right now (this server lost its cluster's first server)";
                 case Result::NoSign: return "no sign within reach";
                 case Result::NotYours: return "that is someone else's: only they can change it";
+                case Result::OnBoat: return "that does not go on a boat: building pieces, furniture, chests, signs and lanterns go on a ship (they sail with it), nothing on a smaller boat";
             }
             return "unknown";
         }
@@ -512,13 +910,16 @@ namespace Tomulo {
             int gridCoord(double value, float cell) {
                 return static_cast<int>(std::floor(value / cell));
             }
-            // How far a box reaches from its center at most, over every asset: what a search for boxes that may touch a
-            // point must look at.
+            // How far a box reaches from its center at most, over every asset but the ships: what a search for boxes that
+            // may touch a point must look at. (A ship is no piece to build against, nor to aim at past the scene's raycast,
+            // which tests its own boxes; were the searches as wide as a galleon, a town's every piece would be looked at.)
             float largestReach() {
                 static const float reach = [] {
                     float most = 0.0f;
                     for (const Asset& asset : palette()) {
-                        most = std::max(most, 0.5f * glm::length(asset.size));
+                        if (shipShape(asset.woodPiece) == nullptr) {
+                            most = std::max(most, 0.5f * glm::length(asset.size));
+                        }
                     }
                     return most;
                 }();
@@ -905,6 +1306,17 @@ namespace Tomulo {
                 }
                 return position;
             }
+            // On a ship, to the grid of its own deck (from its middle, along and across it), whichever way it lies: its pieces
+            // line up with it, and stand just so on it again when it is moored somewhere else.
+            if (const PlacedObject* ship = isBoat(asset) ? nullptr : shipAt(raw)) {
+                const glm::mat3 axes = pieceAxes(ship->rotation);
+                glm::vec3 local = glm::transpose(axes) * glm::vec3(raw - ship->position);
+                local.x = static_cast<float>(snapGrid(local.x));
+                local.z = static_cast<float>(snapGrid(local.z));
+                glm::dvec3 position = ship->position + glm::dvec3(axes * local);
+                position.y = raw.y;
+                return position;
+            }
             return snapPlaced(asset, raw, turned);
         }
 
@@ -944,7 +1356,14 @@ namespace Tomulo {
                 return Result::BadRequest;
             }
             const glm::vec3 turned = snapRotation(rotation);
-            return check(*asset, snappedPosition(*asset, rawPosition, turned), turned, true);
+            const glm::dvec3 position = snappedPosition(*asset, rawPosition, turned);
+            const Result result = check(*asset, position, turned, true);
+            // Nothing is built on a boat (taken out on the water, it would leave the piece hanging where it lay), but on a ship
+            // the pieces that may go on one do: they sail with it (fitsOnShip).
+            if (result == Result::Ok && !isBoat(*asset) && onBoat(position) && (shipAt(position) == nullptr || !fitsOnShip(*asset))) {
+                return Result::OnBoat;
+            }
+            return result;
         }
 
         Result PlacedObjects::check(const Asset& assetRef, const glm::dvec3& position, const glm::vec3& turned, bool checkOverlap) const {
@@ -988,14 +1407,82 @@ namespace Tomulo {
                 return Result::NeedsSupport;
             }
             if (isBoat(*asset)) {
-                // Only upright on water deep enough (it floats at the lake's level: place() puts it there).
+                // Only upright on water deep enough (it floats at the lake's level: place() puts it there). A flying ship moors
+                // where it is, in the air or on the ground too (airMooring).
                 glm::dvec3 floating(0.0);
+                if (terrain != nullptr && std::fabs(turned.x) <= 0.5f && std::fabs(turned.z) <= 0.5f && airMooring(*terrain, *asset, position, turned.y)) {
+                    return Result::Ok;
+                }
                 if (terrain == nullptr || std::fabs(turned.x) > 0.5f || std::fabs(turned.z) > 0.5f
                     || !boatSpot(*terrain, *asset, position.x, position.z, floating)) {
                     return Result::NeedsWater;
                 }
+                // A long one's bow and stern over the water too (a longship is 7.5 m, a galleon 26 m).
+                if (!boatFits(*terrain, *asset, position.x, position.z, turned.y, floating)) {
+                    return Result::NeedsWater;
+                }
             }
             return Result::Ok;
+        }
+        const PlacedObject* PlacedObjects::shipAt(const glm::dvec3& point) const {
+            thread_local std::vector<const PlacedObject*> shipsNear;
+            shipsNear.clear();
+            within(point.x, point.z, LargestShipReach, shipsNear);
+            for (const PlacedObject* other : shipsNear) {
+                const Asset* ship = findAsset(other->asset);
+                if (ship == nullptr || shipShape(ship->woodPiece) == nullptr) {
+                    continue;
+                }
+                const glm::mat3 axes = pieceAxes(other->rotation);
+                const glm::vec3 local = glm::transpose(axes) * glm::vec3(point - other->position);
+                const glm::vec3 half = ship->size * 0.5f;
+                if (std::fabs(local.x) < half.x && std::fabs(local.z) < half.z && local.y > -half.y && local.y < half.y + 3.0f) {
+                    return other;
+                }
+            }
+            return nullptr;
+        }
+        void PlacedObjects::setOnShip(uint64_t piece, uint64_t ship) {
+            if (ship == 0) {
+                if (onShip.erase(piece) == 0) {
+                    return;
+                }
+            } else {
+                onShip[piece] = ship;
+            }
+            dirty = true;
+        }
+        std::vector<uint32_t> PlacedObjects::piecesOn(uint64_t ship) const {
+            std::vector<uint32_t> ids;
+            for (const auto& entry : onShip) {
+                if (entry.second != ship) {
+                    continue;
+                }
+                auto found = uidIndex.find(entry.first);
+                if (found != uidIndex.end()) {
+                    ids.push_back(found->second);
+                }
+            }
+            return ids;
+        }
+        bool PlacedObjects::onBoat(const glm::dvec3& point) const {
+            // Over a boat's box, or a little above it (a ship's from the bottom of the box to its deck and the air over that).
+            thread_local std::vector<const PlacedObject*> boatsNear;
+            boatsNear.clear();
+            within(point.x, point.z, LargestShipReach, boatsNear);
+            for (const PlacedObject* other : boatsNear) {
+                const Asset* boat = findAsset(other->asset);
+                if (boat == nullptr || !isBoat(*boat)) {
+                    continue;
+                }
+                const glm::mat3 axes = pieceAxes(other->rotation);
+                const glm::vec3 local = glm::transpose(axes) * glm::vec3(point - other->position);
+                const glm::vec3 half = boat->size * 0.5f;
+                if (std::fabs(local.x) < half.x && std::fabs(local.z) < half.z && local.y > -half.y && local.y < half.y + 3.0f) {
+                    return true;
+                }
+            }
+            return false;
         }
 
         bool PlacedObjects::torchSupported(const Asset& asset, const glm::dvec3& position, const glm::vec3& rotation) const {
@@ -1093,7 +1580,11 @@ namespace Tomulo {
             object.position = found != nullptr ? snappedPosition(*found, position, turned) : snapPosition(position);
             object.rotation = turned;
             glm::dvec3 floating(0.0);
-            if (found != nullptr && isBoat(*found) && terrain != nullptr && boatSpot(*terrain, *found, object.position.x, object.position.z, floating)) {
+            const bool water = found != nullptr && isBoat(*found) && terrain != nullptr && boatSpot(*terrain, *found, object.position.x, object.position.z, floating);
+            if (found != nullptr && hangsMoored(*found, position.y, water ? &floating : nullptr)) {
+                // A flying ship moored in the air or on the ground stays as high as it was put.
+                object.position.y = position.y;
+            } else if (water) {
                 // A boat floats on the water, whatever height it was aimed at.
                 object.position.y = floating.y;
             }
@@ -1556,6 +2047,8 @@ namespace Tomulo {
             blockTerrain(it->second, -1);
             gridRemove(it->second);
             touchObject(it->second.uid);
+            // (Taken down, or off a ship that sails: on no ship.)
+            onShip.erase(it->second.uid);
             uidIndex.erase(it->second.uid);
             sceneIds.erase(it->second.sceneId);
             for (std::set<uint32_t>& kind : fittings) {
@@ -1968,7 +2461,7 @@ namespace Tomulo {
         }
         bool PlacedObjects::setSignText(uint32_t id, const std::string& text) {
             auto it = objects.find(id);
-            if (it == objects.end() || !isSign(it->second.asset)) {
+            if (it == objects.end() || (!isSign(it->second.asset) && !isBoatAsset(it->second.asset))) {
                 return false;
             }
             if (it->second.text != text) {
@@ -2163,9 +2656,11 @@ namespace Tomulo {
                         }
                         result = check(*loaded, object.position, object.rotation, false);
                         if (isBoat(*loaded)) {
-                            // A boat floats on the lake as it is now; where the water went too shallow it stays stranded.
+                            // A boat floats on the lake as it is now; where the water went too shallow it stays stranded. (A
+                            // flying ship moored up in the air hangs there.)
                             glm::dvec3 floating(0.0);
-                            if (terrain != nullptr && boatSpot(*terrain, *loaded, object.position.x, object.position.z, floating)) {
+                            if (terrain != nullptr && boatSpot(*terrain, *loaded, object.position.x, object.position.z, floating)
+                                && !hangsMoored(*loaded, object.position.y, &floating)) {
                                 object.position.y = floating.y;
                             }
                             if (result == Result::NeedsWater) {
@@ -2817,6 +3312,13 @@ namespace Tomulo {
                     return;
                 }
                 positions[name] = position;
+            } else if (keyword == "onship") {
+                // onship <piece uid> <ship uid>: a piece put on a moored ship (setOnShip; older versions skip the line).
+                uint64_t piece = 0, ship = 0;
+                in >> piece >> ship;
+                if (!in.fail() && piece != 0 && ship != 0) {
+                    onShip[piece] = ship;
+                }
             } else if (keyword == "spawnbed") {
                 // spawnbed <bed uid> <player name>: where the player respawns (older versions skip the line).
                 uint64_t uid = 0;
@@ -3032,6 +3534,7 @@ namespace Tomulo {
             table("mail", [&] { copy.mail = mail; });
             table("positions", [&] { copy.positions = positions; });
             table("spawnBeds", [&] { copy.spawnBeds = spawnBeds; });
+            table("onShip", [&] { copy.onShip = onShip; });
             table("experience", [&] { copy.experience = experience; });
             table("quests", [&] { copy.quests = quests; });
             table("questLogs", [&] { copy.questLogs = questLogs; });
@@ -3179,6 +3682,9 @@ namespace Tomulo {
                 }
                 for (const auto& entry : spawnBeds) {
                     file << "spawnbed " << entry.second << " " << entry.first << "\n";
+                }
+                for (const auto& entry : onShip) {
+                    file << "onship " << entry.first << " " << entry.second << "\n";
                 }
                 for (const auto& entry : experience) {
                     writeExperienceLines(file, entry.first, entry.second);
@@ -3715,6 +4221,7 @@ namespace Tomulo {
                 rayHigh = glm::max(origin, farPoint);
             };
             spanRay();
+            std::function<void(uint32_t, const glm::dvec3&, const glm::mat3&, const glm::vec3&)> testBox;
             const auto test = [&](const Tomulo::GameObject& object) {
                 if (!object.visible || !object.solid || object.id == ignoreSceneId) {
                     return;
@@ -3739,8 +4246,23 @@ namespace Tomulo {
                 if (!isBox(object)) {
                     return;
                 }
-                const glm::mat3& axes = object.rotationAxes();
-                const glm::vec3 half = glm::abs(scale) * 0.5f;
+                // A boat is met where its hull is (and a ship's masts and deck), not anywhere in the air of its box up to the
+                // top of its mast: each of its boxes in turn.
+                const int boatPiece = boatPieceOfModel(object.modelName);
+                if (boatPiece >= 0) {
+                    const glm::mat3& axes = object.rotationAxes();
+                    for (const BoatBox& part : boatBoxes(boatPiece, glm::abs(scale))) {
+                        // (Not the air one climbs its ladders in: the aim goes on to the hull or the mast behind.)
+                        if (!part.climb) {
+                            testBox(object.id, center + glm::dvec3(axes * part.center), axes, part.half);
+                        }
+                    }
+                    return;
+                }
+                testBox(object.id, center, object.rotationAxes(), glm::abs(scale) * 0.5f);
+            };
+            // One box (its center, axes and halves) along the ray: the nearest yet that it enters (not one it starts in).
+            testBox = [&](uint32_t objectId, const glm::dvec3& center, const glm::mat3& axes, const glm::vec3& half) {
                 const glm::vec3 relative(origin - center);
                 float tMin = -std::numeric_limits<float>::infinity();
                 float tMax = std::numeric_limits<float>::infinity();
@@ -3777,7 +4299,7 @@ namespace Tomulo {
                 const glm::vec3 normal = glm::normalize(axes[entryAxis] * faceSign);
                 best = tMin;
                 spanRay();
-                hit = RayHit{object.id, false, origin + glm::dvec3(direction * tMin), normal, tMin};
+                hit = RayHit{objectId, false, origin + glm::dvec3(direction * tMin), normal, tMin};
                 found = true;
             };
             for (const Tomulo::GameObject* objectPtr : scene.getObjects()) {
@@ -3788,7 +4310,7 @@ namespace Tomulo {
             // The fixed ones (Scene::setFixed) in the squares the ray goes over (a piece is filed by its middle, which is
             // within its extent of the ray: a margin as big as the biggest piece).
             if (scene.fixedCount() > 0) {
-                constexpr double Margin = 8.0;
+                constexpr double Margin = LargestShipReach;
                 const glm::dvec3 farPoint = origin + glm::dvec3(direction * best);
                 const int32_t x0 = Tomulo::Scene::fixedCoord(std::min(origin.x, farPoint.x) - Margin), x1 = Tomulo::Scene::fixedCoord(std::max(origin.x, farPoint.x) + Margin);
                 const int32_t z0 = Tomulo::Scene::fixedCoord(std::min(origin.z, farPoint.z) - Margin), z1 = Tomulo::Scene::fixedCoord(std::max(origin.z, farPoint.z) + Margin);
@@ -4285,7 +4807,10 @@ namespace Tomulo {
                 return hit != nullptr && placementFor(*hit, asset, rotation, position, terrain);
             }
             if (isBoat(asset)) {
-                // On the water where the aim meets the lake's level (not past ground or a piece the aim hits first), upright.
+                // On the water where the aim meets the lake's level (not past ground or a piece the aim hits first), upright,
+                // its bow away from the one placing it (the piece's own turn, R, turns it from there). A boat that does not
+                // fit there (a long one's far end on the beach, or its middle in the shallows) goes as much further out
+                // along the aim as it takes, up to its own length.
                 if (terrain == nullptr || direction.y > -0.02f) {
                     return false;
                 }
@@ -4294,7 +4819,20 @@ namespace Tomulo {
                     return false;
                 }
                 const glm::dvec3 point = origin + glm::dvec3(direction * t);
-                rotation = glm::vec3(0.0f, rotation.y, 0.0f);
+                glm::vec2 flat(direction.x, direction.z);
+                if (glm::length(flat) < 1e-4f) {
+                    return false;
+                }
+                flat = glm::normalize(flat);
+                const float facing = glm::degrees(std::atan2(-flat.y, flat.x));
+                rotation = snapRotation(glm::vec3(0.0f, facing + rotation.y, 0.0f));
+                for (float out = 0.0f; out <= asset.size.x; out += GridSize) {
+                    const glm::dvec3 at = point + glm::dvec3(flat.x * out, 0.0f, flat.y * out);
+                    if (boatFits(*terrain, asset, at.x, at.z, rotation.y, position)) {
+                        return true;
+                    }
+                }
+                // Nowhere it fits: shown where aimed (red), if there is water for its middle at all.
                 return boatSpot(*terrain, asset, point.x, point.z, position);
             }
             if (hit != nullptr && hit->water) {
@@ -4907,14 +5445,78 @@ namespace Tomulo {
             return asset.model;
         }
         bool isBoat(const Asset& asset) {
-            return asset.woodPiece == Tomulo::Terrain::PieceBoat;
+            Tomulo::World::BoatKind kind;
+            return Tomulo::World::boatKindOf(asset.woodPiece, kind);
         }
-        bool boatSpot(const Tomulo::Terrain::Field& terrain, const Asset& asset, double x, double z, glm::dvec3& center) {
-            float surface = 0.0f;
-            if (!Tomulo::World::boatWater(terrain, x, z, surface)) {
+        bool isBoatAsset(const std::string& id) {
+            const Asset* asset = findAsset(id);
+            return asset != nullptr && isBoat(*asset);
+        }
+        float boatHullHeight(const Asset& asset) {
+            switch (asset.woodPiece) {
+                case Tomulo::Terrain::PieceSloop: return SloopHullHeight;
+                case Tomulo::Terrain::PieceLongship: return LongshipHullHeight;
+                case Tomulo::Terrain::PieceBrigantine: return BrigantineDeck + ShipBulwark;
+                case Tomulo::Terrain::PieceGalleon: return GalleonDeck + ShipBulwark;
+                case Tomulo::Terrain::PieceManOfWar: return ManOfWarDeck + ShipBulwark;
+                case Tomulo::Terrain::PieceFlyingShip: return GalleonDeck + ShipBulwark;
+                default: return asset.size.y;
+            }
+        }
+        // A flying ship put down higher or lower than the water would float it (by more than a hand; floating: where it would,
+        // null with no water under it): it hangs where it was put, moored in the air or on the ground on its keel.
+        bool hangsMoored(const Asset& asset, double y, const glm::dvec3* floating) {
+            Tomulo::World::BoatKind kind = Tomulo::World::BoatKind::Rowboat;
+            return Tomulo::World::boatKindOf(asset.woodPiece, kind) && Tomulo::World::flies(kind) && (floating == nullptr || std::fabs(y - floating->y) > 0.1);
+        }
+        bool airMooring(const Tomulo::Terrain::Field& terrain, const Asset& asset, const glm::dvec3& center, float yaw) {
+            Tomulo::World::BoatKind kind = Tomulo::World::BoatKind::Rowboat;
+            if (!Tomulo::World::boatKindOf(asset.woodPiece, kind) || !Tomulo::World::flies(kind)) {
                 return false;
             }
-            center = glm::dvec3(x, surface - Tomulo::World::BoatDraft + asset.size.y * 0.5f, z);
+            const Tomulo::World::BoatSpec& spec = Tomulo::World::boatSpec(kind);
+            const float line = static_cast<float>(center.y) - asset.size.y * 0.5f + spec.draft;
+            const glm::dvec3 rower = glm::dvec3(center.x, line + Tomulo::World::boatBodyOffset(kind), center.z) - glm::dvec3(Tomulo::World::boatAhead(yaw) * spec.seatBack);
+            // (A little into the ground is let go: a moored ship is turned to the nearest RotationStep and its point lined up.)
+            return line >= Tomulo::World::flyingFloor(terrain, kind, rower, yaw, line) - 0.3f;
+        }
+        bool boatSpot(const Tomulo::Terrain::Field& terrain, const Asset& asset, double x, double z, glm::dvec3& center) {
+            Tomulo::World::BoatKind kind = Tomulo::World::BoatKind::Rowboat;
+            Tomulo::World::boatKindOf(asset.woodPiece, kind);
+            const Tomulo::World::BoatSpec& spec = Tomulo::World::boatSpec(kind);
+            float surface = 0.0f;
+            if (!Tomulo::World::boatWater(terrain, x, z, surface, spec.minDepth)) {
+                return false;
+            }
+            center = glm::dvec3(x, surface - spec.draft + asset.size.y * 0.5f, z);
+            return true;
+        }
+        bool boatFits(const Tomulo::Terrain::Field& terrain, const Asset& asset, double x, double z, float yaw, glm::dvec3& center) {
+            if (!boatSpot(terrain, asset, x, z, center)) {
+                return false;
+            }
+            Tomulo::World::BoatKind kind = Tomulo::World::BoatKind::Rowboat;
+            Tomulo::World::boatKindOf(asset.woodPiece, kind);
+            if (kind == Tomulo::World::BoatKind::Rowboat) {
+                return true;
+            }
+            // Its ends (a ship's over water a third as deep as it needs under its middle: its hull rises toward them) and,
+            // for a ship, the points between.
+            const Tomulo::World::BoatSpec& spec = Tomulo::World::boatSpec(kind);
+            const glm::vec3 ahead = Tomulo::World::boatAhead(yaw);
+            const bool ship = Tomulo::World::isShip(kind);
+            const float reach = ship ? spec.halfLength : asset.size.x * 0.5f - 0.2f;
+            const int steps = ship ? 4 : 1;
+            for (int i = -steps; i <= steps; i++) {
+                if (i == 0) {
+                    continue;
+                }
+                float surface = 0.0f;
+                const glm::dvec3 at = glm::dvec3(x, 0.0, z) + glm::dvec3(ahead * (reach * static_cast<float>(i) / static_cast<float>(steps)));
+                if (!Tomulo::World::boatWater(terrain, at.x, at.z, surface, ship ? spec.minDepth / 3.0f : 0.1f)) {
+                    return false;
+                }
+            }
             return true;
         }
         SeatPose seatPose(const Asset& asset) {
@@ -4923,6 +5525,13 @@ namespace Tomulo {
                 case Tomulo::Terrain::PieceStool:
                 // In a boat the rower sits (the server takes the boat along: Server::boardBoat).
                 case Tomulo::Terrain::PieceBoat:
+                case Tomulo::Terrain::PieceSkiff:
+                case Tomulo::Terrain::PieceSloop:
+                case Tomulo::Terrain::PieceLongship:
+                case Tomulo::Terrain::PieceBrigantine:
+                case Tomulo::Terrain::PieceGalleon:
+                case Tomulo::Terrain::PieceManOfWar:
+                case Tomulo::Terrain::PieceFlyingShip:
                     return SeatPose::Sit;
                 case Tomulo::Terrain::PieceBed:
                     return SeatPose::Lie;

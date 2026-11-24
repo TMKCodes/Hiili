@@ -41,6 +41,10 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     uvec4 holeBits[32];
     // xyz: where the fixed squares' kept instances are counted from (their inMarks.z is 1), from the camera.
     vec4 fixedShift;
+    // (shader.frag's: the ships' holds.)
+    vec4 holdInfo;
+    vec4 holdA[8];
+    vec4 holdB[8];
 } ubo;
 
 // Per object (CommandBuffers' DrawInstance). One draw covers every object that shares a mesh: these come from the

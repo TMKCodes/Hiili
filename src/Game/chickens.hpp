@@ -467,6 +467,9 @@ namespace Tomulo {
             // Its combat level (Skills::combatLevel; 0 not known yet): an animal of a lower level does not go for it unprovoked
             // (fearsome, chickens.cpp), though it still fights back when struck.
             int combatLevel = 0;
+            // Aboard a boat (rowing one or sitting in one), or standing well over the water (a moored ship's deck, a pier): what
+            // lives in the water (a shark, a whale, an octopus, a crocodile) does not reach it.
+            bool afloat = false;
         };
         struct Ram {
             uint32_t animal = 0;

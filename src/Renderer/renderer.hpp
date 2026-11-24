@@ -79,6 +79,18 @@ namespace Tomulo {
                 uint32_t cellMm = 1;
             };
             void setSkyIslands(const std::vector<SkyShade>& islands, float viewChunks);
+            // The holds of the ships near the camera (Building::shipHold; the nearest first, the first
+            // UniformBufferObject::MaxShipHolds of them): the water round a hull, higher than a hold's floor, is not drawn in
+            // one. Each: its middle, the way it heads along the water (of length 1), half its length and breadth, and its
+            // bottom and top (world y).
+            struct ShipHoldShape {
+                glm::dvec3 middle = glm::dvec3(0.0);
+                glm::vec2 ahead = glm::vec2(1.0f, 0.0f);
+                glm::vec2 half = glm::vec2(0.0f);
+                double bottom = 0.0;
+                double top = 0.0;
+            };
+            void setShipHolds(const std::vector<ShipHoldShape>& holds);
             // How far the land far off is drawn (meters; Client/fargroundview.hpp), 0 for none: with it the shaders dither
             // the drawn terrain out at the edge of its view (the far land shows there) instead of fading it into the fog.
             void setFarGround(float reach);
@@ -184,6 +196,7 @@ namespace Tomulo {
             float holeCell = 0.0f;
             std::vector<uint32_t> holeBits;
             std::vector<SkyShade> skyShades;
+            std::vector<ShipHoldShape> shipHolds;
             float skyViewChunks = 0.0f;
             float farGroundReach = 0.0f;
             // Where the shaders' world is counted from (shader.frag's fragWorld, the camera, the torches and the shadow map

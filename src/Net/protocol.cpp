@@ -593,7 +593,13 @@ namespace Tomulo {
                 w.u8(state.mountWings);
                 w.u8(state.mountShiny ? 1 : 0);
             }
-            if ((state.flags & EntityState::Boat) != 0) w.u8(state.boatWood);
+            if ((state.flags & EntityState::Boat) != 0) {
+                w.u8(state.boatWood);
+                if (Tomulo::World::isShipPacked(state.boatWood)) {
+                    w.u8(state.helm);
+                    w.u8(state.hull);
+                }
+            }
             auto angle = [&](float degrees) {
                 if (exact) {
                     w.f32(degrees);
@@ -625,6 +631,9 @@ namespace Tomulo {
             state.mountWings = hybrid ? r.u8() : 255;
             state.mountShiny = hybrid && r.u8() != 0;
             state.boatWood = (state.flags & EntityState::Boat) != 0 ? r.u8() : 0;
+            const bool ship = (state.flags & EntityState::Boat) != 0 && Tomulo::World::isShipPacked(state.boatWood);
+            state.helm = ship ? r.u8() : 0;
+            state.hull = ship ? r.u8() : 255;
             auto angle = [&]() {
                 return exact ? r.f32() : unpackAngle(r.u8());
             };
@@ -658,6 +667,8 @@ namespace Tomulo {
             wire.mountWings = state.mountWings;
             wire.mountShiny = state.mountShiny;
             wire.boatWood = state.boatWood;
+            wire.helm = state.helm;
+            wire.hull = state.hull;
             wire.pitch = state.transform.rotation.x != 0.0f ? packAngle(state.transform.rotation.x) : 0;
             wire.roll = state.transform.rotation.z != 0.0f ? packAngle(state.transform.rotation.z) : 0;
             wire.scale = state.transform.scale;
@@ -680,6 +691,8 @@ namespace Tomulo {
             state.mountWings = wire.mountWings;
             state.mountShiny = wire.mountShiny;
             state.boatWood = wire.boatWood;
+            state.helm = wire.helm;
+            state.hull = wire.hull;
             return state;
         }
         AnimalWire wireOf(const ChickenEntry& chicken) {
@@ -861,6 +874,10 @@ namespace Tomulo {
                     w.u8(wire.mountShiny ? 1 : 0);
                 }
                 w.u8(wire.boatWood);
+                if (Tomulo::World::isShipPacked(wire.boatWood)) {
+                    w.u8(wire.helm);
+                    w.u8(wire.hull);
+                }
                 if (tilted) {
                     w.u8(wire.pitch);
                     w.u8(wire.roll);
@@ -882,6 +899,9 @@ namespace Tomulo {
                 wire.mountWings = hybrid ? r.u8() : 255;
                 wire.mountShiny = hybrid && r.u8() != 0;
                 wire.boatWood = r.u8();
+                const bool ship = Tomulo::World::isShipPacked(wire.boatWood);
+                wire.helm = ship ? r.u8() : 0;
+                wire.hull = ship ? r.u8() : 255;
                 const bool tilted = (extras & EntityState::HasTilt) != 0;
                 wire.pitch = tilted ? r.u8() : 0;
                 wire.roll = tilted ? r.u8() : 0;
@@ -906,7 +926,7 @@ namespace Tomulo {
         bool sameRest(const PlayerWire& a, const PlayerWire& b) {
             return a.armour == b.armour && a.held == b.held && a.jewellery == b.jewellery && a.shield == b.shield && a.mount == b.mount
                    && a.mountHead == b.mountHead && a.mountTail == b.mountTail && a.mountWings == b.mountWings && a.mountShiny == b.mountShiny
-                   && a.boatWood == b.boatWood && a.pitch == b.pitch && a.roll == b.roll && a.scale == b.scale;
+                   && a.boatWood == b.boatWood && a.helm == b.helm && a.hull == b.hull && a.pitch == b.pitch && a.roll == b.roll && a.scale == b.scale;
         }
         PlayerBase baseOf(const PlayerWire& wire) {
             PlayerBase base;
@@ -2347,7 +2367,85 @@ namespace Tomulo {
             message.position = r.dvec3();
             message.velocity = r.vec3();
             message.spell = r.u8();
-            return finish(r) && message.state <= ArrowMessage::Gone && message.spell <= Tomulo::Sorcery::SpellCount;
+            return finish(r) && message.state <= ArrowMessage::Gone && (message.spell <= Tomulo::Sorcery::SpellCount || message.spell == ArrowMessage::CannonBall);
+        }
+        std::vector<uint8_t> encode(const CannonRequestMessage& message) {
+            Writer w = begin(MessageType::CannonRequest);
+            w.vec3(message.direction);
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, CannonRequestMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::CannonRequest)) return false;
+            message.direction = r.vec3();
+            return finish(r) && std::isfinite(message.direction.x) && std::isfinite(message.direction.y) && std::isfinite(message.direction.z)
+                   && glm::length(message.direction) > 1e-3f;
+        }
+        std::vector<uint8_t> encode(const ShipPlaceMessage& message) {
+            Writer w = begin(MessageType::ShipPlace);
+            w.u32(message.boat);
+            w.u8(message.moored ? 1 : 0);
+            w.u8(static_cast<uint8_t>(message.place));
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, ShipPlaceMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::ShipPlace)) return false;
+            message.boat = r.u32();
+            message.moored = r.u8() != 0;
+            message.place = static_cast<int8_t>(r.u8());
+            return finish(r) && message.place >= -1 && message.place < 30;
+        }
+        std::vector<uint8_t> encode(const HullMessage& message) {
+            Writer w = begin(MessageType::Hull);
+            w.u32(message.rower);
+            w.u16(message.left);
+            w.u16(message.whole);
+            w.u8(message.cause);
+            return w.take();
+        }
+        std::vector<uint8_t> encode(const ShipPiecesMessage& message) {
+            Writer w = begin(MessageType::ShipPieces);
+            w.u32(message.rower);
+            const size_t count = std::min(message.pieces.size(), ShipPiecesMessage::MostPieces);
+            w.var(static_cast<uint32_t>(count));
+            for (size_t i = 0; i < count; i++) {
+                const ShipPiecesMessage::Piece& piece = message.pieces[i];
+                w.str(piece.asset);
+                for (int axis = 0; axis < 3; axis++) w.f32(piece.position[axis]);
+                for (int axis = 0; axis < 3; axis++) w.f32(piece.rotation[axis]);
+            }
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, ShipPiecesMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::ShipPieces)) return false;
+            message.rower = r.u32();
+            const uint32_t count = r.var();
+            if (count > ShipPiecesMessage::MostPieces) return false;
+            message.pieces.clear();
+            message.pieces.reserve(count);
+            for (uint32_t i = 0; i < count; i++) {
+                ShipPiecesMessage::Piece piece;
+                piece.asset = r.str();
+                for (int axis = 0; axis < 3; axis++) piece.position[axis] = r.f32();
+                for (int axis = 0; axis < 3; axis++) piece.rotation[axis] = r.f32();
+                if (!std::isfinite(piece.position.x) || !std::isfinite(piece.position.y) || !std::isfinite(piece.position.z)
+                    || std::fabs(piece.position.x) > 100.0f || std::fabs(piece.position.y) > 100.0f || std::fabs(piece.position.z) > 100.0f) {
+                    return false;
+                }
+                message.pieces.push_back(std::move(piece));
+            }
+            return finish(r);
+        }
+        bool decode(const uint8_t* data, size_t size, HullMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Hull)) return false;
+            message.rower = r.u32();
+            message.left = r.u16();
+            message.whole = r.u16();
+            message.cause = r.u8();
+            return finish(r) && message.cause <= HullMessage::Aboard && message.left <= message.whole;
         }
         bool decode(const uint8_t* data, size_t size, DestroyMessage& message) {
             Reader r(data, size);

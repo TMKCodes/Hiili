@@ -40,6 +40,13 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     // the first (from the pattern origin), y a column's size, w the columns a side (0: none); a bit each, row by row.
     vec4 holeInfo;
     uvec4 holeBits[32];
+    // (shader.vert's.)
+    vec4 fixedShift;
+    // The holds of the ships near (Renderer::setShipHolds): holdInfo x how many; holdA the middle (x, z) and half the length
+    // and breadth; holdB the way it heads (x, z), its bottom and its top. From the pattern origin.
+    vec4 holdInfo;
+    vec4 holdA[8];
+    vec4 holdB[8];
 } ubo;
 
 // The shadow map of the sun or the moon, looked up with a depth to compare to.
@@ -465,6 +472,23 @@ bool terrainHole(vec3 world) {
     return ((word >> uint(index % 32)) & 1u) != 0u;
 }
 
+// In a ship's hold (Renderer::setShipHolds): the water round the hull, higher than the hold's floor, is not drawn there.
+bool inShipHold(vec3 world) {
+    int count = int(ubo.holdInfo.x + 0.5);
+    for (int i = 0; i < count; i++) {
+        vec4 a = ubo.holdA[i];
+        vec4 b = ubo.holdB[i];
+        if (world.y < b.z || world.y > b.w) {
+            continue;
+        }
+        vec2 d = world.xz - a.xy;
+        if (abs(dot(d, b.xy)) <= a.z && abs(dot(d, vec2(-b.y, b.x))) <= a.w) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool inTerrainView(vec3 world) {
     vec3 d = world - ubo.camera.xyz;
     if (dot(d, d) > 700.0 * 700.0) {
@@ -828,6 +852,9 @@ void main() {
     // The water marks itself with a vertex colour green above 1. The top is a moving surface that shows the
     // sky and the sun. A side (blue above 0) is the body of the column, lit by its real normal.
     if (fragColor.g > 1.5) {
+        if (inShipHold(fragWorld)) {
+            discard;
+        }
         float day = dayFactor(sunDirection.y);
         vec3 deep = mix(vec3(0.004, 0.015, 0.03), vec3(0.03, 0.17, 0.23), day);
         // Falling water (blue above 1.5): a waterfall's sheet (Terrain::buildWaterMesh) or the stream from a bucket. A soft

@@ -99,12 +99,28 @@ namespace Tomulo {
         }
 
         static void appendCollider(const Tomulo::GameObject& object, std::vector<Box>& boxes) {
+            // A ladder or a rope: no obstacle, the room it is climbed in.
+            if (Tomulo::Building::isClimbModel(object.modelName)) {
+                Box grip{object.transform.position, glm::abs(object.transform.scale) * 0.5f, object.rotationAxes()};
+                grip.climb = true;
+                boxes.push_back(grip);
+                return;
+            }
             if (Tomulo::Building::isDoorModel(object.modelName)) {
                 doorBoxes(object.transform, object.open, object.doorJoin, boxes);
                 return;
             }
             if (Tomulo::Building::isStairsModel(object.modelName)) {
                 stairBoxes(object.transform, boxes);
+                return;
+            }
+            // A boat is no block: its bottom, sides and ends (a ship's deck, bulwark, masts and cannons), so one walks about in
+            // it (Building::boatBoxes), not over a lid at the top of its sides or its mast.
+            if (const int piece = Tomulo::Building::boatPieceOfModel(object.modelName); piece >= 0) {
+                const glm::mat3 axes = object.rotationAxes();
+                for (const Tomulo::Building::BoatBox& part : Tomulo::Building::boatBoxes(piece, glm::abs(object.transform.scale))) {
+                    boxes.push_back({object.transform.position + glm::dvec3(axes * part.center), part.half, axes, part.dryAbove, part.climb});
+                }
                 return;
             }
             if (Tomulo::Building::isStatueModel(object.modelName) && object.open) {
@@ -241,7 +257,7 @@ namespace Tomulo {
                 return caches;
             }
             // How far past its square a fixed object's box may reach (it is filed by its middle).
-            constexpr double FixedBoxMargin = 8.0;
+            constexpr double FixedBoxMargin = Tomulo::Building::LargestShipReach;
             bool boxWithin(const Box& box, const glm::dvec3& at, float radius) {
                 const double reach = static_cast<double>(radius) + glm::length(box.half);
                 const glm::dvec3 apart = box.center - at;
@@ -296,6 +312,9 @@ namespace Tomulo {
             bool hit = false;
             float best = maxDistance;
             for (const Box& box : boxes) {
+                if (box.climb) {
+                    continue;
+                }
                 // The ray is unit length, so the segment out to the nearest hit so far sits inside this cube.
                 // A box whose center is outside it cannot be reached.
                 const float extent = glm::length(box.half);
@@ -365,7 +384,11 @@ namespace Tomulo {
             // piece turned in RotationStep steps): a door at 30 or 45 degrees then leaves the same room as a straight one,
             // where a square kept to the world's axes is 0.82 or 0.85 m across it and stuck in its 0.88 m opening. A tilted
             // box (no axis upright) meets the square on the world's axes.
+            // (A ladder's or a rope's box is in nothing's way: climbing asks after those itself.)
             bool overlaps(const Box& box, const glm::dvec3& feet, float bottom, float top) {
+                if (box.climb) {
+                    return false;
+                }
                 const glm::vec3 bodyHalf(PlayerRadius, 0.5f * (top - bottom), PlayerRadius);
                 const glm::vec3 offset(box.center - (feet + glm::dvec3(0.0, 0.5f * (top + bottom), 0.0)));
                 glm::vec3 bodyAxes[3] = {glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f)};
@@ -525,8 +548,47 @@ namespace Tomulo {
             return !feetFree(world, feet - glm::dvec3(0.0, reach, 0.0));
         }
 
+        bool climbing(const std::vector<Box>& boxes, const glm::dvec3& feet, float height) {
+            return climbBox(boxes, feet, height) != nullptr;
+        }
+        bool facesClimb(const Box& box, const glm::dvec3& feet, const glm::vec3& forward) {
+            // Toward the ladder: across its thin side (a ladder's, against its face), or toward the middle of a rope.
+            glm::vec3 to(box.center - feet);
+            to.y = 0.0f;
+            const int thin = box.half.x < box.half.z ? 0 : 2;
+            const float wide = std::max(box.half.x, box.half.z), narrow = std::min(box.half.x, box.half.z);
+            if (narrow < wide * 0.7f) {
+                to = box.axes[thin] * glm::dot(box.axes[thin], to);
+                to.y = 0.0f;
+            }
+            const float length = glm::length(to);
+            return length < 0.02f || glm::dot(forward, to / length) > 0.3f;
+        }
+        const Box* climbBox(const std::vector<Box>& boxes, const glm::dvec3& feet, float height) {
+            for (const Box& box : boxes) {
+                if (!box.climb) {
+                    continue;
+                }
+                const double near = static_cast<double>(glm::length(box.half) + PlayerRadius + ClimbReach + height);
+                if (std::fabs(box.center.x - feet.x) > near || std::fabs(box.center.z - feet.z) > near || std::fabs(box.center.y - feet.y) > near) {
+                    continue;
+                }
+                // Held from a little way round it across the ground, not above or below it.
+                Box grip = box;
+                grip.climb = false;
+                grip.half += glm::vec3(ClimbReach, 0.0f, ClimbReach);
+                if (overlaps(grip, feet, 0.0f, height)) {
+                    return &box;
+                }
+            }
+            return nullptr;
+        }
+
         bool standsOnBox(const std::vector<Box>& boxes, const glm::dvec3& feet) {
             for (const Box& box : boxes) {
+                if (box.climb) {
+                    continue;
+                }
                 const float near = glm::length(box.half) + PlayerRadius;
                 if (std::fabs(box.center.x - feet.x) > near || std::fabs(box.center.z - feet.z) > near || std::fabs(box.center.y - feet.y) > near) {
                     continue;
@@ -668,14 +730,14 @@ namespace Tomulo {
         }
         }
 
-        bool boatWater(const Tomulo::Terrain::Field& terrain, double x, double z, float& surface) {
+        bool boatWater(const Tomulo::Terrain::Field& terrain, double x, double z, float& surface, float minDepth) {
             const int cx = static_cast<int>(std::floor((x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
             const int cz = static_cast<int>(std::floor((z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
             if (cx < 0 || cz < 0 || cx >= Tomulo::Terrain::SizeX || cz >= Tomulo::Terrain::SizeZ || !terrain.isLakeColumn(cx, cz)) {
                 return false;
             }
             surface = terrain.waterLevelAt(x, z);
-            if (surface < -1.0e8f || surface - terrain.drawnGround(x, z) < BoatMinDepth) {
+            if (surface < -1.0e8f || surface - terrain.drawnGround(x, z) < minDepth) {
                 return false;
             }
             return Tomulo::Terrain::coldness(static_cast<int32_t>(x * 1000.0), static_cast<int32_t>(z * 1000.0), terrain.getSeed()) <= 600;
@@ -693,7 +755,296 @@ namespace Tomulo {
             return woodFactor * (1.0f + Tomulo::Skills::levelShare(sailingLevel));
         }
 
-        void rowBoat(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, float speedMultiplier) {
+        const BoatSpec& boatSpec(BoatKind kind) {
+            // The rowing boat is 2.2 m long (Building's boat), the skiff 2.6 m, the sloop 3.8 m and the longship 7.5 m. The
+            // sloop's keel and the longship's hull want deeper water than a rowing boat. Rowed alone, a skiff is a little slower
+            // than a rowing boat, a sloop much slower (it is meant to sail), and a longship slower still (a crew rows it).
+            // The ships: a brigantine's hull is 13.6 m long, a galleon's 23 m; they draw a metre and 1.6 m of water and want
+            // half as much again under them, their decks a metre and 1.4 m over the water. Their sweeps hardly move them
+            // (their sails do: a brigantine's a little faster than a sloop's, a galleon's as fast), they turn slowly, and their hulls
+            // take 30 and 60 cannon shots. The man-of-war's hull is 32 m long, it draws 2.2 m with its deck 1.8 m over the water,
+            // sails a little slower than a galleon, turns slower still, and takes 100 shots. The flying ship is a galleon's hull on
+            // wings: its sunstones drive it on without the wind as no sweeps do (a third of what its sails add at best), it turns a
+            // little quicker than a galleon in the open air, and takes as many shots.
+            static const BoatSpec specs[] = {
+                {Tomulo::Terrain::PieceBoat, 1.1f, BoatMinDepth, BoatSeatBack, 1.0f, 1.0f, 1, 1, BoatDraft, BoatSeat, 0.0f, 60.0f, 0},
+                {Tomulo::Terrain::PieceSkiff, 1.3f, BoatMinDepth, 0.45f, 0.9f, 0.95f, 10, 1, BoatDraft, BoatSeat, 0.0f, 80.0f, 0},
+                {Tomulo::Terrain::PieceSloop, 1.9f, 0.6f, 1.25f, 0.75f, 0.75f, 30, 2, BoatDraft, BoatSeat, SailShare, 150.0f, 0},
+                {Tomulo::Terrain::PieceLongship, 3.75f, 0.6f, 3.0f, 0.6f, 0.5f, 50, 6, BoatDraft, BoatSeat, 0.0f, 300.0f, 0},
+                {Tomulo::Terrain::PieceBrigantine, 6.8f, 1.5f, 5.6f, 0.3f, 0.42f, 60, 10, 1.0f, 1.45f, 2.4f, 900.0f, 3},
+                {Tomulo::Terrain::PieceGalleon, 11.5f, 2.4f, 7.8f, 0.2f, 0.3f, 80, 16, 1.6f, 1.85f, 2.2f, 1800.0f, 5},
+                {Tomulo::Terrain::PieceManOfWar, 16.0f, 3.3f, 11.2f, 0.15f, 0.22f, 90, 22, 2.2f, 2.25f, 2.0f, 3000.0f, 7},
+                {Tomulo::Terrain::PieceFlyingShip, 11.5f, 2.4f, 7.8f, 0.6f, 0.36f, 95, 16, 1.6f, 1.85f, 2.0f, 1800.0f, 5},
+            };
+            static_assert(sizeof(specs) / sizeof(specs[0]) == static_cast<size_t>(BoatKind::Count), "a BoatSpec for every BoatKind");
+            return specs[static_cast<size_t>(kind) < static_cast<size_t>(BoatKind::Count) ? static_cast<size_t>(kind) : 0];
+        }
+        bool boatKindOf(int piece, BoatKind& kind) {
+            for (int i = 0; i < static_cast<int>(BoatKind::Count); i++) {
+                if (boatSpec(static_cast<BoatKind>(i)).piece == piece) {
+                    kind = static_cast<BoatKind>(i);
+                    return true;
+                }
+            }
+            return false;
+        }
+        const char* boatKindName(BoatKind kind) {
+            switch (kind) {
+                case BoatKind::Skiff: return "fishing skiff";
+                case BoatKind::Sloop: return "sloop";
+                case BoatKind::Longship: return "longship";
+                case BoatKind::Brigantine: return "brigantine";
+                case BoatKind::Galleon: return "galleon";
+                case BoatKind::ManOfWar: return "man-of-war";
+                case BoatKind::FlyingShip: return "flying ship";
+                default: return "boat";
+            }
+        }
+        int boatCannon(BoatKind kind, int seat) {
+            const int cannons = boatSpec(kind).cannons;
+            if (seat < 0 || seat >= 2 * cannons) {
+                return 0;
+            }
+            return seat % 2 == 0 ? 1 : -1;
+        }
+        float boatBodyOffset(BoatKind kind) {
+            return boatSpec(kind).seatHeight - 0.76f;
+        }
+        glm::vec3 boatPlaceOffset(BoatKind kind, float yaw, int place) {
+            if (place < 0 || place >= boatSpec(kind).seats) {
+                return glm::vec3(0.0f);
+            }
+            // (As Server::carryPassengers sits a passenger: the middle is seatBack ahead of the helmsman.)
+            const glm::vec2 seat = boatSeat(kind, place);
+            return boatAhead(yaw) * (boatSpec(kind).seatBack + seat.x) + boatLeft(yaw) * seat.y;
+        }
+        namespace {
+        // A boat's box (the same in every wood).
+        glm::vec3 boatBoxSize(BoatKind kind) {
+            static const std::vector<glm::vec3> sizes = [] {
+                std::vector<glm::vec3> all;
+                for (int i = 0; i < static_cast<int>(BoatKind::Count); i++) {
+                    const Building::Asset* asset = Building::findAsset(std::string(Tomulo::Terrain::woodPieceName(boatSpec(static_cast<BoatKind>(i)).piece)) + "_"
+                                                                       + Tomulo::Terrain::woodId(0));
+                    all.push_back(asset != nullptr ? asset->size : glm::vec3(2.2f, 0.5f, 0.9f));
+                }
+                return all;
+            }();
+            return sizes[static_cast<size_t>(kind) < sizes.size() ? static_cast<size_t>(kind) : 0];
+        }
+        // Half a boat's breadth: its box's.
+        float boatHalfBeam(BoatKind kind) {
+            return boatBoxSize(kind).z * 0.5f;
+        }
+        }
+        BoatHull boatHull(BoatKind kind, const glm::dvec3& middle, float yaw) {
+            BoatHull hull;
+            hull.middle = glm::dvec2(middle.x, middle.z);
+            hull.yaw = yaw;
+            hull.half = glm::vec2(boatSpec(kind).halfLength, boatHalfBeam(kind));
+            const double height = boatBoxSize(kind).y;
+            hull.bottom = middle.y - height * 0.5;
+            hull.top = middle.y + height * 0.5;
+            return hull;
+        }
+        BoatHull rowedHull(BoatKind kind, const glm::dvec3& rower, float yaw) {
+            // (Its keel the draft under the waterline, the rower boatBodyOffset over that.)
+            const BoatSpec& spec = boatSpec(kind);
+            const double keel = rower.y - boatBodyOffset(kind) - spec.draft;
+            return boatHull(kind, glm::dvec3(rower.x, keel + boatBoxSize(kind).y * 0.5, rower.z) + glm::dvec3(boatAhead(yaw) * spec.seatBack), yaw);
+        }
+        float hullOverlap(const BoatHull& a, const BoatHull& b) {
+            // (One over the other: they do not meet.)
+            if (a.bottom >= b.top || b.bottom >= a.top) {
+                return 0.0f;
+            }
+            const glm::vec2 apart(b.middle - a.middle);
+            const float reach = glm::length(a.half) + glm::length(b.half);
+            if (glm::dot(apart, apart) >= reach * reach) {
+                return 0.0f;
+            }
+            // Two rectangles part along one of their four sides' ways, or they overlap: the least overlap along those.
+            auto axes = [](const BoatHull& hull, glm::vec2& along, glm::vec2& across) {
+                const glm::vec3 ahead = boatAhead(hull.yaw);
+                along = glm::vec2(ahead.x, ahead.z);
+                across = glm::vec2(-ahead.z, ahead.x);
+            };
+            glm::vec2 aAlong, aAcross, bAlong, bAcross;
+            axes(a, aAlong, aAcross);
+            axes(b, bAlong, bAcross);
+            float least = std::numeric_limits<float>::max();
+            for (const glm::vec2& axis : {aAlong, aAcross, bAlong, bAcross}) {
+                const float ra = a.half.x * std::fabs(glm::dot(aAlong, axis)) + a.half.y * std::fabs(glm::dot(aAcross, axis));
+                const float rb = b.half.x * std::fabs(glm::dot(bAlong, axis)) + b.half.y * std::fabs(glm::dot(bAcross, axis));
+                const float overlap = ra + rb - std::fabs(glm::dot(apart, axis));
+                if (overlap <= 0.0f) {
+                    return 0.0f;
+                }
+                least = std::min(least, overlap);
+            }
+            return least;
+        }
+        float boatHullReach(BoatKind kind) {
+            // From the rower to the far end of its own hull, and the largest ship's reach from its middle beyond that.
+            const BoatSpec& spec = boatSpec(kind);
+            return spec.seatBack + glm::length(glm::vec2(spec.halfLength, boatHalfBeam(kind))) + Building::LargestShipReach + 1.0f;
+        }
+        float flyingFloor(const Tomulo::Terrain::Field& terrain, BoatKind kind, const glm::dvec3& rower, float yaw, float from) {
+            const BoatSpec& spec = boatSpec(kind);
+            const Building::ShipShape* shape = Building::shipShape(spec.piece);
+            const float beam = shape != nullptr ? shape->beam : boatHalfBeam(kind);
+            const glm::vec3 ahead = boatAhead(yaw);
+            const glm::vec3 left = boatLeft(yaw);
+            const glm::dvec3 middle = rower + glm::dvec3(ahead * spec.seatBack);
+            // Along its keel from the stern to the bow, and out at its sides amidships (the hull narrows to the keel: its
+            // lowest is along the middle). The ground under each from about its deck (a cliff it would go into is over that).
+            const glm::vec2 points[7] = {{-1.0f, 0.0f}, {-0.5f, 0.0f}, {0.0f, 0.0f}, {0.5f, 0.0f}, {1.0f, 0.0f}, {0.0f, 0.8f}, {0.0f, -0.8f}};
+            const float look = from - spec.draft + (shape != nullptr ? shape->deck : 1.0f);
+            float floor = -1.0e9f;
+            for (const glm::vec2& point : points) {
+                const glm::dvec3 at = middle + glm::dvec3(ahead * (point.x * spec.halfLength) + left * (point.y * beam));
+                const float ground = terrain.groundHeight(at.x, at.z, look);
+                if (ground > Tomulo::Terrain::NoGroundBelow) {
+                    // (Out at its sides the hull is higher than the keel, a quarter of the way up to the deck.)
+                    const float raised = point.y == 0.0f || shape == nullptr ? 0.0f : shape->deck * 0.25f;
+                    floor = std::max(floor, ground + spec.draft - raised);
+                }
+            }
+            // On the water (or the ice of a frozen sea) it floats at the surface.
+            const int cx = static_cast<int>(std::floor((middle.x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
+            const int cz = static_cast<int>(std::floor((middle.z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
+            if (cx >= 0 && cz >= 0 && cx < Tomulo::Terrain::SizeX && cz < Tomulo::Terrain::SizeZ && terrain.isLakeColumn(cx, cz)) {
+                const float surface = terrain.waterLevelAt(middle.x, middle.z);
+                if (surface > -1.0e8f && surface <= look) {
+                    floor = std::max(floor, surface);
+                }
+            }
+            return floor;
+        }
+        void mooredHulls(const Tomulo::Building::PlacedObjects& placed, double x, double z, float radius, std::vector<BoatHull>& found) {
+            thread_local std::vector<const Building::PlacedObject*> near;
+            near.clear();
+            placed.within(x, z, radius, near);
+            for (const Building::PlacedObject* object : near) {
+                const Building::Asset* asset = Building::findAsset(object->asset);
+                BoatKind kind = BoatKind::Rowboat;
+                if (asset != nullptr && boatKindOf(asset->woodPiece, kind)) {
+                    found.push_back(boatHull(kind, object->position, object->rotation.y));
+                }
+            }
+        }
+        glm::vec3 cannonAim(float yaw, int side, const glm::vec3& look) {
+            const glm::vec3 out = boatLeft(yaw) * static_cast<float>(side >= 0 ? 1 : -1);
+            const glm::vec3 along = boatAhead(yaw);
+            // The look's turn from straight out (toward the bow positive) and its elevation, each held to the cannon's.
+            const glm::vec3 flat(look.x, 0.0f, look.z);
+            float turn = 0.0f;
+            if (glm::length(flat) > 1e-4f) {
+                turn = glm::degrees(std::atan2(glm::dot(flat, along), glm::dot(flat, out)));
+            }
+            const float lookLength = glm::length(look);
+            const float rise = lookLength > 1e-4f ? glm::degrees(std::asin(std::clamp(look.y / lookLength, -1.0f, 1.0f))) : 0.0f;
+            turn = std::clamp(turn, -CannonTurn, CannonTurn);
+            const float elevation = std::clamp(rise, CannonLowest, CannonHighest);
+            const glm::vec3 across = out * std::cos(glm::radians(turn)) + along * std::sin(glm::radians(turn));
+            return glm::normalize(across * std::cos(glm::radians(elevation)) + glm::vec3(0.0f, std::sin(glm::radians(elevation)), 0.0f));
+        }
+        glm::dvec3 cannonMuzzle(const glm::dvec3& gunnerFeet, float yaw, int side) {
+            // Two meters out from the gunner (who sits behind the cannon), past the ship's side, at the height of the gun port.
+            const glm::vec3 out = boatLeft(yaw) * static_cast<float>(side >= 0 ? 1 : -1);
+            return gunnerFeet + glm::dvec3(out * 2.0f + glm::vec3(0.0f, 0.9f, 0.0f));
+        }
+        glm::vec2 boatSeat(BoatKind kind, int seat) {
+            switch (kind) {
+                case BoatKind::Skiff:
+                    return glm::vec2(0.75f, 0.0f);
+                case BoatKind::Sloop:
+                    // Before the mast (at 0.55 m) and between it and the helm.
+                    return seat == 0 ? glm::vec2(1.2f, 0.0f) : glm::vec2(-0.2f, 0.0f);
+                case BoatKind::Longship: {
+                    // Three benches, two on each, an oar out of each side: the first toward the bow, the last ahead of the helm.
+                    const float along = 1.3f - 1.4f * static_cast<float>(std::clamp(seat, 0, 5) / 2);
+                    return glm::vec2(along, seat % 2 == 0 ? 0.4f : -0.4f);
+                }
+                case BoatKind::Brigantine:
+                case BoatKind::Galleon:
+                case BoatKind::ManOfWar:
+                case BoatKind::FlyingShip: {
+                    // The gunners first, left and right in turn from the bow, each behind a cannon inboard of the bulwark (at
+                    // half the beam, less 1.6 m; Building::ShipShape::cannonSpacing apart), then the rest of the crew on the open
+                    // deck between the masts (off the hatch to the hold).
+                    const Tomulo::Building::ShipShape& shape = *Tomulo::Building::shipShape(boatSpec(kind).piece);
+                    const int cannons = boatSpec(kind).cannons;
+                    if (seat >= 0 && seat < 2 * cannons) {
+                        const float along = shape.cannonSpacing * (static_cast<float>(cannons - 1) * 0.5f - static_cast<float>(seat / 2));
+                        return glm::vec2(along, static_cast<float>(boatCannon(kind, seat)) * (shape.beam - 1.6f));
+                    }
+                    static const std::vector<glm::vec2> brigantineDeck = {{4.8f, 0.8f}, {4.8f, -0.8f}, {-3.9f, 0.9f}, {-3.9f, -0.9f}};
+                    static const std::vector<glm::vec2> galleonDeck = {{8.8f, 1.0f}, {8.8f, -1.0f}, {4.8f, 0.9f}, {4.8f, -0.9f}, {-4.4f, 1.0f}, {-4.4f, -1.0f}};
+                    static const std::vector<glm::vec2> manOfWarDeck = {{13.0f, 1.2f}, {13.0f, -1.2f}, {7.0f, 1.3f},  {7.0f, -1.3f},
+                                                                        {-3.0f, 1.3f}, {-3.0f, -1.3f}, {-6.5f, 1.3f}, {-6.5f, -1.3f}};
+                    // (The flying ship's deck is a galleon's.)
+                    const std::vector<glm::vec2>& places = kind == BoatKind::ManOfWar                                     ? manOfWarDeck
+                                                           : kind == BoatKind::Galleon || kind == BoatKind::FlyingShip ? galleonDeck
+                                                                                                                         : brigantineDeck;
+                    return places[static_cast<size_t>(std::clamp(seat - 2 * cannons, 0, static_cast<int>(places.size()) - 1))];
+                }
+                default:
+                    return glm::vec2(BoatPassengerAhead, 0.0f);
+            }
+        }
+        float boatRowSpeed(BoatKind kind, int wood, int sailingLevel, int crew) {
+            const BoatSpec& spec = boatSpec(kind);
+            const float oars = kind == BoatKind::Longship ? LongshipOar * static_cast<float>(std::clamp(crew, 0, spec.seats)) : 0.0f;
+            return boatSpeed(wood, sailingLevel) * (spec.speed + oars);
+        }
+        float boatSailSpeed(BoatKind kind, int wood, int sailingLevel) {
+            return boatSpec(kind).sail * boatSpeed(wood, sailingLevel);
+        }
+
+        glm::vec2 wind(double unixSeconds, float storm) {
+            // Slow sines of the wall clock (in doubles: the seconds are some 1.8e9), so every machine works out the same wind.
+            const double t = unixSeconds;
+            const double angle = t * (6.283185307179586 / 5400.0) + 1.3 * std::sin(t / 1700.0) + 0.6 * std::sin(t / 610.0 + 1.7);
+            const double strength = 0.6 + 0.25 * std::sin(t / 900.0 + 0.4) + 0.12 * std::sin(t / 223.0 + 2.1) + 0.9 * std::clamp(static_cast<double>(storm), 0.0, 1.0);
+            return glm::vec2(static_cast<float>(std::cos(angle) * strength), static_cast<float>(std::sin(angle) * strength));
+        }
+        float sailPush(float yaw, const glm::vec2& blowing) {
+            const float strength = glm::length(blowing);
+            if (strength < 1.0e-4f) {
+                return 0.0f;
+            }
+            const glm::vec3 ahead = boatAhead(yaw);
+            // The angle between the heading and the way the wind blows toward: 0 running before it, 180 straight into it.
+            const float off = glm::degrees(std::acos(std::clamp((ahead.x * blowing.x + ahead.z * blowing.y) / strength, -1.0f, 1.0f)));
+            float push = 0.0f;
+            if (off <= 90.0f) {
+                push = 0.7f + 0.3f * std::sin(glm::radians(off));
+            } else if (off < 150.0f) {
+                // Close-hauled: less and less as the bow comes up into the wind, nothing in irons.
+                push = (150.0f - off) / 50.0f;
+                push = std::min(1.0f, push);
+            }
+            return push * strength;
+        }
+        std::string windFrom(const glm::vec2& blowing) {
+            if (glm::length(blowing) < 1.0e-4f) {
+                return "nowhere";
+            }
+            // Where it blows from is the other way. North is -Z (the map's top), east +X.
+            const float degrees = glm::degrees(std::atan2(-blowing.x, blowing.y));
+            static const char* names[8] = {"north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"};
+            const int sector = static_cast<int>(std::lround(std::fmod(degrees + 360.0f, 360.0f) / 45.0f)) % 8;
+            return names[sector];
+        }
+        std::string windStrength(const glm::vec2& blowing) {
+            const float strength = glm::length(blowing);
+            return strength < 0.45f ? "light" : strength < 0.75f ? "fair" : strength < 1.05f ? "fresh" : strength < 1.35f ? "strong" : "a gale";
+        }
+
+        void rowBoat(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, float speedMultiplier,
+                     BoatKind kind, const glm::vec2& blowing, float sailMultiplier, const std::vector<BoatHull>* hulls) {
+            const BoatSpec& spec = boatSpec(kind);
             const float yaw = glm::radians(input.yaw);
             const glm::vec3 forward(std::cos(yaw), 0.0f, std::sin(yaw));
             const glm::vec3 right(-std::sin(yaw), 0.0f, std::cos(yaw));
@@ -703,34 +1054,105 @@ namespace Tomulo {
             if (input.buttons & PlayerInput::Right) direction += right;
             if (input.buttons & PlayerInput::Left) direction -= right;
             float surface = 0.0f;
+            // A flying ship's waterline (where the sea's surface would be on its hull): it goes up and down with it.
+            const bool flying = flies(kind);
+            const float bodyOffset = boatBodyOffset(kind);
+            float line = static_cast<float>(player.position.y) - bodyOffset;
+            // How deep this boat would be in the others (its hull at the rower's point at, heading yaw): the deepest of them.
+            auto deepest = [&](const glm::dvec3& at, float yaw) {
+                float most = 0.0f;
+                if (hulls != nullptr) {
+                    const BoatHull own = rowedHull(kind, at, yaw);
+                    for (const BoatHull& other : *hulls) {
+                        most = std::max(most, hullOverlap(own, other));
+                    }
+                }
+                return most;
+            };
+            // (A little give: hulls lying side by side, or worked out a hair apart on the client and the server, do not stick.)
+            constexpr float Give = 0.002f;
             if (glm::length(direction) > 1e-3f) {
                 direction = glm::normalize(direction);
+                // The oars, and a sail the wind fills for the way the boat heads now.
+                const float driven = speedMultiplier + (sailMultiplier > 0.0f ? sailMultiplier * sailPush(player.rotation.y, blowing) : 0.0f);
                 // The boat turns toward where it goes (Transform yaw: forward is (cos, 0, -sin)), at most so fast.
                 const float wanted = -glm::degrees(std::atan2(direction.z, direction.x));
                 const float turn = std::fmod(wanted - player.rotation.y + 540.0f, 360.0f) - 180.0f;
-                // (A fast boat turns a little faster, not as much faster as it goes: it would spin round.)
-                const float turnSpeed = BoatTurnSpeed * std::min(speedMultiplier, 1.5f);
-                player.rotation.y += std::clamp(turn, -turnSpeed * deltaTime, turnSpeed * deltaTime);
+                // (A fast boat turns a little faster, not as much faster as it goes: it would spin round. A long one turns slower.)
+                const float turnSpeed = BoatTurnSpeed * std::min(driven, 1.5f) * spec.turn;
+                const float before = deepest(player.position, player.rotation.y);
+                const float turned = player.rotation.y + std::clamp(turn, -turnSpeed * deltaTime, turnSpeed * deltaTime);
+                // (A flying ship does not swing its bow or its stern into a hillside: turned, the ground under it lifts it as a
+                // step does, no more.)
+                const float turnedFloor = flying ? flyingFloor(terrain, kind, player.position, turned, line) : 0.0f;
+                if ((hulls == nullptr || deepest(player.position, turned) <= before + Give) && (!flying || turnedFloor <= line + FlyingShipStepUp)) {
+                    player.rotation.y = turned;
+                    if (flying && turnedFloor > line) {
+                        line = turnedFloor;
+                        player.position.y = line + bodyOffset;
+                    }
+                }
+                const float now = hulls != nullptr ? deepest(player.position, player.rotation.y) : 0.0f;
                 // On along the way it goes; where that leaves the water, along x or z alone (sliding along the shore).
-                const glm::vec3 step = direction * (BoatSpeed * speedMultiplier * deltaTime);
+                const glm::vec3 step = direction * (std::min(BoatSpeed * driven, MaxBoatSpeed) * deltaTime);
+                // The rower sits seatBack behind the middle: the bow is that much further on (a rowing boat's 1.1 m), and a
+                // big boat's middle must be over the water as well.
+                const float bowReach = spec.halfLength + spec.seatBack - BoatSeatBack;
                 for (const glm::vec3& tryStep : {step, glm::vec3(step.x, 0.0f, 0.0f), glm::vec3(0.0f, 0.0f, step.z)}) {
                     if (glm::length(tryStep) < 1e-5f) {
                         continue;
                     }
                     const glm::dvec3 next = player.position + glm::dvec3(tryStep);
-                    const glm::dvec3 bow = next + glm::dvec3(glm::normalize(tryStep) * BoatHalfLength);
+                    if (std::fabs(next.x) >= PlayerAreaHalfSize || std::fabs(next.z) >= PlayerAreaHalfSize
+                        || (hulls != nullptr && deepest(next, player.rotation.y) > now + Give)) {
+                        continue;
+                    }
+                    if (flying) {
+                        // Over the water and the land alike, its keel over the ground: rising ground lifts it a little at a
+                        // step, a steeper rise stops it (climbing it gets over).
+                        const float floor = flyingFloor(terrain, kind, next, player.rotation.y, line);
+                        if (floor <= line + FlyingShipStepUp) {
+                            player.position.x = next.x;
+                            player.position.z = next.z;
+                            line = std::max(line, floor);
+                            player.position.y = line + bodyOffset;
+                            break;
+                        }
+                        continue;
+                    }
+                    const glm::vec3 along = glm::normalize(tryStep);
+                    const glm::dvec3 bow = next + glm::dvec3(along * bowReach);
+                    const glm::dvec3 middle = next + glm::dvec3(along * spec.seatBack);
                     float bowSurface = 0.0f;
-                    if (boatWater(terrain, next.x, next.z, surface) && boatWater(terrain, bow.x, bow.z, bowSurface)
-                        && std::fabs(next.x) < PlayerAreaHalfSize && std::fabs(next.z) < PlayerAreaHalfSize) {
+                    float middleSurface = 0.0f;
+                    if (boatWater(terrain, next.x, next.z, surface, spec.minDepth) && boatWater(terrain, bow.x, bow.z, bowSurface, spec.minDepth)
+                        && (kind == BoatKind::Rowboat || boatWater(terrain, middle.x, middle.z, middleSurface, spec.minDepth))) {
                         player.position.x = next.x;
                         player.position.z = next.z;
                         break;
                     }
                 }
             }
+            if (flying) {
+                // Space climbs, Ctrl comes down: never into the ground or under the water's surface (flyingFloor), never over
+                // the top of the world (its mast heads under FlightCeiling), never down onto or up into another boat.
+                const float climb = ((input.buttons & PlayerInput::Jump) != 0 ? 1.0f : 0.0f) - ((input.buttons & PlayerInput::Crouch) != 0 ? 1.0f : 0.0f);
+                const float ceiling = static_cast<float>(FlightCeiling) - (boatBoxSize(kind).y - spec.draft);
+                float wanted = std::min(line + climb * FlyingShipClimb * deltaTime, std::max(line, ceiling));
+                const float floor = flyingFloor(terrain, kind, player.position, player.rotation.y, std::max(line, wanted));
+                wanted = std::max(wanted, floor);
+                if (wanted != line) {
+                    const glm::dvec3 moved(player.position.x, wanted + bodyOffset, player.position.z);
+                    if (hulls == nullptr || wanted < floor + Give || deepest(moved, player.rotation.y) <= deepest(player.position, player.rotation.y) + Give) {
+                        line = wanted;
+                    }
+                }
+                player.position.y = line + bodyOffset;
+                return;
+            }
             // Riding on the water as the lake rises and falls.
-            if (boatWater(terrain, player.position.x, player.position.z, surface)) {
-                player.position.y = surface + BoatBodyOffset;
+            if (boatWater(terrain, player.position.x, player.position.z, surface, spec.minDepth)) {
+                player.position.y = surface + boatBodyOffset(kind);
             }
         }
 
@@ -757,11 +1179,24 @@ namespace Tomulo {
             glm::dvec3 target = start;
             // Water: wading (feet in it) is a little slower, swimming (feet deeper than SwimDepth) is half the speed
             // and floats: no ground to jump from, the jump key swims up.
-            const float waterLevel = terrain != nullptr ? terrain->waterTopAt(start.x, static_cast<float>(start.y) + 0.1f, start.z) : -1.0e9f;
+            const float waterLevel = terrain != nullptr ? waterTopFor(*terrain, boxes, start, 0.1f) : -1.0e9f;
             const float waterDepth = static_cast<float>(waterLevel - start.y);
-            const bool swimming = !(gait != nullptr && gait->flying) && waterDepth > SwimDepth;
-            const bool sliding = !riding && !swimming && input.moves == PlayerInput::Slide;
-            const bool rolling = !riding && !swimming && input.moves == PlayerInput::Roll;
+            // On a ladder or a rope (on foot): it holds on, in the water too (up a ship's side out of the sea).
+            const Box* grip = !riding && terrain != nullptr && boxes != nullptr ? climbBox(*boxes, start) : nullptr;
+            const bool climbingNow = grip != nullptr;
+            // Forward climbs going into the ladder (walking away from it or past it, it walks). Within a step of its top only
+            // while something stands in the way ahead (the mast, the wall it leans on: climbing on, it steps over the top when
+            // it can); with the way ahead open (off a floor or a deck onto the ladder) it walks. Space always climbs.
+            const float gripTop = grip == nullptr ? 0.0f
+                                  : static_cast<float>(grip->center.y) + std::fabs(grip->axes[0].y) * grip->half.x + std::fabs(grip->axes[1].y) * grip->half.y + std::fabs(grip->axes[2].y) * grip->half.z;
+            const bool towardClimb = climbingNow && (input.buttons & PlayerInput::Forward) != 0 && facesClimb(*grip, start, forward);
+            const bool nearClimbTop = climbingNow && static_cast<float>(start.y) >= gripTop - MaxStepUp;
+            bool climbForward = towardClimb && !nearClimbTop;
+            bool climbUp = climbingNow && (climbForward || (input.buttons & PlayerInput::Jump) != 0) && (input.buttons & PlayerInput::Crouch) == 0;
+            const bool climbDown = climbingNow && (input.buttons & PlayerInput::Crouch) != 0;
+            const bool swimming = !climbingNow && !(gait != nullptr && gait->flying) && waterDepth > SwimDepth;
+            const bool sliding = !riding && !swimming && !climbingNow && input.moves == PlayerInput::Slide;
+            const bool rolling = !riding && !swimming && !climbingNow && input.moves == PlayerInput::Roll;
             const float quickSpeed = rolling ? RollSpeed : leaping && !swimming ? LeapSpeed
                                      : sliding ? SlideStart + (SlideEnd - SlideStart) * std::min(1.0f, static_cast<float>(input.moveStep) * deltaTime / SlideSeconds) : 0.0f;
             // Crouch/sprint decided after the obstacle set is built (need bodyFree). Speed filled in then.
@@ -819,7 +1254,8 @@ namespace Tomulo {
             addClutter(*terrain, start.x, start.z, 3.5f, stepBoxes);
             // Crouch is stateless: key held, or the standing box does not fit (can't stand up under a low ceiling).
             // Same on client and server so prediction matches. Sprint is forward only and not while crouched or swimming.
-            const bool wantCrouch = (input.buttons & PlayerInput::Crouch) != 0 || rolling || sliding;
+            // (On a ladder Ctrl climbs down: the body does not crouch.)
+            const bool wantCrouch = ((input.buttons & PlayerInput::Crouch) != 0 && !climbingNow) || rolling || sliding;
             // (Whether the body fits where it starts, when that was just asked with its height.)
             bool startFree = false;
             if (riding) {
@@ -835,6 +1271,9 @@ namespace Tomulo {
             if (quickSpeed > 0.0f) {
                 // (However much a potion adds, no farther in a step than the body is wide: no wall lies between.)
                 speed = std::min(speed * quickSpeed, PlayerRadius * 1.9f / deltaTime);
+            } else if (climbingNow && feetFree(world, start - glm::dvec3(0.0, GroundProbe, 0.0))) {
+                // Hand over hand (off the ground: on it, by a ladder one walks as anywhere): sideways and back slowly, no sprint.
+                speed *= ClimbSideSpeed;
             } else if (crouched) {
                 speed *= CrouchSpeed;
             } else if ((input.buttons & PlayerInput::Block) != 0) {
@@ -877,7 +1316,14 @@ namespace Tomulo {
                 start += shift;
                 target += shift;
             }
+            if (towardClimb && nearClimbTop && !bodyFree(world, start + glm::dvec3(forward * 0.1f), 0.0f, bodyHeight)) {
+                climbForward = true;
+                climbUp = (input.buttons & PlayerInput::Crouch) == 0;
+            }
             bool grounded = !swimming && verticalSpeed <= 0.0f && !feetFree(world, start - glm::dvec3(0.0, GroundProbe, 0.0));
+            // Off the ground on a ladder going up, Forward takes the body no further than the ladder goes (it holds on),
+            // but over the top of what it stands against (a step up, as from the ground).
+            const bool holdOn = climbForward && !grounded && (input.buttons & (PlayerInput::Back | PlayerInput::Left | PlayerInput::Right)) == 0;
             bool stepped = false;
             glm::dvec3 moved = start;
             if (target.x != start.x || target.z != start.z) {
@@ -892,13 +1338,16 @@ namespace Tomulo {
                             feetFree(world, next - glm::dvec3(0.0, MaxStepDown + GroundProbe, 0.0))) {
                             continue;
                         }
+                        if (holdOn && !climbing(world.boxes, next)) {
+                            continue;
+                        }
                         moved = next;
                         break;
                     }
-                    // A step up (only from the ground): the body must fit at the raised spot and
+                    // A step up (only from the ground, the water or a ladder): the body must fit at the raised spot and
                     // there must be room above the player to rise.
                     const glm::dvec3 raised = next + glm::dvec3(0.0, stepUp, 0.0);
-                    if ((grounded || swimming) && bodyFree(world, raised, 0.0f, bodyHeight) &&
+                    if ((grounded || swimming || climbingNow) && bodyFree(world, raised, 0.0f, bodyHeight) &&
                         bodyFree(world, start + glm::dvec3(0.0, stepUp, 0.0), 0.0f, bodyHeight)) {
                         moved = raised;
                         stepped = true;
@@ -906,7 +1355,8 @@ namespace Tomulo {
                     }
                 }
             }
-            if (grounded && (input.buttons & PlayerInput::Jump)) {
+            // (On a ladder Space climbs instead.)
+            if (grounded && (input.buttons & PlayerInput::Jump) && !climbingNow) {
                 verticalSpeed = jumpSpeed;
                 grounded = false;
                 stepped = false;
@@ -915,7 +1365,8 @@ namespace Tomulo {
                     moved = start;
                 }
             }
-            if (grounded || stepped) {
+            // At the foot of a ladder going up, the ground does not hold it.
+            if (stepped || (grounded && !climbUp)) {
                 // On the ground: settle onto it (down a slope or onto the step just climbed).
                 float drop = stepped ? stepUp + MaxStepDown : MaxStepDown;
                 float hit = sweepVertical(world, moved, -drop, bodyHeight);
@@ -934,6 +1385,9 @@ namespace Tomulo {
                     desired = 0.0f;
                 }
                 verticalSpeed += (desired - verticalSpeed) * std::min(1.0f, 6.0f * deltaTime);
+            } else if (climbingNow) {
+                // Up, down (sliding with Sprint) or hanging still.
+                verticalSpeed = climbUp ? ClimbSpeed : climbDown ? -((input.buttons & PlayerInput::Sprint) != 0 ? ClimbSlide : ClimbSpeed) : 0.0f;
             } else if (swimming) {
                 // Up to the surface with the jump key (the head just above it), else sinking slowly.
                 const float floatY = waterLevel - 1.3f;
@@ -954,6 +1408,26 @@ namespace Tomulo {
 
         }
 
+        bool inHold(const std::vector<Box>* boxes, const glm::dvec3& feet) {
+            if (boxes == nullptr) {
+                return false;
+            }
+            for (const Box& box : *boxes) {
+                if (box.dryAbove <= 0.0f) {
+                    continue;
+                }
+                const glm::vec3 local = glm::transpose(box.axes) * glm::vec3(feet - box.center);
+                // (From a little under its top, for feet sunk a hair into it.)
+                if (std::fabs(local.x) <= box.half.x && std::fabs(local.z) <= box.half.z && local.y >= box.half.y - 0.3f && local.y <= box.half.y + box.dryAbove) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        float waterTopFor(const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes, const glm::dvec3& feet, float lift) {
+            const float top = terrain.waterTopAt(feet.x, static_cast<float>(feet.y) + lift, feet.z);
+            return top > -1.0e8f && inHold(boxes, feet) ? -1.0e9f : top;
+        }
         bool plausibleStep(const glm::dvec3& start, const PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes,
                            const glm::vec3& push, const glm::dvec3& claimed, bool claimedCrouched, float shove) {
             if (!std::isfinite(claimed.x) || !std::isfinite(claimed.y) || !std::isfinite(claimed.z)
@@ -965,9 +1439,11 @@ namespace Tomulo {
             if ((input.buttons & PlayerInput::Jump) != 0 || input.moves != 0 || (wantCrouch && !claimedCrouched)) {
                 return false;
             }
-            // In water the step wades or swims, at other speeds and heights.
-            if (terrain.waterTopAt(start.x, static_cast<float>(start.y) + 0.1f, start.z) > start.y
-                || terrain.waterTopAt(claimed.x, static_cast<float>(claimed.y) + 0.1f, claimed.z) > claimed.y) {
+            // In water the step wades or swims, at other speeds and heights; on a ladder it climbs.
+            if (waterTopFor(terrain, boxes, start, 0.1f) > start.y || waterTopFor(terrain, boxes, claimed, 0.1f) > claimed.y) {
+                return false;
+            }
+            if (boxes != nullptr && (climbing(*boxes, start) || climbing(*boxes, claimed))) {
                 return false;
             }
             // As far as stepBody can go with these buttons, and no farther than the body is wide: with both ends free, no wall

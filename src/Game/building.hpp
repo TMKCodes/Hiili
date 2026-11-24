@@ -58,11 +58,130 @@ namespace Tomulo {
         constexpr float GridSize = 0.25f;
         // One storey: how tall a wall and a door are (meters).
         constexpr float StoreyHeight = 3.25f;
+        // A sloop's box (Terrain::PieceSloop) goes up to the top of its mast; its hull is the lowest SloopHullHeight of it.
+        constexpr float SloopHeight = 4.6f;
+        constexpr float SloopHullHeight = 0.6f;
+        // A longship's (Terrain::PieceLongship) goes up to the tops of its stem and stern posts; its sides are LongshipHullHeight.
+        constexpr float LongshipHeight = 1.4f;
+        constexpr float LongshipHullHeight = 0.8f;
+        // The ships' boxes (Terrain::PieceBrigantine, PieceGalleon, PieceManOfWar) go from the keel to the top of the mainmast;
+        // the deck is BrigantineDeck, GalleonDeck or ManOfWarDeck over the keel, with a bulwark ShipBulwark high round it
+        // (World::boatBoxes).
+        constexpr float BrigantineHeight = 15.0f;
+        constexpr float BrigantineDeck = 2.0f;
+        constexpr float GalleonHeight = 21.0f;
+        constexpr float GalleonDeck = 3.0f;
+        constexpr float ManOfWarHeight = 27.0f;
+        constexpr float ManOfWarDeck = 4.0f;
+        // The flying ship's (Terrain::PieceFlyingShip) is a galleon's hull (shipForm), its wings reaching this far out of either
+        // side (its box as broad as they spread).
+        constexpr float FlyingShipWing = 6.0f;
+        constexpr float ShipBulwark = 1.0f;
+        // How far a ship's boxes reach from its middle across the ground (a man-of-war's half length and half beam): what a
+        // search for the boxes near a point looks past the square it is in by (World::collidersNear, Building::raycast).
+        constexpr float LargestShipReach = 19.0f;
+        // A ship's measures (boatBoxes, Primitives' ship hull, World::boatSeat), in meters in its frame from the middle of its
+        // box (along it toward the bow) and over its keel: its hull from `stern` to `bow` (hullBow: where the drawn hull's
+        // layers end, its bow drawing in to the stem past it), `beam` to either side, its deck `deck` over the keel; a gangway
+        // in the bulwark either side from gap0 to gap1 along it; its masts `mast` either way of their middles; its cannons
+        // `cannonSpacing` apart; a bowsprit so long; a cabin aft from the stern to cabinFront, cabinHeight over the deck (one
+        // to walk into: shipCabin), and a forecastle from `forecastle` to the bow, so high (0: none); its wale gilded (and
+        // `portRows` rows of painted ports under it) or plain; its name shown `labelOver` over its deck to the others.
+        struct ShipShape {
+            float stern, bow, hullBow, beam, deck;
+            float gap0, gap1;
+            float mast, cannonSpacing, bowsprit;
+            float cabinFront, cabinHeight;
+            float forecastle, forecastleHeight;
+            bool gilded;
+            int portRows;
+            float labelOver;
+        };
+        // Null for any piece but a ship's.
+        const ShipShape* shipShape(int piece);
+        // The ship whose hull, masts, hold and cabin a ship's piece has: its own, but a flying ship's a galleon's.
+        int shipForm(int piece);
+        // A ship's masts: where each stands along it from its middle (meters, toward the bow) and how high it rises over the deck.
+        // Their sails (Primitives::shipSail, made for a mast ShipSailMast high) are scaled to each; the tallest is the mainmast.
+        struct ShipMast {
+            float along;
+            float height;
+        };
+        constexpr float ShipSailMast = 12.0f;
+        std::vector<ShipMast> shipMasts(int piece);
+        // A ship's hold, the room under its deck (boatBoxes, Primitives' ship hull): from `aft` to `fore` along it (meters from
+        // its middle, toward the bow), `half` to either side, its floor `floor` over the keel, up to the deck's planks
+        // (ShipDeckPlanks thick, under the deck). Into it through a hatch in the deck from hatchAft to hatchFore, hatchHalf to
+        // either side, down stairs stairHalf to either side: `steps` rises from the floor to the deck, each `tread` deep, the
+        // highest ending at hatchFore (they climb toward the bow). The brigantine's is as tall as a player and a little more,
+        // its floor a hand over the keel; the galleon's half a meter taller. Its cargo stands about it.
+        constexpr float ShipDeckPlanks = 0.1f;
+        // What of the deck is solid over the hold (boatBoxes): a little more than its planks, so the feet stand on it as on
+        // the ground (World::onGround looks 0.12 m under them), and the brigantine's hold still a little taller than a player.
+        constexpr float ShipDeckSolid = 0.14f;
+        struct ShipHold {
+            float aft, fore, half, floor;
+            float hatchAft, hatchFore, hatchHalf;
+            int steps;
+            float tread, stairHalf;
+        };
+        ShipHold shipHold(int piece);
+        // The stern castle of a galleon or a man-of-war, the captain's cabin over the deck aft (boatBoxes, Primitives' ship hull):
+        // from the stern to `front` along it (meters from its middle), `height` over the deck, its walls `wall` thick (the
+        // stern's `back`), its roof `roof`. Into it through a doorway in its front wall from door0 to door1 across (toward the
+        // ship's left, off the wheel and its helmsman at the middle), doorHeight high. In it a table and a chest (from x0 to x1
+        // along, z0 to z1 across, so high), a lantern and the stern windows. Null for a ship with none to walk into (the
+        // brigantine's is a low solid cabin).
+        struct ShipCabin {
+            float front, height, wall, back, roof;
+            float door0, door1, doorHeight;
+            float table[5];
+            float chest[5];
+        };
+        const ShipCabin* shipCabin(int piece);
+        // A crate or a barrel in a ship's hold, on its floor: from x0 to x1 along it, z0 to z1 across, so high.
+        struct ShipCargo {
+            float x0, x1, z0, z1, height;
+            bool barrel;
+        };
+        const std::vector<ShipCargo>& shipCargo(int piece);
+        // The ladders built into a ship (boatBoxes makes them what one climbs, Primitives' ship hull draws them): one up the
+        // outside of the hull at each gangway (out of the water, to step aboard over the gap in the bulwark), one up the aft
+        // face of each mast to its top, and one up the front of the cabin or the stern castle and of the forecastle to their
+        // roofs. Each a box from x0 to x1 along the ship, y0 to y1 over its keel, z0 to z1 across, standing against a face on
+        // its `facing` side: 0 toward the bow (+x), 1 the stern, 2 the ship's left (+z), 3 its right.
+        struct ShipLadder {
+            float x0, x1, y0, y1, z0, z1;
+            int facing;
+        };
+        const std::vector<ShipLadder>& shipLadders(int piece);
+        // A mast's top (its platform two thirds of the way up, ShipTopShare of its height over the deck): solid to stand on,
+        // ShipTopHalf to either side of the mast, open over its ladder (a notch ShipTopNotch to either side of the middle,
+        // aft of the mast) to climb up through, with a rail round it but there.
+        constexpr float ShipTopShare = 0.62f;
+        constexpr float ShipTopHalf = 1.1f;
+        constexpr float ShipTopNotch = 0.42f;
+        // (Thicker than World::onGround looks under the feet, 0.12 m: standing on it is standing, not falling.)
+        constexpr float ShipTopThickness = 0.2f;
+        constexpr float ShipTopRail = 0.55f;
         // A stair piece: 1 x StairRise x 1 m, its two steps (each StairRise / 2, under Tomulo::World::MaxStepUp, half a meter
         // deep) rising toward its local +Z. Four of them climb one storey; the next piece of a flight sits one rise up and one
         // run (1 m) further along.
         constexpr float StairRise = StoreyHeight / 4.0f;
         constexpr int StairSteps = 2;
+        // A ladder piece (Terrain::PieceLadder): LadderWidth across, a storey tall, LadderDepth thick, its rungs LadderRungs
+        // apart. A rope (RopeAsset, Terrain::RopeLoot) hangs RopeLength, RopeThickness thick. Neither is solid: whoever is in
+        // one climbs it (World::Box::climb, isClimbModel).
+        constexpr float LadderWidth = 0.7f;
+        constexpr float LadderDepth = 0.14f;
+        constexpr float LadderRungs = 0.325f;
+        constexpr const char* RopeAsset = "rope";
+        constexpr const char* RopeModel = "primitive:rope";
+        constexpr float RopeLength = 4.0f;
+        constexpr float RopeThickness = 0.12f;
+        // The scene model of a ladder piece ("primitive:wood_ladder"), and of a ladder or a rope: what players climb.
+        bool isLadderModel(const std::string& model);
+        bool isClimbModel(const std::string& model);
         constexpr float RotationStep = 15.0f;
         // Ground level of the flat spawn area; side placement stands on grid levels counted from it.
         constexpr float GroundHeight = -0.5f;
@@ -178,7 +297,9 @@ namespace Tomulo {
             // A torch aimed at what fire does not take (Game/fire.hpp).
             WontBurn = 38,
             // Another player's piece (PlacedObject::owner): only they change it (a pickaxe still takes it down).
-            NotYours = 39
+            NotYours = 39,
+            // A piece put on (or in) a boat: it would stay hanging in the air when the boat is taken out.
+            OnBoat = 40
         };
         const char* resultText(Result result);
 
@@ -247,6 +368,41 @@ namespace Tomulo {
         bool isDoorModel(const std::string& model);
         // The scene model of a stair piece ("primitive:wood_stairs"): players collide with its steps (World::stairBoxes).
         bool isStairsModel(const std::string& model);
+        // The boat piece (Terrain::PieceBoat, PieceSkiff, ...) a scene model is of ("primitive:wood_boat", ...), -1 for any
+        // other model.
+        int boatPieceOfModel(const std::string& model);
+        // What a moored boat of this piece is solid with, so players walk in it (on its bottom or its deck) and not on a lid
+        // over it: boxes in meters in its own frame from the center of its box (size), as halves. Its bottom, its sides
+        // and ends (a ship's bulwark round its deck, with a gap amidships on either side to step aboard), a mast, a ship's
+        // raised stern and forecastle and its cannons.
+        // dryAbove: a ship's hold floor marks the room over it, so high, as out of the water round the hull (World::inHold).
+        // climb: one of its ladders (shipLadders), climbed and not solid (World::Box::climb).
+        struct BoatBox {
+            glm::vec3 center;
+            glm::vec3 half;
+            float dryAbove = 0.0f;
+            bool climb = false;
+        };
+        const std::vector<BoatBox>& boatBoxes(int piece, const glm::vec3& size);
+        // A ship's chest, that keeps items as a storage chest does (the ship's placed object holds them: PlacedObjects::setChest;
+        // while it sails, its helmsman): the galleon's in its stern castle (galleonCabin), the brigantine's in its hold. Its box
+        // in the ship's frame, as boatBoxes': from x0 to x1 along it, z0 to z1 across, from `bottom` over the keel, so high.
+        // False: this piece has none.
+        struct ShipChest {
+            float x0, x1, z0, z1, bottom, height;
+        };
+        bool shipChest(int piece, ShipChest& chest);
+        // What keeps items as a chest does: a storage chest, or a ship (in its chest).
+        bool keepsItems(const std::string& assetId);
+        // Whether a piece may be put on a moored ship, to make it one's own (it sails with the ship: Server::boardBoat): the
+        // building pieces and the furniture, chests, signs, lanterns, crates and pillars. Not a boat, a bed (its sleeper's place
+        // to wake would sail off), a torch (it would fall), a statue or a sculpting table, a notice board, a market stall, a
+        // cloning machine, a dismantler, a campfire or the crafting table.
+        bool fitsOnShip(const Asset& asset);
+        // Where a chest is opened from (world): a storage chest's middle, or a moored ship's chest's. False: neither.
+        bool chestSpot(const PlacedObject& object, glm::dvec3& spot);
+        // Is a point where an aim meets a moored ship on its chest (or just about it)?
+        bool onShipChest(const PlacedObject& ship, const glm::dvec3& point);
         // Furniture (the crafting table, a chest, a shelf, a stool, a table, a bench, a bed, a barrel, a lantern): the build
         // assist does not line other pieces up with it, so a floor goes on along its planks and walls, under or beside it.
         bool isFurniture(const Asset& asset);
@@ -303,8 +459,22 @@ namespace Tomulo {
         // World::BoatDraft under the surface, upright. E gets in (the boat leaves the world while it is rowed: the rower's
         // snapshot says so, EntityState::Boat) and out again (it is put back where it is).
         bool isBoat(const Asset& asset);
-        // Where a boat floats with its middle over x, z: its center (false: no water for it there).
+        bool isBoatAsset(const std::string& assetId);
+        // Where a boat floats with its middle over x, z: its center (false: no water for it there). The water must be as deep
+        // as its kind needs (World::BoatSpec::minDepth).
         bool boatSpot(const Tomulo::Terrain::Field& terrain, const Asset& asset, double x, double z, glm::dvec3& center);
+        // Whether the boat fits on the water with its middle at x, z heading yaw (degrees): boatSpot there, and for a boat
+        // longer than a rowing boat both its ends over water too (not as deep: where one rowed in stops, its ends may be over
+        // the shallows).
+        bool boatFits(const Tomulo::Terrain::Field& terrain, const Asset& asset, double x, double z, float yaw, glm::dvec3& center);
+        // How high a boat's sides are (meters, from its bottom): its box's height, but a sloop's mast and a longship's posts go higher.
+        float boatHullHeight(const Asset& asset);
+        // Whether a flying ship (World::flies) may lie moored with its box's middle at center, heading yaw (degrees): wherever
+        // its keel is over the ground under all of it (World::flyingFloor), in the air, on the ground or on the water.
+        bool airMooring(const Tomulo::Terrain::Field& terrain, const Asset& asset, const glm::dvec3& center, float yaw);
+        // A flying ship put down higher or lower than the water would float it (floating: where it would, null with no water
+        // under it): it hangs where it was put, at the height y of its box's middle.
+        bool hangsMoored(const Asset& asset, double y, const glm::dvec3* floating);
         // A placed piece's own axes in the world (columns: local X, Y, Z) for its rotation.
         glm::mat3 pieceAxes(const glm::vec3& rotation);
         // The model a piece is drawn with at this rotation: the asset's, except a roof board turned upside down (its
@@ -428,7 +598,7 @@ namespace Tomulo {
                 void setMail(const std::string& name, const std::vector<Tomulo::Market::Mail>& parcels);
                 const std::map<std::string, std::vector<Tomulo::Market::Mail>>& allMail() const { return mail; }
                 // Writes (or clears, with an empty string) a sign's text (PlacedObject::text; saved in the world
-                // file with the rest of the object). False if id is no sign.
+                // file with the rest of the object). False if id is no sign. A boat keeps its hull's damage there (Server::boatDamageOf).
                 bool setSignText(uint32_t id, const std::string& text);
                 // The block over each sculpting table (Game/sculpt.hpp), by the table's uid (saved in the world file). An
                 // empty block has no entry; null for none.
@@ -553,6 +723,12 @@ namespace Tomulo {
                 RecordChange applyObjectRecord(Tomulo::Scene& scene, uint64_t uid, const std::string& text);
                 void applyPlayerRecord(Tomulo::Scene& scene, const std::string& name, const std::string& text);
                 const PlacedObject* findByUid(uint64_t uid) const;
+                // The ship lying moored that a point is on or in (over its box, or up to 3 m above it), null for none.
+                const PlacedObject* shipAt(const glm::dvec3& point) const;
+                // The pieces put on each moored ship (fitsOnShip), by the piece's uid: its ship's uid (saved in the world file).
+                // A piece taken down (remove) is on none. piecesOn: the ids of a ship's.
+                void setOnShip(uint64_t piece, uint64_t ship);
+                std::vector<uint32_t> piecesOn(uint64_t ship) const;
                 // Everyone the world keeps anything of.
                 std::vector<std::string> playerNames() const;
                 // New objects get uids in [first, end) only (each server of a cluster has its own range); uids outside it
@@ -614,6 +790,8 @@ namespace Tomulo {
                 Result check(const Asset& asset, const glm::dvec3& position, const glm::vec3& rotation, bool checkOverlap) const;
                 // A torch stands on the ground or a block, or leans on a wall. False when it would hang in the air.
                 bool torchSupported(const Asset& asset, const glm::dvec3& position, const glm::vec3& rotation) const;
+                // Whether a point is on (or in) a boat lying here: over its box, or up to 3 m above it (Result::OnBoat).
+                bool onBoat(const glm::dvec3& point) const;
                 size_t maxObjects;
                 uint64_t nextUid = 1;
                 bool dirty = false;
@@ -684,6 +862,7 @@ namespace Tomulo {
                 std::map<std::string, Tomulo::Appearance::Look> looks;
                 std::map<std::string, glm::dvec3> positions;
                 std::map<std::string, uint64_t> spawnBeds;
+                std::map<uint64_t, uint64_t> onShip;
                 std::map<std::string, Tomulo::Skills::Experience> experience;
                 // The quest bits, by player name. See getQuests.
                 std::map<std::string, uint32_t> quests;

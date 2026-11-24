@@ -1927,6 +1927,10 @@ namespace Tomulo {
             constexpr float Grow = 3.0f;
             for (uint32_t i = 0; i < obstacles.size(); i++) {
                 const Tomulo::World::Box& box = obstacles[i];
+                // (A ladder or a rope is in no animal's way.)
+                if (box.climb) {
+                    continue;
+                }
                 const glm::vec3 extent = glm::abs(box.axes[0]) * box.half.x + glm::abs(box.axes[1]) * box.half.y + glm::abs(box.axes[2]) * box.half.z;
                 const int x0 = static_cast<int>(std::floor((box.center.x - extent.x - Grow) / ObstacleCell));
                 const int x1 = static_cast<int>(std::floor((box.center.x + extent.x + Grow) / ObstacleCell));
@@ -2266,7 +2270,9 @@ namespace Tomulo {
                     const bool unseen = chicken.raid != 0 && chicken.homeHalf.x > 0.0f
                                         && (std::fabs(player.position.x - chicken.home.x) > chicken.homeHalf.x || std::fabs(player.position.z - chicken.home.y) > chicken.homeHalf.y
                                             || std::fabs(player.position.y - chicken.homeFloor) > 2.5f);
-                    if (!player.safe && !unseen && !fearsome(player, chicken) && distance < nearest && std::fabs(player.position.y - chicken.position.y) < 4.0f) {
+                    // (Nor, for what lives in the water, one aboard a boat or up on a ship's deck: Target::afloat.)
+                    if (!player.safe && !unseen && !fearsome(player, chicken) && !(player.afloat && (sea || croc)) && distance < nearest
+                        && std::fabs(player.position.y - chicken.position.y) < 4.0f) {
                         nearest = distance;
                         prey = &player;
                     }
@@ -2281,7 +2287,8 @@ namespace Tomulo {
                 chicken.rage -= deltaTime;
                 const Target* target = nullptr;
                 for (const Target& player : players) {
-                    if (player.id == chicken.target) {
+                    // (One that climbed into a boat is out of reach of a shark or a crocodile: it gives up.)
+                    if (player.id == chicken.target && !(player.afloat && (sea || croc))) {
                         target = &player;
                     }
                 }

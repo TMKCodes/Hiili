@@ -152,14 +152,24 @@ namespace Tomulo {
                         const char symbol = at < line.size() ? line[at] : ' ';
                         const Tomulo::Terrain::ItemKind need = wanted(recipe, symbol);
                         const Tomulo::Terrain::ItemKind have = grid[static_cast<size_t>((top + row) * GridSide + left + column)];
-                        if (need == AnyWood) {
-                            if (!isWood(have)) {
-                                return false;
+                        if (need == AnyWood || isSamePiece(need)) {
+                            // A wood cell takes a piece of wood; a piece cell that piece (of any wood, as long as it is the
+                            // same as the rest: its wood counts as theirs).
+                            Tomulo::Terrain::ItemKind wood = have;
+                            if (need == AnyWood) {
+                                if (!isWood(have)) {
+                                    return false;
+                                }
+                            } else {
+                                if (!Tomulo::Terrain::isWoodPiece(have) || Tomulo::Terrain::woodPieceOf(have) != need - SamePieceBase) {
+                                    return false;
+                                }
+                                wood = Tomulo::Terrain::woodItem(Tomulo::Terrain::woodOfPiece(have));
                             }
                             if (oneWood && recipe.woodPiece >= 0) {
                                 if (species == 0) {
-                                    species = have;
-                                } else if (have != species) {
+                                    species = wood;
+                                } else if (wood != species) {
                                     return false;
                                 }
                             }
@@ -214,6 +224,10 @@ namespace Tomulo {
                 {"stool", "Stool", {" W ", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceStool},
                 {"crate", "Crate", {"WW", "WW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceCrate},
                 {"pillar", "Pillar", {"W", "W", "W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PiecePillar},
+                // A ladder: two stiles with a rung between them (Terrain::PieceLadder); and a rope, three wool twisted together
+                // (Terrain::RopeLoot). Both are climbed (World::climbing).
+                {"ladder", "Ladder", {"W W", "WWW", "W W"}, {{'W', AnyWood}}, {0, 2}, Tomulo::Terrain::PieceLadder},
+                {"rope", "Rope", {"L", "L", "L"}, {{'L', Wool}}, {Tomulo::Terrain::lootItem(Tomulo::Terrain::RopeLoot), 2}},
                 // A storage chest: a ring of eight pieces of one wood around an empty middle. E opens it.
                 {"chest", "Chest", {"WWW", "W W", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceChest},
                 // Furniture and fittings. Some take more than wood (what animals drop, glass, iron), still of one wood.
@@ -439,6 +453,36 @@ namespace Tomulo {
                 {"noticeboard", "Notice board", {"WWW", "WFW", "W W"}, {{'W', AnyWood}, {'F', Feather}}, {0, 1}, Tomulo::Terrain::PieceNoticeBoard},
                 // A hull: two sides on a bottom (a shelf upside down). One kind of wood.
                 {"boat", "Boat", {"W W", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBoat},
+                // The bigger boats (World::BoatKind), each built round a rowing boat (B) of the same wood as the rest.
+                // A fishing skiff: two fishing rods for the rod holders over the boat, its sides raised for the live well.
+                {"skiff", "Fishing skiff", {"F F", "WBW"}, {{'F', FishingRod}, {'W', AnyWood}, {'B', samePiece(Tomulo::Terrain::PieceBoat)}}, {0, 1},
+                 Tomulo::Terrain::PieceSkiff},
+                // A sloop: a mast of two wood with a sail of two wool beside it, stepped in the boat between two wood more.
+                {"sloop", "Sloop", {" WL", " WL", "WBW"}, {{'L', Wool}, {'W', AnyWood}, {'B', samePiece(Tomulo::Terrain::PieceBoat)}}, {0, 1},
+                 Tomulo::Terrain::PieceSloop},
+                // A longship: two rowing boats joined on a keel, the planks riveted with iron.
+                {"longship", "Longship", {"WIW", "BWB"}, {{'I', IronIngot}, {'W', AnyWood}, {'B', samePiece(Tomulo::Terrain::PieceBoat)}}, {0, 1},
+                 Tomulo::Terrain::PieceLongship},
+                // A ship's cannon: an iron barrel cast of three ingots on a wooden carriage with iron wheels; and its shot, an
+                // iron ball and the coal ground into its charge of powder (four of them).
+                {"cannon", "Cannon", {"III", "WIW"}, {{'I', IronIngot}, {'W', AnyWood}}, {lootItem(Tomulo::Terrain::CannonLoot), 1}},
+                {"cannon_shot", "Cannon shot", {"I", "C"}, {{'I', IronIngot}, {'C', Coal}}, {lootItem(Tomulo::Terrain::CannonShotLoot), 4}},
+                // The ships, built round the boats before them of one wood: a brigantine of two sloops (the masts and sails)
+                // on a longship's keel, with its six cannons; a galleon of two brigantines on a longship's keel, with four more; a
+                // man-of-war of two galleons on a longship's keel, with four more again.
+                {"brigantine", "Brigantine", {"CSC", "CLC", "CSC"},
+                 {{'C', lootItem(Tomulo::Terrain::CannonLoot)}, {'S', samePiece(Tomulo::Terrain::PieceSloop)}, {'L', samePiece(Tomulo::Terrain::PieceLongship)}}, {0, 1},
+                 Tomulo::Terrain::PieceBrigantine},
+                {"galleon", "Galleon", {"CBC", "WLW", "CBC"},
+                 {{'C', lootItem(Tomulo::Terrain::CannonLoot)}, {'W', AnyWood}, {'B', samePiece(Tomulo::Terrain::PieceBrigantine)}, {'L', samePiece(Tomulo::Terrain::PieceLongship)}},
+                 {0, 1}, Tomulo::Terrain::PieceGalleon},
+                {"manofwar", "Man-of-war", {"CGC", "CLC", "CGC"},
+                 {{'C', lootItem(Tomulo::Terrain::CannonLoot)}, {'G', samePiece(Tomulo::Terrain::PieceGalleon)}, {'L', samePiece(Tomulo::Terrain::PieceLongship)}},
+                 {0, 1}, Tomulo::Terrain::PieceManOfWar},
+                // A flying ship: a galleon (of its wood) on wings of feathers, lifted by four sunstones set in its keel.
+                {"flyingship", "Flying ship", {"SFS", "FGF", "SFS"},
+                 {{'F', Feather}, {'S', Tomulo::Sorcery::gemItem(9)}, {'G', samePiece(Tomulo::Terrain::PieceGalleon)}},
+                 {0, 1}, Tomulo::Terrain::PieceFlyingShip},
                 // A rod of one of the better woods (all three of it; before the plain rod, which takes any wood), with a wool line
                 // or a reel of metal at the butt (Fishing::rodItem): oak and willow wool, then copper, iron, steel, mithril,
                 // tungstenite and astralite.
@@ -686,6 +730,26 @@ namespace Tomulo {
                     if (const int gem = Tomulo::Sorcery::staffGemOf(recipe.output.kind); gem >= 0) {
                         made = {Tomulo::Skills::Crafting, Tomulo::Sorcery::staffLevel(gem), Tomulo::Sorcery::staffXp(gem)};
                     }
+                    // The bigger boats: Crafting, and more xp than their cells (the boat in them was made and paid for already).
+                    if (id == "skiff") {
+                        made = {Tomulo::Skills::Crafting, 10, 60.0f};
+                    } else if (id == "sloop") {
+                        made = {Tomulo::Skills::Crafting, 25, 120.0f};
+                    } else if (id == "longship") {
+                        made = {Tomulo::Skills::Crafting, 40, 250.0f};
+                    } else if (id == "brigantine") {
+                        made = {Tomulo::Skills::Crafting, 60, 600.0f};
+                    } else if (id == "galleon") {
+                        made = {Tomulo::Skills::Crafting, 75, 1500.0f};
+                    } else if (id == "manofwar") {
+                        made = {Tomulo::Skills::Crafting, 90, 4000.0f};
+                    } else if (id == "flyingship") {
+                        made = {Tomulo::Skills::Crafting, 95, 6000.0f};
+                    } else if (id == "cannon") {
+                        made = {Tomulo::Skills::Smithing, 40, 90.0f};
+                    } else if (id == "cannon_shot") {
+                        made = {Tomulo::Skills::Smithing, 20, 20.0f};
+                    }
                     const size_t split = id.find('_');
                     for (const Metal& metal : metals) {
                         if (split == std::string::npos || id.compare(0, split, metal.name) != 0) {
@@ -711,13 +775,15 @@ namespace Tomulo {
                 if (recipe.woodPiece != piece || recipe.output.items == 0) {
                     continue;
                 }
-                int wood = 0;
+                float wood = 0.0f;
                 for (const std::string& row : recipe.pattern) {
                     for (char symbol : row) {
-                        wood += symbol != ' ' && wanted(recipe, symbol) == AnyWood ? 1 : 0;
+                        const Tomulo::Terrain::ItemKind need = symbol != ' ' ? wanted(recipe, symbol) : 0;
+                        // (A piece it is built round counts with all the wood in it.)
+                        wood += need == AnyWood ? 1.0f : isSamePiece(need) ? woodPerPiece(need - SamePieceBase) : 0.0f;
                     }
                 }
-                return static_cast<float>(wood) / static_cast<float>(recipe.output.items);
+                return wood / static_cast<float>(recipe.output.items);
             }
             return 1.0f;
         }
@@ -741,6 +807,10 @@ namespace Tomulo {
                 if (isWood(cell)) {
                     wood = cell;
                     break;
+                }
+                // (A boat the product is built round is of the same wood.)
+                if (Tomulo::Terrain::isWoodPiece(cell) && wood == 0) {
+                    wood = Tomulo::Terrain::woodItem(Tomulo::Terrain::woodOfPiece(cell));
                 }
             }
             const int species = Tomulo::Terrain::woodOfItem(wood);
@@ -779,6 +849,9 @@ namespace Tomulo {
         std::string kindName(Tomulo::Terrain::ItemKind kind) {
             if (kind == AnyWood) {
                 return "wood";
+            }
+            if (isSamePiece(kind)) {
+                return Tomulo::Terrain::woodPieceName(kind - SamePieceBase);
             }
             if (kind == Tomulo::Terrain::TableItem) {
                 return "crafting table";
@@ -904,6 +977,9 @@ namespace Tomulo {
                     }
                     if (need == AnyWood) {
                         need = Tomulo::Terrain::woodItem(piece ? Tomulo::Terrain::woodOfPiece(kind) : 0);
+                    } else if (isSamePiece(need)) {
+                        // The boat it was built round comes back whole.
+                        need = Tomulo::Terrain::woodPieceItem(need - SamePieceBase, piece ? Tomulo::Terrain::woodOfPiece(kind) : 0);
                     }
                     counts[need]++;
                 }

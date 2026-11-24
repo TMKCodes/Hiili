@@ -142,7 +142,18 @@ namespace Tomulo {
             // A rowed boat (World::rowBoat): the boat's hull without the oars lying in it (in the unit cube, like woodForm),
             // and one oar in meters, from its oarlock at the origin out along +Z (the client sweeps it while rowing).
             static void boatHull(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // The same for a boat of any kind (World::BoatKind's piece: Terrain::PieceBoat, PieceSkiff, PieceSloop, PieceLongship).
+            // A sloop's has its mast but no boom or sail: those are boatSail.
+            static void boatHullOf(int piece, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void boatOar(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A sloop's boom and its sail set, on the player atlas, in meters: the mast's foot at the hull's bottom is the origin,
+            // the boom out along -X from the mast over a sitting helmsman's head, the sail up the mast from it.
+            // The client turns it about the mast for the wind.
+            static void boatSail(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A ship's square sails on one mast (Building::shipMasts), on the player atlas, in meters for a mast Building::ShipSailMast
+            // high: its foot on the deck is the origin, the yards across along Z, the sails bellying toward +X (the bow). The client
+            // scales it to each mast and braces it round for the wind.
+            static void shipSail(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             static void fishingRod(int wood, int metal, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // Arms (Game/combat.hpp; metal 0 copper, 1 iron, 2 gold). A sword on the item atlas like the tools, about 0.48
             // tall: the grip at the origin, the blade up along +Y. Armour on the white cell of the player atlas, tinted:
@@ -230,6 +241,11 @@ namespace Tomulo {
             static void vial(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind);
             // A wooden tag on a loop of wool cord (Game/breeding.hpp): a flat board with a hole at its top.
             static void woodenTag(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A ship's cannon on its carriage (Terrain::CannonLoot), a heap of cannon shot (CannonShotLoot), and one ball in flight
+            // (15 cm across), on the player atlas.
+            static void cannonItem(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void cannonShot(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void cannonBall(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // A wild herb plant standing on the ground (its foot at y = 0, about 0.4 m tall): sprigs of the herb (0 to 4, as
             // herb) round a clump, flowers on top; 5 a picked one, a low green stub growing back.
             static void herbPlant(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int kind);
@@ -239,6 +255,14 @@ namespace Tomulo {
             // A stove filling the unit cube: a dark iron body on short legs, a hob with two rings on top, a stove pipe at the
             // back and a fire glowing behind the door's grate (front, +Z).
             static void stove(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A rope filling the unit cube (Building::RopeAsset scales it to its box): a hemp line twisted all the way down, a
+            // knot round what it is tied to at the top and a knot at its end. ropeCoil: the rope in the bag, coiled up.
+            static void rope(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void ropeCoil(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // A wind pennant (a ship's or a sloop's, at its masthead): a short staff standing on the origin and a long tapering
+            // streamer flying from it toward +X, in red and white bands, waving: frame (0 to 7) is a step of its flutter, so the
+            // client swaps between eight models instead of remaking one.
+            static void windPennant(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int frame);
             // The raid's furnishings (Building::RaidBones and the rest), each filling the unit cube: "bones" (a heap of bones
             // and skulls), "cage" (a floor cage, a skeleton inside), "hanging_cage" (a round cage on a chain), "banner" (a
             // crimson and black banner on a bar, a gold sigil), "debris" (a broken crate, its boards about) and "chest" (the

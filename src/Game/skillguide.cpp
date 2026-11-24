@@ -13,6 +13,7 @@
 #include "Game/jewellery.hpp"
 #include "Game/sculpt.hpp"
 #include "Game/sorcery.hpp"
+#include "Game/world.hpp"
 #include "Net/protocol.hpp"
 #include "Terrain/terrain.hpp"
 #include "Terrain/trees.hpp"
@@ -127,6 +128,23 @@ namespace Tomulo {
                 case Skills::Sculpting:
                     add(Sculpt::FreeChiselLevel, "Sculpt straight on the ground, and shape statues where they stand");
                     break;
+                case Skills::Sailing:
+                    // The boats by the level it takes to take one out, and the woods by the level that gives all their speed.
+                    add(World::boatSpec(World::BoatKind::Rowboat).level, "Row a boat");
+                    add(World::boatSpec(World::BoatKind::Skiff).level, "Row a fishing skiff (fish bite sooner from it)");
+                    add(World::boatSpec(World::BoatKind::Sloop).level, "Sail a sloop (the wind drives it)");
+                    add(World::boatSpec(World::BoatKind::Longship).level, "Steer a longship (its crew pull the oars)");
+                    add(World::boatSpec(World::BoatKind::Brigantine).level, "Sail a brigantine (three cannons a side)");
+                    add(World::boatSpec(World::BoatKind::Galleon).level, "Sail a galleon (five cannons a side)");
+                    add(World::boatSpec(World::BoatKind::ManOfWar).level, "Sail a man-of-war (seven cannons a side)");
+                    add(World::boatSpec(World::BoatKind::FlyingShip).level, "Fly a flying ship (it sails the air: Space climbs, Ctrl comes down)");
+                    for (int wood = 0; wood < Terrain::WoodKinds; wood++) {
+                        const int needed = Terrain::Trees::levelNeeded(static_cast<uint8_t>(wood));
+                        if (needed > 1) {
+                            add(needed, std::string("All the speed of a ") + Terrain::woodName(wood) + " boat");
+                        }
+                    }
+                    break;
                 case Skills::Breeding:
                     // Every kind a wooden tag goes on, at the level it takes to tag and to breed.
                     for (int species = 0; species < Beasts::FirstSpecies + Beasts::Count; species++) {
@@ -175,7 +193,7 @@ namespace Tomulo {
                 case Skills::Crafting: return "Everything else made at a table, and cutting gems.";
                 case Skills::Construction: return "Placing built wood pieces trains it. Nothing is gated.";
                 case Skills::Sculpting: return "Carving at a sculpting table trains it; works the chisel faster.";
-                case Skills::Sailing: return "Rowing a boat trains it. Nothing is gated.";
+                case Skills::Sailing: return "Rowing, sailing and cannon hits train it. Gates the ships.";
                 case Skills::Breeding: return "[E] tags animals. Pairs breed at dawn; mixed ones: hybrids";
                 default: return "";
             }

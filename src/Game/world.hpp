@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -37,6 +38,10 @@ namespace Tomulo {
         // Tomulo::Camera: 0 = +X, -90 = -Z. Movement is relative to it.
         float yaw = -90.0f;
     };
+
+    namespace Building {
+        class PlacedObjects;
+    }
 
     // Game rules and world content shared by the client and the server. No rendering or
     // networking code here, only scene objects referring to models and materials by name.
@@ -101,11 +106,39 @@ namespace Tomulo {
         void build(Tomulo::Scene& scene);
         // A box obstacle (a crate, a placed object): center, half size along its own axes, and the
         // axes themselves (columns of its rotation, local X, Y and Z in world space).
+        // dryAbove (0 for nearly every box): a ship's hold floor (Building::BoatBox::dryAbove), the room over it so high out of
+        // the water round the hull: inHold. It is as solid as any other box.
+        // climb: a ladder or a rope (Building::isClimbModel, a ship's Building::shipLadders), no obstacle at all (nothing
+        // collides with it, stands on it or sees it in a ray) but the room a body in it climbs in: climbing.
         struct Box {
             glm::dvec3 center;
             glm::vec3 half;
             glm::mat3 axes;
+            float dryAbove = 0.0f;
+            bool climb = false;
         };
+        // Climbing a ladder or a rope: a body (on foot, not riding) in one of the climb boxes holds on instead of falling. Up
+        // at ClimbSpeed with Forward or Space, down with Ctrl (at ClimbSpeed, or ClimbSlide with Sprint too: sliding down),
+        // else it hangs still; sideways and back it moves as walking does (slower: ClimbSideSpeed), and off the ladder it lets
+        // go. Forward on a ladder only climbs: it takes the body no further than the ladder goes, but over its top (a step up
+        // onto a floor, a deck, a mast's top) as walking would. Off the ground in one, a fall stops (no hurt from it).
+        constexpr float ClimbSpeed = 2.4f;
+        constexpr float ClimbSlide = 6.0f;
+        constexpr float ClimbSideSpeed = 0.5f;
+        // How far round a ladder or a rope a body still holds on to it (meters, beyond its box across the ground).
+        constexpr float ClimbReach = 0.06f;
+        // Is a body (feet, so tall) in a climb box? climbBox: the one (null for none).
+        bool climbing(const std::vector<Box>& boxes, const glm::dvec3& feet, float height = PlayerHeight);
+        const Box* climbBox(const std::vector<Box>& boxes, const glm::dvec3& feet, float height = PlayerHeight);
+        // Does a body there going `forward` (across the ground) go toward the ladder (into its face) or the rope? Only then
+        // does Forward climb it: walking away from one, or along past it, it walks.
+        bool facesClimb(const Box& box, const glm::dvec3& feet, const glm::vec3& forward);
+        // Are these feet in a ship's hold (over a box's top with room marked dry over it, and under that room's top)? The water
+        // round the hull, higher than its floor, is not in it.
+        bool inHold(const std::vector<Box>* boxes, const glm::dvec3& feet);
+        // The top of the water at a body's feet (Terrain::Field::waterTopAt, `lift` over them: none, under -1e8), or none in a
+        // ship's hold.
+        float waterTopFor(const Tomulo::Terrain::Field& terrain, const std::vector<Box>* boxes, const glm::dvec3& feet, float lift);
         // The boxes players collide with: solid cube objects that don't spin (a spinning object
         // would differ between a client's prediction and the server). Server and
         // client build this from their scene, so both see the same obstacles.
@@ -208,8 +241,187 @@ namespace Tomulo {
         }
         // The player's origin over the surface while sitting in a boat (the hips on the seat; Building::HipHeight is 0.76).
         constexpr float BoatBodyOffset = BoatSeat - 0.76f;
-        // Is there water for a boat at x, z (a lake, pond or river, deep enough, not frozen)? surface: the water's top.
-        bool boatWater(const Tomulo::Terrain::Field& terrain, double x, double z, float& surface);
+        // Is there water for a boat at x, z (a lake, pond or river, at least minDepth deep, not frozen)? surface: the water's top.
+        bool boatWater(const Tomulo::Terrain::Field& terrain, double x, double z, float& surface, float minDepth = BoatMinDepth);
+
+        // The kinds of boat, each a wood piece of one wood made at a crafting table, the bigger ones out of a rowing boat
+        // (Crafting::samePiece): the rowing boat; the fishing skiff, a rowing boat with a live well and rod holders, from which
+        // bites come sooner and the rarer fish bite more often (SkiffBiteWait, SkiffFishingLevels); the sloop, a rowing boat
+        // with a mast and a sail, which the wind drives (wind, sailPush) and the oars only help along; and the longship, built
+        // round two rowing boats, which its helmsman steers and each of its crew (passengers holding Forward) pulls an oar
+        // of (LongshipOar). Then the ships, big enough to fight in: the brigantine, two-masted, out of two sloops and a
+        // longship, and the galleon, three-masted, out of two brigantines and a longship, each with a row of cannons along
+        // either side (BoatSpec::cannons) that its crew fire (boatCannon), a deck high over the water (BoatSpec::seatHeight)
+        // and a hull that takes many shots to sink (BoatSpec::hull). Each takes a Seafaring level to row, sail or steer
+        // (BoatSpec::level); anyone can sit in one. Last the flying ship, a galleon on wings that sails the air (flies).
+        // (Only ever appended: the numbers go over the network, packBoat.)
+        enum class BoatKind : uint8_t { Rowboat = 0, Skiff, Sloop, Longship, Brigantine, Galleon, ManOfWar, FlyingShip, Count };
+        struct BoatSpec {
+            // Its Terrain::WoodPiece.
+            int piece;
+            // From the middle to the bow (meters): the middle and the bow must be over water minDepth deep.
+            float halfLength;
+            float minDepth;
+            // The rower (a sloop's or a longship's helmsman, at the tiller) sits this far behind the middle, facing the bow.
+            float seatBack;
+            // How fast its hull goes under the rower's oars, times a rowing boat's (boatSpeed), and how fast it turns, times BoatTurnSpeed.
+            float speed;
+            float turn;
+            // The Seafaring level it takes to row, sail or steer it.
+            int level;
+            // How many sit in it besides the rower (boatSeat).
+            int seats;
+            // How deep its bottom lies under the surface (meters), and how high over the surface the hips of whoever sits in it
+            // are (on a ship's deck: its helmsman and crew all sit there).
+            float draft;
+            float seatHeight;
+            // What its sails drive it at sailPush 1, times boatSpeed (0: no sail): boatSailSpeed.
+            float sail;
+            // How much its hull takes before it sinks (a cannon shot takes CannonHullDamage).
+            float hull;
+            // How many cannons it has along each side (its first 2 * cannons seats are theirs: boatCannon).
+            int cannons;
+        };
+        const BoatSpec& boatSpec(BoatKind kind);
+        // The kind of boat a Terrain::WoodPiece is (false: it is no boat).
+        bool boatKindOf(int piece, BoatKind& kind);
+        const char* boatKindName(BoatKind kind);
+        // Where passenger seat `seat` is: x along the boat from its middle (meters, toward the bow), y across it (meters,
+        // toward the boat's left: boatLeft). The rowing boat's and the skiff's one is in front of the rower, a sloop's two
+        // before and behind the mast, a longship's six on three benches, one at each oar.
+        glm::vec2 boatSeat(BoatKind kind, int seat);
+        // Whether passenger seat `seat` mans a cannon, and which side it fires out of (1 toward the boat's left, -1 its
+        // right; 0: no cannon there). A ship's first seats are its cannons, left and right in turn from the bow.
+        int boatCannon(BoatKind kind, int seat);
+        // The player's origin over the surface while sitting in a boat of this kind (its hips at BoatSpec::seatHeight).
+        float boatBodyOffset(BoatKind kind);
+        // A ship: big enough to walk about on its deck when it lies moored, and to have cannons.
+        inline bool isShip(BoatKind kind) {
+            return kind == BoatKind::Brigantine || kind == BoatKind::Galleon || kind == BoatKind::ManOfWar || kind == BoatKind::FlyingShip;
+        }
+        // The flying ship: a ship with a galleon's hull, deck, hold and cannons, on wings, that sails the air (rowBoat). Its
+        // helmsman steers it as at sea (its sails take the wind up there too), Space climbs and Ctrl (Crouch) brings it down,
+        // at FlyingShipClimb, up to FlightCeiling; it never goes into the ground (its keel stays over it under all of the hull,
+        // flyingFloor) and it comes down on the water to float as a ship does, or on dry ground on its keel. E moors it
+        // wherever it is, in the air too: lying moored it hangs there, a deck to walk on as a moored ship's (Building::airMooring).
+        // Who goes over its side up there falls.
+        inline bool flies(BoatKind kind) { return kind == BoatKind::FlyingShip; }
+        constexpr float FlyingShipClimb = 4.0f;
+        // Rising ground ahead lifts it this much at a step at most (it rides up a slope); a steeper rise stops it as a shore stops a ship.
+        constexpr float FlyingShipStepUp = 0.6f;
+        inline glm::vec3 boatLeft(float yaw) {
+            const glm::vec3 ahead = boatAhead(yaw);
+            return glm::vec3(-ahead.z, 0.0f, ahead.x);
+        }
+        // From a skiff (rowing it or sitting in it) a fish bites in this share of the time, and the angler fishes as if
+        // this many Fishing levels higher (the rarer fish more often: Fishing::fishFor), up to 99.
+        constexpr float SkiffBiteWait = 0.65f;
+        constexpr int SkiffFishingLevels = 10;
+        // Each of a longship's crew pulling an oar adds this much of a rowing boat's speed to its hull's.
+        constexpr float LongshipOar = 0.3f;
+        // No boat goes faster than this (m/s), however it is driven.
+        constexpr float MaxBoatSpeed = 24.0f;
+        // A snapshot's boat byte (Net::EntityState::boatWood): the wood in the low four bits, over it 0 for a rowing boat, 1 a
+        // skiff, 2 a sloop, 3 + its crew pulling (0 to 6) for a longship, 10 a brigantine, 11 a galleon, 12 a man-of-war and 13 a flying ship. A rowing boat's
+        // is its wood, as before there were kinds.
+        inline uint8_t packBoat(BoatKind kind, int wood, int crew = 0) {
+            const int code = kind == BoatKind::Longship ? 3 + std::clamp(crew, 0, 6)
+                           : kind == BoatKind::Brigantine ? 10
+                           : kind == BoatKind::Galleon    ? 11
+                           : kind == BoatKind::ManOfWar   ? 12
+                           : kind == BoatKind::FlyingShip ? 13
+                                                          : static_cast<int>(kind);
+            return static_cast<uint8_t>((code << 4) | (wood & 15));
+        }
+        inline int boatWoodOf(uint8_t packed) { return packed & 15; }
+        inline BoatKind boatKindOfPacked(uint8_t packed) {
+            const int code = packed >> 4;
+            return code == 10 ? BoatKind::Brigantine : code == 11 ? BoatKind::Galleon : code == 12 ? BoatKind::ManOfWar : code == 13 ? BoatKind::FlyingShip
+                 : code >= 3  ? BoatKind::Longship
+                              : static_cast<BoatKind>(code);
+        }
+        inline int boatCrewOf(uint8_t packed) {
+            const int code = packed >> 4;
+            return code >= 3 && code <= 9 ? code - 3 : 0;
+        }
+        inline bool isShipPacked(uint8_t packed) { return (packed >> 4) >= 10; }
+
+        // A ship's helmsman need not stay at the wheel: they may go to one of its cannons (to fire it, alone aboard), the
+        // ship still theirs. The boat is where their body is (at the wheel) all the same; they are drawn, look out and fire
+        // from that place (boatPlaceOffset). Away from the wheel nobody steers: the ship holds its course, under way if it was
+        // when they left it, else lying still (helmInput). A snapshot carries it for a ship in a byte (Net::EntityState::helm):
+        // the place + 1 in the low five bits (0 the wheel), bit 7 under way.
+        inline uint8_t packHelm(int place, bool underWay) {
+            return static_cast<uint8_t>((std::clamp(place + 1, 0, 31)) | (underWay ? 0x80 : 0));
+        }
+        inline int helmPlaceOf(uint8_t helm) { return (helm & 31) - 1; }
+        inline bool helmUnderWayOf(uint8_t helm) { return (helm & 0x80) != 0; }
+        // From the helmsman's body (the boat's own point, at the wheel) to place `place` of the boat (a seat, boatSeat; -1 the
+        // wheel itself, nothing), the boat heading yaw.
+        glm::vec3 boatPlaceOffset(BoatKind kind, float yaw, int place);
+        // What steers the boat: the helmsman's own input at the wheel; away from it straight on the way the boat heads (yaw, as
+        // its Transform's) if it was under way, else nothing (helm: packHelm); a flying ship holds its height.
+        inline PlayerInput helmInput(const PlayerInput& input, float yaw, uint8_t helm) {
+            if (helmPlaceOf(helm) < 0) {
+                return input;
+            }
+            PlayerInput held = input;
+            held.buttons = static_cast<uint8_t>(input.buttons & ~(PlayerInput::Forward | PlayerInput::Back | PlayerInput::Left | PlayerInput::Right | PlayerInput::Sprint
+                                                                  | PlayerInput::Jump | PlayerInput::Crouch));
+            if (helmUnderWayOf(helm)) {
+                held.buttons |= PlayerInput::Forward;
+                held.yaw = -yaw;
+            }
+            return held;
+        }
+
+        // Cannons (a ship's, BoatSpec::cannons a side): whoever sits at one fires it with the attack button toward where they
+        // look, within CannonTurn degrees either way of straight out of its side and CannonLowest to CannonHighest degrees of
+        // elevation, once every CannonReload seconds, a cannon shot (Terrain::CannonShotLoot) from the gunner's bag each time.
+        // The ball flies at CannonSpeed under gravity: on a ship or a boat it takes CannonHullDamage off its hull, on a
+        // player it strikes hard (CannonDamage times Skills::damageFactor of the gunner's Seafaring level), and those near
+        // where it lands are struck by the splinters, less the further off (out to CannonSplash meters).
+        constexpr float CannonTurn = 50.0f;
+        constexpr float CannonLowest = -12.0f;
+        constexpr float CannonHighest = 20.0f;
+        constexpr double CannonReload = 5.0;
+        constexpr float CannonSpeed = 70.0f;
+        constexpr float CannonGravity = 9.81f;
+        constexpr float CannonFlightSeconds = 8.0f;
+        constexpr float CannonHullDamage = 30.0f;
+        constexpr float CannonDamage = 0.9f;
+        constexpr float CannonSplash = 2.5f;
+        // The way a shot leaves a cannon out of this side (1 left, -1 right) of a boat heading yaw (Transform yaw), aimed at
+        // `look` (any direction), turned and tipped no further than the cannon goes.
+        glm::vec3 cannonAim(float yaw, int side, const glm::vec3& look);
+        // Where a cannon's muzzle is (its shot starts there), from where its gunner sits (feet, as carried).
+        glm::dvec3 cannonMuzzle(const glm::dvec3& gunnerFeet, float yaw, int side);
+        // One step of a cannon ball's flight (the server's and the clients' alike).
+        inline void stepCannonBall(glm::dvec3& position, glm::vec3& velocity, float deltaTime) {
+            velocity.y -= CannonGravity * deltaTime;
+            position += glm::dvec3(velocity * deltaTime);
+        }
+        // A boat's hull mends while it has gone this long unhit, HullMendPerSecond a second for each of the crew aboard (the
+        // helmsman too), each HullMendPerWood of it taking a piece of wood (any) from the helmsman's bag; no wood, no mending.
+        constexpr double HullMendAfter = 30.0;
+        constexpr float HullMendPerSecond = 1.0f;
+        constexpr float HullMendPerWood = 5.0f;
+
+        // The wind over the whole world (as the rain is), the same on the server and every client from the wall clock and
+        // the storm (0 to 1, as Net::StormMessage tells it): the way it blows toward (x, z), times how hard (about 0.25 to 1,
+        // and up to 0.9 more in a storm). It veers all the way round in an hour and a half or so and freshens and drops off over
+        // a quarter of an hour.
+        glm::vec2 wind(double unixSeconds, float storm);
+        // How hard the wind drives a sail on a boat heading this way (Transform yaw): nothing within 30 degrees of where it blows
+        // from (in irons), the most with it across the boat (a beam reach, 1 times the wind), and 0.7 of that with it right
+        // behind (running before it). Times the wind's strength.
+        float sailPush(float yaw, const glm::vec2& wind);
+        // A sloop's sail drives it this many times a rowing boat's speed at sailPush 1 (times boatSpeed, as the oars):
+        // boatSailSpeed. (A ship's is its BoatSpec::sail.)
+        constexpr float SailShare = 1.6f;
+        // The wind's way as a word ("north", "southwest": where it blows from, as the HUD compass names it) and its strength ("light", "fresh", "a gale").
+        std::string windFrom(const glm::vec2& wind);
+        std::string windStrength(const glm::vec2& wind);
         // How much faster than BoatSpeed a boat goes, by its wood (Terrain::woodName) and the rower's Seafaring
         // (Skills::Sailing) level: the wood's own (pine and birch 1, oak 1.25, willow 1.45, cherry 1.55, maple 1.75, mahogany
         // 1.9, yew 2.1, aetherwood 2.4, giant cedar 2.7; boatWoodSpeed) times the level's (1 at level 1 to 2 at 99). The wood gives
@@ -218,10 +430,48 @@ namespace Tomulo {
         // at 99: 5.4 times BoatSpeed, 14 m/s.
         float boatWoodSpeed(int wood);
         float boatSpeed(int wood, int sailingLevel);
+        // What a boat of this kind goes under oars, times BoatSpeed: boatSpeed of its wood and the rower's level, times its
+        // hull's speed, and a longship LongshipOar more for each of its crew pulling (0 to its seats).
+        float boatRowSpeed(BoatKind kind, int wood, int sailingLevel, int crew = 0);
+        // What its sails add at sailPush 1, times BoatSpeed: its BoatSpec::sail (a sloop's SailShare) times boatSpeed (its wood
+        // and the level), 0 for the boats with no sail.
+        float boatSailSpeed(BoatKind kind, int wood, int sailingLevel);
+        // A boat's hull seen from above, for boats to run into one another (rowBoat): its middle, the way it heads (Transform
+        // yaw) and how far it reaches from the middle along it and across it (BoatSpec::halfLength, and half its box's breadth,
+        // Building's asset). boatHull: one lying moored, from its middle; rowedHull: one rowed, from where its rower sits.
+        // And from its keel to the top of its box (bottom, top): hulls one over the other (a flying ship over another boat) do
+        // not meet.
+        struct BoatHull {
+            glm::dvec2 middle = glm::dvec2(0.0);
+            float yaw = 0.0f;
+            glm::vec2 half = glm::vec2(0.0f);
+            double bottom = -1.0e9;
+            double top = 1.0e9;
+        };
+        BoatHull boatHull(BoatKind kind, const glm::dvec3& middle, float yaw);
+        // (Its keel and top: the middle's height is the middle of its box, as a placed boat's.)
+        BoatHull rowedHull(BoatKind kind, const glm::dvec3& rower, float yaw);
+        // How far two hulls go into each other (meters: the least push that parts them; 0 apart or touching).
+        float hullOverlap(const BoatHull& a, const BoatHull& b);
+        // How far around a rower (meters) another boat's middle may be and its hull still reach the hull of the boat rowed.
+        float boatHullReach(BoatKind kind);
+        // How low a flying ship's waterline (its rower's height less boatBodyOffset) may be with its rower at x, z heading yaw:
+        // its keel over the ground under every part of its hull, and no lower than the water's surface where it is over
+        // water (floating there as a ship does). Under `from` (a waterline): the ground looked for below it and its top.
+        float flyingFloor(const Tomulo::Terrain::Field& terrain, BoatKind kind, const glm::dvec3& rower, float yaw, float from);
+        // The hulls of the boats lying moored (placed boat objects) whose middles are within radius of x, z, added to found.
+        void mooredHulls(const Tomulo::Building::PlacedObjects& placed, double x, double z, float radius, std::vector<BoatHull>& found);
         // One step of a player rowing a boat (player: its transform, as the server holds it; facing: Transform yaw).
-        // speedMultiplier scales BoatSpeed (boatSpeed of the boat's wood and the rower's Seafaring level), and BoatTurnSpeed
-        // up to 1.5 times: the server and the client (predicting its own boat) must agree, so both pass the same boatSpeed.
-        void rowBoat(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, float speedMultiplier = 1.0f);
+        // speedMultiplier scales BoatSpeed (boatRowSpeed of the boat), and BoatTurnSpeed up to 1.5 times: the server and the
+        // client (predicting its own boat) must agree, so both pass the same boatRowSpeed, boatSailSpeed and wind. kind: the
+        // boat's (how long it is, how deep it goes, how it turns); while it goes, its sail (sailMultiplier, boatSailSpeed) adds
+        // that much more of BoatSpeed times sailPush of the wind for the way it heads. Never over MaxBoatSpeed. A flying ship (flies)
+        // goes over land and water alike, climbs and comes down with Jump and Crouch (FlyingShipClimb). The other boats
+        // about it (hulls: rowed and moored alike) stop it: it neither goes nor turns further into one than it already is (so
+        // one that finds itself in another can always get out), sliding along one it strikes at a slant.
+        void rowBoat(Tomulo::Transform& player, const Tomulo::PlayerInput& input, float deltaTime, const Tomulo::Terrain::Field& terrain, float speedMultiplier = 1.0f,
+                     BoatKind kind = BoatKind::Rowboat, const glm::vec2& wind = glm::vec2(0.0f), float sailMultiplier = 0.0f,
+                     const std::vector<BoatHull>* hulls = nullptr);
         // Riding an animal (Chickens::rideable: E at one gets on, E gets off). The rider's transform is the mount's: its
         // feet on the ground, its yaw the way the animal faces. The movement keys walk it relative to the look (as walking
         // does) at its speed, Shift gallops (forward only), Space jumps it; it turns toward where it goes at RideTurnSpeed.

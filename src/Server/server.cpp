@@ -1671,6 +1671,24 @@ namespace {
                 handleShoot(it->second, message);
                 break;
             }
+            case Net::MessageType::ShipPlace: {
+                Net::ShipPlaceMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                handleShipPlace(it->second, message);
+                break;
+            }
+            case Net::MessageType::CannonRequest: {
+                Net::CannonRequestMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                handleCannon(it->second, message);
+                break;
+            }
             case Net::MessageType::CastRequest: {
                 Net::CastRequestMessage message;
                 auto it = players.find(id);
@@ -2226,6 +2244,11 @@ namespace {
             startFirstSteps(player);
         }
         std::cout << "[server] " << name << " joined as player " << player.id << " (color " << color << ")" << std::endl;
+        for (const auto& other : players) {
+            if (other.second.boatWood >= 0 && !other.second.shipPieces.empty()) {
+                sendShipPieces(other.second, &player);
+            }
+        }
         // (The others learn of the new player when it comes into their snapshots: introduce.)
         if (clustered()) {
             Cluster::JoinMessage join;
@@ -2804,21 +2827,41 @@ namespace {
                     Tomulo::World::ride(object->transform, player.verticalSpeed, input, deltaTime, mountKind(player), &terrain, &boxes, &others, &player.push, &animals,
                                     Tomulo::Chickens::mountFlies(player.mount.species, player.mount.tag.wings));
                 } else if (player.passengerOf != 0) {
-                    // A passenger is carried (carryPassengers); jump gets off.
+                    // A passenger is carried (carryPassengers); jump gets off. On a longship Forward pulls an oar, which trains
+                    // Seafaring as rowing does.
                     if ((fresh & Tomulo::PlayerInput::Jump) != 0) {
                         leavePassenger(player, *object);
+                    } else if (static_cast<Tomulo::World::BoatKind>(player.boatKind) == Tomulo::World::BoatKind::Longship
+                               && (input.buttons & Tomulo::PlayerInput::Forward) != 0 && steadySeconds() - player.lastSailXp >= 1.0) {
+                        player.lastSailXp = steadySeconds();
+                        grantXp(player, Skills::Sailing, Skills::sailingXpPerSecond(player.experience.level(Skills::Sailing)));
                     }
                 } else if (player.boatWood >= 0) {
-                    // In a boat the movement keys row it; jump gets out.
-                    if ((fresh & Tomulo::PlayerInput::Jump) != 0) {
+                    // In a boat the movement keys row it; jump gets out. (At a flying ship's wheel Space climbs: E moors it.)
+                    const Tomulo::World::BoatKind kind = static_cast<Tomulo::World::BoatKind>(player.boatKind);
+                    if ((fresh & Tomulo::PlayerInput::Jump) != 0 && !Tomulo::World::flies(kind)) {
                         leaveBoat(player, *object);
                         updateColliderGrid();
                     } else {
-                        Tomulo::World::rowBoat(object->transform, input, deltaTime, terrain, Tomulo::World::boatSpeed(player.boatWood, player.experience.level(Skills::Sailing)));
-                        // Sailing xp: once a second while actually under way (the oars moving it, not just sitting in it).
+                        const int sailing = player.experience.level(Skills::Sailing);
+                        // (A ship's helmsman away at a cannon steers nothing: it holds its course, World::helmInput.)
+                        // (The boat goes from its own point; a helmsman away at a cannon is carried along at it: boatOrigin.)
+                        const Tomulo::PlayerInput steering = Tomulo::World::helmInput(input, object->transform.rotation.y, Tomulo::World::packHelm(player.helmPlace, player.helmUnderWay));
+                        Tomulo::Transform boat = object->transform;
+                        boat.position = boatOrigin(player, *object);
+                        // (It runs into the other boats about it, rowed and moored.)
+                        thread_local std::vector<Tomulo::World::BoatHull> hulls;
+                        boatHullsNear(player, boat.position, hulls);
+                        Tomulo::World::rowBoat(boat, steering, deltaTime, terrain, Tomulo::World::boatRowSpeed(kind, player.boatWood, sailing, player.boatCrew),
+                                               kind, boatWind(), Tomulo::World::boatSailSpeed(kind, player.boatWood, sailing), &hulls);
+                        object->transform.rotation = boat.rotation;
+                        object->transform.position = boat.position + glm::dvec3(Tomulo::World::boatPlaceOffset(kind, boat.rotation.y, player.helmPlace));
+                        // Sailing xp: once a second while actually under way (the oars moving it, not just sitting in it; a flying
+                        // ship climbing or coming down too).
                         constexpr uint8_t Rowing = Tomulo::PlayerInput::Forward | Tomulo::PlayerInput::Back | Tomulo::PlayerInput::Left | Tomulo::PlayerInput::Right;
+                        constexpr uint8_t Climbing = Tomulo::PlayerInput::Jump | Tomulo::PlayerInput::Crouch;
                         const double now = steadySeconds();
-                        if ((input.buttons & Rowing) != 0 && now - player.lastSailXp >= 1.0) {
+                        if ((input.buttons & (Tomulo::World::flies(kind) ? Rowing | Climbing : Rowing)) != 0 && now - player.lastSailXp >= 1.0) {
                             player.lastSailXp = now;
                             grantXp(player, Skills::Sailing, Skills::sailingXpPerSecond(player.experience.level(Skills::Sailing)));
                         }
@@ -2975,6 +3018,8 @@ namespace {
         // Passengers ride along with the boats their rowers moved this tick.
         carryPassengers();
         stepArrows(deltaTime);
+        stepCannonBalls(deltaTime);
+        mendHulls(deltaTime);
         stepBurns();
         // The one-time hints, once a second.
         if (simulation.getTick() % 20 == 3) {
@@ -3017,6 +3062,7 @@ namespace {
                         Tomulo::Chickens::Target target{entry.first, at, entry.second.yaw, true, parcelMap.safe(at.x, at.z) || entry.second.potionOn(Herblore::SanctuaryPotion)};
                         target.remote = entry.second.remote();
                         target.combatLevel = entry.second.combatLevel;
+                        target.afloat = entry.second.boatWood >= 0 || entry.second.passengerOf != 0;
                         // (The boss's quake passes under a player in the air. One of another server's is taken to be on the
                         // ground: its server knows, and the ground there need not be made here. The others are looked at
                         // below, on the movers' threads.)
@@ -3040,6 +3086,18 @@ namespace {
                 if (below > Tomulo::Terrain::NoGroundBelow && at.y - below > Tomulo::Chickens::AloftHeight) {
                     const float floor = std::max(below, terrain.waterTopAt(at.x, below + 0.05f, at.z));
                     target.aloft = at.y - floor > Tomulo::Chickens::AloftHeight;
+                }
+                // Up out of the water on something (a moored ship's deck, a pier): out of a shark's reach, as one in a boat is; and
+                // so is one down in a ship's hold.
+                if (below > Tomulo::Terrain::NoGroundBelow) {
+                    const float water = terrain.waterTopAt(at.x, below + 0.05f, at.z);
+                    if (water > below + 0.3f && at.y - water > 0.6f) {
+                        target.afloat = true;
+                    } else if (water > at.y - 0.5f) {
+                        thread_local std::vector<Tomulo::World::Box> boxes;
+                        nearColliders(at, boxes);
+                        target.afloat = target.afloat || Tomulo::World::inHold(&boxes, at);
+                    }
                 }
             };
             if (targets.size() >= 32 && movers->threads() > 0) {
@@ -3620,8 +3678,12 @@ namespace {
         const glm::dvec3 head = object.transform.position + glm::dvec3(0.0f, player.riding ? Tomulo::World::rideEyeHeight(mountKind(player)) : Tomulo::World::PlayerEyeHeight, 0.0f);
         probe.headUnder = terrain.waterTopAt(head.x, head.y, head.z) > -1.0e8f;
         const glm::dvec3& feet = object.transform.position;
-        probe.waterTop = terrain.waterTopAt(feet.x, feet.y + 0.4f, feet.z);
+        // (Down in a ship's hold the water round the hull is higher than the feet, and not on them.)
+        thread_local std::vector<Tomulo::World::Box> boxes;
+        nearColliders(feet, boxes);
+        probe.waterTop = Tomulo::World::waterTopFor(terrain, &boxes, feet, 0.4f);
         probe.feetWet = probe.waterTop > -1.0e8f;
+        probe.climbing = !player.riding && player.seat == 0 && Tomulo::World::climbing(boxes, feet);
         probe.lava = !player.riding && player.seat == 0 && terrain.lavaAt(feet);
         probe.fire = !player.riding && player.seat == 0 && flames.burningAt(feet);
         // (For the lava hint, serverhints.cpp.)
@@ -3661,7 +3723,7 @@ namespace {
         bool fell = false;
         bool hurt = false;
         const glm::dvec3 feet = object.transform.position;
-        if (probe.feetWet) {
+        if (probe.feetWet || probe.climbing) {
             player.fallSpeed = 0.0f;
         } else if (player.verticalSpeed < -0.05f) {
             player.fallSpeed = std::max(player.fallSpeed, -player.verticalSpeed);
@@ -5581,6 +5643,12 @@ namespace {
             reject(player, request.requestId, result);
             return;
         }
+        // Put on a moored ship, it is the ship's: it sails with it (Server::takeShipPieces).
+        if (const Building::Asset* putAsset = Building::findAsset(placed.asset); putAsset != nullptr && !Building::isBoat(*putAsset)) {
+            if (const Building::PlacedObject* ship = world.shipAt(placed.position)) {
+                world.setOnShip(placed.uid, ship->uid);
+            }
+        }
         if (cost > 0 || lootCost > 0 || table || pieceItem != 0) {
             player.inventory.takeWood(cost);
             if (lootKind >= 0) {
@@ -6859,6 +6927,33 @@ namespace {
         sendInventory(player);
         std::cout << "[server] " << player.name << " picked up " << moved << " " << Crafting::kindName(kind) << " (drop " << id << ")" << std::endl;
     }
+    void Server::spillChest(const Terrain::Inventory& contents, const glm::dvec3& at, const std::string& owner) {
+        if (Storage::empty(contents)) {
+            return;
+        }
+        // Shown as the first kind it holds (a drop takes any mix: Server::handlePickUp takes it all).
+        Terrain::ItemKind shown = 0;
+        for (int k = 1; k < Terrain::ItemKindEnd && shown == 0; k++) {
+            if (contents.items(static_cast<Terrain::ItemKind>(k)) > 0) {
+                shown = static_cast<Terrain::ItemKind>(k);
+            }
+        }
+        if (shown == 0) {
+            shown = Terrain::lootItem(Terrain::CoinLoot);
+        }
+        const Building::Asset* look = Building::findAsset(Drops::Asset);
+        Building::PlacedObject object;
+        object.asset = Drops::assetFor(shown);
+        // Afloat, on the top of the water.
+        object.position = at + glm::dvec3(0.0, look != nullptr ? look->size.y * 0.5f : 0.15f, 0.0);
+        object.owner = owner;
+        const Building::PlacedObject& added = world.add(scene, object);
+        world.setChest(added.uid, contents);
+        noteDrop(added.uid);
+        sendAt(added.position, Net::encode(objectAddMessage(added)));
+        terrainDirty = true;
+        std::cout << "[server] " << owner << "'s ship's chest floats off (drop " << added.id << ")" << std::endl;
+    }
     void Server::noteDrop(uint64_t uid) {
         dropExpiry[uid] = steadySeconds() + Drops::DropSeconds;
     }
@@ -7615,13 +7710,18 @@ namespace {
             player.fishing = true;
             player.hooked = false;
             player.bobber = glm::dvec3(request.point.x, surface, request.point.z);
+            // From a fishing skiff (rowing it or sitting in it) the live well's bait brings the fish: a bite sooner, and the angler
+            // fishes as if some levels higher (World::SkiffBiteWait, SkiffFishingLevels).
+            const bool skiff = (player.boatWood >= 0 || player.passengerOf != 0) && static_cast<Tomulo::World::BoatKind>(player.boatKind) == Tomulo::World::BoatKind::Skiff;
             // A higher Fishing level gets a bite sooner.
-            const float wait = (Fishing::MinWait + unit(random) * (Fishing::MaxWait - Fishing::MinWait)) * Skills::reductionFactor(level);
+            const float wait = (Fishing::MinWait + unit(random) * (Fishing::MaxWait - Fishing::MinWait)) * Skills::reductionFactor(level)
+                               * (skiff ? Tomulo::World::SkiffBiteWait : 1.0f);
             player.biteAt = now + wait;
             // What bites depends on the water under the float, the night, the rain and the rod.
             const double wallClock = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
             const float depth = surface - terrain.drawnGround(request.point.x, request.point.z);
-            player.fishKind = Fishing::fishFor(unit(random), depth, Fishing::nightAt(wallClock), raining, level, rod);
+            const int biteLevel = skiff ? std::min(Skills::MaxLevel, level + Tomulo::World::SkiffFishingLevels) : level;
+            player.fishKind = Fishing::fishFor(unit(random), depth, Fishing::nightAt(wallClock), raining, biteLevel, rod);
             reply.action = Net::FishMessage::Cast;
             reply.point = player.bobber;
             reply.seconds = wait;
@@ -7947,6 +8047,22 @@ namespace {
         if (self == nullptr) {
             return;
         }
+        if (player.passengerOf != 0 && (request.object & Net::SeatMessage::RowerBit) != 0 && (request.object & Net::SeatMessage::MountBit) == 0) {
+            // Aboard a ship, E moves along it to the next free place (its own rower's id), or over onto another boat alongside
+            // (a boarding party).
+            const uint32_t other = request.object & ~Net::SeatMessage::RowerBit;
+            if (other == player.passengerOf) {
+                nextSeat(player);
+                return;
+            }
+            auto rower = players.find(other);
+            if (rower == players.end() || rower->second.remote() || rower->second.boatWood < 0) {
+                reject(player, 0, Building::Result::NoSeat);
+                return;
+            }
+            boardAsPassenger(player, *self, rower->second);
+            return;
+        }
         if (request.object == 0 || player.boatWood >= 0 || player.passengerOf != 0 || player.riding) {
             // E gets up (in a boat: out of it; on horseback: off it).
             if (player.riding) {
@@ -7980,9 +8096,13 @@ namespace {
         }
         const Building::PlacedObject* piece = world.find(request.object);
         const Building::Asset* asset = piece != nullptr ? Building::findAsset(piece->asset) : nullptr;
-        // A little more reach than the client allows: the player may have moved on (and a boat is long).
+        // A little more reach than the client allows: the player may have moved on (and a boat is long: from its middle, half
+        // its length more, a rowing boat's 3.5 m in all, a longship's 6.15 m, measured along the water: a sloop's box is tall).
+        const bool boat = asset != nullptr && Building::isBoat(*asset);
+        const glm::dvec3 offset = piece != nullptr ? self->transform.position - piece->position : glm::dvec3(0.0);
+        const double away = boat ? glm::length(glm::dvec2(offset.x, offset.z)) : glm::length(offset);
         if (asset == nullptr || Building::seatPose(*asset) == Building::SeatPose::None
-            || glm::distance(self->transform.position, piece->position) > Building::SeatReach + (Building::isBoat(*asset) ? 3.5f : 2.5f)) {
+            || away > Building::SeatReach + (boat ? 2.4f + asset->size.x * 0.5f : 2.5f)) {
             reject(player, 0, Building::Result::NoSeat);
             return;
         }
@@ -8070,10 +8190,18 @@ namespace {
         std::cout << "[server] " << player.name << "'s spawn bed " << uid << " is missing or blocked: default spawn" << std::endl;
         return false;
     }
-    void Server::boardBoat(Player& player, Tomulo::GameObject& body, const Building::PlacedObject& boat) {
+    void Server::boardBoat(Player& player, Tomulo::GameObject& body, const Building::PlacedObject& boat, int helmPlace) {
         const Building::Asset* asset = Building::findAsset(boat.asset);
+        Tomulo::World::BoatKind kind = Tomulo::World::BoatKind::Rowboat;
         float surface = 0.0f;
-        if (asset == nullptr || asset->wood < 0 || !Tomulo::World::boatWater(terrain, boat.position.x, boat.position.z, surface)) {
+        if (asset == nullptr || asset->wood < 0 || !Tomulo::World::boatKindOf(asset->woodPiece, kind)) {
+            reject(player, 0, Building::Result::NoSeat);
+            return;
+        }
+        if (Tomulo::World::flies(kind)) {
+            // A flying ship goes from wherever it lies, in the air or on the ground as well: its waterline is where it is.
+            surface = static_cast<float>(boat.position.y) - asset->size.y * 0.5f + Tomulo::World::boatSpec(kind).draft;
+        } else if (!Tomulo::World::boatWater(terrain, boat.position.x, boat.position.z, surface, Tomulo::World::boatSpec(kind).minDepth)) {
             reject(player, 0, Building::Result::NoSeat);
             return;
         }
@@ -8081,50 +8209,172 @@ namespace {
             reject(player, 0, Building::Result::ParcelProtected);
             return;
         }
+        // A skiff, a sloop or a longship takes a Seafaring level to row, sail or steer (anyone may sit in one as a passenger).
+        const Tomulo::World::BoatSpec& spec = Tomulo::World::boatSpec(kind);
+        if (player.experience.level(Skills::Sailing) < spec.level) {
+            tellPlayer(player, std::string("You need Seafaring level ") + std::to_string(spec.level) + " to take the " + Tomulo::World::boatKindName(kind)
+                                   + " out (anyone can sit in it while someone who can rows it)");
+            reject(player, 0, Building::Result::NeedLevel);
+            return;
+        }
         // Taken out of the world while it is rowed (the snapshots carry it under the rower).
         const uint32_t id = boat.id;
         const glm::dvec3 at = boat.position;
         const float yaw = boat.rotation.y;
+        // Whoever stands on a ship's deck or down in its hold as it sails is its crew (to the free places, as passengers): not
+        // left in the air or the water.
+        std::vector<uint32_t> aboard;
+        if (Tomulo::World::isShip(kind)) {
+            const glm::mat3 axes = Building::pieceAxes(boat.rotation);
+            const float keel = static_cast<float>(at.y) - asset->size.y * 0.5f;
+            const float deck = keel + Building::boatHullHeight(*asset) - Building::ShipBulwark;
+            for (const auto& entry : players) {
+                const Tomulo::GameObject* other = entry.first != player.id ? scene.findById(entry.first) : nullptr;
+                if (other == nullptr || entry.second.remote() || entry.second.boatWood >= 0 || entry.second.passengerOf != 0 || entry.second.riding) {
+                    continue;
+                }
+                const glm::vec3 local = glm::transpose(axes) * glm::vec3(other->transform.position - at);
+                const float feet = static_cast<float>(other->transform.position.y);
+                if (std::fabs(local.x) < asset->size.x * 0.5f && std::fabs(local.z) < asset->size.z * 0.5f && feet > keel - 0.3f && feet < deck + 4.0f) {
+                    aboard.push_back(entry.first);
+                }
+            }
+        }
         player.boatWood = asset->wood;
+        player.boatKind = static_cast<uint8_t>(kind);
+        player.boatCrew = 0;
         player.boatOwner = boat.owner;
+        // Its hull as it was left (Server::boatDamageOf), mending from now on if nobody fires on it.
+        player.boatDamage = boatDamageOf(boat);
+        player.boatHitAt = 0.0;
+        player.mendOwed = 0.0f;
+        // Taken at one of its cannons (Server::handleShipPlace) or at the wheel; lying still, it stays still.
+        player.helmPlace = Tomulo::World::isShip(kind) && Tomulo::World::boatCannon(kind, helmPlace) != 0 ? helmPlace : -1;
+        player.helmUnderWay = false;
         woodHits.erase(id);
+        // What is built on it goes with it (Player::shipPieces), and what its chest holds (Player::boatChest), into it again
+        // when it is moored.
+        takeShipPieces(player, boat);
+        player.boatChest = world.getChest(boat.uid);
+        world.setChest(boat.uid, Terrain::Inventory());
         world.remove(scene, id);
         sendObjectRemoved(id, at);
-        body.transform.position = glm::dvec3(at.x, surface + Tomulo::World::BoatBodyOffset, at.z) - glm::dvec3(Tomulo::World::boatAhead(yaw) * Tomulo::World::BoatSeatBack);
+        // (Whoever had it open sees it close.)
+        sendChest(id);
+        body.transform.position = glm::dvec3(at.x, surface + Tomulo::World::boatBodyOffset(kind), at.z) - glm::dvec3(Tomulo::World::boatAhead(yaw) * spec.seatBack)
+                                  + glm::dvec3(Tomulo::World::boatPlaceOffset(kind, yaw, player.helmPlace));
         body.transform.rotation = glm::vec3(0.0f, yaw, 0.0f);
         body.snap();
         player.verticalSpeed = 0.0f;
         player.push = glm::vec3(0.0f);
         player.crouched = false;
         player.fallSpeed = 0.0f;
-        std::cout << "[server] " << player.name << " got into a boat" << std::endl;
+        if (Tomulo::World::isShip(kind) || player.boatDamage > 0.0f) {
+            sendHull(player, Net::HullMessage::Aboard);
+        }
+        for (uint32_t crew : aboard) {
+            auto found = players.find(crew);
+            Tomulo::GameObject* other = scene.findById(crew);
+            if (found != players.end() && other != nullptr) {
+                standUp(found->second, *other);
+                boardAsPassenger(found->second, *other, player);
+            }
+        }
+        std::cout << "[server] " << player.name << " got into a " << Tomulo::World::boatKindName(kind) << std::endl;
     }
     void Server::leaveBoat(Player& player, Tomulo::GameObject& body) {
         if (player.boatWood < 0) {
             return;
         }
         const int wood = player.boatWood;
+        const Tomulo::World::BoatKind kind = static_cast<Tomulo::World::BoatKind>(player.boatKind);
+        const Tomulo::World::BoatSpec& spec = Tomulo::World::boatSpec(kind);
         const std::string owner = player.boatOwner.empty() ? player.name : player.boatOwner;
+        const float damage = player.boatDamage;
+        const int helmPlace = player.helmPlace;
+        const Terrain::Inventory chest = player.boatChest;
+        player.boatChest = Terrain::Inventory();
+        player.helmPlace = -1;
+        player.helmUnderWay = false;
         player.boatWood = -1;
+        player.boatKind = 0;
+        player.boatCrew = 0;
         player.boatOwner.clear();
-        const std::string assetId = std::string(Terrain::woodPieceName(Terrain::PieceBoat)) + "_" + Terrain::woodId(wood);
+        player.boatDamage = 0.0f;
+        player.mendOwed = 0.0f;
+        const std::string assetId = std::string(Terrain::woodPieceName(spec.piece)) + "_" + Terrain::woodId(wood);
         const Building::Asset* asset = Building::findAsset(assetId);
         // The boat's middle, in front of the rower.
-        const glm::dvec3 here = body.transform.position + glm::dvec3(Tomulo::World::boatAhead(body.transform.rotation.y) * Tomulo::World::BoatSeatBack);
-        float surface = static_cast<float>(here.y) - Tomulo::World::BoatBodyOffset;
-        Tomulo::World::boatWater(terrain, here.x, here.z, surface);
-        // The boat floats on where it is (turned the way it went); if it cannot be put there, it goes into the bag.
+        const glm::dvec3 here = body.transform.position - glm::dvec3(Tomulo::World::boatPlaceOffset(kind, body.transform.rotation.y, helmPlace))
+                                + glm::dvec3(Tomulo::World::boatAhead(body.transform.rotation.y) * spec.seatBack);
+        float surface = static_cast<float>(here.y) - Tomulo::World::boatBodyOffset(kind);
+        const bool flying = Tomulo::World::flies(kind);
+        if (!flying) {
+            Tomulo::World::boatWater(terrain, here.x, here.z, surface, 0.0f);
+        }
+        // The boat floats on where it is (turned the way it went), with its hull as it is now; if it cannot be put there, it
+        // goes into the bag (mended: a boat in the bag is a new one). A flying ship hangs where it is, in the air too (a little
+        // higher if, turned to lie as pieces lie, its hull would go into the ground: Building::airMooring).
         glm::dvec3 center(0.0);
         Building::PlacedObject added;
-        if (asset != nullptr && Building::boatSpot(terrain, *asset, here.x, here.z, center)
-            && world.place(scene, assetId, center, glm::vec3(0.0f, body.transform.rotation.y, 0.0f), owner, &added) == Building::Result::Ok) {
+        bool moored = false;
+        if (asset != nullptr && flying) {
+            center = glm::dvec3(here.x, surface - spec.draft + asset->size.y * 0.5f, here.z);
+            for (double lift : {0.0, 0.5, 1.0, 2.0, 3.0}) {
+                if (world.place(scene, assetId, center + glm::dvec3(0.0, lift, 0.0), glm::vec3(0.0f, body.transform.rotation.y, 0.0f), owner, &added) == Building::Result::Ok) {
+                    moored = true;
+                    break;
+                }
+            }
+        } else if (asset != nullptr && Building::boatSpot(terrain, *asset, here.x, here.z, center)
+                   && world.place(scene, assetId, center, glm::vec3(0.0f, body.transform.rotation.y, 0.0f), owner, &added) == Building::Result::Ok) {
+            moored = true;
+        }
+        if (moored) {
+            world.setChest(added.uid, chest);
             sendAt(added.position, Net::encode(objectAddMessage(added)));
+            putShipPieces(player, added);
+            // (Its damage after it: told as its text, Server::setBoatDamage, of an object the clients have.)
+            if (damage > 0.0f) {
+                setBoatDamage(added.id, damage);
+            }
+            updateColliderGrid();
         } else {
-            player.inventory.built[static_cast<size_t>(Terrain::pieceSlot(Terrain::woodPieceItem(Terrain::PieceBoat, wood)))] += 1;
+            player.inventory.built[static_cast<size_t>(Terrain::pieceSlot(Terrain::woodPieceItem(spec.piece, wood)))] += 1;
             world.setInventory(player.name, player.inventory);
             sendInventory(player);
+            // (What was in its chest, and what was built on it, stays on the water, not in the new one in the bag; from a flying
+            // ship up in the air it falls to the ground.)
+            Terrain::Inventory lost = chest;
+            loseShipPieces(player, lost);
+            spillChest(lost, glm::dvec3(here.x, flying ? dropLevel(here.x, here.z, surface) : surface, here.z), owner);
         }
-        // Whoever sat in front gets off too.
+        // A ship lying moored has a deck to stand on: its helmsman and crew get up where they sat, aboard. From any other boat
+        // (or a ship that could not be put down) whoever sat in it gets off, ashore or into the water.
+        if (moored && Tomulo::World::isShip(kind) && asset != nullptr) {
+            const double deck = added.position.y - asset->size.y * 0.5 + (Building::boatHullHeight(*asset) - Building::ShipBulwark) + 0.02;
+            auto standUpAboard = [&](Player& who, Tomulo::GameObject& whose) {
+                whose.transform.position.y = deck;
+                whose.snap();
+                who.verticalSpeed = 0.0f;
+                who.fallSpeed = 0.0f;
+                who.push = glm::vec3(0.0f);
+            };
+            for (auto& entry : players) {
+                if (entry.second.passengerOf == player.id) {
+                    if (Tomulo::GameObject* other = scene.findById(entry.first)) {
+                        entry.second.passengerOf = 0;
+                        entry.second.passengerSeat = 0;
+                        entry.second.boatKind = 0;
+                        standUpAboard(entry.second, *other);
+                    }
+                }
+            }
+            // (The helmsman at a cannon gets up there, where the body is.)
+            standUpAboard(player, body);
+            std::cout << "[server] " << player.name << " moored the " << Tomulo::World::boatKindName(kind) << std::endl;
+            return;
+        }
         for (auto& entry : players) {
             if (entry.second.passengerOf == player.id) {
                 if (Tomulo::GameObject* other = scene.findById(entry.first)) {
@@ -8132,14 +8382,42 @@ namespace {
                 }
             }
         }
-        stepOffBoat(player, body, here, surface, body.transform.rotation.y);
+        stepOffBoat(player, body, here, surface, body.transform.rotation.y, overSideOf(kind));
     }
-    void Server::stepOffBoat(Player& player, Tomulo::GameObject& body, const glm::dvec3& here, float surface, float yawDegrees) {
+    float Server::overSideOf(Tomulo::World::BoatKind kind) {
+        const Building::ShipShape* shape = Building::shipShape(Tomulo::World::boatSpec(kind).piece);
+        return Tomulo::World::flies(kind) && shape != nullptr ? shape->beam + 1.0f : 0.0f;
+    }
+    float Server::dropLevel(double x, double z, float from) const {
+        float level = terrain.groundHeight(x, z, from);
+        float water = 0.0f;
+        if (Tomulo::World::boatWater(terrain, x, z, water, 0.0f) && water > level && water <= from + 1.0f) {
+            level = water;
+        }
+        return std::max(level, Tomulo::Terrain::NoGroundBelow);
+    }
+    void Server::stepOffBoat(Player& player, Tomulo::GameObject& body, const glm::dvec3& here, float surface, float yawDegrees, float overSide) {
         // Onto dry ground near the boat (the nearest that fits), else into shallow water to wade ashore, else into the water
         // beside it.
         const std::vector<Tomulo::World::Box>& colliders = currentColliders();
         glm::dvec3 spot = here;
         bool ashore = false;
+        if (overSide > 0.0f) {
+            float water = 0.0f;
+            const bool afloat = Tomulo::World::boatWater(terrain, here.x, here.z, water, 0.0f) && water > surface - 0.5f;
+            if (!afloat) {
+                // From a flying ship up in the air or lying on the ground: over its side, at the height of its deck, to fall
+                // (its hull no longer under them once they are off it).
+                const float yaw = glm::radians(yawDegrees);
+                const glm::vec3 side(std::sin(yaw), 0.0f, std::cos(yaw));
+                body.transform.position = Tomulo::World::freeSpotNear(terrain, colliders, glm::dvec3(here.x, surface + 0.5f, here.z) + glm::dvec3(side * overSide));
+                body.snap();
+                player.verticalSpeed = 0.0f;
+                player.fallSpeed = 0.0f;
+                std::cout << "[server] " << player.name << " went over the side of the flying ship" << std::endl;
+                return;
+            }
+        }
         for (float wade : {0.12f, 0.6f}) {
             for (float reach = 1.7f; reach <= 6.0f && !ashore; reach += 0.5f) {
                 for (int i = 0; i < 16 && !ashore; i++) {
@@ -8168,43 +8446,81 @@ namespace {
         player.fallSpeed = 0.0f;
         std::cout << "[server] " << player.name << " got out of the boat" << (ashore ? " onto the shore" : " into the water") << std::endl;
     }
-    void Server::boardAsPassenger(Player& player, Tomulo::GameObject& body, Player& rower) {
+    void Server::boardAsPassenger(Player& player, Tomulo::GameObject& body, Player& rower, int wanted) {
         const Tomulo::GameObject* rowerBody = scene.findById(rower.id);
         if (rowerBody == nullptr || rower.boatWood < 0 || &player == &rower) {
             reject(player, 0, Building::Result::NoSeat);
             return;
         }
-        for (const auto& entry : players) {
-            if (entry.second.passengerOf == rower.id) {
+        // The seat asked for (a ship's place chosen: handleShipPlace), else the first free one (a rowing boat and a skiff have
+        // one, a sloop two, a longship six).
+        const Tomulo::World::BoatKind kind = static_cast<Tomulo::World::BoatKind>(rower.boatKind);
+        const Tomulo::World::BoatSpec& spec = Tomulo::World::boatSpec(kind);
+        const std::vector<bool> taken = takenSeats(rower);
+        auto free = std::find(taken.begin(), taken.end(), false);
+        if (wanted >= 0) {
+            if (wanted >= spec.seats || taken[static_cast<size_t>(wanted)]) {
+                tellPlayer(player, "That place is taken");
                 reject(player, 0, Building::Result::SeatTaken);
                 return;
             }
+            free = taken.begin() + wanted;
         }
-        const glm::dvec3 middle = rowerBody->transform.position + glm::dvec3(Tomulo::World::boatAhead(rowerBody->transform.rotation.y) * Tomulo::World::BoatSeatBack);
-        if (glm::distance(body.transform.position, middle) > Building::SeatReach + 3.5f) {
+        if (free == taken.end()) {
+            reject(player, 0, Building::Result::SeatTaken);
+            return;
+        }
+        const glm::dvec3 middle = boatOrigin(rower, *rowerBody) + glm::dvec3(Tomulo::World::boatAhead(rowerBody->transform.rotation.y) * spec.seatBack);
+        if (glm::distance(body.transform.position, middle) > Building::SeatReach + spec.halfLength + 2.4f) {
             reject(player, 0, Building::Result::NoSeat);
             return;
         }
+        // Over from another boat alongside (boarding): off that one's seat, not into the water.
+        const bool boarding = player.passengerOf != 0 && player.passengerOf != rower.id;
         player.passengerOf = rower.id;
+        player.passengerSeat = static_cast<int>(free - taken.begin());
+        // (Remembered while aboard, to step off the right way: Player::boatKind; the boat is the rower's.)
+        player.boatKind = rower.boatKind;
         player.verticalSpeed = 0.0f;
         player.push = glm::vec3(0.0f);
         player.crouched = false;
         player.fallSpeed = 0.0f;
         carryPassengers();
         body.snap();
-        std::cout << "[server] " << player.name << " got into " << rower.name << "'s boat" << std::endl;
+        if (Tomulo::World::isShip(kind)) {
+            sendHull(rower, Net::HullMessage::Aboard);
+            const int side = Tomulo::World::boatCannon(kind, player.passengerSeat);
+            tellPlayer(player, std::string(boarding ? "You board " : "You go aboard ") + rower.name + "'s " + Tomulo::World::boatKindName(kind)
+                                   + (side != 0 ? std::string(" at a cannon on the ") + (side > 0 ? "port" : "starboard") + " side: the attack button fires it"
+                                                : std::string(" on its deck"))
+                                   + " (E at another place goes there, jump goes over the side)");
+        }
+        std::cout << "[server] " << player.name << (boarding ? " boarded " : " got into ") << rower.name << "'s boat" << std::endl;
     }
     void Server::leavePassenger(Player& player, Tomulo::GameObject& body) {
         if (player.passengerOf == 0) {
             return;
         }
         player.passengerOf = 0;
-        const glm::dvec3 here = body.transform.position - glm::dvec3(Tomulo::World::boatAhead(body.transform.rotation.y) * Tomulo::World::BoatPassengerAhead);
-        float surface = static_cast<float>(here.y) - Tomulo::World::BoatBodyOffset;
-        Tomulo::World::boatWater(terrain, here.x, here.z, surface);
-        stepOffBoat(player, body, here, surface, body.transform.rotation.y);
+        // Off from the boat's middle, as the rower gets off.
+        const glm::vec2 seat = Tomulo::World::boatSeat(static_cast<Tomulo::World::BoatKind>(player.boatKind), player.passengerSeat);
+        const float yaw = body.transform.rotation.y;
+        const glm::dvec3 here = body.transform.position - glm::dvec3(Tomulo::World::boatAhead(yaw) * seat.x + Tomulo::World::boatLeft(yaw) * seat.y);
+        const Tomulo::World::BoatKind kind = static_cast<Tomulo::World::BoatKind>(player.boatKind);
+        const float bodyOffset = Tomulo::World::boatBodyOffset(kind);
+        player.passengerSeat = 0;
+        player.boatKind = 0;
+        float surface = static_cast<float>(here.y) - bodyOffset;
+        if (!Tomulo::World::flies(kind)) {
+            Tomulo::World::boatWater(terrain, here.x, here.z, surface, 0.0f);
+        }
+        stepOffBoat(player, body, here, surface, body.transform.rotation.y, overSideOf(kind));
     }
     void Server::carryPassengers() {
+        // A longship's crew: who of its passengers pulls an oar (holds Forward), counted afresh each time.
+        for (auto& entry : players) {
+            entry.second.boatCrew = 0;
+        }
         for (auto& entry : players) {
             Player& passenger = entry.second;
             if (passenger.passengerOf == 0) {
@@ -8220,12 +8536,22 @@ namespace {
                 leavePassenger(passenger, *body);
                 continue;
             }
-            // At the bow, facing it, sitting as high as the rower.
+            // On its seat (a rowing boat's at the bow), facing the bow, sitting as high as the rower.
+            const Tomulo::World::BoatKind kind = static_cast<Tomulo::World::BoatKind>(rower->second.boatKind);
+            const glm::vec2 seat = Tomulo::World::boatSeat(kind, passenger.passengerSeat);
             const float yaw = rowerBody->transform.rotation.y;
             const glm::vec3 ahead = Tomulo::World::boatAhead(yaw);
-            body->transform.position = rowerBody->transform.position + glm::dvec3(ahead * (Tomulo::World::BoatSeatBack + Tomulo::World::BoatPassengerAhead));
+            body->transform.position = boatOrigin(rower->second, *rowerBody)
+                                       + glm::dvec3(ahead * (Tomulo::World::boatSpec(kind).seatBack + seat.x) + Tomulo::World::boatLeft(yaw) * seat.y);
             body->transform.rotation = glm::vec3(0.0f, yaw, 0.0f);
+            passenger.boatKind = rower->second.boatKind;
+            if (kind == Tomulo::World::BoatKind::Longship && (passenger.lastButtons & Tomulo::PlayerInput::Forward) != 0) {
+                rower->second.boatCrew++;
+            }
         }
+    }
+    glm::vec2 Server::boatWind() const {
+        return Tomulo::World::wind(unixSeconds(), static_cast<float>(sentStorm) / 255.0f);
     }
     Tomulo::World::Mount Server::mountKind(const Player& player) {
         if (!player.riding) {
@@ -8360,11 +8686,13 @@ namespace {
             player.openChest = 0;
             return;
         }
-        // A chest within reach (a little more than the client asks for: the player may have moved on).
+        // A chest within reach (a little more than the client asks for: the player may have moved on), or a moored ship's
+        // (Building::shipChest), measured to it.
         const Building::PlacedObject* chest = world.find(request.chest);
         const Tomulo::GameObject* self = scene.findById(player.id);
-        if (chest == nullptr || !Storage::isChest(chest->asset) || self == nullptr
-            || glm::distance(self->transform.position, chest->position) > Storage::ChestReach + 1.5f) {
+        glm::dvec3 spot(0.0);
+        if (chest == nullptr || !Building::chestSpot(*chest, spot) || self == nullptr
+            || glm::distance(self->transform.position, spot) > Storage::ChestReach + 1.5f) {
             reject(player, 0, Building::Result::NoChest);
             closeFor();
             return;
@@ -8391,6 +8719,11 @@ namespace {
         }
         player.digTokens -= 1.0;
         if (Terrain::isStatueItem(request.kind)) {
+            // (Not in a ship's, nor in a chest on a ship: it goes out of the world as the ship sails, a sculpture is one of a kind.)
+            if (!Storage::isChest(chest->asset) || world.shipAt(chest->position) != nullptr) {
+                reject(player, 0, Building::Result::NotStorable);
+                return;
+            }
             moveChestStatue(player, *chest, request.toChest, request.kind);
             return;
         }
@@ -8554,8 +8887,9 @@ namespace {
             reject(player, request.requestId, Building::Result::NotRemovable);
             return;
         }
-        // A chest that still holds something stays: nothing in it can be lost (take it out first).
-        if (Storage::isChest(object->asset) && !Storage::empty(world.getChest(object->uid))) {
+        // A chest (or a ship with something in its chest, or anything built on it) that still holds something stays: nothing in
+        // it can be lost (take it out first).
+        if ((Building::keepsItems(object->asset) && !Storage::empty(world.getChest(object->uid))) || !world.piecesOn(object->uid).empty()) {
             reject(player, request.requestId, Building::Result::NotEmpty);
             return;
         }
@@ -10989,7 +11323,12 @@ namespace {
         }
         if (player.boatWood >= 0) {
             state.flags |= Net::EntityState::Seated | Net::EntityState::Boat;
-            state.boatWood = static_cast<uint8_t>(player.boatWood);
+            state.boatWood = Tomulo::World::packBoat(static_cast<Tomulo::World::BoatKind>(player.boatKind), player.boatWood, player.boatCrew);
+            state.helm = Tomulo::World::packHelm(player.helmPlace, player.helmUnderWay);
+            const float whole = Tomulo::World::boatSpec(static_cast<Tomulo::World::BoatKind>(player.boatKind)).hull;
+            state.hull = static_cast<uint8_t>(std::clamp(std::lround(255.0f * (1.0f - player.boatDamage / std::max(1.0f, whole))), 0L, 255L));
+            // (Where the boat is: a helmsman at a cannon is drawn there by the clients, from the helm byte.)
+            state.transform.position = boatOrigin(player, object);
         }
         state.held = player.held;
         return state;

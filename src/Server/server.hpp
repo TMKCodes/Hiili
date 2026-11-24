@@ -637,7 +637,40 @@ namespace Tomulo {
                 // Rowing a boat (Server::boardBoat): its wood (-1: in none) and who placed it (it goes back to the world under
                 // that name when the rower gets out).
                 int boatWood = -1;
+                // The kind of boat it is (World::BoatKind), and of a longship how many of its crew pulled an oar in the last input
+                // (passengers holding Forward: Server::carryPassengers counts them).
+                uint8_t boatKind = 0;
+                int boatCrew = 0;
                 std::string boatOwner;
+                // How much of its hull the boat rowed has lost (World::BoatSpec::hull sinks it; kept in the placed boat's text
+                // while it lies moored: Server::boatDamageOf), when it was last hit (steady seconds: a hull mends only after
+                // World::HullMendAfter), the mending not paid for in wood yet, and when the crew were last told how it mends.
+                float boatDamage = 0.0f;
+                double boatHitAt = 0.0;
+                // What the chest of the ship rowed holds (Building::shipChest; in the placed ship while it lies moored).
+                Terrain::Inventory boatChest;
+                // What is built on the ship rowed (Building::fitsOnShip), each piece as it stood on it in the ship's frame (from
+                // the middle of its box; its turn less the ship's), whose it is, a sign's text and what a chest held; put back on
+                // it when it is moored (Server::takeShipPieces, putShipPieces).
+                struct ShipPiece {
+                    std::string asset;
+                    glm::vec3 position{0.0f};
+                    glm::vec3 rotation{0.0f};
+                    std::string owner;
+                    std::string text;
+                    Terrain::Inventory contents;
+                };
+                std::vector<ShipPiece> shipPieces;
+                // A ship's helmsman away from the wheel: at that place of it (a cannon, World::boatSeat; -1 at the wheel), and
+                // whether it was under way when they left the wheel (World::helmInput holds its course).
+                int helmPlace = -1;
+                bool helmUnderWay = false;
+                float mendOwed = 0.0f;
+                double mendToldAt = 0.0;
+                // A gunner (a passenger at a ship's cannon): when it may fire again (steady seconds), and when it was last told
+                // it has no shot.
+                double cannonReady = 0.0;
+                double cannonNoticeAt = 0.0;
                 // Sword skills (Game/combat.hpp): steady clock seconds when each can be used again, and until when the
                 // player guards.
                 double skillReady[Combat::SkillCount] = {0.0, 0.0, 0.0, 0.0};
@@ -678,6 +711,8 @@ namespace Tomulo {
                 double guardUntil = 0.0;
                 // Sitting in the boat of the player with this id as its passenger (0: in none): carried along with it.
                 uint32_t passengerOf = 0;
+                // Which of its seats (World::boatSeat).
+                int passengerSeat = 0;
                 // The buttons of the last input applied, to tell a fresh press from a held key.
                 uint8_t lastButtons = 0;
                 // Parcels: the one-time challenge this connection's wallet signs to link itself, the last parcel request
@@ -748,6 +783,8 @@ namespace Tomulo {
                 // for a player that has not had the lava hint: lavaNearFeet).
                 float waterTop = -1.0e9f;
                 bool lavaNear = false;
+                // On a ladder or a rope (World::climbing): a fall stops there and does not hurt.
+                bool climbing = false;
             };
             VitalsProbe probeVitals(const Player& player, const Tomulo::GameObject& object) const;
             void updateVitals(Player& player, Tomulo::GameObject& object, float deltaTime, const VitalsProbe& probe);
@@ -1316,6 +1353,19 @@ namespace Tomulo {
             // server takes them away (updateDrops), and its records tell the others.
             std::unordered_map<uint64_t, double> dropExpiry;
             void noteDrop(uint64_t uid);
+            // What a ship's chest held, floating off where it went down (or could not be moored): a drop on the water there,
+            // for anyone to pick up (nothing if it held nothing).
+            void spillChest(const Terrain::Inventory& contents, const glm::dvec3& at, const std::string& owner);
+            // The pieces built on a moored ship (PlacedObjects::piecesOn) taken off it as someone takes it out (into
+            // Player::shipPieces, everyone told: Net::ShipPiecesMessage), and put back on it moored again.
+            void takeShipPieces(Player& rower, const Building::PlacedObject& ship);
+            void putShipPieces(Player& rower, const Building::PlacedObject& ship);
+            // What a piece is worth taken down (as Server::handleRemove gives it back) and what it held, added to `into`; and
+            // the pieces of a ship lost (sunk, or not moored) gone into it so.
+            void addPieceLoot(Terrain::Inventory& into, const std::string& asset, const Terrain::Inventory& contents);
+            void loseShipPieces(Player& rower, Terrain::Inventory& into);
+            // Tells one player (or everyone: null) what a rower's ship carries.
+            void sendShipPieces(const Player& rower, Player* to);
             void updateDrops();
             // Fire (Game/fire.hpp, serverfire.cpp). The first server of a cluster runs it; the others keep the same flames, to
             // burn their players by and to tell them.
@@ -1439,15 +1489,74 @@ namespace Tomulo {
             // Boats: getting in takes the placed boat out of the world (everyone is told) and sits the player in it; getting out
             // puts it back where it floats now and the player on the shore near it (or in the water beside it when there is
             // none). A boat that cannot be put back goes into the player's bag.
-            void boardBoat(Player& player, Tomulo::GameObject& body, const Building::PlacedObject& boat);
+            void boardBoat(Player& player, Tomulo::GameObject& body, const Building::PlacedObject& boat, int helmPlace = -1);
             void leaveBoat(Player& player, Tomulo::GameObject& body);
-            // A passenger (Player::passengerOf): getting in beside a rower, getting off (onto the shore, as the rower does),
-            // and being carried at the bow each tick.
-            void boardAsPassenger(Player& player, Tomulo::GameObject& body, Player& rower);
+            // Ships at war (servership.cpp): a gunner firing its cannon (World's cannons), the balls' flight and where they
+            // land (a boat's hull, a moored boat's, a player, the water or the ground), the hull's damage and its mending, and
+            // a boat sinking (its crew in the water, the boat gone for good).
+            struct CannonBall {
+                uint32_t id = 0;
+                uint32_t shooter = 0;
+                // The rower of the ship it was fired from (its own hull is not struck).
+                uint32_t ship = 0;
+                glm::dvec3 position{0.0};
+                glm::vec3 velocity{0.0f};
+                float damage = 0.0f;
+                int attack = 1;
+                float age = 0.0f;
+                // Fired from inside a parcel: it harms nothing.
+                bool peaceful = false;
+            };
+            std::vector<CannonBall> cannonBalls;
+            void handleCannon(Player& player, const Net::CannonRequestMessage& request);
+            void stepCannonBalls(float deltaTime);
+            // A shot on a boat being rowed (by rower), or on one lying moored (the object): its hull takes damage (and sinks when
+            // it has taken all of it); the gunner is told, and so are the crew.
+            void hitRowedHull(Player& rower, Player* gunner, float damage);
+            void hitMooredHull(const Building::PlacedObject& boat, Player* gunner, float damage);
+            // The shot's splinters among those near where it struck (not the one struck straight on: skip).
+            void cannonSplash(Player& gunner, const glm::dvec3& at, float damage, int attack, uint32_t skip);
+            void sinkBoat(Player& rower, Tomulo::GameObject& body);
+            // Hulls mending (World::HullMendAfter): every tick for the boats being rowed.
+            void mendHulls(float deltaTime);
+            // How much of its hull a moored boat has lost (its text) and setting it; and telling a rower's crew (and the gunner
+            // who struck it) how much is left.
+            static float boatDamageOf(const Building::PlacedObject& boat);
+            void setBoatDamage(uint32_t object, float damage);
+            void sendHull(const Player& rower, uint8_t cause, const Player* gunner = nullptr);
+            // Moves a passenger to the next free seat of its boat (a ship's: from deck to cannon and on), or tells it there is none.
+            void nextSeat(Player& player);
+            // Which places of a rower's boat are taken (by its passengers, and a ship's helmsman away from the wheel at one).
+            std::vector<bool> takenSeats(const Player& rower) const;
+            // Going to a chosen place of a ship (Net::ShipPlaceMessage): its helmsman to a cannon or back to the wheel, its crew
+            // to another place, anyone else aboard at that place (of a ship sailing or lying moored).
+            void handleShipPlace(Player& player, const Net::ShipPlaceMessage& request);
+            // A ship's helmsman going to place (-1 the wheel); false (and told why) when they cannot.
+            bool moveHelm(Player& player, int place);
+            // Where a boat being rowed is (its own point, where its helmsman sits at the wheel), from its rower's body: the body
+            // itself, but for a ship's helmsman gone to a cannon, whose body is there (to be struck there, and to strike from
+            // there: Player::helmPlace). The snapshots tell this point (the client draws the helmsman at the cannon).
+            glm::dvec3 boatOrigin(const Player& rower, const Tomulo::GameObject& body) const;
+            // The hulls of the other boats near the one this player rows (rowed by others and moored: World::rowBoat runs into
+            // them), into hulls.
+            void boatHullsNear(const Player& rower, const glm::dvec3& origin, std::vector<Tomulo::World::BoatHull>& hulls);
+            // A passenger (Player::passengerOf): getting in beside a rower (on the first free seat: World::boatSeat), getting off
+            // (onto the shore, as the rower does), and being carried on the seat each tick (counting a longship's crew who pull
+            // an oar: Player::boatCrew).
+            void boardAsPassenger(Player& player, Tomulo::GameObject& body, Player& rower, int wanted = -1);
             void leavePassenger(Player& player, Tomulo::GameObject& body);
             void carryPassengers();
-            // Off a boat floating with its middle there: onto the nearest dry ground, else shallow water, else the water.
-            void stepOffBoat(Player& player, Tomulo::GameObject& body, const glm::dvec3& middle, float surface, float yaw);
+            // The wind a sloop's sail takes (World::wind), from the storm the players were told of (sentStorm), so that their
+            // own boats' prediction has the same.
+            glm::vec2 boatWind() const;
+            // Off a boat floating with its middle there: onto the nearest dry ground, else shallow water, else the water. Off a
+            // flying ship that is not on the water (overSide: how far out from its middle its side is, 0 for any other boat): over
+            // its side there at the height of its deck, falling from there.
+            void stepOffBoat(Player& player, Tomulo::GameObject& body, const glm::dvec3& middle, float surface, float yaw, float overSide = 0.0f);
+            // How far out of its middle one steps off a boat of this kind to go over a flying ship's side (stepOffBoat; 0 for
+            // the others), and where what falls from it comes to lie under from: the ground, or the water over it.
+            static float overSideOf(Tomulo::World::BoatKind kind);
+            float dropLevel(double x, double z, float from) const;
             // Horseback (or on a cow or a pig): getting on one within reach (it leaves the flock and the player sits on its back,
             // its feet where the animal stood), and getting off (it goes back to the flock where it is now, the player
             // down beside it). Nothing if the player rides none.

@@ -51,6 +51,12 @@ namespace Tomulo {
                 uint8_t quickMove = 0;
                 // The wood of the boat it rows (Net::EntityState::Boat), -1 for none, and whether it sits in someone's boat.
                 int boat = -1;
+                // And the kind of that boat (World::BoatKind) and, a longship, how many of its crew pull an oar (World::packBoat).
+                uint8_t boatKind = 0;
+                int boatCrew = 0;
+                // A ship's helmsman: at the wheel or at a cannon (World::packHelm); and how much of the ship's hull is left (255 whole).
+                uint8_t helm = 0;
+                uint8_t hull = 255;
                 bool passenger = false;
                 // The animal it rides and its coat (World::packMount), 0 on foot.
                 uint8_t mount = 0;
@@ -74,7 +80,7 @@ namespace Tomulo {
                 enum class Type { ObjectAdded, ObjectRemoved, Rejected, TerrainEdit, Inventory, TreeFelled, Vitals, Weather, Trade, Kills, Held, Swing, Chat, Storage, Door,
                                   ParcelOffer, ParcelInvoice, ParcelStatus, ParcelOwned, Parcels, Sculpt, SculptState, Statues, StatueInfo, Fish, Notices, Skill, Arrow,
                                   Cook, Experience, Potion, HerbPlants, Farm, Npc, AreaSync, HitSplat, SpellEffect, Quests, QuestOffer, Sign, Fire, Storm, Lightning, Market, MarketSold,
-                                  Whisper, Friends, CombatLevel };
+                                  Whisper, Friends, CombatLevel, Hull, ShipPieces };
                 Type type = Type::ObjectAdded;
                 Net::ObjectAddMessage object;
                 Net::TerrainEditMessage terrain;
@@ -115,8 +121,12 @@ namespace Tomulo {
                 Net::QuestOfferMessage questOffer;
                 // Someone used a sword skill.
                 Net::SkillMessage skill;
-                // An arrow shot, stuck, striking or gone.
+                // An arrow shot, stuck, striking or gone (or a cannon's shot: ArrowMessage::CannonBall).
                 Net::ArrowMessage arrow;
+                // The hull of a boat we are aboard, or of one our shot struck.
+                Net::HullMessage hull;
+                // The pieces built on a ship someone sails (Net::ShipPiecesMessage).
+                Net::ShipPiecesMessage shipPieces;
                 // A hit landed on someone near (Net::HitSplatMessage).
                 Net::HitSplatMessage splat;
                 // A spell cast, bursting or arriving near (Net::SpellEffectMessage).
@@ -245,6 +255,10 @@ namespace Tomulo {
             void sendSkill(const Net::SkillRequestMessage& message);
             // Looses an arrow (Net::ShootRequestMessage); every client near gets an Arrow event when it flies.
             void sendShoot(float draw, const glm::vec3& direction, Tomulo::Terrain::ItemKind bow);
+            // Fires the cannon of the ship's seat we sit at, toward direction (World's cannons).
+            void sendCannon(const glm::vec3& direction);
+            // Goes to a place of a ship (Net::ShipPlaceMessage): boat a player sailing it, or a moored one's placed object.
+            void sendShipPlace(uint32_t boat, bool moored, int place);
             // Casts a spell with a cut gem (its own bolt; used up) or a staff (spell: the one chosen in the spell book, -1 for
             // the staff's own bolt; kept) we carry (Net::CastRequestMessage, Game/sorcery.hpp); a bolt comes as an Arrow event,
             // and every cast as a SpellEffect.
@@ -277,6 +291,11 @@ namespace Tomulo {
             uint8_t ownPose() const;
             // The wood of the boat we row in the newest snapshot, -1 when we are in none.
             int ownBoat() const;
+            // Its kind (World::BoatKind), and of a longship how many of the crew pull an oar.
+            Tomulo::World::BoatKind ownBoatKind() const;
+            int ownBoatCrew() const;
+            // At our ship's wheel or at one of its cannons (World::packHelm), steering it.
+            uint8_t ownHelm() const;
             // Whether we sit in someone else's boat as its passenger.
             bool ownPassenger() const;
             // What we ride in the newest snapshot (World::packMount), 0 on foot.
@@ -395,6 +414,9 @@ namespace Tomulo {
             glm::vec3 ownPush = glm::vec3(0.0f);
             uint8_t ownPoseState = 0;
             int ownBoatState = -1;
+            uint8_t ownBoatKindState = 0;
+            int ownBoatCrewState = 0;
+            uint8_t ownHelmState = 0;
             bool ownPassengerState = false;
             uint8_t ownMountState = 0;
             uint8_t ownMountHeadState = 255;

@@ -27,6 +27,11 @@ namespace Tomulo {
         using Grid = std::array<Tomulo::Terrain::ItemKind, GridCells>;
         // In a recipe a cell can ask for pieces of wood of any kind.
         constexpr Tomulo::Terrain::ItemKind AnyWood = 0xFFFF;
+        // Or for a crafted wood piece (Terrain::WoodPiece) of the same wood as the recipe's wood cells: a rowing boat that a
+        // skiff, a sloop or a longship is built round. Its wood is the product's, as the wood cells' is.
+        constexpr Tomulo::Terrain::ItemKind SamePieceBase = 0xFF00;
+        constexpr Tomulo::Terrain::ItemKind samePiece(int piece) { return static_cast<Tomulo::Terrain::ItemKind>(SamePieceBase + piece); }
+        constexpr bool isSamePiece(Tomulo::Terrain::ItemKind kind) { return kind >= SamePieceBase && kind < SamePieceBase + Tomulo::Terrain::WoodPieceCount; }
 
         struct Stack {
             Tomulo::Terrain::ItemKind kind = 0;

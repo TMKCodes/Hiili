@@ -1,6 +1,7 @@
 #include "videorecorder.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
@@ -71,8 +72,10 @@ namespace Tomulo {
             PROCESS_INFORMATION info{};
             std::vector<char> line(commandLine.begin(), commandLine.end());
             line.push_back('\0');
-            // No window of its own: its messages go to the game's console, if there is one.
-            const BOOL started = CreateProcessA(nullptr, line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, nullptr, &startup, &info);
+            // No window of its own: its messages go to the game's console, if there is one. The encoder (the one fed through a
+            // pipe) runs ahead of ordinary programs: the game, the one in front, would otherwise have the processor before it.
+            const DWORD flags = CREATE_NO_WINDOW | (withInput ? ABOVE_NORMAL_PRIORITY_CLASS : 0);
+            const BOOL started = CreateProcessA(nullptr, line.data(), nullptr, nullptr, TRUE, flags, nullptr, nullptr, &startup, &info);
             if (readEnd != nullptr) {
                 CloseHandle(readEnd);
             }
@@ -94,6 +97,23 @@ namespace Tomulo {
                 size -= written;
             }
             return true;
+        }
+        // Puts the program ahead of the game on the graphics card. A game drawing as fast as it can keeps the card fully busy,
+        // and the encoder's own work there (taking each picture in for the card's encoder) then waited behind it for seconds
+        // at a time: the video froze while the game ran on (out at sea, the water filling the screen, nearly all of it).
+        // Only once the program has opened the card (false until then: asked again later).
+        bool raiseGpuPriority() {
+            using SetPriority = LONG(APIENTRY*)(HANDLE, int);
+            static const SetPriority set = [] {
+                HMODULE gdi = GetModuleHandleA("gdi32.dll");
+                if (gdi == nullptr) {
+                    gdi = LoadLibraryA("gdi32.dll");
+                }
+                return gdi != nullptr ? reinterpret_cast<SetPriority>(reinterpret_cast<void*>(GetProcAddress(gdi, "D3DKMTSetProcessSchedulingPriorityClass"))) : nullptr;
+            }();
+            // (D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH; realtime would need an administrator.)
+            constexpr int High = 4;
+            return set == nullptr || process == nullptr || set(process, High) == 0;
         }
         void closeInput() {
             if (input != nullptr) {
@@ -162,6 +182,10 @@ namespace Tomulo {
                 data += written;
                 size -= static_cast<size_t>(written);
             }
+            return true;
+        }
+        // (Windows only: see there.)
+        bool raiseGpuPriority() {
             return true;
         }
         void closeInput() {
@@ -379,6 +403,9 @@ namespace Tomulo {
         failed = false;
         framesWritten = 0;
         framesDropped = 0;
+        longestWait = 0.0;
+        gpuPriorityRaised = false;
+        gpuPriorityTries = 0;
         queue.clear();
         writer = std::thread(&VideoRecorder::writeLoop, this);
         return true;
@@ -520,7 +547,15 @@ namespace Tomulo {
             // After a failed write (ffmpeg quit) the rest are only drained.
             bool wrote = !failed;
             for (uint32_t i = 0; i < frame.repeat && wrote; i++) {
+                const auto before = std::chrono::steady_clock::now();
                 wrote = child->write(frame.pixels.data(), frame.pixels.size());
+                const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - before).count();
+                longestWait = std::max(longestWait, waited);
+            }
+            // (Asked once ffmpeg has the card open: by its first frames, so a few tries at most.)
+            if (!gpuPriorityRaised && gpuPriorityTries < 600) {
+                gpuPriorityTries++;
+                gpuPriorityRaised = child->raiseGpuPriority();
             }
             std::lock_guard<std::mutex> lock(mutex);
             if (wrote) {

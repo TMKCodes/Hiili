@@ -6,6 +6,7 @@
 
 #include "Terrain/terrain.hpp"
 #include "Game/building.hpp"
+#include "Game/world.hpp"
 
 namespace Tomulo {
     void Primitives::plane(float size, float uvRepeat, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
@@ -2002,6 +2003,47 @@ namespace Tomulo {
         addBox(vertices, indices, {0.0f, -0.085f, 0.0f}, {0.16f, 0.10f, 0.16f}, white, nullptr, spread, dye);
         addBox(vertices, indices, {0.0f, 0.04f, 0.0f}, {0.04f, 0.05f, 0.04f}, white, nullptr, spread, dye);
     }
+    void Primitives::cannonItem(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.05f;
+        const glm::vec3 iron(0.24f, 0.25f, 0.28f), ring(0.34f, 0.35f, 0.38f), wood(0.55f, 0.38f, 0.22f), dark(0.08f);
+        // The carriage (two cheeks on a bed) on four iron wheels, the barrel on it along +X, banded, its muzzle dark.
+        addBox(vertices, indices, {0.0f, -0.07f, 0.0f}, {0.22f, 0.04f, 0.12f}, white, nullptr, spread, wood);
+        for (float side : {-1.0f, 1.0f}) {
+            addBox(vertices, indices, {-0.02f, -0.02f, side * 0.05f}, {0.18f, 0.07f, 0.02f}, white, nullptr, spread, wood);
+            for (float end : {-0.07f, 0.07f}) {
+                addBox(vertices, indices, {end, -0.09f, side * 0.07f}, {0.05f, 0.05f, 0.02f}, white, nullptr, spread, iron);
+            }
+        }
+        addBox(vertices, indices, {0.03f, 0.03f, 0.0f}, {0.3f, 0.065f, 0.065f}, white, nullptr, spread, iron);
+        addBox(vertices, indices, {-0.1f, 0.03f, 0.0f}, {0.05f, 0.08f, 0.08f}, white, nullptr, spread, ring);
+        addBox(vertices, indices, {0.16f, 0.03f, 0.0f}, {0.04f, 0.075f, 0.075f}, white, nullptr, spread, ring);
+        addBox(vertices, indices, {0.181f, 0.03f, 0.0f}, {0.005f, 0.035f, 0.035f}, white, nullptr, spread, dark);
+    }
+    void Primitives::cannonShot(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        // A little heap of iron balls: three below, one on them, each a ball of boxes.
+        const glm::vec3 iron(0.2f, 0.21f, 0.24f);
+        const glm::vec3 spots[4] = {{-0.045f, -0.04f, -0.03f}, {0.045f, -0.04f, -0.03f}, {0.0f, -0.04f, 0.045f}, {0.0f, 0.03f, 0.0f}};
+        for (const glm::vec3& at : spots) {
+            addBox(vertices, indices, at, {0.075f, 0.05f, 0.075f}, white, nullptr, 0.05f, iron);
+            addBox(vertices, indices, at, {0.05f, 0.075f, 0.05f}, white, nullptr, 0.05f, iron * 1.1f);
+        }
+    }
+    void Primitives::cannonBall(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        // A ball 15 cm across (three crossed boxes make it round enough in flight).
+        const glm::vec3 iron(0.16f, 0.16f, 0.18f);
+        addBox(vertices, indices, glm::vec3(0.0f), {0.15f, 0.1f, 0.1f}, white, nullptr, 0.0f, iron);
+        addBox(vertices, indices, glm::vec3(0.0f), {0.1f, 0.15f, 0.1f}, white, nullptr, 0.0f, iron);
+        addBox(vertices, indices, glm::vec3(0.0f), {0.1f, 0.1f, 0.15f}, white, nullptr, 0.0f, iron);
+    }
     void Primitives::woodenTag(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
@@ -2140,6 +2182,75 @@ namespace Tomulo {
         addBox(vertices, indices, {0.02f, -0.14f, -0.01f}, {0.17f, 0.18f, 0.17f}, white, nullptr, spread, glm::vec3(1.46f, 0.72f, 0.18f));
         addBox(vertices, indices, {-0.01f, 0.02f, 0.02f}, {0.11f, 0.16f, 0.11f}, white, nullptr, spread, glm::vec3(1.46f, 0.88f, 0.40f));
         addBox(vertices, indices, {0.0f, 0.16f, 0.0f}, {0.05f, 0.12f, 0.05f}, white, nullptr, spread, glm::vec3(1.46f, 0.97f, 0.70f));
+    }
+    void Primitives::rope(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const float spread = 0.04f;
+        const glm::vec3 hemp(0.78f, 0.64f, 0.42f), shade(0.62f, 0.5f, 0.32f);
+        // Its box is Building::RopeThickness across and RopeLength tall: the line is about a third of the width, its twist
+        // a little turned piece every 12 cm, light and dark in turn.
+        const float length = Tomulo::Building::RopeLength;
+        const int twists = static_cast<int>(length / 0.12f);
+        for (int i = 0; i < twists; i++) {
+            const float y0 = -0.5f + (static_cast<float>(i) + 0.5f) / static_cast<float>(twists);
+            const float lean = (i % 2 == 0 ? 0.06f : -0.06f);
+            addBox(vertices, indices, {lean, y0, -lean}, {0.42f, 1.02f / static_cast<float>(twists), 0.42f}, white, nullptr, spread, i % 2 == 0 ? hemp : shade);
+        }
+        // The knot at the top (round what it hangs from) and the one at its end.
+        addBox(vertices, indices, {0.0f, 0.49f - 0.06f / length, 0.0f}, {1.0f, 0.12f / length, 1.0f}, white, nullptr, spread, shade);
+        addBox(vertices, indices, {0.0f, 0.49f - 0.16f / length, 0.0f}, {0.8f, 0.08f / length, 0.8f}, white, nullptr, spread, hemp);
+        addBox(vertices, indices, {0.0f, -0.5f + 0.07f / length, 0.0f}, {0.75f, 0.1f / length, 0.75f}, white, nullptr, spread, shade);
+    }
+    void Primitives::windPennant(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int frame) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const glm::vec3 red(1.0f, 0.12f, 0.08f), cloth(0.96f, 0.95f, 0.9f), wood(0.42f, 0.3f, 0.2f);
+        // The staff over the masthead, and a little gilt knob on it.
+        addBox(vertices, indices, {0.0f, 0.3f, 0.0f}, {0.05f, 0.6f, 0.05f}, white, nullptr, 0.04f, wood);
+        addBox(vertices, indices, {0.0f, 0.62f, 0.0f}, {0.09f, 0.08f, 0.09f}, white, nullptr, 0.04f, glm::vec3(0.95f, 0.75f, 0.25f));
+        // The streamer: 2.6 m long, from 0.45 m deep at the staff to a point, waving across (z) a little more toward its end.
+        constexpr int Bands = 10;
+        constexpr float Length = 2.6f;
+        const float phase = static_cast<float>(frame) * 0.785398f;
+        for (int i = 0; i < Bands; i++) {
+            const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(Bands);
+            const float x = Length * t;
+            const float depth = 0.45f * (1.0f - 0.85f * t);
+            const float wave = 0.12f * t * std::sin(phase + t * 6.0f);
+            const float droop = 0.08f * t * t;
+            addBox(vertices, indices, {x, 0.56f - depth * 0.5f - droop, wave}, {Length / static_cast<float>(Bands) + 0.01f, depth, 0.02f}, white, nullptr, 0.02f,
+                   (i / 2) % 2 == 0 ? red : cloth);
+        }
+    }
+    void Primitives::ropeCoil(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const glm::vec3 hemp(0.78f, 0.64f, 0.42f), shade(0.62f, 0.5f, 0.32f);
+        // Three turns of rope lying one on another, each a ring of short pieces, and a tie across them.
+        const float pi = 3.14159265f;
+        for (int turn = 0; turn < 3; turn++) {
+            const int pieces = 14;
+            for (int i = 0; i < pieces; i++) {
+                const float angle = 2.0f * pi * static_cast<float>(i) / static_cast<float>(pieces);
+                const float radius = 0.2f - 0.012f * static_cast<float>(turn);
+                const glm::vec3 center(std::cos(angle) * radius, -0.06f + 0.05f * static_cast<float>(turn), std::sin(angle) * radius);
+                const size_t first = vertices.size();
+                addBox(vertices, indices, glm::vec3(0.0f), {0.06f, 0.05f, 0.1f}, white, nullptr, 0.04f, (i + turn) % 2 == 0 ? hemp : shade);
+                // Each along the ring (its length round the circle).
+                const float c = std::cos(angle), s = std::sin(angle);
+                for (size_t v = first; v < vertices.size(); v++) {
+                    const glm::vec3 p = vertices[v].pos, n = vertices[v].normal;
+                    vertices[v].pos = center + glm::vec3(p.x * c - p.z * s, p.y, p.x * s + p.z * c);
+                    vertices[v].normal = glm::vec3(n.x * c - n.z * s, n.y, n.x * s + n.z * c);
+                }
+            }
+        }
+        addBox(vertices, indices, {0.2f, 0.0f, 0.0f}, {0.05f, 0.2f, 0.07f}, white, nullptr, 0.04f, shade);
+        addBox(vertices, indices, {-0.2f, 0.0f, 0.0f}, {0.05f, 0.2f, 0.07f}, white, nullptr, 0.04f, shade);
     }
     void Primitives::stove(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
@@ -3605,10 +3716,546 @@ namespace Tomulo {
         box({-0.16f, 0.12f, 0.0f}, {0.1f, 0.12f, 0.8f});
         box({0.27f, 0.12f, 0.0f}, {0.1f, 0.12f, 0.74f});
     }
+    // A boat piece's placed box (Building's shapeSize), in meters.
+    static glm::vec3 boatSizeMeters(int piece) {
+        const Tomulo::Building::Asset* asset = Tomulo::Building::findAsset(std::string(Tomulo::Terrain::woodPieceName(piece)) + "_" + Tomulo::Terrain::woodId(0));
+        return asset != nullptr ? asset->size : glm::vec3(2.2f, 0.5f, 0.9f);
+    }
+    // The fishing skiff: a rowing boat's hull (its seats fall where the skiff's are: World::boatSeat), a live well between the
+    // seats with water in it, two rod holders at the stern and a lantern on a post at the bow.
+    static void addSkiffHull(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        addBoatHull(vertices, indices);
+        auto tinted = [&](glm::vec3 center, glm::vec3 size, glm::vec3 tint) {
+            addWoodBox(vertices, indices, center, size, glm::vec3(1.0f), tint);
+        };
+        const glm::vec3 plain(1.0f);
+        // The well: four low walls round a pool of water.
+        tinted({0.055f, -0.02f, 0.0f}, {0.27f, 0.05f, 0.52f}, glm::vec3(0.22f, 0.42f, 0.55f));
+        for (float side : {-1.0f, 1.0f}) {
+            tinted({0.055f + side * 0.13f, 0.0f, 0.0f}, {0.03f, 0.16f, 0.56f}, plain);
+            tinted({0.055f, 0.0f, side * 0.27f}, {0.27f, 0.16f, 0.03f}, plain);
+        }
+        // The rod holders: a post at each side of the stern with a cross piece the rods rest in, dark with use.
+        for (float side : {-1.0f, 1.0f}) {
+            tinted({-0.4f, 0.38f, side * 0.36f}, {0.03f, 0.26f, 0.08f}, glm::vec3(0.75f));
+            tinted({-0.4f, 0.49f, side * 0.36f}, {0.05f, 0.03f, 0.16f}, glm::vec3(0.6f));
+        }
+        // The lantern on its post at the bow: a little iron cap over warm glass.
+        tinted({0.43f, 0.3f, 0.0f}, {0.025f, 0.32f, 0.06f}, plain);
+        tinted({0.43f, 0.43f, 0.0f}, {0.05f, 0.1f, 0.12f}, glm::vec3(1.25f, 0.95f, 0.45f));
+        tinted({0.43f, 0.49f, 0.0f}, {0.055f, 0.025f, 0.13f}, glm::vec3(0.42f, 0.43f, 0.46f));
+    }
+    // A box given in meters in a boat's own frame (x along it from the middle, y up from its bottom, z across), into the
+    // unit cube its placed box (size) is drawn from.
+    static void addBoatPart(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& size, glm::vec3 center, glm::vec3 extent,
+                            glm::vec3 tint = glm::vec3(1.0f)) {
+        center.y -= size.y * 0.5f;
+        addWoodBox(vertices, indices, center / size, extent / size, size, tint);
+    }
+    // The sloop, 3.8 m: a deeper hull with a transom stern, a rudder and tiller at it (where the helmsman sits: World::boatSpec's
+    // seatBack), seats before and behind the mast (World::boatSeat), the mast stepped at 0.55 m ahead of the middle, and a
+    // pair of sweeps' oarlocks before the helm.
+    static void addSloopHull(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        const glm::vec3 size = boatSizeMeters(Tomulo::Terrain::PieceSloop);
+        const float h = Tomulo::Building::SloopHullHeight;
+        auto part = [&](glm::vec3 center, glm::vec3 extent, glm::vec3 tint = glm::vec3(1.0f)) {
+            addBoatPart(vertices, indices, size, center, extent, tint);
+        };
+        part({0.0f, 0.11f, 0.0f}, {2.9f, 0.22f, 1.2f});
+        for (float side : {-1.0f, 1.0f}) {
+            part({0.0f, h * 0.5f, side * 0.63f}, {2.9f, h, 0.14f});
+            // A darker strake along the top of each side.
+            part({0.0f, h - 0.06f, side * 0.705f}, {2.9f, 0.08f, 0.02f}, glm::vec3(0.62f));
+            // The sweeps' oarlocks before the helm.
+            part({-0.9f, h + 0.04f, side * 0.63f}, {0.06f, 0.08f, 0.08f});
+        }
+        // The bow closing in, step by step, to a stem a little higher than the sides.
+        part({1.5f, h * 0.47f, 0.0f}, {0.2f, h * 0.94f, 1.2f});
+        part({1.67f, h * 0.52f, 0.0f}, {0.16f, h * 0.98f, 0.8f});
+        part({1.82f, h * 0.56f, 0.0f}, {0.14f, h * 1.06f, 0.4f});
+        part({1.88f, h * 0.6f, 0.0f}, {0.04f, h * 1.2f, 0.12f});
+        // A square transom, the rudder hung on it and the tiller over the helm seat.
+        part({-1.5f, h * 0.5f, 0.0f}, {0.14f, h, 1.26f});
+        part({-1.62f, h * 0.5f, 0.0f}, {0.1f, h + 0.1f, 0.06f});
+        part({-1.38f, h + 0.06f, 0.0f}, {0.5f, 0.05f, 0.05f});
+        // The seats: the helmsman's at the stern and the two passengers', their tops at World::BoatSeat over the waterline.
+        for (float along : {-1.25f, -0.2f, 1.2f}) {
+            part({along, 0.25f, 0.0f}, {0.26f, 0.08f, 1.16f});
+        }
+        // The mast through its thwart, up to the top of the box, with a cap.
+        part({0.55f, 0.42f, 0.0f}, {0.2f, 0.08f, 1.2f});
+        part({0.55f, (size.y + 0.1f) * 0.5f, 0.0f}, {0.12f, size.y - 0.14f, 0.12f});
+        part({0.55f, size.y - 0.04f, 0.0f}, {0.18f, 0.08f, 0.18f});
+    }
+    // The longship, 7.5 m: a long low hull of overlapping strakes with painted shields along its sides, the stem and stern
+    // posts rising high, three benches of two oars (World::boatSeat) and the helmsman's seat at the stern by its steering oar.
+    static void addLongshipHull(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        const glm::vec3 size = boatSizeMeters(Tomulo::Terrain::PieceLongship);
+        const float h = Tomulo::Building::LongshipHullHeight;
+        auto part = [&](glm::vec3 center, glm::vec3 extent, glm::vec3 tint = glm::vec3(1.0f)) {
+            addBoatPart(vertices, indices, size, center, extent, tint);
+        };
+        part({0.0f, 0.12f, 0.0f}, {6.2f, 0.24f, 1.4f});
+        // The keel under it, a little darker.
+        part({0.0f, 0.02f, 0.0f}, {7.0f, 0.04f, 0.14f}, glm::vec3(0.7f));
+        // (Tints on the wood: red, a pale yellow and a blue strong enough to show through its brown. No part over 1.4: the
+        // shader takes a vertex colour above that for a torch flame, the sky or the water, shader.frag.)
+        const glm::vec3 shields[3] = {glm::vec3(1.1f, 0.22f, 0.16f), glm::vec3(1.4f, 1.25f, 0.45f), glm::vec3(0.3f, 0.55f, 1.4f)};
+        for (float side : {-1.0f, 1.0f}) {
+            part({0.0f, h * 0.5f, side * 0.78f}, {6.2f, h, 0.14f});
+            // The strakes: darker bands along the side.
+            for (float band : {0.3f, 0.55f}) {
+                part({0.0f, band, side * 0.855f}, {6.0f, 0.05f, 0.02f}, glm::vec3(0.6f));
+            }
+            // The shields hung along the top strake, every colour in turn, and the oar ports at the benches.
+            for (int i = 0; i < 6; i++) {
+                const float along = -2.5f + static_cast<float>(i);
+                part({along, h - 0.22f, side * 0.88f}, {0.42f, 0.42f, 0.04f}, shields[(i + (side > 0.0f ? 0 : 1)) % 3]);
+                part({along, h - 0.22f, side * 0.905f}, {0.1f, 0.1f, 0.03f}, glm::vec3(0.42f, 0.43f, 0.46f));
+            }
+            for (int bench = 0; bench < 3; bench++) {
+                part({1.3f - 1.4f * static_cast<float>(bench), h + 0.04f, side * 0.78f}, {0.08f, 0.08f, 0.16f});
+            }
+        }
+        // Both ends close in, and the posts rise from them, curling over at the top.
+        for (float end : {-1.0f, 1.0f}) {
+            part({end * 3.2f, h * 0.5f, 0.0f}, {0.3f, h, 1.25f});
+            part({end * 3.42f, h * 0.55f, 0.0f}, {0.22f, h * 1.05f, 0.75f});
+            part({end * 3.58f, h * 0.65f, 0.0f}, {0.16f, h * 1.2f, 0.34f});
+            part({end * 3.68f, size.y * 0.5f, 0.0f}, {0.12f, size.y, 0.14f});
+            part({end * 3.6f, size.y - 0.08f, 0.0f}, {0.22f, 0.12f, 0.14f});
+        }
+        // The benches (their tops at World::BoatSeat over the waterline), the helmsman's seat and the steering oar on the right.
+        for (int bench = 0; bench < 3; bench++) {
+            part({1.3f - 1.4f * static_cast<float>(bench), 0.25f, 0.0f}, {0.3f, 0.08f, 1.46f});
+        }
+        part({-3.0f, 0.25f, 0.0f}, {0.3f, 0.08f, 1.3f});
+        part({-3.25f, h * 0.55f, -0.86f}, {0.1f, h * 1.1f, 0.06f});
+        part({-3.25f, 0.12f, -0.86f}, {0.4f, 0.24f, 0.04f});
+    }
+    // A ship (the brigantine, 13.6 m, or the galleon, 23 m; Building::boatBoxes is what of it is solid): a hull in layers
+    // narrowing to the keel, tarred below the waterline, a wale along each side (a galleon's gilded, with a row of painted ports
+    // under it), its bow drawn in step by step to a bowsprit, its deck inside a bulwark open amidships, the cannons on their
+    // carriages run out through the ports (World::boatSeat's gunners sit behind them), the masts with their tops
+    // (Building::shipMasts), the wheel before the helmsman, the black flag at the mainmast head; a brigantine's cabin at the stern,
+    // a galleon's stern castle and forecastle, lanterns at the stern; under the deck its hold (Building::shipHold), planked
+    // inside, down the stairs under a hatch, with its cargo and two lanterns. Furled: the yards across the masts with the sails
+    // rolled on them (lying moored); not, the bare masts (sailing, the client hangs Primitives::shipSail on them).
+    // A flying ship's wings (Building::FlyingShipWing out of either side, under the wale): pale membranes on gilded spars, a
+    // metre-wide strip at a time, each further out a little higher (they lift toward the tips), shorter and swept back, with a
+    // dark rib across every strip; and under the keel the sunstones that lift it, glowing.
+    static void addShipWings(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int piece, const Tomulo::Building::ShipShape& shape) {
+        const glm::vec3 size = boatSizeMeters(piece);
+        auto slab = [&](float x0, float x1, float y0, float y1, float z0, float z1, glm::vec3 tint) {
+            if (x1 - x0 > 1e-3f && y1 - y0 > 1e-3f && z1 - z0 > 1e-3f) {
+                addBoatPart(vertices, indices, size, {(x0 + x1) * 0.5f, (y0 + y1) * 0.5f, (z0 + z1) * 0.5f}, {x1 - x0, y1 - y0, z1 - z0}, tint);
+            }
+        };
+        const glm::vec3 membrane(1.25f, 1.3f, 1.4f), gilt(1.4f, 1.15f, 0.4f), rib(0.42f);
+        // (The sunstones' gold marks itself as a flame's light, shader.frag: red in 1.42 to 1.5.)
+        const glm::vec3 glow(1.46f, 1.1f, 0.45f);
+        const float beam = shape.beam;
+        const float root = shape.deck - 0.95f;
+        const int strips = static_cast<int>(std::lround(Tomulo::Building::FlyingShipWing));
+        for (float side : {-1.0f, 1.0f}) {
+            // The root along the hull: a gilded beam the wing hangs from.
+            slab(-4.6f, 5.4f, root - 0.08f, root + 0.18f, side > 0.0f ? beam - 0.1f : -beam - 0.2f, side > 0.0f ? beam + 0.2f : -beam + 0.1f, gilt);
+            for (int i = 0; i < strips; i++) {
+                const float t = static_cast<float>(i) / static_cast<float>(strips);
+                const float lead = 5.2f - 4.6f * t * t - 1.2f * t;
+                const float trail = -4.4f + 2.0f * t;
+                const float y = root + 0.42f * static_cast<float>(i);
+                const float z0 = beam + static_cast<float>(i), z1 = z0 + 1.02f;
+                const float a = side * z0, b = side * z1;
+                slab(trail, lead, y, y + 0.06f, std::min(a, b), std::max(a, b), membrane);
+                // The spar along its leading edge, and a rib across it.
+                slab(lead - 0.16f, lead + 0.06f, y - 0.04f, y + 0.14f, std::min(a, b), std::max(a, b), gilt);
+                const float across = trail + (lead - trail) * 0.45f;
+                slab(across - 0.05f, across + 0.05f, y - 0.03f, y + 0.09f, std::min(a, b), std::max(a, b), rib);
+                // (A strip's step up from the one inside it, closed: no gap to see through.)
+                if (i > 0) {
+                    slab(trail, lead, y - 0.42f, y, std::min(a, a + side * 0.04f), std::max(a, a + side * 0.04f), membrane);
+                }
+            }
+            // The tip: a feather-like point swept back past the last strip.
+            const float tipZ = beam + static_cast<float>(strips);
+            const float tipY = root + 0.42f * static_cast<float>(strips - 1);
+            slab(-3.6f, -1.2f, tipY, tipY + 0.06f, std::min(side * tipZ, side * (tipZ + 0.7f)), std::max(side * tipZ, side * (tipZ + 0.7f)), membrane);
+            slab(-1.36f, -1.14f, tipY - 0.04f, tipY + 0.14f, std::min(side * tipZ, side * (tipZ + 0.7f)), std::max(side * tipZ, side * (tipZ + 0.7f)), gilt);
+        }
+        // The sunstones, set in the keel in gilded mounts.
+        for (float along : {-6.5f, 0.0f, 6.5f}) {
+            slab(along - 0.45f, along + 0.45f, -0.12f, 0.06f, -0.45f, 0.45f, gilt);
+            slab(along - 0.3f, along + 0.3f, -0.62f, -0.12f, -0.3f, 0.3f, glow);
+            slab(along - 0.16f, along + 0.16f, -0.86f, -0.62f, -0.16f, 0.16f, glow);
+        }
+    }
+    static void addShipHull(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int piece, bool furled) {
+        const Tomulo::Building::ShipShape& shape = *Tomulo::Building::shipShape(piece);
+        const glm::vec3 size = boatSizeMeters(piece);
+        auto part = [&](glm::vec3 center, glm::vec3 extent, glm::vec3 tint = glm::vec3(1.0f)) {
+            addBoatPart(vertices, indices, size, center, extent, tint);
+        };
+        const float deck = shape.deck;
+        const float beam = shape.beam;
+        const float stern = shape.stern;
+        const float bow = shape.hullBow;
+        const float rail = Tomulo::Building::ShipBulwark;
+        Tomulo::World::BoatKind kind = Tomulo::World::BoatKind::Brigantine;
+        Tomulo::World::boatKindOf(piece, kind);
+        const float draft = Tomulo::World::boatSpec(kind).draft;
+        const glm::vec3 iron(0.3f, 0.31f, 0.34f), dark(0.42f), tar(0.5f, 0.42f, 0.38f), canvas(1.4f, 1.38f, 1.25f), black(0.12f);
+        // A box from x0 to x1 along, y0 to y1 over the keel, z0 to z1 across (none where it has no size).
+        auto slab = [&](float x0, float x1, float y0, float y1, float z0, float z1, glm::vec3 tint) {
+            if (x1 - x0 > 1e-3f && y1 - y0 > 1e-3f && z1 - z0 > 1e-3f) {
+                part({(x0 + x1) * 0.5f, (y0 + y1) * 0.5f, (z0 + z1) * 0.5f}, {x1 - x0, y1 - y0, z1 - z0}, tint);
+            }
+        };
+        // The hold under the deck. The hull's layers are cut round it a little outside its walls, floor and ends, which are
+        // planks of their own (two faces in one plane would fight for the depth buffer).
+        const Tomulo::Building::ShipHold hold = Tomulo::Building::shipHold(piece);
+        const float under = deck - Tomulo::Building::ShipDeckPlanks;
+        constexpr float lining = 0.03f;
+        const float holdAft = hold.aft - lining, holdFore = hold.fore + lining, holdHalf = hold.half + lining, holdFloor = hold.floor - lining;
+        // The hull: layers half a meter high, narrower and shorter toward the keel, each with its bow drawn in; whole under
+        // the hold, round it above its floor.
+        const int layers = static_cast<int>(std::lround(deck / 0.5f));
+        for (int i = 0; i < layers; i++) {
+            const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(layers);
+            const float width = beam * (0.42f + 0.58f * std::pow(t, 0.55f));
+            const float front = bow * (0.86f + 0.14f * t);
+            const float back = stern * (0.9f + 0.1f * t);
+            const float y = 0.25f + 0.5f * static_cast<float>(i);
+            const glm::vec3 tint = y < draft ? tar : glm::vec3(1.0f);
+            // (The top layer stops short of the deck: its top face level with the deck's planks would fight them for the
+            // depth buffer, the deck flickering as the view turns.)
+            const float short_ = i == layers - 1 ? 0.06f : 0.0f;
+            const float y0 = y - 0.25f, y1 = y + 0.25f - short_;
+            slab(back, front, y0, std::min(y1, holdFloor), -width, width, tint);
+            if (y1 > holdFloor) {
+                const float cut = std::max(y0, holdFloor);
+                slab(back, holdAft, cut, y1, -width, width, tint);
+                slab(holdFore, front, cut, y1, -width, width, tint);
+                slab(holdAft, holdFore, cut, y1, holdHalf, width, tint);
+                slab(holdAft, holdFore, cut, y1, -width, -holdHalf, tint);
+            }
+            for (int step = 1; step <= 3; step++) {
+                const float x0 = front + 0.35f * static_cast<float>(step - 1);
+                part({x0 + 0.175f, y + 0.04f * static_cast<float>(step), 0.0f}, {0.35f, 0.5f + 0.08f * static_cast<float>(step), width * 2.0f * (1.0f - 0.27f * static_cast<float>(step))}, tint);
+            }
+        }
+        // The wale (gilded on a galleon and a man-of-war, with rows of painted ports below), the deck's planks and the bulwark.
+        for (float side : {-1.0f, 1.0f}) {
+            const float wale = deck - 0.55f;
+            part({(bow + stern) * 0.5f, wale, side * (beam + 0.03f)}, {bow - stern - 0.3f, 0.14f, 0.06f}, shape.gilded ? glm::vec3(1.4f, 1.15f, 0.4f) : dark);
+            const int ports = static_cast<int>((bow - stern - 6.0f) / 3.2f) + 1;
+            for (int row = 0; row < shape.portRows; row++) {
+                for (int port = 0; port < ports; port++) {
+                    part({3.2f * (static_cast<float>(port) - static_cast<float>(ports - 1) * 0.5f), wale - 0.45f - 0.62f * static_cast<float>(row), side * (beam - 0.2f)},
+                         {0.45f, 0.4f, 0.42f}, black);
+                }
+            }
+        }
+        // The deck's planks, open at the hatch, a low dark coaming round it but at its fore edge (the stairs come up there).
+        const float plank = beam - 0.05f;
+        const glm::vec3 deckTint(1.15f);
+        slab(stern, hold.hatchAft, under, deck, -plank, plank, deckTint);
+        slab(hold.hatchFore, bow, under, deck, -plank, plank, deckTint);
+        slab(hold.hatchAft, hold.hatchFore, under, deck, hold.hatchHalf, plank, deckTint);
+        slab(hold.hatchAft, hold.hatchFore, under, deck, -plank, -hold.hatchHalf, deckTint);
+        slab(hold.hatchAft - 0.08f, hold.hatchAft, deck, deck + 0.06f, -hold.hatchHalf - 0.08f, hold.hatchHalf + 0.08f, dark);
+        slab(hold.hatchAft, hold.hatchFore, deck, deck + 0.06f, hold.hatchHalf, hold.hatchHalf + 0.08f, dark);
+        slab(hold.hatchAft, hold.hatchFore, deck, deck + 0.06f, -hold.hatchHalf - 0.08f, -hold.hatchHalf, dark);
+        // In the hold: its floor, sides and ends planked (a little darker), the stairs, the masts down through it to the floor,
+        // the cargo (crates, and barrels with iron hoops) and a lantern hung under the deck at either end.
+        const glm::vec3 inside(0.85f), floorTint(0.95f);
+        slab(holdAft, holdFore, holdFloor, hold.floor, -holdHalf, holdHalf, floorTint);
+        slab(holdAft, holdFore, hold.floor, under, hold.half, holdHalf, inside);
+        slab(holdAft, holdFore, hold.floor, under, -holdHalf, -hold.half, inside);
+        slab(holdAft, hold.aft, hold.floor, under, -hold.half, hold.half, inside);
+        slab(hold.fore, holdFore, hold.floor, under, -hold.half, hold.half, inside);
+        const float rise = (deck - hold.floor) / static_cast<float>(hold.steps);
+        for (int step = 1; step < hold.steps; step++) {
+            const float x1 = hold.hatchFore - hold.tread * static_cast<float>(hold.steps - 1 - step);
+            slab(x1 - hold.tread, x1, hold.floor, hold.floor + rise * static_cast<float>(step), -hold.stairHalf, hold.stairHalf, floorTint);
+            // (A dark nosing along its front edge, toward the foot of the stairs.)
+            slab(x1 - hold.tread, x1 - hold.tread + 0.04f, hold.floor + rise * static_cast<float>(step) - 0.01f, hold.floor + rise * static_cast<float>(step) + 0.01f,
+                 -hold.stairHalf - 0.01f, hold.stairHalf + 0.01f, dark);
+        }
+        {
+            const float pillar = shape.mast;
+            for (const Tomulo::Building::ShipMast& mast : Tomulo::Building::shipMasts(piece)) {
+                if (mast.along > hold.aft && mast.along < hold.fore) {
+                    slab(mast.along - pillar, mast.along + pillar, hold.floor, under, -pillar, pillar, glm::vec3(1.0f));
+                }
+            }
+        }
+        // The ship's chest (Building::shipChest: the galleon's in its stern castle, the brigantine's in its hold), banded with
+        // iron, a lid a little proud of it and a lock at its front.
+        if (Tomulo::Building::ShipChest chest; Tomulo::Building::shipChest(piece, chest)) {
+            const float top = chest.bottom + chest.height;
+            slab(chest.x0, chest.x1, chest.bottom, top - 0.12f, chest.z0, chest.z1, glm::vec3(0.7f, 0.5f, 0.36f));
+            slab(chest.x0 - 0.02f, chest.x1 + 0.02f, top - 0.12f, top, chest.z0 - 0.02f, chest.z1 + 0.02f, glm::vec3(0.62f, 0.44f, 0.32f));
+            for (float band : {0.25f, 0.75f}) {
+                const float z = chest.z0 + (chest.z1 - chest.z0) * band;
+                slab(chest.x0 - 0.03f, chest.x1 + 0.03f, chest.bottom, top + 0.01f, z - 0.03f, z + 0.03f, iron);
+            }
+            const float z = (chest.z0 + chest.z1) * 0.5f;
+            slab(chest.x1 + 0.02f, chest.x1 + 0.05f, top - 0.2f, top - 0.08f, z - 0.05f, z + 0.05f, iron);
+        }
+        for (const Tomulo::Building::ShipCargo& cargo : Tomulo::Building::shipCargo(piece)) {
+            const float top = hold.floor + cargo.height;
+            if (cargo.barrel) {
+                slab(cargo.x0, cargo.x1, hold.floor, top, cargo.z0, cargo.z1, glm::vec3(0.75f, 0.62f, 0.5f));
+                for (float hoop : {0.2f, 0.8f}) {
+                    const float at = hold.floor + cargo.height * hoop;
+                    slab(cargo.x0 - 0.01f, cargo.x1 + 0.01f, at - 0.03f, at + 0.03f, cargo.z0 - 0.01f, cargo.z1 + 0.01f, iron);
+                }
+            } else {
+                slab(cargo.x0, cargo.x1, hold.floor, top, cargo.z0, cargo.z1, glm::vec3(1.0f));
+                slab(cargo.x0 - 0.01f, cargo.x1 + 0.01f, top - 0.06f, top + 0.005f, cargo.z0 - 0.01f, cargo.z1 + 0.01f, dark);
+                slab(cargo.x0 - 0.01f, cargo.x1 + 0.01f, hold.floor, hold.floor + 0.06f, cargo.z0 - 0.01f, cargo.z1 + 0.01f, dark);
+            }
+        }
+        // (By the sides, out of the way of a head.)
+        for (const glm::vec2& lantern : {glm::vec2(hold.aft + 1.6f, hold.half - 0.2f), glm::vec2(hold.fore - 1.6f, -hold.half + 0.2f)}) {
+            const float x = lantern.x, z = lantern.y;
+            slab(x - 0.02f, x + 0.02f, under - 0.12f, under, z - 0.02f, z + 0.02f, iron);
+            slab(x - 0.1f, x + 0.1f, under - 0.37f, under - 0.12f, z - 0.1f, z + 0.1f, iron);
+            slab(x - 0.07f, x + 0.07f, under - 0.34f, under - 0.15f, z - 0.07f, z + 0.07f, glm::vec3(1.46f, 0.78f, 0.2f));
+        }
+        const float gap0 = shape.gap0, gap1 = shape.gap1;
+        for (float side : {-1.0f, 1.0f}) {
+            for (const glm::vec2& run : {glm::vec2(stern, gap0), glm::vec2(gap1, bow + 0.4f)}) {
+                part({(run.x + run.y) * 0.5f, deck + rail * 0.5f, side * (beam - 0.075f)}, {run.y - run.x, rail, 0.15f});
+                part({(run.x + run.y) * 0.5f, deck + rail + 0.03f, side * (beam - 0.075f)}, {run.y - run.x, 0.06f, 0.22f}, dark);
+            }
+        }
+        // The bow: its rail closing the bulwark in front, the stem rising over it, and the bowsprit out over the water.
+        part({bow + 0.6f, deck + rail * 0.6f, 0.0f}, {0.3f, rail * 1.2f, beam * 1.0f});
+        part({bow + 1.0f, deck + 0.4f, 0.0f}, {0.3f, 1.4f, 0.3f});
+        {
+            const float thickness = shape.bowsprit > 3.0f ? 0.26f : 0.2f;
+            part({bow + 1.0f + shape.bowsprit * 0.5f - 0.1f, deck + 0.9f, 0.0f}, {shape.bowsprit, thickness, thickness});
+        }
+        // The stern: a brigantine's cabin with its windows, a stern castle over the helm with its rail and windows (a galleon's
+        // and a man-of-war's), and their forecastle; the lanterns.
+        const float cabinEnd = shape.cabinFront;
+        const float cabinTop = deck + shape.cabinHeight;
+        if (const Tomulo::Building::ShipCabin* castle = Tomulo::Building::shipCabin(piece)) {
+            // The stern castle is a cabin (Building::shipCabin): its stern, sides (a hair inside the bulwark's face, not in
+            // its plane), roof and front wall round the doorway, planked a little darker inside; the stern windows lit from
+            // within too, a dark frame round the doorway, the table and the chest, a lantern under the roof.
+            const Tomulo::Building::ShipCabin& cabin = *castle;
+            const glm::vec3 wood(1.0f);
+            slab(stern, stern + cabin.back, deck, cabinTop, -beam, beam, wood);
+            slab(stern + cabin.back, cabinEnd - cabin.wall, deck, cabinTop - cabin.roof, beam - cabin.wall - 0.01f, beam - 0.01f, wood);
+            slab(stern + cabin.back, cabinEnd - cabin.wall, deck, cabinTop - cabin.roof, -beam + 0.01f, -beam + cabin.wall + 0.01f, wood);
+            slab(stern, cabinEnd, cabinTop - cabin.roof, cabinTop, -beam, beam, wood);
+            slab(cabinEnd - cabin.wall, cabinEnd, deck, cabinTop - cabin.roof, -beam + 0.01f, cabin.door0, wood);
+            slab(cabinEnd - cabin.wall, cabinEnd, deck, cabinTop - cabin.roof, cabin.door1, beam - 0.01f, wood);
+            slab(cabinEnd - cabin.wall, cabinEnd, deck + cabin.doorHeight, cabinTop - cabin.roof, cabin.door0, cabin.door1, wood);
+            slab(cabinEnd - 0.02f, cabinEnd + 0.03f, deck, deck + cabin.doorHeight + 0.08f, cabin.door0 - 0.08f, cabin.door0, dark);
+            slab(cabinEnd - 0.02f, cabinEnd + 0.03f, deck, deck + cabin.doorHeight + 0.08f, cabin.door1, cabin.door1 + 0.08f, dark);
+            slab(cabinEnd - 0.02f, cabinEnd + 0.03f, deck + cabin.doorHeight, deck + cabin.doorHeight + 0.08f, cabin.door0, cabin.door1, dark);
+            for (int window = -1; window <= 1; window++) {
+                part({stern + cabin.back + 0.02f, (deck + cabinTop) * 0.5f, static_cast<float>(window) * beam * 0.55f}, {0.04f, 0.5f, 0.55f}, glm::vec3(1.4f, 1.2f, 0.6f));
+            }
+            const float* table = cabin.table;
+            slab(table[0], table[1], deck + table[4] - 0.06f, deck + table[4], table[2], table[3], glm::vec3(0.8f));
+            slab((table[0] + table[1]) * 0.5f - 0.12f, (table[0] + table[1]) * 0.5f + 0.12f, deck, deck + table[4] - 0.06f, (table[2] + table[3]) * 0.5f - 0.12f,
+                 (table[2] + table[3]) * 0.5f + 0.12f, dark);
+            // (Its chest: Building::shipChest, drawn below.)
+            const float lanternX = (stern + cabinEnd) * 0.5f, lanternZ = -1.8f, ceiling = cabinTop - cabin.roof;
+            slab(lanternX - 0.02f, lanternX + 0.02f, ceiling - 0.12f, ceiling, lanternZ - 0.02f, lanternZ + 0.02f, iron);
+            slab(lanternX - 0.1f, lanternX + 0.1f, ceiling - 0.37f, ceiling - 0.12f, lanternZ - 0.1f, lanternZ + 0.1f, iron);
+            slab(lanternX - 0.07f, lanternX + 0.07f, ceiling - 0.34f, ceiling - 0.15f, lanternZ - 0.07f, lanternZ + 0.07f, glm::vec3(1.46f, 0.78f, 0.2f));
+        } else {
+            part({(stern + cabinEnd) * 0.5f, (deck + cabinTop) * 0.5f, 0.0f}, {cabinEnd - stern, cabinTop - deck, beam * 2.0f});
+        }
+        part({(stern + cabinEnd) * 0.5f, cabinTop + 0.03f, 0.0f}, {cabinEnd - stern + 0.1f, 0.06f, beam * 2.0f + 0.1f}, dark);
+        for (int window = -1; window <= 1; window++) {
+            part({stern - 0.02f, (deck + cabinTop) * 0.5f, static_cast<float>(window) * beam * 0.55f}, {0.04f, 0.5f, 0.55f}, glm::vec3(1.4f, 1.2f, 0.6f));
+            part({cabinEnd + 0.02f, deck + (cabinTop - deck) * 0.6f, static_cast<float>(window) * beam * 0.6f}, {0.04f, 0.4f, 0.5f}, glm::vec3(0.25f, 0.3f, 0.35f));
+        }
+        if (Tomulo::Building::shipCabin(piece) != nullptr) {
+            for (float side : {-1.0f, 1.0f}) {
+                part({(stern + cabinEnd) * 0.5f, cabinTop + 0.45f, side * (beam - 0.06f)}, {cabinEnd - stern, 0.9f, 0.12f});
+            }
+            part({stern + 0.06f, cabinTop + 0.45f, 0.0f}, {0.12f, 0.9f, beam * 2.0f});
+        }
+        if (shape.forecastle > 0.0f) {
+            part({(shape.forecastle + bow) * 0.5f, deck + shape.forecastleHeight * 0.5f, 0.0f}, {bow - shape.forecastle + 0.4f, shape.forecastleHeight, beam * 1.9f});
+        }
+        for (float side : {-1.0f, 1.0f}) {
+            part({stern - 0.15f, cabinTop + 0.35f, side * (beam - 0.4f)}, {0.12f, 0.7f, 0.06f}, dark);
+            part({stern - 0.2f, cabinTop + 0.55f, side * (beam - 0.4f)}, {0.22f, 0.3f, 0.22f}, glm::vec3(1.4f, 1.15f, 0.5f));
+        }
+        // The cannons: a carriage on the deck, the barrel run out through its port in the bulwark (dark round it).
+        for (int seat = 0; seat < 2 * Tomulo::World::boatSpec(kind).cannons; seat++) {
+            const float along = Tomulo::World::boatSeat(kind, seat).x;
+            const float side = static_cast<float>(Tomulo::World::boatCannon(kind, seat));
+            part({along, deck + 0.27f, side * (beam - 0.6f)}, {0.7f, 0.55f, 0.8f}, glm::vec3(0.7f));
+            for (float wheel : {-0.3f, 0.3f}) {
+                part({along + wheel, deck + 0.12f, side * (beam - 0.6f)}, {0.08f, 0.24f, 0.24f}, iron);
+            }
+            part({along, deck + 0.6f, side * (beam - 0.325f)}, {0.26f, 0.26f, 1.35f}, iron);
+            part({along, deck + 0.6f, side * (beam + 0.005f)}, {0.5f, 0.45f, 0.02f}, black);
+        }
+        // The masts, each with its top two thirds of the way up and, lying moored, its yards with the sails furled on them.
+        const float thick = shape.mast * 2.0f;
+        bool main = true;
+        float tallest = 0.0f;
+        for (const Tomulo::Building::ShipMast& mast : Tomulo::Building::shipMasts(piece)) {
+            tallest = std::max(tallest, mast.height);
+        }
+        for (const Tomulo::Building::ShipMast& mast : Tomulo::Building::shipMasts(piece)) {
+            part({mast.along, deck + mast.height * 0.5f, 0.0f}, {thick, mast.height, thick});
+            {
+                // Its top, as Building::boatBoxes has it: open aft of the mast over the ladder, a rail round it but there.
+                const float x = mast.along, h = Tomulo::Building::ShipTopHalf, notch = Tomulo::Building::ShipTopNotch, m = shape.mast;
+                const float topY = deck + mast.height * Tomulo::Building::ShipTopShare + Tomulo::Building::ShipTopThickness * 0.5f;
+                const float floorY = topY - Tomulo::Building::ShipTopThickness, railY = topY + Tomulo::Building::ShipTopRail;
+                constexpr float rail = 0.06f;
+                slab(x - m, x + h, floorY, topY, -h, h, dark);
+                for (float side : {-1.0f, 1.0f}) {
+                    const float n = side * notch, e = side * h, r = side * (h - rail);
+                    slab(x - h, x - m, floorY, topY, std::min(n, e), std::max(n, e), dark);
+                    // The rail along either side and aft beside the notch, on posts.
+                    slab(x - h, x + h, railY - 0.06f, railY, std::min(r, e), std::max(r, e), dark);
+                    slab(x - h, x - h + rail, railY - 0.06f, railY, std::min(n, r), std::max(n, r), dark);
+                    for (float post : {-1.0f, 0.0f, 1.0f}) {
+                        slab(x + post * (h - rail) - rail * 0.5f, x + post * (h - rail) + rail * 0.5f, topY, railY, std::min(r, e), std::max(r, e), dark);
+                    }
+                }
+                slab(x + h - rail, x + h, railY - 0.06f, railY, -h + rail, h - rail, dark);
+                slab(x + h - rail, x + h, topY, railY, -rail * 0.5f, rail * 0.5f, dark);
+            }
+            const float scale = mast.height / Tomulo::Building::ShipSailMast;
+            if (furled) {
+                for (const glm::vec2& yard : {glm::vec2(5.0f, 7.2f), glm::vec2(8.6f, 5.6f), glm::vec2(11.1f, 3.8f)}) {
+                    part({mast.along, deck + yard.x * scale, 0.0f}, {0.16f, 0.16f, yard.y * scale}, dark);
+                    part({mast.along + 0.02f, deck + yard.x * scale + 0.17f, 0.0f}, {0.26f, 0.22f, yard.y * scale * 0.9f}, canvas);
+                }
+            }
+            if (main && mast.height == tallest) {
+                // The black flag at the head of the mainmast, flying aft, a pale skull on either face.
+                main = false;
+                part({mast.along - 0.75f, deck + mast.height - 0.5f, 0.0f}, {1.3f, 0.85f, 0.04f}, black);
+                for (float face : {-1.0f, 1.0f}) {
+                    part({mast.along - 0.75f, deck + mast.height - 0.45f, face * 0.025f}, {0.3f, 0.28f, 0.01f}, glm::vec3(1.4f, 1.4f, 1.3f));
+                    part({mast.along - 0.75f, deck + mast.height - 0.7f, face * 0.025f}, {0.42f, 0.07f, 0.01f}, glm::vec3(1.4f, 1.4f, 1.3f));
+                }
+            }
+        }
+        // The ladders (Building::shipLadders): two stiles and rungs a hair off the face each stands against, up the hull's
+        // sides at the gangways (from under the water to handholds over the deck), the masts to their tops, the cabin and the
+        // forecastle to their roofs.
+        for (const Tomulo::Building::ShipLadder& ladder : Tomulo::Building::shipLadders(piece)) {
+            const bool hull = ladder.facing >= 2;
+            // Across the ladder (u) and out from its face (w), as ranges in the ship's frame.
+            const float u0 = hull ? ladder.x0 : ladder.z0, u1 = hull ? ladder.x1 : ladder.z1;
+            const float off = hull ? 0.07f : 0.0f, depth = 0.09f;
+            float w0 = 0.0f, w1 = 0.0f;
+            switch (ladder.facing) {
+                case 0: w0 = ladder.x0 + off; w1 = w0 + depth; break;
+                case 1: w1 = ladder.x1 - off; w0 = w1 - depth; break;
+                case 2: w0 = ladder.z0 + off; w1 = w0 + depth; break;
+                default: w1 = ladder.z1 - off; w0 = w1 - depth; break;
+            }
+            const float bottom = hull ? std::max(ladder.y0, draft - 0.9f) : ladder.y0;
+            const float top = hull ? deck + rail + 0.1f : ladder.y1 - 0.05f;
+            auto piece_ = [&](float a0, float a1, float y0, float y1, float b0, float b1) {
+                if (hull) {
+                    slab(a0, a1, y0, y1, b0, b1, glm::vec3(0.85f));
+                } else {
+                    slab(b0, b1, y0, y1, a0, a1, glm::vec3(0.85f));
+                }
+            };
+            constexpr float stile = 0.07f;
+            piece_(u0, u0 + stile, bottom, top, w0, w1);
+            piece_(u1 - stile, u1, bottom, top, w0, w1);
+            const float rungTop = hull ? deck - 0.1f : ladder.y1 - 0.15f;
+            for (float y = bottom + 0.25f; y <= rungTop; y += Tomulo::Building::LadderRungs) {
+                piece_(u0 + stile, u1 - stile, y - 0.025f, y + 0.025f, w0 + 0.02f, w1 - 0.02f);
+            }
+        }
+        // The wheel before the helmsman (World::BoatSpec::seatBack behind the middle): its post, the wheel and two spokes.
+        const float helm = -Tomulo::World::boatSpec(kind).seatBack + 0.65f;
+        part({helm, deck + 0.55f, 0.0f}, {0.14f, 1.1f, 0.14f}, dark);
+        part({helm + 0.09f, deck + 1.2f, 0.0f}, {0.05f, 0.95f, 0.08f}, dark);
+        part({helm + 0.09f, deck + 1.2f, 0.0f}, {0.05f, 0.08f, 0.95f}, dark);
+        for (float edge : {-1.0f, 1.0f}) {
+            part({helm + 0.09f, deck + 1.2f + edge * 0.45f, 0.0f}, {0.06f, 0.06f, 0.7f});
+            part({helm + 0.09f, deck + 1.2f, edge * 0.45f}, {0.06f, 0.7f, 0.06f});
+        }
+        if (piece == Tomulo::Terrain::PieceFlyingShip) {
+            addShipWings(vertices, indices, piece, shape);
+        }
+    }
     void Primitives::boatHull(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        boatHullOf(Tomulo::Terrain::PieceBoat, vertices, indices);
+    }
+    void Primitives::boatHullOf(int piece, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
         indices.clear();
-        addBoatHull(vertices, indices);
+        switch (piece) {
+            case Tomulo::Terrain::PieceSkiff: addSkiffHull(vertices, indices); break;
+            case Tomulo::Terrain::PieceSloop: addSloopHull(vertices, indices); break;
+            case Tomulo::Terrain::PieceLongship: addLongshipHull(vertices, indices); break;
+            case Tomulo::Terrain::PieceBrigantine:
+            case Tomulo::Terrain::PieceGalleon:
+            case Tomulo::Terrain::PieceManOfWar:
+            case Tomulo::Terrain::PieceFlyingShip: addShipHull(vertices, indices, piece, false); break;
+            default: addBoatHull(vertices, indices); break;
+        }
+    }
+    void Primitives::shipSail(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const glm::vec3 wood(0.45f, 0.3f, 0.18f);
+        const glm::vec3 canvas(0.93f, 0.9f, 0.8f);
+        // Three square sails, one over another on their yards (for a mast Building::ShipSailMast high: the client scales it),
+        // each in bands that belly forward (+X) a little, more in the middle.
+        struct Sail {
+            float yard, width, bottom, bottomWidth;
+        };
+        const Sail sails[3] = {{5.0f, 7.2f, 1.9f, 7.0f}, {8.6f, 5.6f, 5.4f, 6.4f}, {11.1f, 3.8f, 8.95f, 4.6f}};
+        for (const Sail& sail : sails) {
+            addBox(vertices, indices, {0.15f, sail.yard, 0.0f}, {0.16f, 0.16f, sail.width}, white, nullptr, 0.0f, wood);
+            const int bands = 4;
+            const float band = (sail.yard - 0.1f - sail.bottom) / static_cast<float>(bands);
+            for (int i = 0; i < bands; i++) {
+                const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(bands);
+                const float width = sail.bottomWidth + (sail.width * 0.95f - sail.bottomWidth) * t;
+                const float belly = 0.12f + 0.16f * std::sin(3.14159265f * t);
+                addBox(vertices, indices, {belly, sail.bottom + band * (static_cast<float>(i) + 0.5f), 0.0f}, {0.04f, band * 1.03f, width}, white, nullptr, 0.0f,
+                       canvas * (i % 2 == 0 ? 1.0f : 0.96f));
+            }
+        }
+    }
+    void Primitives::boatSail(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec2 white(0.375f, 0.125f);
+        const glm::vec3 wood(0.55f, 0.38f, 0.22f);
+        const glm::vec3 canvas(0.93f, 0.9f, 0.8f);
+        const float gunwale = Tomulo::Building::SloopHullHeight;
+        // The boom, aft from the mast over the head of the helmsman sitting under it (1.35 m over the bottom).
+        const float boom = gunwale + 0.75f;
+        addBox(vertices, indices, {-0.95f, boom, 0.0f}, {1.9f, 0.08f, 0.08f}, white, nullptr, 0.0f, wood);
+        // The sail from the boom up the mast, narrowing to its head: bands of canvas, each a little fuller in the middle.
+        const int bands = 6;
+        const float top = Tomulo::Building::SloopHeight - 0.4f;
+        const float bottom = boom + 0.04f;
+        const float band = (top - bottom) / static_cast<float>(bands);
+        for (int i = 0; i < bands; i++) {
+            const float width = 1.85f - 0.27f * static_cast<float>(i);
+            const float belly = 0.07f * std::sin(3.14159265f * (static_cast<float>(i) + 0.5f) / static_cast<float>(bands));
+            addBox(vertices, indices, {-0.06f - width * 0.5f, bottom + band * (static_cast<float>(i) + 0.5f), belly}, {width, band * 1.02f, 0.03f}, white, nullptr, 0.0f,
+                   canvas * (i % 2 == 0 ? 1.0f : 0.96f));
+        }
     }
     void Primitives::boatOar(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
         vertices.clear();
@@ -3850,6 +4497,21 @@ namespace Tomulo {
                     box({0.0f, (top - 0.5f) * 0.5f, z0 + 0.5f / n}, {1.0f, top + 0.5f, 1.0f / n});
                 }
                 break;
+            case Tomulo::Terrain::PieceLadder: {
+                // Two stiles the whole height and the rungs between them every Building::LadderRungs, in the unit cube the
+                // asset (LadderWidth x StoreyHeight x LadderDepth) scales: so many centimetres of each, measured in it.
+                const glm::vec3 size(Tomulo::Building::LadderWidth, Tomulo::Building::StoreyHeight, Tomulo::Building::LadderDepth);
+                const float stile = 0.07f / size.x;
+                for (float side : {-1.0f, 1.0f}) {
+                    addWoodBox(vertices, indices, {side * (0.5f - stile * 0.5f), 0.0f, 0.0f}, {stile, 1.0f, 1.0f}, {1.0f, size.y / 2.0f, 1.0f});
+                }
+                const int rungs = static_cast<int>(std::lround(size.y / Tomulo::Building::LadderRungs));
+                for (int i = 0; i < rungs; i++) {
+                    const float y = (static_cast<float>(i) + 0.5f) / static_cast<float>(rungs) - 0.5f;
+                    box({0.0f, y, 0.0f}, {1.0f - 2.0f * stile, 0.05f / size.y, 0.05f / size.z});
+                }
+                break;
+            }
             case Tomulo::Terrain::PieceFence:
                 for (float side : {-1.0f, 1.0f}) {
                     box({side * 0.38f, 0.0f, 0.0f}, {0.16f, 1.0f, 0.7f});
@@ -4020,6 +4682,44 @@ namespace Tomulo {
                     box({0.38f, -0.08f, side * 0.22f}, {0.14f, 0.05f, 0.2f});
                 }
                 break;
+            case Tomulo::Terrain::PieceSkiff:
+                // Its hull (boatHullOf), and the oars shipped along the sides past the well, blades to the bow.
+                addSkiffHull(vertices, indices);
+                for (float side : {-1.0f, 1.0f}) {
+                    box({-0.05f, -0.1f, side * 0.34f}, {0.8f, 0.05f, 0.06f});
+                    box({0.36f, -0.1f, side * 0.34f}, {0.13f, 0.04f, 0.16f});
+                }
+                break;
+            case Tomulo::Terrain::PieceSloop: {
+                // Its hull and mast, the boom lowered on the thwarts with the sail furled along it, and the sweeps in the bottom.
+                addSloopHull(vertices, indices);
+                const glm::vec3 size = boatSizeMeters(Tomulo::Terrain::PieceSloop);
+                const float h = Tomulo::Building::SloopHullHeight;
+                addBoatPart(vertices, indices, size, {-0.4f, h + 0.28f, 0.0f}, {1.9f, 0.08f, 0.08f});
+                addBoatPart(vertices, indices, size, {-0.45f, h + 0.37f, 0.0f}, {1.75f, 0.12f, 0.15f}, glm::vec3(1.35f, 1.3f, 1.15f));
+                for (float side : {-1.0f, 1.0f}) {
+                    addBoatPart(vertices, indices, size, {-0.3f, 0.26f, side * 0.4f}, {1.8f, 0.05f, 0.07f});
+                }
+                break;
+            }
+            case Tomulo::Terrain::PieceBrigantine:
+            case Tomulo::Terrain::PieceGalleon:
+            case Tomulo::Terrain::PieceManOfWar:
+            case Tomulo::Terrain::PieceFlyingShip:
+                // Lying moored: the sails furled on their yards.
+                addShipHull(vertices, indices, form, true);
+                break;
+            case Tomulo::Terrain::PieceLongship: {
+                // Its hull, and the six oars shipped inboard along the benches.
+                addLongshipHull(vertices, indices);
+                const glm::vec3 size = boatSizeMeters(Tomulo::Terrain::PieceLongship);
+                for (float side : {-1.0f, 1.0f}) {
+                    for (float along : {-1.2f, 1.0f}) {
+                        addBoatPart(vertices, indices, size, {along, 0.33f + (along > 0.0f ? 0.05f : 0.0f), side * 0.45f}, {2.4f, 0.05f, 0.07f});
+                    }
+                }
+                break;
+            }
             case Tomulo::Terrain::PieceRoof:
                 addSolidRoof(vertices, indices, turned);
                 break;

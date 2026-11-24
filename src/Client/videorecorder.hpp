@@ -53,6 +53,8 @@ namespace Tomulo {
             // True once after stop, when the file is complete: ok whether ffmpeg wrote it, frames the video's length in
             // frames, dropped how many of them the encoder couldn't keep up with.
             bool takeFinished(bool& ok, std::string& path, uint64_t& frames, uint64_t& dropped);
+            // The longest ffmpeg kept a frame waiting, in seconds (after takeFinished): a stall, when it is well over a frame.
+            double longestEncoderWait() const { return longestWait; }
             // A program run with a pipe into its standard input: ffmpeg (videorecorder.cpp, one per platform).
             struct Child;
         private:
@@ -93,5 +95,9 @@ namespace Tomulo {
             bool failed = false;
             uint64_t framesWritten = 0;
             uint64_t framesDropped = 0;
+            // The writer thread's own (read once it has finished).
+            double longestWait = 0.0;
+            bool gpuPriorityRaised = false;
+            int gpuPriorityTries = 0;
     };
 }

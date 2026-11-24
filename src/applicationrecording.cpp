@@ -100,7 +100,8 @@ namespace Tomulo {
             if (ok) {
                 std::cout << "Video saved: " << std::filesystem::absolute(path).string() << " (" << frames << " frames";
                 if (dropped > 0) {
-                    std::cout << ", " << dropped << " repeated: the encoder couldn't keep up";
+                    std::cout << ", " << dropped << " repeated: the encoder couldn't keep up, held up for up to "
+                              << static_cast<int>(videoRecorder.longestEncoderWait() * 1000.0 + 0.5) << " ms at once";
                 }
                 std::cout << ")" << std::endl;
                 showMessage("Video saved: " + path, 6.0);

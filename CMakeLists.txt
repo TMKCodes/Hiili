@@ -383,6 +383,16 @@ else()
   target_link_libraries(hiili_dyeprobe Threads::Threads)
 endif()
 
+# Boat probe: the skiff, the sloop and the longship made round a rowing boat and taken apart again, the snapshot's boat byte,
+# the wind and how fast each boat goes, with no server and no window. See tools/boatprobe.cpp.
+add_executable(hiili_boatprobe tools/boatprobe.cpp)
+target_link_libraries(hiili_boatprobe HiiliShared)
+if (WIN32)
+  target_link_libraries(hiili_boatprobe winmm)
+else()
+  target_link_libraries(hiili_boatprobe Threads::Threads)
+endif()
+
 # Sculpt probe: the chisel's brush shapes, mirroring, strokes (add, carve, paint, smooth), conservation and undo, with no
 # server and no window. See tools/sculptprobe.cpp.
 add_executable(hiili_sculptprobe tools/sculptprobe.cpp)

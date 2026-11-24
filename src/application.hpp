@@ -213,21 +213,85 @@ namespace Tomulo {
             std::string baseTitle;
             // Server entity id -> id of the object mirroring it in our scene.
             std::map<uint32_t, uint32_t> netObjects;
-            // The boats players are rowing (Net::EntityState::Boat), drawn under them: the hull and two oars that sweep while
-            // it moves (the stroke's phase), by player id.
+            // The boats players are rowing (Net::EntityState::Boat), drawn under them: the hull of its kind and its oars that
+            // sweep while it moves (the stroke's phase; a longship's six as its crew pulls), a sloop's sail turned for the wind
+            // (sailTurn, degrees about the mast from straight aft), by player id.
             struct BoatView {
                 uint32_t hull = 0;
-                uint32_t oars[2] = {0, 0};
+                // What is built on a ship sailed (shipPieceLists), drawn on it.
+                std::vector<uint32_t> pieces;
+                std::vector<uint32_t> oars;
+                uint32_t sail = 0;
+                std::vector<uint32_t> sails;
+                uint8_t kind = 0;
                 float stroke = 0.0f;
+                float sailTurn = 0.0f;
                 glm::dvec3 last = glm::dvec3(0.0);
+                // The wind pennant at the masthead of a sloop or a ship: streaming the way the wind blows (its yaw,
+                // degrees, coming round to it smoothly), and its flutter.
+                uint32_t pennant = 0;
+                float pennantYaw = 0.0f;
+                bool pennantSet = false;
             };
             std::map<uint32_t, BoatView> boatViews;
+            // What is built on each ship sailed, by its helmsman's id (Net::ShipPiecesMessage), and taking it in (the pieces
+            // drawn on it again).
+            std::map<uint32_t, std::vector<Net::ShipPiecesMessage::Piece>> shipPieceLists;
+            void applyShipPieces(const Net::ShipPiecesMessage& message);
             double boatClock = 0.0;
             void updateBoats();
             // The tool in our own hand (third person), at this frame's hand.
             void updateHeldTool();
-            // The player rowing a boat whose middle is within reach of us, with the passenger's seat free (0: none).
+            // The player rowing a boat whose middle is within reach of us, with a passenger's seat free (0: none).
             uint32_t rowedBoatNear();
+            // Our own boat as the server moves it (World::rowBoat): its speed under oars (boatRowSpeed, with the crew the
+            // snapshot says pull), its sail's (boatSailSpeed), and the wind now (World::wind of the clock and the storm we were told).
+            float ownBoatRowSpeed() const;
+            float ownBoatSailSpeed() const;
+            glm::vec2 windNow() const;
+            // The wind told last while sailing (World::windFrom and windStrength) and when (glfw seconds), to tell of it again
+            // when it changes (not more often than every half a minute).
+            std::string toldWind;
+            double toldWindAt = -1.0e9;
+            // The kind of boat of the rower nearest us (sitting in their boat as a passenger), Rowboat for none near.
+            Tomulo::World::BoatKind passengerBoatKind();
+            // Which boat we sit in as a passenger, of what kind, and on which of its seats (World::boatSeat: the one nearest us); and
+            // the rower of it alone (0: none).
+            bool passengerSeat(uint32_t& rower, Tomulo::World::BoatKind& kind, int& seat);
+            uint32_t passengerRower();
+            // E aboard a ship: over onto another boat alongside with a place free, else to the next free place on ours. False when we
+            // are on no ship (E gets us off as from any boat).
+            bool shipPassengerUse();
+            // E at a place of a ship (World::boatSeat: a cannon, a place on its deck; or its wheel): the one nearest the aim, of a
+            // ship sailing within reach (ours, or one to board), there (Net::ShipPlaceMessage). False when we aim at no place
+            // or at our own (E does what it did). mooredShipPlaceUse: of a moored ship aimed at (its placed object), false for
+            // its wheel (E takes it as at any boat).
+            bool shipPlaceUse();
+            bool mooredShipPlaceUse(uint32_t piece);
+            // A ship's helmsman (id; the boat heading yaw) at one of its cannons instead of the wheel (World::packHelm): from where
+            // the snapshots have them (the boat's own point, Server::boatOrigin) to that place, where they are (drawn, looking out,
+            // aimed at and struck there; nothing at the wheel).
+            glm::vec3 helmShift(uint32_t id, float yaw);
+            // The hulls of the other boats about our own (at: where we row it from), that it runs into as the server has it
+            // (Server::boatHullsNear): the others' boats where we see them, and those lying moored.
+            std::vector<Tomulo::World::BoatHull> boatHullsNear(const glm::dvec3& at) const;
+            // A boat aimed at is in reach for E when where the aim meets it is (along the water), not its middle.
+            bool boatInReach(const glm::dvec3& feet, const glm::dvec3& point) const;
+            // At a ship's cannon: firing it where the view aims (Net::CannonRequestMessage), when it has reloaded (cannonReadyAt,
+            // glfw seconds) and we carry shot; and what the server says of a hull we are aboard or struck.
+            void fireCannon(const glm::vec3& aim);
+            double cannonReadyAt = 0.0;
+            // A cannon is aimed as a bow is drawn: held (cannonAimStart, glfw seconds; negative: not aiming) the view zooms in,
+            // the mouse turns it (the crosshair in the middle), and dots show the ball's flight from the muzzle to where it
+            // lands (showBowArc); let go, it fires (updateCannon). mannedCannon: whether we are at one (a gunner, or our ship's
+            // helmsman gone to one), with its side (World::boatCannon), the ship's heading and the muzzle. cannonAimAt: the way
+            // the ball goes from there toward what the view's ray meets, the cannon turned and tipped no further than it goes.
+            double cannonAimStart = -1.0;
+            bool mannedCannon(int& side, float& yaw, glm::dvec3& muzzle);
+            void updateCannon(bool leftPressed, int side, float yaw, const glm::dvec3& muzzle);
+            glm::vec3 cannonAimAt(const glm::dvec3& origin, const glm::vec3& direction, int side, float yaw, const glm::dvec3& muzzle);
+            float cannonLoaded() const;
+            void applyHull(const Net::HullMessage& message);
             double demoTime = 0.0;
 
             // Client-side prediction of our own player: the inputs the server has not confirmed
@@ -316,6 +380,10 @@ namespace Tomulo {
             // material and the keys), with a square of the material's colour.
             uint32_t chiselHudPanelId = 0;
             std::vector<uint32_t> chiselHudGlyphIds;
+            // At a sloop's or a ship's helm: where the wind is from the bow, how well the sails draw and which way to steer.
+            uint32_t sailHudPanelId = 0;
+            std::vector<uint32_t> sailHudGlyphIds;
+            void updateSailHud(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth, float halfHeight, float halfWidth);
             uint32_t chiselSwatchId = 0;
             void updateChiselHud(const glm::vec3& center, const glm::vec3& right, const glm::vec3& up, const glm::vec3& front, float glyphWidth,
                                  float halfHeight, float halfWidth);
@@ -398,6 +466,14 @@ namespace Tomulo {
                 std::string hpText;
             };
             std::unordered_map<uint32_t, MobLabel> mobLabels;
+            // Over ships (updateMobLabels): one sailing by its helmsman's id, one moored by its placed object's (with bit 32).
+            std::unordered_map<uint64_t, MobLabel> shipLabels;
+            std::vector<uint32_t> mooredShipsNear;
+            double mooredShipsAt = 0.0;
+            // The ships lying moored about the camera (their placed objects' ids; looked for again twice a second).
+            const std::vector<uint32_t>& mooredShips();
+            // Tells the renderer where the holds of the ships near are (Renderer::setShipHolds): no water drawn in them.
+            void updateShipHolds();
             // Hit numbers (Net::HitSplatMessage): the hit points a blow, an arrow or a spell took fly off the one struck in an
             // arc, to one side and the next to the other, marked by what struck (a blade's slash, an arrow's chevron, a
             // spell's motes in its gem's colour; a plain 0 for a hit that took nothing), and are gone after a moment.
@@ -596,6 +672,9 @@ namespace Tomulo {
                 float swim = 0.0f;
                 float swimPhase = 0.0f;
                 float swimMove = 0.0f;
+                // On a ladder or a rope (World::climbing): how far into the climbing pose, and the hands and feet going up it.
+                float ladder = 0.0f;
+                float ladderPhase = 0.0f;
                 // Wet (in water to the knees) last frame, and the time to the next splash while swimming.
                 bool wasWet = false;
                 float splashTimer = 0.0f;
@@ -1545,7 +1624,8 @@ namespace Tomulo {
             // screen while looking around) meets. While drawing, the view zooms in (updateBowZoom) and dots show the arrow's
             // flight, the marker where it lands (showBowArc).
             bool bowAim(const glm::dvec3& origin, const glm::vec3& direction, glm::dvec3& eye, glm::vec3& aim);
-            void showBowArc(bool show, const glm::dvec3& eye = glm::dvec3(0.0), const glm::vec3& aim = glm::vec3(1.0f, 0.0f, 0.0f), float draw = 0.0f);
+            // (cannon: a cannon ball's flight from the muzzle, eye, instead: World::stepCannonBall, and it lands on the water too.)
+            void showBowArc(bool show, const glm::dvec3& eye = glm::dvec3(0.0), const glm::vec3& aim = glm::vec3(1.0f, 0.0f, 0.0f), float draw = 0.0f, bool cannon = false);
             void updateBowZoom(float deltaTime);
             std::vector<uint32_t> bowArcIds;
             // A cross in the middle of the screen while looking around with a bow in hand (the aim is there then).

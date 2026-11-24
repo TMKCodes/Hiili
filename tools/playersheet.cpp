@@ -2,10 +2,13 @@
 // and no game, into a PNG to look at: a software rasterizer with the game's joints (Application::updateRigs), its back face
 // culling and its atlas. Also checks the meshes: triangle counts, normals that point out, and how the parts fit.
 //
-//   hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|fists|items|strikes|riding|rolls|elbows]     run from the build directory (textures/player_base.png)
+//   hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|fists|items|strikes|riding|rolls|elbows|boats|ships]     run from the build directory (textures/player_base.png)
 //   hiili_playersheet OUT.png items [NAME|far] [X Y Z ZOOM]     what a hand holds (textures/items.png): only those named so, bigger, or
 //                                                               all as a body far off holds them; looking at X Y Z, ZOOM times nearer
 #include "Renderer/primitives.hpp"
+#include "Game/building.hpp"
+#include "Scene/transform.hpp"
+#include "Terrain/terrain.hpp"
 #include "Client/ankle.hpp"
 #include "Client/strikes.hpp"
 #include "Client/tumble.hpp"
@@ -33,7 +36,10 @@ namespace {
     struct Atlas {
         int width = 0, height = 0;
         std::vector<glm::vec3> linear;
+        // A texture that repeats (the wood's) rather than an atlas.
+        bool wrap = false;
         glm::vec3 sample(glm::vec2 uv) const {
+            if (wrap) uv = glm::fract(uv);
             // Bilinear, like the game's sampler (mip 0).
             const float x = std::clamp(uv.x, 0.0f, 1.0f) * static_cast<float>(width) - 0.5f, y = std::clamp(uv.y, 0.0f, 1.0f) * static_cast<float>(height) - 0.5f;
             const int x0 = std::clamp(static_cast<int>(std::floor(x)), 0, width - 1), y0 = std::clamp(static_cast<int>(std::floor(y)), 0, height - 1);
@@ -482,7 +488,7 @@ namespace {
 
 int main(int argc, char** argv) {
     if (argc < 2) {
-        std::fprintf(stderr, "usage: hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|fists|items|strikes|riding|rolls|elbows]\n");
+        std::fprintf(stderr, "usage: hiili_playersheet OUT.png [faces|bodies|armour|poses|hands|fists|items|strikes|riding|rolls|elbows|boats|ships]\n");
         return 2;
     }
     const std::string what = argc > 2 ? argv[2] : "bodies";
@@ -516,6 +522,130 @@ int main(int argc, char** argv) {
     }
     const int SS = 3;
     const glm::vec3 background(0.30f, 0.34f, 0.30f);
+    if (what == "ships") {
+        // The ships in oak: moored (Primitives::woodForm, the sails furled) on the top row and sailing (boatHullOf with a set of
+        // Primitives::shipSail on each mast, braced 25 degrees) on the bottom one; "ships N" (0 or 1) for one, bigger, and
+        // "ships N side" for it from abeam, "ships N deck" from over its stern.
+        Atlas wood;
+        int channels = 0;
+        stbi_uc* pixels = stbi_load("textures/wood_oak.png", &wood.width, &wood.height, &channels, 3);
+        if (pixels == nullptr) {
+            std::fprintf(stderr, "run from the build directory: no textures/wood_oak.png\n");
+            return 1;
+        }
+        wood.linear.resize(static_cast<size_t>(wood.width) * wood.height);
+        for (size_t i = 0; i < wood.linear.size(); i++) {
+            wood.linear[i] = glm::pow(glm::vec3(pixels[i * 3], pixels[i * 3 + 1], pixels[i * 3 + 2]) / 255.0f, glm::vec3(2.2f));
+        }
+        stbi_image_free(pixels);
+        wood.wrap = true;
+        const int only = argc > 3 ? std::clamp(std::atoi(argv[3]), 0, 1) : -1;
+        const std::string view = argc > 4 ? argv[4] : "";
+        const int pieces[2] = {Terrain::PieceBrigantine, Terrain::PieceGalleon};
+        const int cell = (only >= 0 ? 900 : 480) * SS;
+        Image image(cell * (only >= 0 ? 1 : 2), cell * 2, glm::vec3(0.18f, 0.32f, 0.42f));
+        for (int i = 0; i < 2; i++) {
+            if (only >= 0 && i != only) continue;
+            const int column = only >= 0 ? 0 : i;
+            const Building::Asset* asset = Building::findAsset(std::string(Terrain::woodPieceName(pieces[i])) + "_" + Terrain::woodId(0));
+            const glm::vec3 size = asset->size;
+            const glm::vec3 center(0.0f, size.y * 0.5f, 0.0f);
+            const float deck = Building::boatHullHeight(*asset) - Building::ShipBulwark;
+            for (int row = 0; row < 2; row++) {
+                glm::vec3 eye(size.x * 0.75f, size.y * 0.75f, size.x * 1.05f);
+                glm::vec3 target(0.0f, size.y * 0.38f, 0.0f);
+                if (view == "side") {
+                    eye = glm::vec3(0.0f, deck + 1.0f, size.x * 1.35f);
+                } else if (view == "deck") {
+                    eye = glm::vec3(-size.x * 0.62f, deck + 6.0f, size.z * 0.9f);
+                    target = glm::vec3(size.x * 0.1f, deck, 0.0f);
+                }
+                const Camera camera = lookAt(eye, target, 40.0f, column * cell, row * cell, cell, cell);
+                Mesh mesh;
+                if (row == 0) {
+                    Primitives::woodForm(pieces[i], mesh.vertices, mesh.indices);
+                } else {
+                    Primitives::boatHullOf(pieces[i], mesh.vertices, mesh.indices);
+                }
+                draw(image, camera, wood, mesh, glm::translate(glm::mat4(1.0f), center) * glm::scale(glm::mat4(1.0f), size));
+                if (row == 0) continue;
+                Mesh sail;
+                Primitives::shipSail(sail.vertices, sail.indices);
+                for (const Building::ShipMast& mast : Building::shipMasts(pieces[i])) {
+                    const Transform set(glm::vec3(mast.along, deck, 0.0f), glm::vec3(0.0f, 25.0f, 0.0f), glm::vec3(mast.height / Building::ShipSailMast));
+                    draw(image, camera, atlas, sail, glm::translate(glm::mat4(1.0f), glm::vec3(set.position)) * set.local());
+                }
+            }
+        }
+        writePng(argv[1], image, SS);
+        return 0;
+    }
+    if (what == "boats") {
+        // The boats (World::BoatKind) in oak: put down (Primitives::woodForm) on the top row, and rowed (boatHullOf, the oars at
+        // mid-stroke and a sloop's sail set) on the bottom one, as Application::updateBoats places them.
+        Atlas wood;
+        int channels = 0;
+        stbi_uc* pixels = stbi_load("textures/wood_oak.png", &wood.width, &wood.height, &channels, 3);
+        if (pixels == nullptr) {
+            std::fprintf(stderr, "run from the build directory: no textures/wood_oak.png\n");
+            return 1;
+        }
+        wood.linear.resize(static_cast<size_t>(wood.width) * wood.height);
+        for (size_t i = 0; i < wood.linear.size(); i++) {
+            wood.linear[i] = glm::pow(glm::vec3(pixels[i * 3], pixels[i * 3 + 1], pixels[i * 3 + 2]) / 255.0f, glm::vec3(2.2f));
+        }
+        stbi_image_free(pixels);
+        wood.wrap = true;
+        // (A number after "boats", 0 to 3: only that one, bigger.)
+        const int only = argc > 3 ? std::clamp(std::atoi(argv[3]), 0, 3) : -1;
+        const int pieces[4] = {Terrain::PieceBoat, Terrain::PieceSkiff, Terrain::PieceSloop, Terrain::PieceLongship};
+        const int cell = (only >= 0 ? 720 : 360) * SS;
+        Image image(cell * (only >= 0 ? 1 : 4), cell * 2, glm::vec3(0.18f, 0.32f, 0.42f));
+        for (int i = 0; i < 4; i++) {
+            if (only >= 0 && i != only) continue;
+            const int column = only >= 0 ? 0 : i;
+            const Building::Asset* asset = Building::findAsset(std::string(Terrain::woodPieceName(pieces[i])) + "_" + Terrain::woodId(0));
+            const glm::vec3 size = asset->size;
+            const glm::vec3 center(0.0f, size.y * 0.5f, 0.0f);
+            const float reach = std::max(size.x * 1.45f, size.y * 1.3f) + 1.0f;
+            const glm::vec3 target(0.0f, std::min(size.y, 1.2f) * 0.5f, 0.0f);
+            for (int row = 0; row < 2; row++) {
+                const Camera camera = lookAt(target + glm::vec3(reach * 0.55f, reach * 0.42f, reach * 0.75f), target, 38.0f, column * cell, row * cell, cell, cell);
+                Mesh mesh;
+                if (row == 0) {
+                    Primitives::woodForm(pieces[i], mesh.vertices, mesh.indices);
+                } else {
+                    Primitives::boatHullOf(pieces[i], mesh.vertices, mesh.indices);
+                }
+                draw(image, camera, wood, mesh, glm::translate(glm::mat4(1.0f), center) * glm::scale(glm::mat4(1.0f), size));
+                if (row == 0) continue;
+                // The oars, as updateBoats lays them out (the kind's oarlocks, its oar's length, dipped to the water).
+                Mesh oar;
+                Primitives::boatOar(oar.vertices, oar.indices);
+                const bool longship = pieces[i] == Terrain::PieceLongship, sloop = pieces[i] == Terrain::PieceSloop;
+                const float hullTop = Building::boatHullHeight(*asset);
+                const float lockY = -size.y * 0.5f + hullTop * 1.05f;
+                const float lockOut = sloop ? 0.66f : longship ? 0.82f : size.z * 0.44f;
+                const float scale = longship ? 1.35f : sloop ? 1.15f : 1.0f;
+                const float dip = std::max(21.0f, glm::degrees(std::asin(std::clamp((hullTop * 1.05f - 0.05f) / (1.45f * scale), 0.0f, 0.95f))) + 2.0f);
+                const int oars = longship ? 6 : 2;
+                for (int o = 0; o < oars; o++) {
+                    const float out = o % 2 == 0 ? 1.0f : -1.0f;
+                    const float along = longship ? 1.3f - 1.4f * static_cast<float>(o / 2) : sloop ? -0.9f : 0.0f;
+                    const Transform placed(center + glm::vec3(along, lockY, out * lockOut), glm::vec3(dip, o % 2 == 0 ? 10.0f : 170.0f, 0.0f), glm::vec3(scale));
+                    draw(image, camera, wood, oar, glm::translate(glm::mat4(1.0f), glm::vec3(placed.position)) * placed.local());
+                }
+                if (sloop) {
+                    Mesh sail;
+                    Primitives::boatSail(sail.vertices, sail.indices);
+                    const Transform set(glm::vec3(0.55f, 0.0f, 0.0f), glm::vec3(0.0f, 40.0f, 0.0f), glm::vec3(1.0f));
+                    draw(image, camera, atlas, sail, glm::translate(glm::mat4(1.0f), glm::vec3(set.position)) * set.local());
+                }
+            }
+        }
+        writePng(argv[1], image, SS);
+        return 0;
+    }
     if (what == "faces") {
         // Every hair style on both bodies, from in front and turned, with their skins and hair.
         const int cell = 260 * SS;

@@ -53,7 +53,7 @@ namespace Tomulo {
         if (!Building::cutsWithAxe(piece.asset) || piece.owner == TownOwner || piece.owner == DungeonOwner || Drops::isDrop(piece.asset)) {
             return false;
         }
-        if (Storage::isChest(piece.asset) && !Storage::empty(world.getChest(piece.uid))) {
+        if (Building::keepsItems(piece.asset) && !Storage::empty(world.getChest(piece.uid))) {
             return false;
         }
         if (Notices::isBoard(piece.asset) && !world.getNotices(piece.uid).empty()) {

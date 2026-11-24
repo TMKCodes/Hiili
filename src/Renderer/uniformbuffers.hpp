@@ -65,6 +65,13 @@ namespace Tomulo {
                 glm::uvec4 holeBits[HoleSide * HoleSide / 128] = {};
                 // xyz: the fixed squares' kept instances' origin from the camera (CommandBuffers::fixedOrigin; shader.vert).
                 glm::vec4 fixedShift = glm::vec4(0.0f);
+                // The holds of the ships near (Renderer::setShipHolds; shader.frag's inShipHold), where the water round a hull is
+                // not drawn: holdInfo x how many; holdA the middle (x, z) and half the length and the breadth; holdB the way it
+                // heads (x, z), its bottom and its top (y). From the pattern origin.
+                static constexpr int MaxShipHolds = 8;
+                glm::vec4 holdInfo = glm::vec4(0.0f);
+                glm::vec4 holdA[MaxShipHolds] = {};
+                glm::vec4 holdB[MaxShipHolds] = {};
             };
             void UpdateUniformBuffer(const UniformBufferObject& ubo, uint32_t currentFrame);
             VkBuffer get(uint32_t currentFrame);
