@@ -1,5 +1,46 @@
 # Changelog
 
+## 1.6.0 (24.11.2026)
+
+Network protocol 192 (1.5.x is on 182): clients and servers must both be 1.6.0. A server's first start on a world copies its files to `*.before-protocol-192`, to roll back with.
+
+### The sea
+- About a third of the world is sea: seas 20 to 60 km across between the lands, with islands. A coast has a beach behind a low rise and a shallow shelf, the bed falling to some 30 to 45 m; small islands rise out of the open sea, a volcano at sea is an island, the arctic sea is frozen over, and the spawn stands on a continent of its own.
+- Nothing built in the default seed's world goes under: the land round every square a save holds something in (objects, where players last stood, parcels, dug ground) stays as it was. Server owners on another seed: that is kept for the default seed only, so what stands where the sea now comes goes under.
+
+### Boats and ships
+- Bigger boats, each built round a rowing boat of its wood: a fishing skiff (fish bite sooner from it, the rarer ones more often), a sloop the wind drives (fastest with the wind across it, never within 30 degrees of it) and a longship whose crew each pull an oar. They take Seafaring 10, 30 and 50 to take out; anyone can sit in one.
+- The wind is the same for everyone: it veers round in about an hour and a half, freshens and drops, and blows a gale in a storm.
+- Ships to fight in: a brigantine (Seafaring 60), a galleon (80) and a man-of-war (90), with three, five and seven cannons a side. The crew man the cannons and fire cannon shot (iron and coal); the helmsman may leave the wheel for a cannon, the ship holding its course. A hull takes so many shots and sinks, and mends out of the fight with the helmsman's wood.
+- A ship has a hold under its deck, down the stairs under the hatch, and a galleon's or a man-of-war's stern castle is a cabin. The ship's chest keeps what is put in it as it sails; sink the ship and its contents float off for anyone to pick up.
+- Pieces built on a moored ship (planks, walls, furniture, chests, signs, lanterns...) make it your own: they sail with it and stand on it again when it is moored.
+- A flying ship (Crafting and Seafaring 95): a galleon on wings of feathers, lifted by sunstones. Space climbs, Ctrl comes down, it lands on the water or the ground, and E moors it wherever it is, in the air too.
+- Boats run into one another instead of passing through. A moored boat is walked about in rather than on a lid over it, and a boat is easier to get into with E. Sharks, whales, octopuses and crocodiles leave those aboard alone.
+
+### Sculpting
+- Tools, shapes, sizes, mirroring, undo and a preview, and a tidier chisel panel and window.
+- From Sculpting 75 a sculpture can be started straight on the ground, and the chisel does to a standing statue all it does at a sculpting table: Insert fills, End twice carves away, J and K or the window set its behaviours, and P takes it up whole with its blueprint.
+- Only whoever put a statue, sculpting table or sign down changes it (a village's are anyone's). A pickaxe still takes it down and E still works it.
+
+### Building
+- Two doors side by side in one wall make a double door: E opens or shuts both (fence gates too).
+- Ladders (wood) and ropes (wool) are crafted, and both are climbed. A rope hangs 4 m from where it is put.
+
+### Animals
+- An animal no longer goes for a player of a higher combat level unprovoked, nor leaves its prey for one. Struck, it still fights back; a raid's beasts and the bosses go for anyone as before.
+
+### Sitting in first person
+- In first person you sit as in third: the view faces the seat's way and turns with a spinning statue, and your own body shows below you sitting, walking and riding.
+
+### Loading and the view
+- The loading screen builds the whole view before the game starts, and what comes into view as you go shows all at once instead of chunk by chunk.
+- No sky shows through the seams between the rings of terrain detail any more.
+
+### Fixes
+- Sitting on a low statue or a bench no longer hurts.
+- A statue set spinning with E keeps spinning with a chisel near.
+- A video recording no longer freezes while the game keeps the graphics card busy (out at sea, with the water filling the screen).
+
 ## 1.5.1 (20.11.2026)
 
 Network protocol 182, as in 1.5.0: all of it is on the client, and 1.5.0 clients and servers play with 1.5.1 ones.
