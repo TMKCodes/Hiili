@@ -218,8 +218,9 @@ namespace Tomulo {
                 {"roof", "Roof", {"WWW", " WW"}, {{'W', AnyWood}}, {0, 2}, Tomulo::Terrain::PieceRoof},
                 {"fence", "Fence", {"W W", "W W"}, {{'W', AnyWood}}, {0, 2}, Tomulo::Terrain::PieceFence},
                 {"door", "Door", {"WW", "WW", "WW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceDoor},
-                // A gate for a fence line: two posts and a leaf that swings open like a door (E, Building::isDoor).
-                {"fence_gate", "Fence gate", {"W W", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceFenceGate},
+                // A gate for a fence line: a leaf braced corner to corner that swings open like a door (E, Building::isDoor). Two
+                // posts on a bottom rail was the boat's, which came first and was shadowed by it.
+                {"fence_gate", "Fence gate", {"W W", " W ", "W W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceFenceGate},
                 {"shelf", "Shelf", {"WWW", "W W"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceShelf},
                 {"stool", "Stool", {" W ", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceStool},
                 {"crate", "Crate", {"WW", "WW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceCrate},
@@ -237,9 +238,9 @@ namespace Tomulo {
                 // wood of one kind made a planter box instead of a new player's first table), and a tall bookshelf.
                 {"planter_box", "Planter box", {"W W", "W W", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PiecePlanterBox},
                 {"bookshelf", "Bookshelf", {"WWW", " W ", "WWW"}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceBookshelf},
-                // A sign: a board on a post. E writes on it (Building::isSign); the text is painted on the board for
-                // anyone near to read.
-                {"sign", "Sign", {"WWW", " W ", " W "}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceSign},
+                // A sign: a wide board on a post (a narrow one on a long post was the wooden pickaxe's). E writes on it
+                // (Building::isSign); the text is painted on the board for anyone near to read.
+                {"sign", "Sign", {"WWW", "WWW", " W "}, {{'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceSign},
                 // A market stall: a leather awning on posts over a counter. E opens it (Game/market.hpp).
                 {"stall", "Market stall", {"LLL", "W W", "WWW"}, {{'L', Leather}, {'W', AnyWood}}, {0, 1}, Tomulo::Terrain::PieceStall},
                 // A feather pillow and a leather cover on a wooden frame.
