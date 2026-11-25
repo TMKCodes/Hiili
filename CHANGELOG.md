@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.1 (25.11.2026)
+
+Network protocol 192, as in 1.6.0: 1.6.0 clients and servers play with 1.6.1 ones. The fix is on the server; a 1.6.0 client may show the old recipe's result in its crafting preview, but the server makes the right thing.
+
+### Fixes
+- A boat can be crafted again: the fence gate had its recipe and was made instead. A fence gate is now a leaf braced corner to corner: `W W` over ` W ` over `W W`, of one wood.
+- A wooden pickaxe can be crafted again: the sign had its recipe. A sign is now a wide board on a post: `WWW` over `WWW` over ` W `, of one wood.
+
 ## 1.6.0 (24.11.2026)
 
 Network protocol 192 (1.5.x is on 182): clients and servers must both be 1.6.0. A server's first start on a world copies its files to `*.before-protocol-192`, to roll back with.
