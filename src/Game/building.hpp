@@ -691,6 +691,10 @@ namespace Tomulo {
                 // protection by attacking a player (Hints::ProtectionGivenUp).
                 uint32_t getHints(const std::string& name) const;
                 void markHints(const std::string& name, uint32_t bits);
+                // The last year Santa gave a player his presents (Game/christmas.hpp; once every December), saved as "santa <year>
+                // <player name>". 0 for a player he has not met.
+                int getSantaYear(const std::string& name) const;
+                void setSantaYear(const std::string& name, int year);
                 bool isDirty() const;
                 void clearDirty();
 
@@ -872,6 +876,8 @@ namespace Tomulo {
                 std::set<std::string> firstStepped;
                 // The hints shown, by player name. See getHints.
                 std::map<std::string, uint32_t> hintsShown;
+                // The year of Santa's last presents, by player name. See getSantaYear.
+                std::map<std::string, int> santaYears;
                 std::map<uint64_t, int64_t> herbPicked;
                 std::map<uint64_t, Tomulo::Farming::Seed> farmSeedMap;
                 std::map<uint64_t, Tomulo::Farming::Grown> farmGrownMap;

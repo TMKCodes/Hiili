@@ -25,9 +25,16 @@ namespace Tomulo {
         // Their Net::Species, after the beasts (Net::Species::Trader and Villager are these).
         constexpr uint8_t TraderSpecies = Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count;
         constexpr uint8_t VillagerSpecies = TraderSpecies + 1;
+        // Christmas's (Game/christmas.hpp): the elves who point the way, and Santa Claus. After the owls and the koi (Net::Species::Elf
+        // and Santa), so no number before them moved. They trade nothing and nothing hurts them.
+        constexpr uint8_t ElfSpecies = VillagerSpecies + 4;
+        constexpr uint8_t SantaSpecies = VillagerSpecies + 5;
         inline bool trader(uint8_t species) { return species == TraderSpecies; }
         inline bool villager(uint8_t species) { return species == VillagerSpecies; }
-        inline bool person(uint8_t species) { return trader(species) || villager(species); }
+        inline bool elf(uint8_t species) { return species == ElfSpecies; }
+        inline bool santa(uint8_t species) { return species == SantaSpecies; }
+        inline bool festive(uint8_t species) { return elf(species) || santa(species); }
+        inline bool person(uint8_t species) { return trader(species) || villager(species) || festive(species); }
 
         // Who one of them is: a trader by the TraderCell square it walks (who 0), a villager by its village's plot
         // (Terrain::townSite's cell) and which of the Town::ResidentCount it is (who).
@@ -41,7 +48,7 @@ namespace Tomulo {
         // One number for one person (of either kind), for the server's maps.
         inline uint64_t key(uint8_t species, const Person& person) {
             return (static_cast<uint64_t>(static_cast<uint16_t>(person.cellX)) << 40) | (static_cast<uint64_t>(static_cast<uint16_t>(person.cellZ)) << 24)
-                   | (static_cast<uint64_t>(person.who) << 8) | (villager(species) ? 1u : 0u);
+                   | (static_cast<uint64_t>(person.who) << 8) | (villager(species) ? 1u : elf(species) ? 2u : santa(species) ? 3u : 0u);
         }
 
         // One exchange: this many of pay, out of the bag, for this many of reward. It can be made again and again.
@@ -60,7 +67,7 @@ namespace Tomulo {
         Result exchange(Tomulo::Terrain::Inventory& bag, const Deal& deal);
 
         // ---- What they are and how they look: the same on every client and the server, so nobody has to be told it. They have
-        // no names: "wanderer" (a trader) or "villager". ----
+        // no names: "wanderer" (a trader), "villager", "elf" or "Santa Claus". ----
         const char* name(uint8_t species);
         // What they say when a player opens their trades.
         std::string line(uint32_t seed, uint8_t species, const Person& person);

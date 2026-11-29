@@ -434,7 +434,10 @@ namespace Tomulo {
         // Then a rope (465; twisted of wool at a crafting table): put down, it hangs four metres and is climbed as a ladder is
         // (Building::RopeAsset, World::Box::climb).
         constexpr int RopeLoot = CannonShotLoot + 1;
-        constexpr int LootKinds = RopeLoot + 1;
+        // Then the Santa hat (466; Game/christmas.hpp), the first of the collectibles: Santa gives one to whoever finds him in
+        // December. It goes on in the helmet slot (Combat::SantaHat, a costume: it protects nothing).
+        constexpr int SantaHatLoot = RopeLoot + 1;
+        constexpr int LootKinds = SantaHatLoot + 1;
         constexpr int RawDuckLoot = 25;
         constexpr int FrogLegsLoot = 26;
         constexpr int FirstSwordLoot = 27;

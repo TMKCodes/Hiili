@@ -120,6 +120,9 @@ namespace Tomulo {
                 bool shiny = false;
                 // It is on the wing (World::ride's flying, off the ground): its wings open and beat.
                 bool flying = false;
+                // Under a saddle (a mount). Without one it stands as a wild one does, grazing and looking about: Santa's
+                // reindeer by his sled (Application::updateSantaSled), drawn here by the client alone, under ids no player has.
+                bool saddled = true;
             };
             void updateRidden(const std::vector<Ridden>& ridden, float deltaTime);
             // A noise an animal makes: now and then on its own, when it is hurt (a chicken squawks, a cow bellows). The boss

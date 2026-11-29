@@ -457,6 +457,9 @@ namespace Tomulo {
     void Renderer::setStorm(float storm, float flash, const glm::vec2& flashFrom) {
         stormState = glm::vec4(storm, flash, flashFrom.x, flashFrom.y);
     }
+    void Renderer::setSeason(float snow, float flakes) {
+        seasonState = glm::vec4(snow, flakes, 0.0f, 0.0f);
+    }
     void Renderer::setRainShelter(const glm::dvec2& corner, float cell, const std::vector<float>& tops) {
         shelterCorner = corner;
         shelterCell = cell;
@@ -533,6 +536,7 @@ namespace Tomulo {
         ubo.fixedShift = glm::vec4(glm::vec3(commandbuffers->fixedOrigin(eye) - eye), 0.0f);
         ubo.water = glm::vec4(glm::vec3(waterState), cloudDrift);
         ubo.storm = stormState;
+        ubo.season = seasonState;
         {
             constexpr int Cells = Tomulo::UniformBuffers::UniformBufferObject::ShelterCells;
             if (shelterCell > 0.0f && shelterTops.size() == static_cast<size_t>(Cells * Cells)) {

@@ -680,7 +680,7 @@ namespace Tomulo {
         for (auto it = ridden.begin(); it != ridden.end();) {
             const bool still = std::any_of(told.begin(), told.end(), [&](const Ridden& entry) {
                 return entry.rider == it->first && entry.species == it->second.species && entry.coat == it->second.coat && entry.head == it->second.head
-                       && entry.tail == it->second.tail && entry.wings == it->second.wings && entry.shiny == it->second.shiny;
+                       && entry.tail == it->second.tail && entry.wings == it->second.wings && entry.shiny == it->second.shiny && entry.saddled == it->second.saddled;
             });
             if (!still) {
                 remove(it->second);
@@ -699,7 +699,7 @@ namespace Tomulo {
                 view.tail = entry.tail;
                 view.wings = entry.wings;
                 view.shiny = entry.shiny;
-                view.saddled = true;
+                view.saddled = entry.saddled;
                 view.position = view.target = entry.position;
                 view.yaw = view.targetYaw = entry.yaw;
                 view.time = static_cast<float>(entry.rider % 97);

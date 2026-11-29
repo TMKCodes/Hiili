@@ -72,6 +72,9 @@ namespace Tomulo {
                 glm::vec4 holdInfo = glm::vec4(0.0f);
                 glm::vec4 holdA[MaxShipHolds] = {};
                 glm::vec4 holdB[MaxShipHolds] = {};
+                // Christmas (Renderer::setSeason): x how much snow lies on what faces up, y how many of the rain's drops are
+                // snowflakes (shader.vert, shader.frag, grass.vert).
+                glm::vec4 season = glm::vec4(0.0f);
             };
             void UpdateUniformBuffer(const UniformBufferObject& ubo, uint32_t currentFrame);
             VkBuffer get(uint32_t currentFrame);

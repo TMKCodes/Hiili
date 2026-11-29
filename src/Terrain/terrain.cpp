@@ -2854,7 +2854,7 @@ namespace Tomulo {
                                                     "indigo dye", "violet dye", "magenta dye", "pink dye", "brown dye", "white dye", "grey dye", "black dye",
                                                     "red wool", "orange wool", "yellow wool", "lime wool", "green wool", "teal wool", "cyan wool", "blue wool",
                                                     "indigo wool", "violet wool", "magenta wool", "pink wool", "brown wool", "white wool", "grey wool", "black wool",
-                                                    "koi", "cannon", "cannon shot", "rope"};
+                                                    "koi", "cannon", "cannon shot", "rope", "Santa hat"};
             return kind >= 0 && kind < LootKinds ? names[kind] : "loot";
         }
         const char* toolName(int tool) {

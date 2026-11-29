@@ -27,11 +27,16 @@ namespace Tomulo {
                            // stormstalker dropped by the beasts of level 300 and over) and the mage's (wool, silverweave and
                            // sapphire-woven made; voidweave and starfall dropped): little protection, but better shots or spells.
                            Leather = 13, Studded = 14, MithrilStudded = 15, Wyrmhide = 16, Stormstalker = 17,
-                           Wool = 18, Silverweave = 19, SapphireWoven = 20, Voidweave = 21, Starfall = 22 };
+                           Wool = 18, Silverweave = 19, SapphireWoven = 20, Voidweave = 21, Starfall = 22,
+                           // The costumes, past every armour material: worn in an armour slot for the look, they protect nothing and
+                           // need no level. The Santa hat (Terrain::SantaHatLoot; Game/christmas.hpp) goes on as a helmet.
+                           SantaHat = 23 };
         // Whom a piece's material is for: melee (the metals), the archer or the mage.
         enum GearStyle : int { MeleeGear = 0, ArcherGear = 1, MageGear = 2 };
+        static_assert(SantaHat == Tomulo::Terrain::ArmourMaterialKinds, "the costumes follow the armour materials (the client's SantaHatWornModel counts on it)");
+        inline bool costume(int metal) { return metal == SantaHat; }
         inline int gearStyle(int metal) {
-            return metal < Tomulo::Terrain::FirstGearMaterial ? MeleeGear : metal < Tomulo::Terrain::FirstGearMaterial + 5 ? ArcherGear : MageGear;
+            return metal >= Tomulo::Terrain::ArmourMaterialKinds ? MeleeGear : metal < Tomulo::Terrain::FirstGearMaterial ? MeleeGear : metal < Tomulo::Terrain::FirstGearMaterial + 5 ? ArcherGear : MageGear;
         }
         inline bool bossMetal(int metal) { return metal >= Tomulo::Terrain::FirstBossMetal && metal < Tomulo::Terrain::FirstBossMetal + Tomulo::Terrain::BossMetalKinds; }
         enum Piece : int { Helmet = 0, Chestplate = 1, Leggings = 2, Boots = 3 };
@@ -43,6 +48,7 @@ namespace Tomulo {
                                                                                     : Tomulo::Terrain::FirstNewSwordLoot + metal - Tomulo::Terrain::FirstNewMetal);
         }
         inline Tomulo::Terrain::ItemKind armourItem(int metal, int piece) {
+            if (costume(metal)) return Tomulo::Terrain::lootItem(Tomulo::Terrain::SantaHatLoot);
             if (bossMetal(metal)) return Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstBossArmourLoot + (metal - Tomulo::Terrain::FirstBossMetal) * 4 + piece);
             if (metal >= Tomulo::Terrain::FirstGearMaterial) return Tomulo::Terrain::lootItem(Tomulo::Terrain::FirstGearLoot + (metal - Tomulo::Terrain::FirstGearMaterial) * 4 + piece);
             return Tomulo::Terrain::lootItem(metal < Tomulo::Terrain::FirstNewMetal

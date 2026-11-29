@@ -85,7 +85,7 @@ namespace Tomulo {
                     for (int loot = 0; loot < Terrain::LootKinds; loot++) {
                         int metal = 0, piece = 0;
                         const ItemKind kind = Terrain::lootItem(loot);
-                        if (Combat::armourOf(kind, metal, piece)) {
+                        if (Combat::armourOf(kind, metal, piece) && !Combat::costume(metal)) {
                             const bool dropped = Combat::bossMetal(metal) || metal == Combat::Wyrmhide || metal == Combat::Stormstalker || metal == Combat::Voidweave || metal == Combat::Starfall;
                             add(Combat::armourLevel(metal), "Wear " + Crafting::kindName(kind) + " (" + Combat::armourStats(metal, piece).substr(9) + ")" + (dropped ? " (dropped by level 300+ beasts)" : ""));
                         }

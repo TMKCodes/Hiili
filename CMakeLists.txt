@@ -238,6 +238,11 @@ target_link_libraries(hiili_defendprobe HiiliShared)
 add_executable(hiili_peopleprobe tools/peopleprobe.cpp)
 target_link_libraries(hiili_peopleprobe HiiliShared)
 
+# Christmas probe: the calendar, Santa's presents and hat, the grottoes, the elves' way to Santa, them in the flock, and the
+# wire. See tools/christmasprobe.cpp.
+add_executable(hiili_christmasprobe tools/christmasprobe.cpp)
+target_link_libraries(hiili_christmasprobe HiiliShared)
+
 # Water probe: water poured or run in from a lake, drawn without holes. See tools/waterprobe.cpp.
 add_executable(hiili_waterprobe tools/waterprobe.cpp)
 target_link_libraries(hiili_waterprobe HiiliShared)

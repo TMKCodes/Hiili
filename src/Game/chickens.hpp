@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <deque>
 #include <map>
+#include <memory>
 #include <random>
 #include <unordered_map>
 #include <unordered_set>
@@ -18,6 +19,7 @@
 
 #include "Game/beasts.hpp"
 #include "Game/breeding.hpp"
+#include "Game/christmas.hpp"
 #include "Game/fire.hpp"
 #include "Game/npc.hpp"
 #include "Game/world.hpp"
@@ -265,6 +267,8 @@ namespace Tomulo {
             // back started, Flock::peopleStates).
             Tomulo::Npc::Person person;
             bool mourned = false;
+            // One of Christmas's people with no place now (the season over, a grotto moved off its square): it goes.
+            bool festiveGone = false;
             // Talked to (Flock::holdPerson): it stands still, facing that player, for this many more seconds.
             float hold = 0.0f;
             uint32_t heldBy = 0;
@@ -308,7 +312,8 @@ namespace Tomulo {
                 return beast->height;
             }
             if (Tomulo::Npc::person(species)) {
-                return 1.8f;
+                // (An elf is drawn smaller: Application::updatePeople.)
+                return Tomulo::Npc::elf(species) ? 1.35f : 1.8f;
             }
             if (species == Tomulo::Npc::VillagerSpecies + 1) {
                 return 4.0f;
@@ -858,6 +863,13 @@ namespace Tomulo {
                 static constexpr float HoldReach = 7.0f;
                 void holdPerson(uint32_t id, uint32_t player);
                 void letPersonGo(uint32_t id, uint32_t player);
+                // Christmas (Game/christmas.hpp): while it is on (the server says, Server::christmasOn), an elf stands on every
+                // village's green and by the spawn, and Santa and his two elves at the grotto of each square, near the players as
+                // the other people are; off, they are gone. Nothing hurts them (Flock::hit).
+                void setChristmas(bool on) { christmasOn = on; }
+                bool christmas() const { return christmasOn; }
+                // The grottoes and the villages of the squares (made for the seed, kept).
+                Tomulo::Christmas::Map& christmasMap();
                 // The beast camp of a CampCell square (by its column and row): where its spot is, on the ground of the seed, and
                 // its kind. False if it has none there (no beast's hotspot, water). For the quests (Server/serverquests.cpp).
                 bool campAt(int64_t cx, int64_t cz, glm::dvec3& at, uint8_t& species) const;
@@ -921,6 +933,12 @@ namespace Tomulo {
                 // One of the people not fighting or running walks where the clock has it (back to it first, after a fight or a
                 // flight). True if that took its step.
                 bool stepPerson(Chicken& chicken, float deltaTime, const std::vector<Target>& players);
+                bool christmasOn = false;
+                std::unique_ptr<Tomulo::Christmas::Map> christmasMade;
+                uint32_t christmasSeed = 0;
+                // Christmas's people due near the players (visitPeople).
+                void visitChristmas(const std::vector<Target>& players, const std::function<bool(double, double, float)>& ready,
+                                    const std::function<void(uint8_t, const Tomulo::Npc::Person&, const glm::dvec3&, float)>& bring);
                 bool night = false;
                 int64_t unixNow = 0;
                 uint64_t nextPet = 1;

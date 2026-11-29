@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "Game/christmas.hpp"
 #include "Game/crafting.hpp"
 #include "Game/notices.hpp"
 #include "Game/town.hpp"
@@ -139,12 +140,18 @@ namespace Tomulo {
         }
 
         const char* name(uint8_t species) {
-            return villager(species) ? "villager" : "wanderer";
+            return villager(species) ? "villager" : elf(species) ? "elf" : santa(species) ? "Santa Claus" : "wanderer";
         }
 
         std::string line(uint32_t seed, uint8_t species, const Person& person) {
             if (villager(species)) {
                 return Tomulo::Town::resident(person.who).line;
+            }
+            if (elf(species)) {
+                return Tomulo::Christmas::elfLine(seed, person);
+            }
+            if (santa(species)) {
+                return Tomulo::Christmas::santaLine(seed, person);
             }
             // (The spawn's wanderer is told from its square's by who.)
             return TraderLines[mix(seed, person.cellX, person.cellZ, 2 + person.who * 1000) % TraderLineCount];
@@ -153,6 +160,12 @@ namespace Tomulo {
         Tomulo::Appearance::Look look(uint32_t seed, uint8_t species, const Person& person) {
             if (villager(species)) {
                 return Tomulo::Town::resident(person.who).look;
+            }
+            if (elf(species)) {
+                return Tomulo::Christmas::elfLook(seed, person);
+            }
+            if (santa(species)) {
+                return Tomulo::Christmas::santaLook();
             }
             Tomulo::Appearance::Look theirs = Tomulo::Appearance::randomLook(mix(seed, person.cellX, person.cellZ, 3 + person.who * 1000));
             theirs.body = (mix(seed, person.cellX, person.cellZ, 1 + person.who * 1000) & 1u) != 0 ? Tomulo::Appearance::Female : Tomulo::Appearance::Male;

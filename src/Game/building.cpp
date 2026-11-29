@@ -2272,6 +2272,18 @@ namespace Tomulo {
                 touchPlayer(name);
             }
         }
+        int PlacedObjects::getSantaYear(const std::string& name) const {
+            const auto found = santaYears.find(name);
+            return found != santaYears.end() ? found->second : 0;
+        }
+        void PlacedObjects::setSantaYear(const std::string& name, int year) {
+            if (name.empty() || year <= 0 || getSantaYear(name) == year) {
+                return;
+            }
+            santaYears[name] = year;
+            dirty = true;
+            touchPlayer(name);
+        }
         void PlacedObjects::setQuests(const std::string& name, uint32_t bits) {
             const auto found = quests.find(name);
             const uint32_t old = found != quests.end() ? found->second : 0;
@@ -3423,6 +3435,21 @@ namespace Tomulo {
                     return;
                 }
                 firstStepped.insert(name);
+            } else if (keyword == "santa") {
+                // santa <year> <player name>: the year of Santa's last presents (getSantaYear). A world from before has none.
+                int year = 0;
+                in >> year;
+                std::string name;
+                std::getline(in, name);
+                size_t start = name.find_first_not_of(" \t");
+                name = start == std::string::npos ? std::string() : name.substr(start);
+                if (in.fail() || name.empty() || year <= 0) {
+                    if (reading.warnings != nullptr) {
+                        reading.warnings->push_back("line " + std::to_string(reading.lineNumber) + " skipped: bad santa line");
+                    }
+                    return;
+                }
+                santaYears[name] = year;
             } else if (keyword == "hints") {
                 // hints <bits> <player name>: the one-time hints shown (getHints). A world from before has none.
                 uint32_t bits = 0;
@@ -3540,6 +3567,7 @@ namespace Tomulo {
             table("questLogs", [&] { copy.questLogs = questLogs; });
             table("firstStepped", [&] { copy.firstStepped = firstStepped; });
             table("hintsShown", [&] { copy.hintsShown = hintsShown; });
+            table("santaYears", [&] { copy.santaYears = santaYears; });
             table("herbPicked", [&] { copy.herbPicked = herbPicked; });
             table("farmSeedMap", [&] { copy.farmSeedMap = farmSeedMap; });
             table("farmGrownMap", [&] { copy.farmGrownMap = farmGrownMap; });
@@ -3704,6 +3732,9 @@ namespace Tomulo {
                     if (entry.second != 0) {
                         file << "hints " << entry.second << " " << entry.first << "\n";
                     }
+                }
+                for (const auto& entry : santaYears) {
+                    file << "santa " << entry.second << " " << entry.first << "\n";
                 }
                 for (const auto& entry : herbPicked) {
                     file << "herb-picked " << static_cast<int32_t>(static_cast<uint32_t>(entry.first >> 32)) << " "
@@ -4035,6 +4066,9 @@ namespace Tomulo {
             if (auto shown = hintsShown.find(name); shown != hintsShown.end() && shown->second != 0) {
                 out << "hints " << shown->second << " " << name << "\n";
             }
+            if (auto santa = santaYears.find(name); santa != santaYears.end()) {
+                out << "santa " << santa->second << " " << name << "\n";
+            }
             return out.str();
         }
         PlacedObjects::RecordChange PlacedObjects::applyObjectRecord(Tomulo::Scene& scene, uint64_t uid, const std::string& text) {
@@ -4124,6 +4158,7 @@ namespace Tomulo {
             questLogs.erase(name);
             firstStepped.erase(name);
             hintsShown.erase(name);
+            santaYears.erase(name);
             Reading reading;
             reading.record = true;
             std::istringstream lines(text);

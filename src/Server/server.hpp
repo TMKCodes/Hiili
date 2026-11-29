@@ -842,6 +842,18 @@ namespace Tomulo {
             float lakeSendClock = 0.0f;
             void updateWeather(float deltaTime);
             void sendWeather(_ENetPeer* peer, bool regions = false);
+            // Christmas (Game/christmas.hpp): on all December by the UTC calendar, or as an admin says (/christmas on, off, or auto
+            // for the calendar: christmasMode 1, -1, 0; this server's, not kept). The flock is told each tick, and the players
+            // (Net::SeasonMessage) on joining and when it changes.
+            int christmasMode = 0;
+            bool christmasSent = false;
+            bool christmasOn() const;
+            void updateSeason();
+            void sendSeason(_ENetPeer* peer);
+            // Santa's presents for a player who found him (Server::handleNpc): the Santa hat and one from his sack, once a December.
+            void santaGives(Player& player, Net::NpcMessage& reply);
+            // An elf or Santa talked to (opened): the way pointed, or the presents; answered to the player.
+            void christmasTalk(Player& player, uint8_t species, const Npc::Person& person, const glm::dvec3& where, Net::NpcMessage& reply);
             // Terrain traffic: edits and bytes broadcast (per player sent to), for --stats.
             uint32_t terrainEdits = 0;
             uint32_t slumpEdits = 0;

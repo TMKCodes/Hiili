@@ -2493,6 +2493,177 @@ namespace Tomulo {
         }
     }
     namespace {
+        // Christmas's (Game/christmas.hpp), round the head's origin (the neck, the face toward +x) as a helmet is.
+        constexpr int SantaHatMetal = 23;
+        LoftStyle christmasStyle(int sides, const glm::vec3& tint, float square = 2.0f, glm::vec3 a = glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3 b = glm::vec3(0.0f, 0.0f, 1.0f)) {
+            LoftStyle style{};
+            style.sides = sides;
+            style.uv = glm::vec2(0.375f, 0.125f);
+            style.tint = tint;
+            style.square = square;
+            style.spread = 0.05f;
+            style.a = a;
+            style.b = b;
+            return style;
+        }
+        // A soft ball (a pompom, a bell) of this radius.
+        void addBall(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& at, float radius, const glm::vec3& tint) {
+            std::vector<Ring> rings;
+            constexpr int Rows = 7;
+            for (int i = 0; i <= Rows; i++) {
+                const float angle = 3.14159265f * static_cast<float>(i) / Rows;
+                const float across = i == 0 || i == Rows ? 0.0f : std::sin(angle) * radius;
+                rings.push_back({at + glm::vec3(0.0f, -std::cos(angle) * radius, 0.0f), across, across, i < Rows / 2 ? 0.85f : 1.0f});
+            }
+            addLoft(vertices, indices, rings, christmasStyle(10, tint));
+        }
+        // The Santa hat: a white fur brim round the brow, a red cap rising from it and flopping over to the back, a white pompom
+        // at its end.
+        void addSantaHat(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+            const glm::vec3 red(0.72f, 0.05f, 0.06f), fur(0.95f, 0.95f, 0.92f);
+            addLoft(vertices, indices,
+                    {{{-0.006f, 0.214f, 0.0f}, 0.17f, 0.155f, 0.75f}, {{-0.006f, 0.222f, 0.0f}, 0.198f, 0.183f, 0.9f}, {{-0.006f, 0.255f, 0.0f}, 0.206f, 0.19f},
+                     {{-0.006f, 0.288f, 0.0f}, 0.2f, 0.185f}, {{-0.006f, 0.298f, 0.0f}, 0.176f, 0.162f, 0.9f}},
+                    christmasStyle(22, fur, 2.3f));
+            addLoft(vertices, indices,
+                    {{{-0.01f, 0.284f, 0.0f}, 0.182f, 0.168f, 0.8f}, {{-0.02f, 0.345f, 0.0f}, 0.166f, 0.152f}, {{-0.04f, 0.405f, 0.0f}, 0.132f, 0.122f},
+                     {{-0.07f, 0.455f, 0.0f}, 0.096f, 0.089f}, {{-0.105f, 0.488f, 0.0f}, 0.066f, 0.062f}, {{-0.14f, 0.5f, 0.0f}, 0.048f, 0.045f}},
+                    christmasStyle(18, red, 2.1f));
+            // (Over the top the cap's tail hangs down the back: its sections across the way it goes.)
+            addLoft(vertices, indices,
+                    {{{-0.13f, 0.502f, 0.0f}, 0.052f, 0.047f}, {{-0.175f, 0.495f, 0.0f}, 0.042f, 0.039f, 0.95f}, {{-0.215f, 0.47f, 0.0f}, 0.032f, 0.03f, 0.9f},
+                     {{-0.24f, 0.435f, 0.0f}, 0.022f, 0.021f, 0.85f}, {{-0.25f, 0.41f, 0.0f}, 0.0f, 0.0f, 0.85f}},
+                    christmasStyle(12, red, 2.0f, glm::vec3(0.0f, 1.0f, 0.0f), glm::vec3(0.0f, 0.0f, 1.0f)));
+            addBall(vertices, indices, glm::vec3(-0.252f, 0.4f, 0.0f), 0.046f, fur);
+        }
+    }
+    void Primitives::elfHat(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // A tall green cone that bends back at its point, on a red band, a little gold bell at the tip.
+        const glm::vec3 green(0.1f, 0.46f, 0.16f), band(0.7f, 0.08f, 0.08f), gold(1.0f, 0.8f, 0.26f);
+        addLoft(vertices, indices,
+                {{{-0.006f, 0.236f, 0.0f}, 0.172f, 0.158f, 0.75f}, {{-0.006f, 0.243f, 0.0f}, 0.19f, 0.176f, 0.9f}, {{-0.006f, 0.284f, 0.0f}, 0.19f, 0.176f},
+                 {{-0.006f, 0.292f, 0.0f}, 0.174f, 0.16f, 0.9f}},
+                christmasStyle(20, band, 2.3f));
+        addLoft(vertices, indices,
+                {{{-0.01f, 0.286f, 0.0f}, 0.178f, 0.164f, 0.85f}, {{-0.02f, 0.36f, 0.0f}, 0.142f, 0.13f}, {{-0.035f, 0.44f, 0.0f}, 0.1f, 0.092f},
+                 {{-0.055f, 0.52f, 0.0f}, 0.064f, 0.058f}, {{-0.085f, 0.59f, 0.0f}, 0.034f, 0.031f}, {{-0.12f, 0.635f, 0.0f}, 0.014f, 0.013f},
+                 {{-0.138f, 0.648f, 0.0f}, 0.0f, 0.0f}},
+                christmasStyle(16, green, 2.0f));
+        addBall(vertices, indices, glm::vec3(-0.142f, 0.646f, 0.0f), 0.022f, gold);
+    }
+    void Primitives::santaBeard(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        // A full white beard from the cheeks to a point below the chin, round the front of the face only, and a moustache over
+        // the mouth.
+        const glm::vec3 white(0.93f, 0.93f, 0.9f);
+        LoftStyle beard = christmasStyle(16, white, 2.2f);
+        beard.from = -1.75f;
+        beard.to = 1.75f;
+        addLoft(vertices, indices,
+                {{{0.01f, 0.15f, 0.0f}, 0.174f, 0.16f}, {{0.02f, 0.1f, 0.0f}, 0.172f, 0.156f}, {{0.03f, 0.05f, 0.0f}, 0.156f, 0.136f},
+                 {{0.04f, 0.0f, 0.0f}, 0.134f, 0.11f, 0.95f}, {{0.05f, -0.06f, 0.0f}, 0.106f, 0.082f, 0.9f}, {{0.056f, -0.115f, 0.0f}, 0.066f, 0.05f, 0.85f},
+                 {{0.05f, -0.15f, 0.0f}, 0.0f, 0.0f, 0.85f}},
+                beard);
+        addLoft(vertices, indices,
+                {{{0.168f, 0.118f, -0.08f}, 0.0f, 0.0f}, {{0.18f, 0.13f, -0.055f}, 0.018f, 0.02f}, {{0.192f, 0.142f, 0.0f}, 0.021f, 0.023f},
+                 {{0.18f, 0.13f, 0.055f}, 0.018f, 0.02f}, {{0.168f, 0.118f, 0.08f}, 0.0f, 0.0f}},
+                christmasStyle(10, white, 2.0f, glm::vec3(1.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f)));
+    }
+    namespace {
+        // A straight bar from a to b, its half sizes tall (square to it, in the plane of it and y; across z for one that runs
+        // across) and wide, closed at both ends: the runners, the struts, the trim and the traces.
+        void addSledBar(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& a, const glm::vec3& b, float tall, float wide, const glm::vec3& tint,
+                        float square = 4.0f) {
+            const glm::vec3 along = b - a;
+            if (glm::length(along) < 1.0e-5f) {
+                return;
+            }
+            const glm::vec3 d = glm::normalize(along);
+            const glm::vec3 side = std::fabs(d.z) < 0.9f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
+            const glm::vec3 up = glm::normalize(glm::cross(d, side));
+            const glm::vec3 across = glm::cross(up, d);
+            addLoft(vertices, indices, {{a, 0.0f, 0.0f}, {a, tall, wide}, {b, tall, wide}, {b, 0.0f, 0.0f}}, christmasStyle(12, tint, square, up, across));
+        }
+        // A present: a box with a ribbon round it both ways.
+        void addPresent(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, const glm::vec3& at, const glm::vec3& half, const glm::vec3& paper, const glm::vec3& ribbon) {
+            const glm::vec3 x(1.0f, 0.0f, 0.0f), y(0.0f, 1.0f, 0.0f), z(0.0f, 0.0f, 1.0f);
+            addLoft(vertices, indices, {{at - y * half.y, 0.0f, 0.0f}, {at - y * half.y, half.x, half.z}, {at + y * half.y, half.x, half.z}, {at + y * half.y, 0.0f, 0.0f}},
+                    christmasStyle(16, paper, 12.0f, x, z));
+            addLoft(vertices, indices,
+                    {{at - y * (half.y + 0.008f), 0.0f, 0.0f}, {at - y * (half.y + 0.008f), half.x + 0.008f, 0.03f}, {at + y * (half.y + 0.008f), half.x + 0.008f, 0.03f},
+                     {at + y * (half.y + 0.008f), 0.0f, 0.0f}},
+                    christmasStyle(16, ribbon, 12.0f, x, z));
+            addLoft(vertices, indices,
+                    {{at - y * (half.y + 0.008f), 0.0f, 0.0f}, {at - y * (half.y + 0.008f), 0.03f, half.z + 0.008f}, {at + y * (half.y + 0.008f), 0.03f, half.z + 0.008f},
+                     {at + y * (half.y + 0.008f), 0.0f, 0.0f}},
+                    christmasStyle(16, ribbon, 12.0f, x, z));
+            addBall(vertices, indices, at + y * (half.y + 0.03f), 0.05f, ribbon);
+        }
+    }
+    void Primitives::santaSled(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices) {
+        vertices.clear();
+        indices.clear();
+        const glm::vec3 red(0.7f, 0.05f, 0.06f), gold(0.98f, 0.76f, 0.24f), green(0.08f, 0.38f, 0.14f), leather(0.3f, 0.17f, 0.08f), sack(0.55f, 0.4f, 0.24f);
+        // The runners: along the snow, curling up and back over themselves at the front.
+        const glm::vec3 runner[] = {{-1.62f, 0.07f, 0.0f}, {-1.5f, 0.04f, 0.0f}, {1.15f, 0.04f, 0.0f}, {1.45f, 0.12f, 0.0f}, {1.66f, 0.36f, 0.0f},
+                                    {1.7f, 0.62f, 0.0f}, {1.6f, 0.84f, 0.0f}, {1.42f, 0.9f, 0.0f}, {1.3f, 0.8f, 0.0f}, {1.36f, 0.68f, 0.0f}};
+        constexpr size_t RunnerPoints = sizeof(runner) / sizeof(runner[0]);
+        for (int side = 0; side < 2; side++) {
+            const float z = side == 0 ? -0.66f : 0.66f;
+            for (size_t i = 0; i + 1 < RunnerPoints; i++) {
+                addSledBar(vertices, indices, runner[i] + glm::vec3(0.0f, 0.0f, z), runner[i + 1] + glm::vec3(0.0f, 0.0f, z), 0.04f, 0.045f, gold);
+            }
+            // The struts up to the body.
+            for (float x : {-1.15f, -0.2f, 0.75f}) {
+                addSledBar(vertices, indices, glm::vec3(x, 0.06f, z), glm::vec3(x, 0.52f, z * 0.96f), 0.035f, 0.035f, gold);
+            }
+            // The trace from the front to the team: along the side of each pair, at their chests.
+            const float traceZ = side == 0 ? -SantaSledPairSide : SantaSledPairSide;
+            addSledBar(vertices, indices, glm::vec3(1.32f, 0.72f, traceZ * 0.7f), glm::vec3(SantaSledFirstPair - 1.1f, 0.92f, traceZ), 0.022f, 0.022f, leather);
+            addSledBar(vertices, indices, glm::vec3(SantaSledFirstPair - 1.1f, 0.92f, traceZ), glm::vec3(SantaSledTraces, 0.98f, traceZ), 0.022f, 0.022f, leather);
+        }
+        // A crossbar the traces start from, at the front.
+        addSledBar(vertices, indices, glm::vec3(1.32f, 0.72f, -0.5f), glm::vec3(1.32f, 0.72f, 0.5f), 0.03f, 0.03f, gold);
+        // The body: its sections across (y up, z across), high at the back where Santa leans, low in the middle, rising to a
+        // curl at the front; nearly square.
+        const glm::vec3 y(0.0f, 1.0f, 0.0f), z(0.0f, 0.0f, 1.0f);
+        addLoft(vertices, indices,
+                {{{-1.36f, 0.98f, 0.0f}, 0.0f, 0.0f},
+                 {{-1.34f, 0.98f, 0.0f}, 0.48f, 0.7f, 0.8f},
+                 {{-1.24f, 1.0f, 0.0f}, 0.5f, 0.74f},
+                 {{-0.9f, 0.95f, 0.0f}, 0.45f, 0.75f},
+                 {{-0.5f, 0.8f, 0.0f}, 0.3f, 0.75f},
+                 {{0.3f, 0.75f, 0.0f}, 0.25f, 0.73f},
+                 {{0.8f, 0.77f, 0.0f}, 0.27f, 0.68f},
+                 {{1.08f, 0.86f, 0.0f}, 0.28f, 0.6f},
+                 {{1.24f, 0.99f, 0.0f}, 0.21f, 0.5f, 0.9f},
+                 {{1.32f, 1.1f, 0.0f}, 0.1f, 0.38f, 0.85f},
+                 {{1.34f, 1.13f, 0.0f}, 0.0f, 0.0f, 0.85f}},
+                christmasStyle(16, red, 5.0f, y, z));
+        // Gold trim along the top of the sides, and round the back.
+        for (int side = 0; side < 2; side++) {
+            const float s = side == 0 ? -1.0f : 1.0f;
+            const glm::vec3 trim[] = {{-1.3f, 1.47f, 0.7f}, {-0.9f, 1.39f, 0.73f}, {-0.5f, 1.09f, 0.74f}, {0.3f, 0.99f, 0.73f}, {0.8f, 1.03f, 0.68f}, {1.1f, 1.13f, 0.6f}, {1.3f, 1.2f, 0.42f}};
+            for (size_t i = 0; i + 1 < sizeof(trim) / sizeof(trim[0]); i++) {
+                addSledBar(vertices, indices, trim[i] * glm::vec3(1.0f, 1.0f, s), trim[i + 1] * glm::vec3(1.0f, 1.0f, s), 0.03f, 0.03f, gold);
+            }
+        }
+        // The seat: a green cushion in the middle, a green back against the high end.
+        addLoft(vertices, indices, {{{-0.8f, 1.05f, 0.0f}, 0.0f, 0.0f}, {{-0.8f, 1.05f, 0.0f}, 0.08f, 0.62f}, {{-0.05f, 1.02f, 0.0f}, 0.08f, 0.62f}, {{-0.05f, 1.02f, 0.0f}, 0.0f, 0.0f}},
+                christmasStyle(10, green, 4.0f, y, z));
+        // The sack of presents behind the seat, and presents round it.
+        addBall(vertices, indices, glm::vec3(-1.0f, 1.55f, 0.05f), 0.42f, sack);
+        addLoft(vertices, indices, {{{-1.0f, 1.9f, 0.05f}, 0.12f, 0.12f}, {{-0.98f, 2.05f, 0.05f}, 0.07f, 0.07f}, {{-0.96f, 2.12f, 0.05f}, 0.14f, 0.14f, 0.9f}, {{-0.95f, 2.14f, 0.05f}, 0.0f, 0.0f}},
+                christmasStyle(10, sack, 2.0f, glm::vec3(1.0f, 0.0f, 0.0f), z));
+        addPresent(vertices, indices, glm::vec3(-0.6f, 1.48f, -0.42f), glm::vec3(0.17f, 0.15f, 0.17f), glm::vec3(0.15f, 0.42f, 0.2f), gold);
+        addPresent(vertices, indices, glm::vec3(-0.62f, 1.42f, 0.4f), glm::vec3(0.2f, 0.12f, 0.15f), glm::vec3(0.2f, 0.35f, 0.75f), glm::vec3(0.95f, 0.95f, 0.92f));
+        addPresent(vertices, indices, glm::vec3(-0.45f, 1.36f, 0.02f), glm::vec3(0.13f, 0.1f, 0.13f), gold, red);
+        addPresent(vertices, indices, glm::vec3(-1.15f, 1.98f, -0.3f), glm::vec3(0.11f, 0.11f, 0.11f), red, gold);
+    }
+    namespace {
         // The plates of one armour piece, around its body part's origin (as Primitives::playerPart builds the part): shells a
         // little outside the body, which fit both body shapes.
         void addArmourPiece(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices, int piece, int metal, glm::vec3 shift, float side) {
@@ -2514,6 +2685,11 @@ namespace Tomulo {
             };
             switch (piece) {
                 case 0: {
+                    // The Santa hat (Combat::SantaHat), a costume worn as a helmet.
+                    if (metal == SantaHatMetal) {
+                        addSantaHat(vertices, indices);
+                        break;
+                    }
                     // Helmet: a shell over the top, the back and the sides, open in front, cheeks and a nose guard, a band round
                     // the brow and a ridge from the front to the back.
                     const HeadShape head = headShape(false);

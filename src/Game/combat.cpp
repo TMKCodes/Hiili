@@ -111,6 +111,11 @@ namespace Tomulo {
                 return false;
             }
             const int loot = Tomulo::Terrain::lootOf(kind);
+            if (loot == Tomulo::Terrain::SantaHatLoot) {
+                metal = SantaHat;
+                piece = Helmet;
+                return true;
+            }
             int index = loot - Tomulo::Terrain::FirstArmourLoot;
             if (index >= 0 && index < Tomulo::Terrain::FirstNewMetal * Tomulo::Terrain::ArmourPieces) {
                 metal = index / Tomulo::Terrain::ArmourPieces;
@@ -295,6 +300,9 @@ namespace Tomulo {
         }
 
         std::string armourStats(int metal, int piece) {
+            if (costume(metal)) {
+                return "A COLLECTIBLE: WORN FOR THE LOOK, IT PROTECTS NOTHING";
+            }
             std::string text = "PROTECTS " + std::to_string(static_cast<int>(std::lround(pieceProtection(metal, piece) * 100.0f))) + "%  DEFENCE "
                                + std::to_string(armourLevel(metal));
             if (const int style = gearStyle(metal); style != MeleeGear) {

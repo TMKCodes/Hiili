@@ -644,6 +644,14 @@ namespace Tomulo {
                 }
                 break;
             }
+            case Net::MessageType::Season: {
+                WorldEvent event;
+                if (Net::decode(data, size, event.season)) {
+                    event.type = WorldEvent::Type::Season;
+                    worldEvents.push_back(event);
+                }
+                break;
+            }
             case Net::MessageType::Lightning: {
                 WorldEvent event;
                 if (Net::decode(data, size, event.lightning)) {

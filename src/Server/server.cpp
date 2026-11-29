@@ -1088,6 +1088,7 @@ namespace {
             player.sentHealth = player.healthByte();
         }
         sendWeather(peer);
+        sendSeason(peer);
         // The land parcels: where they are, what this player owns, and what is on sale.
         {
             Net::ParcelsMessage known;
@@ -3202,6 +3203,8 @@ namespace {
             PartTimer timer(*this, PartGround);
             updateLightning(static_cast<float>(deltaTime));
         }
+        // The world's event (every server: its own people, its own players).
+        updateSeason();
         // The weather and the running water: the first server's (in a cluster it sends them to the others).
         if (!worldClock()) {
             return;
@@ -5861,6 +5864,13 @@ namespace {
         }
         // Talked to, it stops and turns to the player (Flock::holdPerson; one of another server's walks on).
         flock.holdPerson(request.person, player.id);
+        // Christmas's people trade nothing: an elf points the way, Santa gives his presents (serverchristmas.cpp).
+        if (Tomulo::Npc::festive(species)) {
+            if (request.action == Net::NpcRequestMessage::Open) {
+                christmasTalk(player, species, person, where, reply);
+            }
+            return;
+        }
         if (request.action == Net::NpcRequestMessage::Open) {
             reply.event = Net::NpcMessage::Opened;
             send(player.peer, Net::encode(reply), Net::ReliableChannel, true);
@@ -11732,6 +11742,7 @@ namespace {
             tellPlayer(player, "/rain [seconds] makes it rain now (5 min by default), /rain off stops it");
             tellPlayer(player, "/storm [seconds] brings a storm now with its rain and lightning (5 min by default), /storm off stops it");
             tellPlayer(player, "/bolt [meters] lets lightning fall that far ahead of you (25 by default, 0 on you), /bolt <x> <z> at a place");
+            tellPlayer(player, "/christmas [on|off|auto] turns Christmas (snow, elves, Santa) on or off on this server, or back to the calendar (December); /christmas santa goes to today's grotto of your square");
             tellPlayer(player, "/breed [shiny] <body> [head] [tail] [wings] puts a grown hybrid of them (or a plain one) in front of you, tagged yours: /breed cow pig, /breed brown bear elephant, /breed shiny cow pig wolf, /breed pig pig pig chicken (a flyer, as a griffin, gives its wings: /breed horse horse horse griffin)");
             tellPlayer(player, "/fly puts you on a griffin, /fly <body> <wings> on a rideable animal with a flyer's wings: /fly horse griffin, /fly unicorn eagle");
             return;
@@ -11742,6 +11753,39 @@ namespace {
         }
         if (command == "fly") {
             adminFly(player, args);
+            return;
+        }
+        if (command == "christmas") {
+            // "/christmas on|off|auto": Christmas whatever the calendar says, none, or December's (Game/christmas.hpp); "/christmas
+            // santa": to Santa's grotto of the square the admin is in, as it is today.
+            const std::string what = args.empty() ? std::string() : args[0];
+            if (what == "santa" || what == "grotto") {
+                Tomulo::GameObject* body = scene.findById(player.id);
+                glm::dvec2 grotto;
+                const int64_t day = Christmas::day(static_cast<int64_t>(unixSeconds()));
+                if (body == nullptr
+                    || !flock.christmasMap().grotto(Christmas::regionOf(body->transform.position.x), Christmas::regionOf(body->transform.position.z), day, grotto)) {
+                    tellPlayer(player, "This square has no grotto (no dry, gentle ground in it)");
+                    return;
+                }
+                const double sx = grotto.x + 4.0, sz = grotto.y;
+                const glm::dvec3 to(sx, landHeight(terrain, sx, sz), sz);
+                teleport(player, *body, to);
+                std::ostringstream out;
+                out << std::fixed << std::setprecision(1) << "Teleported to Santa's grotto at x " << grotto.x << ", z " << grotto.y
+                    << (christmasOn() ? "" : " (Christmas is off: /christmas on)");
+                tellPlayer(player, out.str());
+                return;
+            }
+            if (what == "on" || what == "off" || what == "auto") {
+                christmasMode = what == "on" ? 1 : what == "off" ? -1 : 0;
+                updateSeason();
+                std::cout << "[server] admin " << player.name << " set Christmas " << what << std::endl;
+            } else if (!what.empty()) {
+                tellPlayer(player, "/christmas on, /christmas off, /christmas auto (December), /christmas santa");
+                return;
+            }
+            tellPlayer(player, std::string("Christmas is ") + (christmasOn() ? "on" : "off") + (christmasMode == 0 ? " (by the calendar: December)" : " (set by an admin)"));
             return;
         }
         if (command == "rain") {

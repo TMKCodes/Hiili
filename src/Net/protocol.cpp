@@ -2743,6 +2743,14 @@ namespace Tomulo {
             w.u8(message.event);
             w.u32(message.person);
             w.u8(message.offer);
+            if (message.event == NpcMessage::Pointed) {
+                w.f64(message.x);
+                w.f64(message.z);
+                w.u8(message.toSanta ? 1 : 0);
+            } else if (message.event == NpcMessage::Gifted) {
+                w.u16(message.gift);
+                w.u32(message.giftCount);
+            }
             return w.take();
         }
         namespace {
@@ -2843,7 +2851,15 @@ namespace Tomulo {
             message.event = r.u8();
             message.person = r.u32();
             message.offer = r.u8();
-            return finish(r) && message.event <= NpcMessage::Afraid;
+            if (message.event == NpcMessage::Pointed) {
+                message.x = r.f64();
+                message.z = r.f64();
+                message.toSanta = r.u8() != 0;
+            } else if (message.event == NpcMessage::Gifted) {
+                message.gift = r.u16();
+                message.giftCount = r.u32();
+            }
+            return finish(r) && message.event <= NpcMessage::Last && std::isfinite(message.x) && std::isfinite(message.z);
         }
         std::vector<uint8_t> encode(const ExperienceMessage& message) {
             Writer w = begin(MessageType::Experience);
@@ -3093,6 +3109,17 @@ namespace Tomulo {
             if (!expect(r, MessageType::Storm)) return false;
             message.amount = r.u8();
             return finish(r);
+        }
+        std::vector<uint8_t> encode(const SeasonMessage& message) {
+            Writer w = begin(MessageType::Season);
+            w.u8(message.event);
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, SeasonMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::Season)) return false;
+            message.event = r.u8();
+            return finish(r) && message.event <= SeasonMessage::Christmas;
         }
         std::vector<uint8_t> encode(const LightningMessage& message) {
             Writer w = begin(MessageType::Lightning);

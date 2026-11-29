@@ -19,6 +19,22 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 pointPos[16];
     vec4 pointColor[16];
     vec4 storm;
+    // (shader.vert's, up to the season: only that is read here.)
+    vec4 rainShelter;
+    vec4 rainTops[576];
+    vec4 skyInfo;
+    vec4 skyA[16];
+    vec4 skyB[16];
+    uvec4 skyC[16];
+    vec4 skyReach[4];
+    vec4 holeInfo;
+    uvec4 holeBits[32];
+    vec4 fixedShift;
+    vec4 holdInfo;
+    vec4 holdA[8];
+    vec4 holdB[8];
+    // x: how much snow lies on what faces up (Christmas, Renderer::setSeason).
+    vec4 season;
 } ubo;
 
 // corner: xyz the column's corner from the camera; w the segments of a blade of this column. reach: how far the grass goes
@@ -217,6 +233,11 @@ void main() {
     albedo *= 0.69 * mix(roots, 1.22, pow(along, 1.25)) * mix(vec3(1.0), vec3(1.05, 1.03, 0.92), along);
     // A gust shows as a lighter wave going over the meadow.
     albedo *= 1.0 + 0.34 * (gusts - 0.3) * along;
+    // At Christmas the snow on the meadow frosts the blades, the tips the most, in the ground's drifts (shader.frag).
+    if (ubo.season.x > 0.001) {
+        float drifts = tiledNoise(slanted / 9.0, 16384.0, 3.1) * 0.6 + tiledNoise(slanted / 2.3, 16384.0, 9.4) * 0.4;
+        albedo = mix(albedo, vec3(0.8, 0.83, 0.88), ubo.season.x * smoothstep(0.3, 0.55, drifts) * (0.35 + 0.5 * along));
+    }
 
     // The ground's normal, leaning a little as the blade does.
     vec2 groundSlope = vec2(inShape.w, inColor.a) * 2.0 - 1.0;

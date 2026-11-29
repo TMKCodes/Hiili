@@ -73,7 +73,30 @@ namespace Tomulo {
             return found;
         }
 
+        Tomulo::Christmas::Map& Flock::christmasMap() {
+            if (christmasMade == nullptr || christmasSeed != terrain.getSeed()) {
+                christmasSeed = terrain.getSeed();
+                christmasMade = std::make_unique<Tomulo::Christmas::Map>(christmasSeed);
+            }
+            return *christmasMade;
+        }
+
         bool Flock::personPlace(uint8_t species, const Tomulo::Npc::Person& person, float fromY, glm::dvec3& at, float& yaw, bool& walking) {
+            if (Tomulo::Npc::festive(species)) {
+                // Christmas's: they stand where the seed and the day put them.
+                walking = false;
+                glm::dvec2 spot;
+                const int64_t day = Tomulo::Christmas::day(static_cast<int64_t>(wallSeconds));
+                if (!christmasOn || !(Tomulo::Npc::santa(species) ? christmasMap().santaAt(person, day, spot, yaw) : christmasMap().elfAt(person, day, spot, yaw))) {
+                    return false;
+                }
+                const float ground = terrain.groundHeight(spot.x, spot.y, fromY + 1.0f);
+                if (ground < Tomulo::Terrain::NoGroundBelow) {
+                    return false;
+                }
+                at = glm::dvec3(spot.x, ground, spot.y);
+                return true;
+            }
             if (Tomulo::Npc::trader(species)) {
                 const Tomulo::Npc::Route& route = Tomulo::Npc::spawnWanderer(species, person) ? Tomulo::Npc::spawnRoute() : traderRoute(person.cellX, person.cellZ);
                 if (!route.found) {
@@ -211,9 +234,120 @@ namespace Tomulo {
                     }
                 }
             }
+            if (christmasOn) {
+                visitChristmas(players, ready, bring);
+            }
+        }
+
+        void Flock::visitChristmas(const std::vector<Target>& players, const std::function<bool(double, double, float)>& ready,
+                                   const std::function<void(uint8_t, const Tomulo::Npc::Person&, const glm::dvec3&, float)>& bring) {
+            const int64_t day = Tomulo::Christmas::day(static_cast<int64_t>(wallSeconds));
+            Tomulo::Christmas::Map& map = christmasMap();
+            // One comes on the ground of its spot (looked for from over the land of the seed), once the ground there is made.
+            const auto come = [&](uint8_t species, const Tomulo::Npc::Person& person, const glm::dvec2& from) {
+                if (peopleAbout.count(Tomulo::Npc::key(species, person)) != 0) {
+                    return;
+                }
+                glm::dvec2 spot;
+                float yaw = 0.0f;
+                if (!(Tomulo::Npc::santa(species) ? map.santaAt(person, day, spot, yaw) : map.elfAt(person, day, spot, yaw))) {
+                    return;
+                }
+                if (glm::distance(from, spot) > PeopleReach || !ready(spot.x, spot.y, 2.0f)) {
+                    return;
+                }
+                const float generated = static_cast<float>(Tomulo::Terrain::generatedSurface(static_cast<int32_t>(std::lround(spot.x * 1000.0)),
+                                                                                           static_cast<int32_t>(std::lround(spot.y * 1000.0)), terrain.getSeed()))
+                                        / 1000.0f;
+                const float ground = terrain.groundHeight(spot.x, spot.y, generated + 3.0f);
+                if (ground > Tomulo::Terrain::NoGroundBelow) {
+                    bring(species, person, glm::dvec3(spot.x, ground, spot.y), yaw);
+                }
+            };
+            for (const Target& player : players) {
+                if (player.remote) {
+                    continue;
+                }
+                const glm::dvec2 at(player.position.x, player.position.z);
+                // The spawn's elf.
+                come(Net::Species::Elf, Tomulo::Npc::Person{Tomulo::Christmas::SpawnCell, Tomulo::Christmas::SpawnCell, Tomulo::Christmas::VillageElf}, at);
+                // Santa and his elves, of the squares within reach (one, or up to four at a corner).
+                for (int rz = Tomulo::Christmas::regionOf(at.y - PeopleReach); rz <= Tomulo::Christmas::regionOf(at.y + PeopleReach); rz++) {
+                    for (int rx = Tomulo::Christmas::regionOf(at.x - PeopleReach); rx <= Tomulo::Christmas::regionOf(at.x + PeopleReach); rx++) {
+                        glm::dvec2 grotto;
+                        if (!map.grotto(rx, rz, day, grotto) || glm::distance(at, grotto) > PeopleReach + Tomulo::Christmas::HelperReach + 1.0) {
+                            continue;
+                        }
+                        come(Net::Species::Santa, Tomulo::Npc::Person{rx, rz, 0}, at);
+                        for (int helper = 0; helper < Tomulo::Christmas::HelperElves; helper++) {
+                            come(Net::Species::Elf, Tomulo::Npc::Person{rx, rz, static_cast<uint8_t>(Tomulo::Christmas::HelperElf + helper)}, at);
+                        }
+                    }
+                }
+                // The elves of the waystations within reach.
+                for (int cz = Tomulo::Christmas::wayCellOf(at.y - PeopleReach); cz <= Tomulo::Christmas::wayCellOf(at.y + PeopleReach); cz++) {
+                    for (int cx = Tomulo::Christmas::wayCellOf(at.x - PeopleReach); cx <= Tomulo::Christmas::wayCellOf(at.x + PeopleReach); cx++) {
+                        come(Net::Species::Elf, Tomulo::Npc::Person{cx, cz, Tomulo::Christmas::WayElf}, at);
+                    }
+                }
+                // The elves of the villages within reach.
+                const int tx = static_cast<int>(std::floor(at.x / Tomulo::Terrain::TownCellSize));
+                const int tz = static_cast<int>(std::floor(at.y / Tomulo::Terrain::TownCellSize));
+                for (int dz = -1; dz <= 1; dz++) {
+                    for (int dx = -1; dx <= 1; dx++) {
+                        Tomulo::Terrain::TownSite site;
+                        if (Tomulo::Terrain::townSite(tx + dx, tz + dz, terrain.getSeed(), site) && glm::distance(at, glm::dvec2(site.x, site.z)) <= PeopleReach + 10.0f) {
+                            come(Net::Species::Elf, Tomulo::Npc::Person{site.cellX, site.cellZ, Tomulo::Christmas::VillageElf}, at);
+                        }
+                    }
+                }
+            }
         }
 
         bool Flock::stepPerson(Chicken& chicken, float deltaTime, const std::vector<Target>& players) {
+            if (Tomulo::Npc::festive(chicken.species)) {
+                // Christmas's stand where they are put, turned to whoever comes near or talks to them. With no place (the
+                // season over) they go; one away from its place (yesterday's grotto) is put there.
+                glm::dvec3 at;
+                float yaw = 0.0f;
+                bool walking = false;
+                if (!personPlace(chicken.species, chicken.person, static_cast<float>(chicken.position.y), at, yaw, walking)) {
+                    chicken.festiveGone = true;
+                    return true;
+                }
+                chicken.rage = 0.0f;
+                chicken.panic = 0.0f;
+                chicken.walking = false;
+                chicken.position = at;
+                if (chicken.hold > 0.0f) {
+                    chicken.hold -= deltaTime;
+                }
+                float nearest = 6.0f;
+                bool turned = false;
+                for (const Target& player : players) {
+                    const glm::dvec2 to(player.position.x - at.x, player.position.z - at.z);
+                    const float distance = static_cast<float>(glm::length(to));
+                    const bool talker = chicken.hold > 0.0f && player.id == chicken.heldBy;
+                    if (talker && distance > HoldReach) {
+                        chicken.hold = 0.0f;
+                    }
+                    if (distance > 0.3f && (talker || (chicken.hold <= 0.0f && distance < nearest))) {
+                        nearest = distance;
+                        chicken.yaw = static_cast<float>(-glm::degrees(std::atan2(to.y, to.x)));
+                        turned = true;
+                        if (talker) {
+                            break;
+                        }
+                    }
+                }
+                if (!turned) {
+                    chicken.yaw = yaw;
+                }
+                if (chicken.hold <= 0.0f) {
+                    chicken.heldBy = 0;
+                }
+                return true;
+            }
             // Fighting or running: the animals' ways (Flock::step).
             if (chicken.rage > 0.0f || chicken.panic > 0.0f) {
                 return false;

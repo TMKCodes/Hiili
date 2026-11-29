@@ -182,6 +182,20 @@ namespace Tomulo {
             static void armourIcon(int metal, int piece, std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
             // The coin (Terrain::CoinLoot), on the player texture: a little stack of gold coins, about 0.36 across.
             static void coinIcon(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // Christmas's people (Game/christmas.hpp), round the head's origin as a helmet is: an elf's pointed green hat, and
+            // Santa's white beard (his hat is the Santa hat's armour mesh, armourOnPart).
+            static void elfHat(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static void santaBeard(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            // Santa's sled (on the player atlas, as the hats): pointing along +x, its runners on y = 0, its middle at x = z = 0,
+            // 3.4 m long; a red body with a high back and a curled front on gold runners, a sack and presents in the back,
+            // and the reindeer's traces running forward from its front to x = SantaSledTraces (the team's pairs stand along
+            // them: SantaSledPairs, SantaSledPairSpacing, SantaSledPairSide).
+            static void santaSled(std::vector<Vertex>& vertices, std::vector<uint32_t>& indices);
+            static constexpr float SantaSledFirstPair = 3.0f;
+            static constexpr float SantaSledPairSpacing = 2.3f;
+            static constexpr int SantaSledPairs = 2;
+            static constexpr float SantaSledPairSide = 0.62f;
+            static constexpr float SantaSledTraces = SantaSledFirstPair + SantaSledPairSpacing * (SantaSledPairs - 1) + 0.75f;
             // Jewellery (Game/jewellery.hpp), on the player texture: a ring (type 0) or a necklace (1) of silver (metal 0) or
             // gold (1), with a cut gem in it (as Primitives::gem's kinds; -1 none). Its picture, about 0.36 across; and as worn,
             // over the body part it is on (Primitives::PlayerPart's origins): the necklace round the torso's neck, a pendant

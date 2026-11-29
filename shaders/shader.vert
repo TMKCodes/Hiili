@@ -45,6 +45,8 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 holdInfo;
     vec4 holdA[8];
     vec4 holdB[8];
+    // x: how much snow lies on what faces up, y: how many of the rain's drops are snowflakes (Renderer::setSeason).
+    vec4 season;
 } ubo;
 
 // Per object (CommandBuffers' DrawInstance). One draw covers every object that shares a mesh: these come from the
@@ -135,7 +137,9 @@ void main() {
         // A drop of rain: its place is fixed in the world (it only falls) inside a box that wraps around the camera, so
         // walking and turning do not move the rain. The quad is a thin streak that faces the camera.
         vec3 box = vec3(32.0, 24.0, 32.0);
-        float speed = 11.0 + 4.0 * inColor.g;
+        // At Christmas (ubo.season.y) the drops are snowflakes: they fall slowly and drift from side to side as they go.
+        bool snow = ubo.season.y > 0.0;
+        float speed = snow ? 0.9 + 0.6 * inColor.g : 11.0 + 4.0 * inColor.g;
         vec3 seed = inPosition * box;
         seed.y -= ubo.water.x * speed;
         vec3 cam = ubo.camera.xyz;
@@ -143,14 +147,24 @@ void main() {
         // A storm's wind drives it aslant (the way the grass bends, grass.vert).
         vec2 slant = vec2(0.8, 0.6) * 0.6 * ubo.storm.x;
         base.xz += slant * (base.y - cam.y);
+        if (snow) {
+            float phase = inPosition.x * 37.0 + inPosition.z * 23.0;
+            base.xz += vec2(sin(ubo.water.x * 0.9 + phase), cos(ubo.water.x * 0.7 + phase * 1.3)) * 0.35;
+        }
         vec3 toCamera = cam - base;
         vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), toCamera) + vec3(1e-4, 0.0, 0.0));
         float drops = inColor.r;
         float dropLength = (0.35 + 0.25 * inColor.g) * (1.0 + 0.6 * ubo.storm.x);
         vec3 world = base + right * (inTexCoord.x - 0.5) * 0.03 + vec3(slant.x, 1.0, slant.y) * inTexCoord.y * dropLength;
+        if (snow) {
+            // A flake: a small square facing the camera (shader.frag rounds it off).
+            vec3 up = normalize(cross(toCamera, right) + vec3(0.0, 1e-4, 0.0));
+            float flake = 0.035 + 0.03 * inColor.g;
+            world = base + right * (inTexCoord.x - 0.5) * flake + up * (inTexCoord.y - 0.5) * flake;
+        }
         // Only as many drops as it rains hard, and none under a roof, a ceiling or the ground (it keeps raining outside the
         // window of a house one is in, and none falls inside).
-        if (drops > ubo.water.z || base.y < shelterTop(base.xz)) {
+        if (drops > (snow ? ubo.season.y : ubo.water.z) || base.y < shelterTop(base.xz)) {
             world = cam + vec3(0.0, -1.0e5, 0.0);
         }
         fragWorld = world;

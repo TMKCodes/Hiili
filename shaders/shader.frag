@@ -47,6 +47,8 @@ layout(set = 0, binding = 0) uniform UniformBufferObject {
     vec4 holdInfo;
     vec4 holdA[8];
     vec4 holdB[8];
+    // x: how much snow lies on what faces up, y: how many of the rain's drops are snowflakes (Renderer::setSeason).
+    vec4 season;
 } ubo;
 
 // The shadow map of the sun or the moon, looked up with a depth to compare to.
@@ -105,6 +107,20 @@ float shadowAmount(vec4 clip, float outside, float texel) {
 // How much of the day it is: 0 in the night, 1 in the daylight, a quick change around the horizon.
 float dayFactor(float sunHeight) {
     return smoothstep(-0.14, 0.22, sunHeight);
+}
+
+// The top of what shelters a point from the rain (ubo.rainShelter; shader.vert's): far below for none, or out of the map.
+float shelterTop(vec2 xz) {
+    int n = int(ubo.rainShelter.w);
+    if (n <= 0) {
+        return -1.0e9;
+    }
+    ivec2 cell = clamp(ivec2(floor((xz - ubo.rainShelter.xz) / ubo.rainShelter.y)), ivec2(0), ivec2(n - 1));
+    if (any(lessThan(xz, ubo.rainShelter.xz)) || any(greaterThanEqual(xz, ubo.rainShelter.xz + ubo.rainShelter.y * float(n)))) {
+        return -1.0e9;
+    }
+    int i = cell.y * n + cell.x;
+    return ubo.rainTops[i >> 2][i & 3];
 }
 
 // In the rain everything in the sky and the fog goes grey and darker, in a storm darker still, and the lightning lights it all.
@@ -842,10 +858,17 @@ void main() {
                    * smoothstep(1.5, 3.5, fragDistance)
                    * (1.0 - smoothstep(10.0, 15.0, length(fragWorld.xz - ubo.camera.xz)));
         float alpha = edge * (1.0 - 0.7 * fragTexCoord.y) * fade * 0.6 * (1.0 - ubo.sun.w) * (1.0 - ubo.water.y);
+        vec3 tone = vec3(0.75, 0.82, 0.95);
+        if (ubo.season.y > 0.0) {
+            // A snowflake (Christmas): a soft white dot.
+            float round = 1.0 - smoothstep(0.25, 0.5, length(fragTexCoord - vec2(0.5)));
+            alpha = round * fade * 0.9 * (1.0 - ubo.sun.w) * (1.0 - ubo.water.y);
+            tone = vec3(0.95, 0.97, 1.0);
+        }
         if (alpha < 0.02) {
             discard;
         }
-        outColor = vec4(vec3(0.75, 0.82, 0.95) * mix(0.12, 1.0, dayFactor(normalize(ubo.sun.xyz).y)), alpha);
+        outColor = vec4(tone * mix(0.12, 1.0, dayFactor(normalize(ubo.sun.xyz).y)), alpha);
         return;
     }
     vec3 sunDirection = normalize(ubo.sun.xyz);
@@ -946,6 +969,21 @@ void main() {
         }
         outColor = seenThroughClouds(water, mix(alpha, 1.0, fog), fragWorld);
         return;
+    }
+    // Christmas's snow (ubo.season.x): a white dusting on what faces up (the ground, roofs, the tops of leaves and stones), in
+    // drifts and with bare patches, none on what something shelters near the camera (the rain's shelter map: a floor under a
+    // roof, a cave), and none on the HUD.
+    if (ubo.season.x > 0.001 && fragOverlay < 0.5 && flame < 0.5 && dot(fragNormal, fragNormal) > 0.0001) {
+        float facing = smoothstep(0.5, 0.86, normalize(fragNormal).y);
+        if (facing > 0.0) {
+            vec2 slantedSnow = vec2(fragWorld.x + 0.7 * fragWorld.y, fragWorld.z - 0.4 * fragWorld.y);
+            float drifts = tiledNoise(slantedSnow / 9.0, 16384.0, 3.1) * 0.6 + tiledNoise(slantedSnow / 2.3, 16384.0, 9.4) * 0.4;
+            float cover = ubo.season.x * facing * smoothstep(0.3, 0.55, drifts);
+            if (fragWorld.y < shelterTop(fragWorld.xz) - 0.6) {
+                cover = 0.0;
+            }
+            albedo.rgb = mix(albedo.rgb, vec3(0.82, 0.85, 0.9), cover * 0.9);
+        }
     }
     vec3 color;
     if (dot(fragNormal, fragNormal) > 0.0001) {

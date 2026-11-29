@@ -2866,6 +2866,10 @@ namespace Tomulo {
                 if (chicken.dead) {
                     return chicken.deadTime <= 0.0f;
                 }
+                // (Christmas's people with no place now: the season is over, or theirs moved.)
+                if (Tomulo::Npc::festive(chicken.species) && (chicken.festiveGone || !christmasOn)) {
+                    return true;
+                }
                 // (A raid's beasts stay until the raid is cleared; a tagged one rests instead, restPets.)
                 if (chicken.raid != 0 || tagged(chicken)) {
                     return false;
@@ -3523,7 +3527,7 @@ namespace Tomulo {
         }
 
         bool Flock::burnInLava(Chicken& chicken, float deltaTime) {
-            if (seaAnimal(chicken.species)) {
+            if (seaAnimal(chicken.species) || Tomulo::Npc::festive(chicken.species)) {
                 return false;
             }
             const bool lava = terrain.lavaAt(chicken.position);
@@ -3823,7 +3827,8 @@ namespace Tomulo {
         }
 
         bool Flock::hit(Chicken& chicken, float damage, const Target& by, bool arrow) {
-            if (chicken.dead) {
+            // (Nothing hurts Christmas's people: Game/christmas.hpp.)
+            if (chicken.dead || Tomulo::Npc::festive(chicken.species)) {
                 return false;
             }
             const bool boss = Net::isBoss(chicken.species);

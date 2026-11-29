@@ -244,6 +244,8 @@ namespace Tomulo {
     //                                                given an area gets all of it, after AreaSync). Game/fire.hpp.
     //   Storm          server -> client  reliable    amount u8 (0 to 255: how hard the storm is, with the rain of Weather); on joining and
     //                                                when it changes. Game/storm.hpp.
+    //   Season         server -> client  reliable    event u8 (SeasonMessage::None, Christmas): the world's event; on joining and when it
+    //                                                changes. Game/christmas.hpp.
     //   Lightning      server -> client  reliable    at dvec3 (where the bolt ends), rise f32 (how far that is over the ground: a tree's top, a
     //                                                roof), shape u8; to the players within Storm::SeenReach
     //   Ignite         client -> server  reliable    point dvec3: set alight the grass, tree or wooden piece there, with a torch from the bag;
@@ -252,7 +254,8 @@ namespace Tomulo {
     //                                                and Inventory (nothing burns there: nothing happens, no water spent)
     //   NpcRequest     client -> server  reliable    action u8 (NpcRequestMessage::Open ...), person u32 (the animal id of a trader or a
     //                                                villager, Game/npc.hpp), offer u8 (which of its deals, Npc::deal)
-    //   Npc            server -> client  reliable    event u8 (NpcMessage::Opened ...), person u32, offer u8
+    //   Npc            server -> client  reliable    event u8 (NpcMessage::Opened ...), person u32, offer u8; Pointed: x f64, z f64, toSanta u8;
+    //                                                Gifted: gift u16 (an item kind), giftCount u32
     //   QuestRequest   client -> server  reliable    action u8 (QuestRequestMessage::Offer ...), person u32 (the trader, for Offer, Accept
     //                                                and Skip), quest u32 (the quest's id, for Abandon and Track; Track 0: none)
     //   Quests         server -> client  reliable    tracked u32, count u8, count x quest: the player's taken quests (Game/quests.hpp),
@@ -302,7 +305,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 192;
+        constexpr uint16_t ProtocolVersion = 193;
         // The Terms of Service a new login has to accept: raise this when they change enough to ask again. The server keeps which
         // one each account accepted, and when.
         constexpr uint16_t TermsVersion = 1;
@@ -495,7 +498,8 @@ namespace Tomulo {
             CannonRequest = 112,
             Hull = 113,
             ShipPlace = 114,
-            ShipPieces = 115
+            ShipPieces = 115,
+            Season = 116
         };
 
         // Sent as ENet disconnect data.
@@ -783,6 +787,12 @@ namespace Tomulo {
         // How hard the storm is (0 to 255).
         struct StormMessage {
             uint8_t amount = 0;
+        };
+        // The world's event now (Game/christmas.hpp): 0 none, 1 Christmas (the clients draw the snow).
+        struct SeasonMessage {
+            static constexpr uint8_t None = 0;
+            static constexpr uint8_t Christmas = 1;
+            uint8_t event = None;
         };
         // A bolt of lightning: where it ends, how far that is over the ground, and which of the shapes it has.
         struct LightningMessage {
@@ -1174,9 +1184,13 @@ namespace Tomulo {
             // the water's top, is always a tagged pet of the one who let it go (saved in the world file, nothing can hurt it) and
             // takes no tag of its own and does not breed (Breeding::levelFor is 0).
             constexpr uint8_t Koi = Owl + 1;
-            constexpr uint8_t Count = Koi + 1;
+            // Christmas's people (Game/christmas.hpp): an elf, who points the way, and Santa Claus. Nothing hurts them.
+            constexpr uint8_t Elf = Koi + 1;
+            constexpr uint8_t Santa = Elf + 1;
+            constexpr uint8_t Count = Santa + 1;
             static_assert(Koi == Tomulo::Npc::VillagerSpecies + 3, "Chickens::koi counts the same");
-            static_assert(Tomulo::Beasts::FirstSpecies == 21 && Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count + 4 < 256, "the beasts follow the griffin, the people the beasts, the owls the people");
+            static_assert(Elf == Tomulo::Npc::ElfSpecies && Santa == Tomulo::Npc::SantaSpecies, "Npc counts the same");
+            static_assert(Tomulo::Beasts::FirstSpecies == 21 && Tomulo::Beasts::FirstSpecies + Tomulo::Beasts::Count + 6 < 256, "the beasts follow the griffin, the people the beasts, the owls the people");
         }
         // The bosses: they fight by moves (Net::BossState) and are a raid's.
         inline bool isBoss(uint8_t species) { return species == Species::Krikkenkakkelkookel || species == Species::MajesticOwl; }
@@ -1770,7 +1784,10 @@ namespace Tomulo {
             // Which of its deals (Trade; Npc::deal's slot).
             uint8_t offer = 0;
         };
-        // Its answer. Afraid: it is fighting or running from someone, and trades with nobody now.
+        // Its answer. Afraid: it is fighting or running from someone, and trades with nobody now. Christmas's (Game/christmas.hpp),
+        // answering Open: an elf points the way (Pointed: x, z, and whether that is Santa or the next elf); Santa gives his
+        // presents (Gifted: the Santa hat and gift of giftCount), or has given them this December already (GiftedBefore), or
+        // the bag has no room for them (BagFull).
         struct NpcMessage {
             static constexpr uint8_t Opened = 0;
             static constexpr uint8_t Traded = 1;
@@ -1778,9 +1795,18 @@ namespace Tomulo {
             static constexpr uint8_t BagFull = 3;
             static constexpr uint8_t TooFar = 4;
             static constexpr uint8_t Afraid = 5;
+            static constexpr uint8_t Pointed = 6;
+            static constexpr uint8_t Gifted = 7;
+            static constexpr uint8_t GiftedBefore = 8;
+            static constexpr uint8_t Last = GiftedBefore;
             uint8_t event = Opened;
             uint32_t person = 0;
             uint8_t offer = 0;
+            double x = 0.0;
+            double z = 0.0;
+            bool toSanta = false;
+            uint16_t gift = 0;
+            uint32_t giftCount = 0;
         };
         struct ExperienceMessage {
             uint8_t skill = 0;
@@ -1950,6 +1976,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const VitalsMessage& message);
         std::vector<uint8_t> encode(const WeatherMessage& message);
         std::vector<uint8_t> encode(const StormMessage& message);
+        std::vector<uint8_t> encode(const SeasonMessage& message);
         std::vector<uint8_t> encode(const LightningMessage& message);
         std::vector<uint8_t> encode(const LookRequestMessage& message);
         std::vector<uint8_t> encode(const AppearanceMessage& message);
@@ -2048,6 +2075,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, VitalsMessage& message);
         bool decode(const uint8_t* data, size_t size, WeatherMessage& message);
         bool decode(const uint8_t* data, size_t size, StormMessage& message);
+        bool decode(const uint8_t* data, size_t size, SeasonMessage& message);
         bool decode(const uint8_t* data, size_t size, LightningMessage& message);
         bool decode(const uint8_t* data, size_t size, LookRequestMessage& message);
         bool decode(const uint8_t* data, size_t size, AppearanceMessage& message);

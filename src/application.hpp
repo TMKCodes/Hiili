@@ -159,6 +159,10 @@ namespace Tomulo {
             float storm = 0.0f;
             float stormTarget = 0.0f;
             Tomulo::StormView* stormView = nullptr;
+            // Christmas (Game/christmas.hpp, the server's Net::SeasonMessage): the snow on the ground comes and goes over a
+            // minute (snowCover, eased toward 1 or 0), and the rain falls as snow; a few flakes drift down always.
+            bool christmas = false;
+            float snowCover = 0.0f;
             // The sky islands from afar, their nests, and the ones the shaders shade the land by (Client/skyislandview.hpp).
             Tomulo::SkyIslandView* skyIslandView = nullptr;
             // The land past the drawn terrain, out to a few kilometers (Client/fargroundview.hpp).
@@ -1438,6 +1442,13 @@ namespace Tomulo {
             uint32_t npcPerson = 0;
             uint8_t npcSpecies = 0;
             Tomulo::Npc::Person npcWho;
+            // What an elf told us (Net::NpcMessage::Pointed: where, and whether that is Santa or the next elf), and what Santa
+            // said of his presents (the panel's last line).
+            bool npcPointed = false;
+            double npcPointX = 0.0;
+            double npcPointZ = 0.0;
+            bool npcPointSanta = false;
+            std::string npcGiftLine;
             uint32_t npcPanelId = 0;
             std::vector<uint32_t> npcGlyphIds;
             void openPerson(uint32_t id);
@@ -1450,11 +1461,24 @@ namespace Tomulo {
                 uint8_t species = 0;
                 Tomulo::Npc::Person person;
                 bool live = false;
-                std::array<uint32_t, 10> parts{};
+                // The ten body parts, then an elf's or Santa's hat and Santa's beard (Christmas's: 0 for the others).
+                std::array<uint32_t, 12> parts{};
             };
             std::unordered_map<uint32_t, PersonFigure> personFigures;
             std::vector<Tomulo::ChickenView::Figure> peopleThisFrame;
             void updatePeople(double frameSeconds);
+            // Santa's sled behind him and his reindeer harnessed to it (Christmas's), drawn by this client alone while his figure
+            // is: the sled a scene object (Primitives::santaSled), the reindeer ChickenView's (Ridden, unsaddled, under ids
+            // from SantaReindeerIds). Laid out once for where he stands, facing the spawn as he does (Christmas::Map::santaAt).
+            static constexpr uint32_t SantaReindeerIds = 0xFFFFFF00u;
+            uint32_t santaSledId = 0;
+            uint32_t santaCampFor = 0;
+            glm::dvec2 santaCampAt = glm::dvec2(0.0);
+            glm::dvec3 santaSledAt = glm::dvec3(0.0);
+            float santaSledYaw = 0.0f;
+            // (Two to a pair: Primitives::SantaSledPairs pairs.)
+            std::array<glm::dvec3, 4> reindeerAt{};
+            void updateSantaSled();
             // The nearest wanderer to a point (the top right corner's "WANDERER 340 M W"): where we see it, else where its walk
             // has it now (Npc::traderAt; the walks by square, made once). False if none of the squares round it has one.
             std::unordered_map<int64_t, Tomulo::Npc::Route> wandererRoutes;
@@ -1465,6 +1489,13 @@ namespace Tomulo {
             std::vector<Tomulo::Quests::Quest> quests;
             uint32_t trackedQuest = 0;
             uint32_t waypointQuest = 0;
+            // The tracked quest and its place as last put on the waypoint (trackQuestWaypoint).
+            uint32_t appliedQuest = 0;
+            double appliedQuestX = 0.0;
+            double appliedQuestZ = 0.0;
+            // The player asked for a quest (tracked one in the list, took one from a wanderer): when it comes back tracked,
+            // it takes the waypoint even from one of the player's own.
+            bool questTrackAsked = false;
             bool questOfferHas = false;
             Tomulo::Quests::Quest questOffer;
             // How many more times the open wanderer's offer may be skipped now (Quests::Skips).

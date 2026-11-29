@@ -662,6 +662,12 @@ namespace Tomulo {
     static const char* SkyModel = "primitive:sky";
     static const char* SkyMaterial = "textures/sky.png";
     static const char* RainModel = "primitive:rain";
+    // Christmas's people (Game/christmas.hpp): an elf's pointed hat, Santa's beard, and his hat as it is worn (the Santa hat's
+    // armour mesh on the head: Primitives::armourOnPart, Combat::SantaHat + 1).
+    static const char* ElfHatModel = "primitive:elfhat";
+    static const char* SantaBeardModel = "primitive:santabeard";
+    static const char* SantaHatWornModel = "primitive:armour_0_24_0";
+    static const char* SantaSledModel = "primitive:santasled";
     // The sky dome follows the camera; its radius stays inside the far plane (Camera, 1000 m) and past the farthest
     // ground drawn: from the top of the world (319.5 m) the ground at the edge of the widest view is some 460 m away.
     static const float SkyRadius = 900.0f;
@@ -1358,6 +1364,16 @@ namespace Tomulo {
             Tomulo::Primitives::coinIcon(vertices, indices);
             return assets->createModel(name, vertices, indices);
         }
+        if (name == ElfHatModel || name == SantaBeardModel || name == SantaSledModel) {
+            if (name == ElfHatModel) {
+                Tomulo::Primitives::elfHat(vertices, indices);
+            } else if (name == SantaBeardModel) {
+                Tomulo::Primitives::santaBeard(vertices, indices);
+            } else {
+                Tomulo::Primitives::santaSled(vertices, indices);
+            }
+            return assets->createModel(name, vertices, indices);
+        }
         if (name.rfind(ArmourIconPrefix, 0) == 0) {
             // "primitive:armouricon_<metal>_<piece>"
             int metal = 0, piece = 0;
@@ -1805,9 +1821,14 @@ namespace Tomulo {
                 // its surface: not in a cave under a lake's bed) everything is murky.
                 const bool underwater = terrain.waterTopAt(eye.x, static_cast<float>(eye.y), eye.z) > eye.y;
                 rain += (rainTarget - rain) * std::min(1.0f, static_cast<float>(frameSeconds) * 0.8f);
+                // At Christmas the snow settles on the ground over some seconds (and melts the same way after), the rain falls
+                // as snow, and a few flakes drift down always. Snow falls without a sound.
+                snowCover += ((christmas ? 1.0f : 0.0f) - snowCover) * std::min(1.0f, static_cast<float>(frameSeconds) * 0.25f);
+                const float flakes = christmas ? std::max(0.14f, rain) : 0.0f;
+                renderer->setSeason(snowCover, flakes);
                 // Rain is heard everywhere (even muffled through a roof), but only seen falling where nothing shelters it
                 // (updateRainShelter: in a house it goes on falling outside the windows and door, none inside).
-                Tomulo::Audio::setAmbient(rain, underwater);
+                Tomulo::Audio::setAmbient(christmas ? rain * 0.15f : rain, underwater);
                 storm += (stormTarget - storm) * std::min(1.0f, static_cast<float>(frameSeconds) * 0.8f);
                 Tomulo::Audio::setStorm(storm);
                 stormView->update(eye, undergroundAmount, static_cast<float>(frameSeconds));
@@ -1821,9 +1842,10 @@ namespace Tomulo {
                 Tomulo::Audio::setEnvironment(dayFraction(), undergroundAmount);
                 renderer->setWater(static_cast<float>(std::fmod(glfwGetTime(), 3600.0)), underwater ? 1.0f : 0.0f, rain);
                 if (Tomulo::GameObject* rainObject = scene->findById(rainId)) {
-                    rainObject->visible = rain > 0.01f;
+                    rainObject->visible = rain > 0.01f || flakes > 0.01f;
                 }
-                if (rain > 0.01f) {
+                // (The snow on the ground keeps off what is sheltered too: shader.frag.)
+                if (rain > 0.01f || flakes > 0.01f || snowCover > 0.01f) {
                     updateRainShelter(eye);
                 }
             }
@@ -2298,7 +2320,37 @@ namespace Tomulo {
                             text = "You don't have what " + person + " asks for";
                             break;
                         case Net::NpcMessage::BagFull:
-                            text = "Your bag has no room for what " + person + " would give you";
+                            text = Tomulo::Npc::santa(npcSpecies) ? std::string("Make room in your bag for Santa's presents (two free slots)")
+                                                                  : "Your bag has no room for what " + person + " would give you";
+                            if (Tomulo::Npc::santa(npcSpecies)) {
+                                npcGiftLine = "YOUR BAG IS FULL! COME BACK WITH TWO FREE SLOTS.";
+                            }
+                            break;
+                        case Net::NpcMessage::Pointed: {
+                            // An elf points the way: the waypoint goes there (as one put on the map).
+                            npcPointed = true;
+                            npcPointX = event.npc.x;
+                            npcPointZ = event.npc.z;
+                            npcPointSanta = event.npc.toSanta;
+                            waypointOn = true;
+                            waypointX = npcPointX;
+                            waypointZ = npcPointZ;
+                            waypointQuest = 0;
+                            mapDirty = true;
+                            text = std::string(npcPointSanta ? "Santa is " : "The next elf is ") + directionTo(npcPointX, npcPointZ) + ": the waypoint is on the map";
+                            well = true;
+                            break;
+                        }
+                        case Net::NpcMessage::Gifted: {
+                            const std::string gift = std::to_string(event.npc.giftCount) + " " + Tomulo::Crafting::kindName(event.npc.gift);
+                            npcGiftLine = "FOR YOU: THE SANTA HAT AND " + gift + "!";
+                            std::transform(npcGiftLine.begin(), npcGiftLine.end(), npcGiftLine.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+                            text = "Santa gives you the Santa hat and " + gift + ". Merry Christmas!";
+                            well = true;
+                            break;
+                        }
+                        case Net::NpcMessage::GiftedBefore:
+                            npcGiftLine = "YOU HAVE HAD YOUR PRESENTS THIS YEAR. SEE YOU NEXT CHRISTMAS!";
                             break;
                         case Net::NpcMessage::TooFar:
                         case Net::NpcMessage::Afraid:
@@ -2377,6 +2429,9 @@ namespace Tomulo {
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Storm:
                     stormTarget = static_cast<float>(event.storm.amount) / 255.0f;
+                    break;
+                case Tomulo::NetClient::WorldEvent::Type::Season:
+                    christmas = event.season.event == Net::SeasonMessage::Christmas;
                     break;
                 case Tomulo::NetClient::WorldEvent::Type::Lightning:
                     stormView->strike(event.lightning.at, event.lightning.rise, event.lightning.shape, camera->getPosition());
@@ -2685,7 +2740,7 @@ namespace Tomulo {
             // A tagged one (Game/breeding.hpp) by its name: "Bessie (cow)  Lv 2", "Calf of Bessie (young cow)".
             // (A young one nobody tagged yet has no name: it shows as its kind, as a wild one.)
             if (Tomulo::Npc::person(animal.species)) {
-                name = std::string(Tomulo::Npc::name(animal.species)) + "  Lv " + std::to_string(Net::combatLevel(animal.species));
+                name = std::string(Tomulo::Npc::name(animal.species)) + (Tomulo::Npc::festive(animal.species) ? std::string() : "  Lv " + std::to_string(Net::combatLevel(animal.species)));
                 name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
             }
             if (const Net::PetTagMessage* pet = animal.pet && net != nullptr ? net->petName(animal.id) : nullptr; pet != nullptr && !pet->name.empty()) {
@@ -14720,6 +14775,8 @@ void Application::reconcile() {
         npcSpecies = species;
         npcWho = person;
         npcSelected = 0;
+        npcPointed = false;
+        npcGiftLine.clear();
         Net::NpcRequestMessage request;
         request.action = Net::NpcRequestMessage::Open;
         request.person = id;
@@ -14764,6 +14821,17 @@ void Application::reconcile() {
             closeNpc();
             return;
         }
+        if (Tomulo::Npc::festive(npcSpecies)) {
+            if ((cameraController->keyPressed(GLFW_KEY_ENTER) || cameraController->keyPressed(GLFW_KEY_KP_ENTER)) && npcPointed) {
+                waypointOn = true;
+                waypointX = npcPointX;
+                waypointZ = npcPointZ;
+                waypointQuest = 0;
+                mapDirty = true;
+                Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+            }
+            return;
+        }
         // A trader's two rows after its deals: take the quest it offers, or ask for another (skip it).
         const int deals = Tomulo::Npc::dealCount(npcSpecies);
         const int count = std::max(1, deals + (Tomulo::Npc::trader(npcSpecies) ? 2 : 0));
@@ -14789,6 +14857,8 @@ void Application::reconcile() {
             request.action = npcSelected == deals ? Net::QuestRequestMessage::Accept : Net::QuestRequestMessage::Skip;
             request.person = npcPerson;
             net->sendQuest(request);
+            // (Taken: if it comes back tracked, its place may have the waypoint.)
+            questTrackAsked = request.action == Net::QuestRequestMessage::Accept;
             questOfferHas = false;
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
             return;
@@ -14855,6 +14925,71 @@ void Application::reconcile() {
         return any;
     }
 
+    void Application::updateSantaSled() {
+        static_assert(2 * Tomulo::Primitives::SantaSledPairs == std::tuple_size<decltype(reindeerAt)>::value, "a reindeer's place for each of the team");
+        const Tomulo::ChickenView::Figure* santa = nullptr;
+        for (const Tomulo::ChickenView::Figure& figure : peopleThisFrame) {
+            if (Tomulo::Npc::santa(figure.species) && figure.lying <= 0.0f) {
+                santa = &figure;
+                break;
+            }
+        }
+        Tomulo::GameObject* sled = santaSledId != 0 ? scene->findById(santaSledId) : nullptr;
+        if (santa == nullptr) {
+            if (sled != nullptr) {
+                sled->visible = false;
+            }
+            return;
+        }
+        const glm::dvec3& feet = santa->position;
+        if (santa->id != santaCampFor || glm::distance(glm::dvec2(feet.x, feet.z), santaCampAt) > 1.5) {
+            // Behind him (he faces the spawn), side on to whoever comes to see him, the team ahead of it to his right.
+            santaCampFor = santa->id;
+            santaCampAt = glm::dvec2(feet.x, feet.z);
+            const double yaw = -std::atan2(-feet.z, -feet.x);
+            const glm::dvec2 ahead(std::cos(yaw), -std::sin(yaw)), right(std::sin(yaw), std::cos(yaw));
+            const uint32_t seed = terrain.getSeed();
+            auto surface = [&](const glm::dvec2& at) {
+                return Tomulo::Terrain::generatedSurface(static_cast<int32_t>(std::lround(at.x * 1000.0)), static_cast<int32_t>(std::lround(at.y * 1000.0)), seed) / 1000.0;
+            };
+            // The ground as generated, from where he stands (his grotto is on gentle ground nobody has dug: Christmas::Map).
+            const double under = surface(santaCampAt);
+            auto ground = [&](const glm::dvec2& at) { return glm::dvec3(at.x, feet.y + std::clamp(surface(at) - under, -1.5, 1.5), at.y); };
+            const glm::dvec2 sledAt = santaCampAt - ahead * 3.4;
+            santaSledAt = ground(sledAt);
+            santaSledYaw = static_cast<float>(glm::degrees(yaw)) - 90.0f;
+            for (int pair = 0; pair < Tomulo::Primitives::SantaSledPairs; pair++) {
+                for (int side = 0; side < 2; side++) {
+                    const double along = Tomulo::Primitives::SantaSledFirstPair + Tomulo::Primitives::SantaSledPairSpacing * pair;
+                    const double across = (side == 0 ? -1.0 : 1.0) * Tomulo::Primitives::SantaSledPairSide;
+                    reindeerAt[static_cast<size_t>(pair * 2 + side)] = ground(sledAt + right * along + ahead * across);
+                }
+            }
+        }
+        if (sled == nullptr) {
+            Tomulo::GameObject& made = scene->addObject("santa:sled", nullptr, nullptr);
+            made.modelName = SantaSledModel;
+            made.materialName = PlayerMaterial;
+            made.solid = false;
+            bindRenderResources(made);
+            santaSledId = made.id;
+            sled = &made;
+        }
+        sled->transform = Tomulo::Transform(santaSledAt, glm::vec3(0.0f, santaSledYaw, 0.0f), glm::vec3(1.0f));
+        sled->visible = glm::distance(camera->getPosition(), santaSledAt) < 150.0;
+        sled->snap();
+        static const uint8_t Reindeer = Tomulo::Beasts::speciesNamed("reindeer");
+        for (size_t i = 0; i < reindeerAt.size(); i++) {
+            Tomulo::ChickenView::Ridden deer;
+            deer.rider = SantaReindeerIds + static_cast<uint32_t>(i);
+            deer.species = Reindeer;
+            deer.position = reindeerAt[i];
+            deer.yaw = santaSledYaw;
+            deer.saddled = false;
+            riddenThisFrame.push_back(deer);
+        }
+    }
+
     void Application::updatePeople(double frameSeconds) {
         (void)frameSeconds;
         if (scene == nullptr || camera == nullptr) {
@@ -14894,6 +15029,25 @@ void Application::reconcile() {
             }
             drawn.species = figure.species;
             drawn.person = figure.person;
+            // Christmas's (Game/christmas.hpp): an elf's pointed hat; Santa's hat (the one he gives away) and his beard.
+            const bool elf = Tomulo::Npc::elf(figure.species), santa = Tomulo::Npc::santa(figure.species);
+            if ((elf || santa) && drawn.parts[10] == 0) {
+                const char* const extras[2] = {elf ? ElfHatModel : SantaHatWornModel, santa ? SantaBeardModel : nullptr};
+                for (int extra = 0; extra < 2; extra++) {
+                    if (extras[extra] == nullptr) {
+                        continue;
+                    }
+                    Tomulo::GameObject& worn = scene->addObject(std::string("person:") + Tomulo::Npc::name(figure.species), nullptr, nullptr);
+                    worn.modelName = extras[extra];
+                    worn.materialName = PlayerMaterial;
+                    worn.solid = false;
+                    bindRenderResources(worn);
+                    drawn.parts[static_cast<size_t>(10 + extra)] = worn.id;
+                }
+            }
+            // An elf is small, Santa a little bigger than most, and round in the middle.
+            const float size = elf ? 0.72f : santa ? 1.05f : 1.0f;
+            const glm::vec3 belly = santa ? glm::vec3(1.32f, 1.0f, 1.14f) : glm::vec3(1.0f);
 
             // Walking (or running: wider strides, leaning further) by how fast it goes; standing it breathes. A dead one lies on
             // its side (a turn about the way it faces), still.
@@ -14934,7 +15088,7 @@ void Application::reconcile() {
                 if (part == nullptr) {
                     return;
                 }
-                part->transform = Tomulo::Transform(figure.position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot, 1.0f))), glm::vec3(lie, figure.yaw, swing), scale);
+                part->transform = Tomulo::Transform(figure.position + glm::dvec3(glm::vec3(turn * glm::vec4(pivot * size, 1.0f))), glm::vec3(lie, figure.yaw, swing), scale * size);
                 part->visible = show;
                 part->snap();
             };
@@ -14956,7 +15110,13 @@ void Application::reconcile() {
             };
             const glm::vec3 one(1.0f);
             place(0, glm::vec3(0.0f, 1.40f + breath, 0.0f), 0.0f, one, true);
-            place(1, glm::vec3(0.0f, 0.76f, 0.0f), 0.0f, glm::vec3(1.0f, 1.0f + breath, 1.0f), true);
+            place(1, glm::vec3(0.0f, 0.76f, 0.0f), 0.0f, glm::vec3(1.0f, 1.0f + breath, 1.0f) * belly, true);
+            // (The hat and the beard go with the head.)
+            for (int extra = 10; extra < 12; extra++) {
+                if (drawn.parts[static_cast<size_t>(extra)] != 0) {
+                    setPart(extra, placedPivot[0], placedSwing[0], one);
+                }
+            }
             const float shoulder = Tomulo::Primitives::playerShoulder(personLook);
             place(2, glm::vec3(0.0f, 1.30f, -shoulder), armL, one, true);
             place(3, glm::vec3(0.0f, 1.30f, shoulder), armR, one, true);
@@ -14967,6 +15127,7 @@ void Application::reconcile() {
             placeBelow(8, 4, Tomulo::Primitives::ThighLength, -kneeL);
             placeBelow(9, 5, Tomulo::Primitives::ThighLength, -kneeR);
         }
+        updateSantaSled();
         // Gone (looted, left behind): its figure too.
         for (auto it = personFigures.begin(); it != personFigures.end();) {
             if (it->second.live) {
@@ -15122,6 +15283,26 @@ void Application::reconcile() {
             };
             const uint32_t seed = terrain.getSeed();
             const bool trader = Tomulo::Npc::trader(npcSpecies);
+            if (Tomulo::Npc::festive(npcSpecies)) {
+                // Christmas's: an elf's way, or Santa's presents.
+                lines.push_back(shout(Tomulo::Npc::name(npcSpecies)));
+                lines.push_back(shout(Tomulo::Npc::line(seed, npcSpecies, npcWho)));
+                lines.push_back("");
+                if (Tomulo::Npc::elf(npcSpecies)) {
+                    if (npcPointed) {
+                        lines.push_back(std::string(npcPointSanta ? "SANTA'S GROTTO: " : "THE NEXT ELF: ") + directionTo(npcPointX, npcPointZ));
+                        lines.push_back(npcPointSanta ? "FIND HIM FOR THE SANTA HAT AND A PRESENT!" : "ASK THEM THE REST OF THE WAY.");
+                    } else {
+                        lines.push_back(christmas ? "..." : "SANTA HAS GONE HOME UNTIL NEXT DECEMBER.");
+                    }
+                    lines.push_back("");
+                    lines.push_back("ENTER: WAYPOINT THERE    " + keyUp(Keys::Interact) + " OR ESC: CLOSE    " + keyUp(Keys::Map) + ": MAP");
+                } else {
+                    lines.push_back(npcGiftLine.empty() ? "..." : npcGiftLine);
+                    lines.push_back("");
+                    lines.push_back(keyUp(Keys::Interact) + " OR ESC: CLOSE");
+                }
+            } else {
             lines.push_back(shout(Tomulo::Npc::name(npcSpecies)));
             lines.push_back(shout(Tomulo::Npc::line(seed, npcSpecies, npcWho)));
             lines.push_back(trader ? "EVERY WANDERER HAS GOODS OF THEIR OWN." : "THE GOODS CHANGE WITH THE VILLAGE.");
@@ -15154,6 +15335,7 @@ void Application::reconcile() {
             }
             lines.push_back("");
             lines.push_back("UP DOWN: CHOOSE    ENTER: TRADE    " + keyUp(Keys::Interact) + " OR ESC: CLOSE    " + keyUp(Keys::Quests) + ": QUESTS");
+            }
         }
         layoutTextPanel(npcPanelId, npcGlyphIds, "npc", lines, 72, 18, center, right, up, front, glyphWidth);
     }
@@ -15187,17 +15369,33 @@ void Application::reconcile() {
             tracked = nullptr;
         }
         if (tracked != nullptr) {
-            // On the quest's place (the map shows it too), unless it is there already.
-            if (waypointQuest != tracked->id || !waypointOn || waypointX != tracked->x || waypointZ != tracked->z) {
+            // On the quest's place (the map shows it too), when the tracked quest or its place is new since it was last put
+            // there. The server tells the quests again with every bit of progress (and every second a first step's wanderer
+            // walks): that leaves a waypoint the player or an elf put down since where it is. A place that moves (the
+            // wanderer's) takes the waypoint along only while it is still the quest's. A quest tracked by itself (the next
+            // first step, the next quest when one is done, the one tracked at login) takes a waypoint of one's own (put on
+            // the map, or by an elf) only when the player asked for it (tracked it in the list, or took it from a wanderer).
+            const bool newQuest = tracked->id != appliedQuest;
+            const bool moved = tracked->x != appliedQuestX || tracked->z != appliedQuestZ;
+            const bool ownWaypoint = waypointOn && waypointQuest == 0;
+            if ((newQuest && (!ownWaypoint || questTrackAsked)) || (moved && waypointOn && waypointQuest == tracked->id)) {
                 waypointOn = true;
                 waypointX = tracked->x;
                 waypointZ = tracked->z;
                 waypointQuest = tracked->id;
+                mapDirty = true;
             }
-        } else if (waypointQuest != 0) {
-            // The tracked quest is done or dropped: its waypoint goes with it (one the player put down stays).
-            waypointOn = false;
-            waypointQuest = 0;
+            if (newQuest) questTrackAsked = false;
+            appliedQuest = tracked->id;
+            appliedQuestX = tracked->x;
+            appliedQuestZ = tracked->z;
+        } else {
+            if (waypointQuest != 0) {
+                // The tracked quest is done or dropped: its waypoint goes with it (one the player put down stays).
+                waypointOn = false;
+                waypointQuest = 0;
+            }
+            appliedQuest = 0;
         }
     }
 
@@ -15227,6 +15425,7 @@ void Application::reconcile() {
             request.action = Net::QuestRequestMessage::Track;
             request.quest = chosen.id == trackedQuest ? 0 : chosen.id;
             net->sendQuest(request);
+            questTrackAsked = request.quest != 0;
             Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
         } else if (cameraController->pressed(Keys::Remove)) {
             // (The first steps go all at once and for good: asked twice.)
