@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.7.0 (29.11.2026)
+
+Network protocol 193 (1.6.x is on 192): clients and servers must both be 1.7.0. A server's first start on a world copies its files to `*.before-protocol-193`, to roll back with.
+
+### Christmas
+- The first of the world's events: all December by the UTC calendar (from 1 December 00:00 UTC to 1 January), on its own, nothing to set up.
+- A little snow lies everywhere and falls now and then, and rain falls as snow. Only the look changes: the ground itself is as it was.
+- Elves stand on every village's green, by the spawn and at waystations out in the land between the villages. Talk to one and it points the way (the map's waypoint is put there): to the next elf nearer Santa or, from the nearest, to Santa himself.
+- Santa Claus keeps a grotto in every 6 km square of the land, two elves by him, so he is never a long voyage away. The grotto moves every day at midnight UTC.
+- Whoever finds him gets the Santa hat, the first of the collectibles (worn in the helmet slot, no protection), and one present from his sack: coins, gems, bars, potions, food, a pearl, a golden carp, a unicorn's horn or a koi of your own. Once every December; with a full bag, come back with room.
+
+### Server owners
+- `/christmas on`, `/christmas off` and `/christmas auto` (admins) turn Christmas on or off whatever the calendar says, or back to December; `/christmas santa` goes to today's grotto of your square. The setting is not kept over a restart. A present given outside December does not use up that player's December one.
+
 ## 1.6.1 (25.11.2026)
 
 Network protocol 192, as in 1.6.0: 1.6.0 clients and servers play with 1.6.1 ones. The fix is on the server; a 1.6.0 client may show the old recipe's result in its crafting preview, but the server makes the right thing.
