@@ -11537,6 +11537,21 @@ void Application::reconcile() {
                 kinds.push_back(static_cast<Tomulo::Terrain::ItemKind>(Tomulo::Terrain::BucketItemBase + bucket));
             }
             kinds.push_back(Tomulo::Terrain::TableItem);
+            // The crafted pieces a recipe is built round, of every wood: the rowing boat a skiff, a sloop or a longship takes,
+            // the sloops and the longship of a brigantine, and so on (Crafting::samePiece cells).
+            for (const Tomulo::Crafting::Recipe& recipe : Tomulo::Crafting::recipes()) {
+                for (const Tomulo::Crafting::Key& key : recipe.keys) {
+                    if (!Tomulo::Crafting::isSamePiece(key.kind)) {
+                        continue;
+                    }
+                    for (int wood = 0; wood < Tomulo::Terrain::WoodKinds; wood++) {
+                        const Tomulo::Terrain::ItemKind piece = Tomulo::Terrain::woodPieceItem(key.kind - Tomulo::Crafting::SamePieceBase, wood);
+                        if (std::find(kinds.begin(), kinds.end(), piece) == kinds.end()) {
+                            kinds.push_back(piece);
+                        }
+                    }
+                }
+            }
             const size_t first = static_cast<size_t>(Tomulo::Crafting::GridCells) + 1;
             size_t shown = 0;
             for (Tomulo::Terrain::ItemKind kind : kinds) {
