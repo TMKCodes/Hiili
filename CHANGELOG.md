@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.1 (30.11.2026)
+
+Network protocol 193, as in 1.7.0: 1.7.0 clients and servers play with 1.7.1 ones. The fix is in the client; the server needs no update.
+
+### Fixes
+- A fishing skiff, a sloop and a longship can be crafted again, and the brigantine, galleon and man-of-war: the crafting window never listed the boats and ships these are built round, so they could not be put in the grid. Now the rowing boat (and the sloop, longship, brigantine and galleon) you carry show among the items to pick from.
+
 ## 1.7.0 (29.11.2026)
 
 Network protocol 193 (1.6.x is on 192): clients and servers must both be 1.7.0. A server's first start on a world copies its files to `*.before-protocol-193`, to roll back with.
