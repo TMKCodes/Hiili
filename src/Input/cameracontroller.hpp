@@ -39,6 +39,9 @@ namespace Tomulo {
             int takeAnyPress();
             // The printable ASCII characters typed since the last call (for text fields).
             std::string takeTypedText();
+            // The clipboard's text when Ctrl+V (Cmd+V) or Shift+Insert was just pressed, else empty: the characters
+            // takeTypedText would let through, with line breaks and tabs as spaces.
+            std::string takePastedText();
             // While true Esc does nothing here (the game uses it, e.g. to leave the chat line).
             void setEscapeBlocked(bool blocked);
             // Mouse wheel steps since the last call (positive = away from you).

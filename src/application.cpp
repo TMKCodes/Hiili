@@ -4884,6 +4884,7 @@ void Application::reconcile() {
             chatInput.pop_back();
         }
         chatInput += cameraController->takeTypedText();
+        chatInput += cameraController->takePastedText();
         if (chatInput.size() > Tomulo::Net::MaxChatLength) {
             chatInput.resize(Tomulo::Net::MaxChatLength);
         }

@@ -11,16 +11,67 @@ namespace Tomulo {
 
     // Typed characters come through a callback too (they respect the keyboard layout).
     static std::string typedText;
+    // Printable ASCII, and the Finnish letters as the single bytes of Latin-1 (what the HUD font and chat use).
+    static bool typeable(unsigned int codepoint) {
+        return (codepoint >= 0x20 && codepoint <= 0x7E) || codepoint == 0xC4 || codepoint == 0xC5 || codepoint == 0xD6 ||
+               codepoint == 0xE4 || codepoint == 0xE5 || codepoint == 0xF6;
+    }
     static void onChar(GLFWwindow*, unsigned int codepoint) {
-        // Printable ASCII, and the Finnish letters as the single bytes of Latin-1 (what the HUD font and chat use).
-        if ((codepoint >= 0x20 && codepoint <= 0x7E) || codepoint == 0xC4 || codepoint == 0xC5 || codepoint == 0xD6 ||
-            codepoint == 0xE4 || codepoint == 0xE5 || codepoint == 0xF6) {
+        if (typeable(codepoint)) {
             typedText += static_cast<char>(codepoint);
         }
     }
     std::string CameraController::takeTypedText() {
         std::string text;
         text.swap(typedText);
+        return text;
+    }
+
+    std::string CameraController::takePastedText() {
+        const bool ctrl = keyDown(GLFW_KEY_LEFT_CONTROL) || keyDown(GLFW_KEY_RIGHT_CONTROL) || keyDown(GLFW_KEY_LEFT_SUPER) ||
+                          keyDown(GLFW_KEY_RIGHT_SUPER);
+        const bool shift = keyDown(GLFW_KEY_LEFT_SHIFT) || keyDown(GLFW_KEY_RIGHT_SHIFT);
+        const bool v = keyPressed(GLFW_KEY_V);
+        const bool insert = keyPressed(GLFW_KEY_INSERT);
+        if (!((ctrl && v) || (shift && insert))) {
+            return {};
+        }
+        const char* clip = glfwGetClipboardString(window);
+        if (clip == nullptr) {
+            return {};
+        }
+        // The clipboard is UTF-8; each code point is kept as one byte when it is one the keyboard could type.
+        std::string text;
+        const auto* p = reinterpret_cast<const unsigned char*>(clip);
+        while (*p != 0) {
+            unsigned int codepoint = *p;
+            int extra = 0;
+            if (codepoint >= 0xF0) {
+                codepoint &= 0x07;
+                extra = 3;
+            } else if (codepoint >= 0xE0) {
+                codepoint &= 0x0F;
+                extra = 2;
+            } else if (codepoint >= 0xC0) {
+                codepoint &= 0x1F;
+                extra = 1;
+            } else if (codepoint >= 0x80) {
+                codepoint = 0xFFFD; // a stray continuation byte
+            }
+            p++;
+            for (; extra > 0 && (*p & 0xC0) == 0x80; extra--, p++) {
+                codepoint = (codepoint << 6) | (*p & 0x3F);
+            }
+            if (extra > 0) {
+                continue; // cut short
+            }
+            if (codepoint == '\n' || codepoint == '\r' || codepoint == '\t') {
+                codepoint = ' ';
+            }
+            if (typeable(codepoint)) {
+                text += static_cast<char>(codepoint);
+            }
+        }
         return text;
     }
 
