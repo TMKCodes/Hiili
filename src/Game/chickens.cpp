@@ -576,8 +576,13 @@ namespace Tomulo {
             }
             Chicken* foe = find(struck->second.first);
             const glm::dvec2 home(leader->position.x, leader->position.z);
-            if (foe == nullptr || foe->dead || tagged(*foe) || glm::length(glm::dvec2(foe->position.x, foe->position.z) - home) > DefendRange
-                || std::fabs(foe->position.y - chicken.position.y) > 4.0) {
+            if (foe == nullptr || foe->dead || tagged(*foe) || glm::length(glm::dvec2(foe->position.x, foe->position.z) - home) > DefendRange) {
+                // Let go of it: one after the leader now is the foe instead (Flock::update), or the next to strike.
+                attackedBy.erase(struck);
+                chicken.animalTarget = 0;
+                return false;
+            }
+            if (std::fabs(foe->position.y - chicken.position.y) > 4.0) {
                 chicken.animalTarget = 0;
                 return false;
             }
@@ -2928,6 +2933,17 @@ namespace Tomulo {
             // a young one's smaller share of loot).
             // One of a camp's herd that died (by whatever) comes again there CampRespawnSeconds later.
             for (Chicken& chicken : chickens) {
+                // One after a player (a fighter raging at them, a woken boss after them; not a griffin after a flyer, out of
+                // reach) is their foe before it strikes: the ones the player leads go for it (defend), unless they are on a
+                // foe of theirs already (one dead or out of their reach defend lets go of). While it keeps after the player
+                // the fight stays fresh.
+                if (!chicken.dead && chicken.target != 0 && !tagged(chicken) && !chicken.huntsFlyer
+                    && (Net::isBoss(chicken.species) ? chicken.move != Net::BossState::Asleep && chicken.alone <= 0.0f : chicken.rage > 0.0f)) {
+                    auto fought = attackedBy.find(chicken.target);
+                    if (fought == attackedBy.end() || fought->second.first == chicken.id || clock - fought->second.second > DefendSeconds) {
+                        attackedBy[chicken.target] = {chicken.id, clock};
+                    }
+                }
                 if (chicken.dead && tagged(chicken)) {
                     lostPets.push_back(petOf(chicken));
                     chicken.tag.pet = 0;

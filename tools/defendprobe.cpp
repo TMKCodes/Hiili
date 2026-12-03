@@ -1,5 +1,6 @@
 // Defend probe: a tagged animal a player leads fights for it (Flock::defend). A plain griffin goes for the beast its leader
-// struck and for the one that struck its leader; a chicken (a kind that does not fight) and a griffin that is not led do not.
+// struck, for the one that struck its leader, and for one coming at its leader before it strikes; a chicken (a kind that does
+// not fight) and a griffin that is not led do not.
 //
 //   hiili_defendprobe [--seed N] [--beast NAME]
 //
@@ -25,11 +26,14 @@ namespace {
         bool went = false;
         float foeLost = 0.0f;
         bool foeDead = false;
+        // Seconds into the fight the pet first went for the beast, and the beast first struck the player (-1: never).
+        float wentAt = -1.0f;
+        float struckAt = -1.0f;
     };
 
     // One fight: a pet of that kind by the player at a neutral beast's hotspot, led or not; the player strikes the beast once
     // (strikes), or only stands there until the beast it angered strikes it. What the pet did in the next seconds.
-    Result fight(const Terrain::Field& terrain, uint8_t beastSpecies, uint8_t petSpecies, bool led, bool strikes) {
+    Result fight(const Terrain::Field& terrain, uint8_t beastSpecies, uint8_t petSpecies, bool led, bool strikes, double away) {
         Result result;
         Chickens::Flock flock(terrain);
         flock.setTime(1000000);
@@ -57,7 +61,7 @@ namespace {
         }
         result.found = true;
         // By the beast, the pet at the player's side.
-        players[0].position = flock.find(foe)->position + glm::dvec3(3.0, 0.0, 0.0);
+        players[0].position = flock.find(foe)->position + glm::dvec3(away, 0.0, 0.0);
         Breeding::Pet pet;
         pet.tag.pet = flock.newPetNumber();
         pet.tag.name = "Pet";
@@ -84,6 +88,14 @@ namespace {
             const Chickens::Chicken* own = flock.find(petId);
             if (own != nullptr && own->animalTarget == foe) {
                 result.went = true;
+                if (result.wentAt < 0.0f) {
+                    result.wentAt = t;
+                }
+            }
+            for (const Chickens::Ram& ram : rams) {
+                if (ram.animal == foe && ram.player == 1 && result.struckAt < 0.0f) {
+                    result.struckAt = t;
+                }
             }
             if (animal == nullptr || animal->dead) {
                 result.foeDead = true;
@@ -129,20 +141,26 @@ int main(int argc, char** argv) {
         bool led;
         bool strikes;
         bool shouldGo;
+        // How far from the beast the player stands (meters), and whether the pet must go for it before its first blow.
+        double away = 3.0;
+        bool first = false;
     };
     const Case cases[] = {
         {"a led griffin, its leader strikes the beast", Net::Species::Griffin, true, true, true},
         {"a led griffin, the beast strikes its leader", Net::Species::Griffin, true, false, true},
+        {"a led griffin, the beast comes at its leader", Net::Species::Griffin, true, false, true, 12.0, true},
         {"a led chicken, its leader strikes the beast", Net::Species::Chicken, true, true, false},
         {"a griffin that stays, its owner strikes the beast", Net::Species::Griffin, false, true, false},
     };
     int failed = 0;
     for (const Case& c : cases) {
-        const Result r = fight(*terrain, species, c.pet, c.led, c.strikes);
+        const Result r = fight(*terrain, species, c.pet, c.led, c.strikes, c.away);
         const bool hurt = r.foeDead || r.foeLost > 0.001f;
-        const bool ok = r.found && r.went == c.shouldGo && hurt == c.shouldGo;
-        std::printf("%-52s %s: %s, the beast %s (lost %.3f)\n", c.what, ok ? "ok" : "FAILED", !r.found ? "no beast came" : r.went ? "it went for the beast" : "it did not go",
-                    r.foeDead ? "died" : hurt ? "was hurt" : "was not hurt", r.foeLost);
+        const bool early = r.wentAt >= 0.0f && (r.struckAt < 0.0f || r.wentAt < r.struckAt);
+        const bool ok = r.found && r.went == c.shouldGo && hurt == c.shouldGo && (!c.first || early);
+        std::printf("%-52s %s: %s, the beast %s (lost %.3f; went %.2f s, first blow %.2f s)\n", c.what, ok ? "ok" : "FAILED",
+                    !r.found ? "no beast came" : r.went ? "it went for the beast" : "it did not go", r.foeDead ? "died" : hurt ? "was hurt" : "was not hurt", r.foeLost,
+                    r.wentAt, r.struckAt);
         failed += ok ? 0 : 1;
     }
     std::printf("%s\n", failed == 0 ? "all passed" : "FAILED");

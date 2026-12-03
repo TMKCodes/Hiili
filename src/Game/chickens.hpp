@@ -826,7 +826,8 @@ namespace Tomulo {
                 int stay(uint32_t player);
                 // A grown tagged animal a player leads fights for it, if it is a hybrid (Breeding::hybrid) or of a kind that
                 // fights (fightingOf: a griffin, a wolf, a cow, a beast that is not skittish): when an animal or a monster
-                // strikes the player (a Ram), or the player strikes one (struckByPlayer), the ones following it go for that one
+                // goes after the player (raging at them, a woken boss after them: before its first blow), strikes the player
+                // (a Ram), or the player strikes one (struckByPlayer), the ones following it go for that one
                 // (within DefendRange of the player, for DefendSeconds after the last blow, or until it is dead) and strike it, their blows the player's (it keeps fighting the player, a
                 // raid counts the player in). The blow is the strongest of its kinds' (Fighting::damage, a plain
                 // DefendDamage if none fights) grown by the highest of their levels as a monster's is
@@ -971,8 +972,8 @@ namespace Tomulo {
                 bool followMother(Chicken& young, float deltaTime);
                 // A led one walks after its leader (true when that took its step).
                 bool followLeader(Chicken& chicken, float deltaTime, const std::vector<Target>& players);
-                // A led one that fights goes for whatever struck its leader, or its leader struck, lately (true when that took its step). attackedBy: the
-                // animal that last struck each player (by player id), and when (the flock's clock).
+                // A led one that fights goes for whatever is after its leader, struck it, or its leader struck, lately (true when that took its step).
+                // attackedBy: the foe of each player (by player id) its defenders go for, and when it was last after them (the flock's clock).
                 bool defend(Chicken& chicken, float deltaTime, const std::vector<Target>& players);
                 std::unordered_map<uint32_t, std::pair<uint32_t, double>> attackedBy;
                 // Walks a tagged one toward a spot it keeps up with: standing when within near of it, trotting, and running
