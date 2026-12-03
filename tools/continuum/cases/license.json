@@ -1,0 +1,135 @@
+{
+  "section": "license",
+  "spec": "https://github.com/codecustard/continuum/blob/main/docs/content.md#license",
+  "description": "For a record's `license` value: valid = is it a well-formed SPDX id or LicenseRef-<name> (non-strings are invalid); reuse = free | credit | share-alike | ask (anything invalid or unknown is ask). Ids are case-sensitive.",
+  "cases": [
+    {
+      "name": "\"CC0-1.0\"",
+      "input": "CC0-1.0",
+      "expect": {
+        "valid": true,
+        "reuse": "free"
+      }
+    },
+    {
+      "name": "\"CC-BY-4.0\"",
+      "input": "CC-BY-4.0",
+      "expect": {
+        "valid": true,
+        "reuse": "credit"
+      }
+    },
+    {
+      "name": "\"CC-BY-SA-4.0\"",
+      "input": "CC-BY-SA-4.0",
+      "expect": {
+        "valid": true,
+        "reuse": "share-alike"
+      }
+    },
+    {
+      "name": "\"CC-BY-NC-4.0\"",
+      "input": "CC-BY-NC-4.0",
+      "expect": {
+        "valid": true,
+        "reuse": "ask"
+      }
+    },
+    {
+      "name": "\"MIT\"",
+      "input": "MIT",
+      "expect": {
+        "valid": true,
+        "reuse": "credit"
+      }
+    },
+    {
+      "name": "\"Apache-2.0\"",
+      "input": "Apache-2.0",
+      "expect": {
+        "valid": true,
+        "reuse": "credit"
+      }
+    },
+    {
+      "name": "\"Unlicense\"",
+      "input": "Unlicense",
+      "expect": {
+        "valid": true,
+        "reuse": "free"
+      }
+    },
+    {
+      "name": "\"LicenseRef-ask-first\"",
+      "input": "LicenseRef-ask-first",
+      "expect": {
+        "valid": true,
+        "reuse": "ask"
+      }
+    },
+    {
+      "name": "\"LicenseRef-\"",
+      "input": "LicenseRef-",
+      "expect": {
+        "valid": false,
+        "reuse": "ask"
+      }
+    },
+    {
+      "name": "\"CC BY 4.0\"",
+      "input": "CC BY 4.0",
+      "expect": {
+        "valid": false,
+        "reuse": "ask"
+      }
+    },
+    {
+      "name": "\"\"",
+      "input": "",
+      "expect": {
+        "valid": false,
+        "reuse": "ask"
+      }
+    },
+    {
+      "name": "\"-MIT\"",
+      "input": "-MIT",
+      "expect": {
+        "valid": false,
+        "reuse": "ask"
+      }
+    },
+    {
+      "name": "\"xxxxxxxxxxxxxxxxxxxxxxx",
+      "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "expect": {
+        "valid": false,
+        "reuse": "ask"
+      }
+    },
+    {
+      "name": "\"cc0-1.0\"",
+      "input": "cc0-1.0",
+      "expect": {
+        "valid": true,
+        "reuse": "ask"
+      }
+    },
+    {
+      "name": "null",
+      "input": null,
+      "expect": {
+        "valid": false,
+        "reuse": "ask"
+      }
+    },
+    {
+      "name": "42",
+      "input": 42,
+      "expect": {
+        "valid": false,
+        "reuse": "ask"
+      }
+    }
+  ]
+}

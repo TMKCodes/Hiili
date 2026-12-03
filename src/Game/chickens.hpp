@@ -272,6 +272,9 @@ namespace Tomulo {
             // Talked to (Flock::holdPerson): it stands still, facing that player, for this many more seconds.
             float hold = 0.0f;
             uint32_t heldBy = 0;
+            // A foe of a Continuum encounter (Flock::summonFoe, the admins' /continuum run; its number, 0 for none): it goes
+            // for players and never runs, is not left behind nor tagged, ridden or led.
+            uint32_t encounter = 0;
         };
         inline bool tagged(const Chicken& chicken) { return chicken.tag.pet != 0; }
 
@@ -784,6 +787,21 @@ namespace Tomulo {
                 void adoptPets(const std::vector<Tomulo::Breeding::Pet>& list);
                 // One tagged animal more, awake where it is put (the admins' /breed). Its id.
                 uint32_t addPet(const Tomulo::Breeding::Pet& pet);
+                // Every tagged animal of this owner gone, awake or resting (a Continuum world's koi, /continuum clear). How many.
+                int removePets(const std::string& owner);
+                // ---- Continuum encounters (Game/continuumencounter.hpp, the admins' /continuum run). A foe is put down on the
+                // ground within spread of at (dry, no lava; tried again elsewhere, else 0), facing at: it goes for the nearest
+                // player within FoeSense (whatever their level, by day and by night, a duck on land too), never runs from a
+                // blow, and keeps after one out to FoeGiveUp. A creature that does not fight in Hiili fights as a foe all the
+                // same (its blow by its size). A boss is as a dungeon's mini-boss (MiniBossToughness, MiniBossStrength). Its id.
+                uint32_t summonFoe(uint8_t species, const glm::dvec3& at, float spread, uint32_t encounter, bool boss);
+                // Every living foe of that encounter gone (the dead lie as long as any, to be looted). How many.
+                int dismissFoes(uint32_t encounter);
+                // A foe that got stuck brought round: put down again within spread of at as summonFoe puts one (its health
+                // kept), looking for a player afresh. False if it is no foe, is dead, or no ground was found.
+                bool bringFoe(uint32_t id, const glm::dvec3& at, float spread);
+                static constexpr float FoeSense = 60.0f;
+                static constexpr float FoeGiveUp = 90.0f;
                 // The tagged animals that died since the last call.
                 std::vector<Tomulo::Breeding::Pet> takeLostPets();
                 // The night is over: every pair of grown tagged animals within Breeding::PairDistance of each other (neither
@@ -1125,6 +1143,10 @@ namespace Tomulo {
                     float lift;
                 };
                 static const Fighting* fightingOf(uint8_t species);
+                // How this one fights: its kind's (fightingOf), or as an encounter's foe (summonFoe) when it is one.
+                static const Fighting* fightingFor(const Chicken& chicken);
+                // Dry ground with no lava within spread of at (no more than 6 m above or below it) for a foe: summonFoe, bringFoe.
+                bool foeSpot(const glm::dvec3& at, float spread, glm::dvec3& spot);
                 // Whether a point has ground over it (within 40 m): no light there.
                 bool inDark(const glm::dvec3& at) const;
                 // Whether there is ground over a point from 15 m up to 25 m: deep under the surface.

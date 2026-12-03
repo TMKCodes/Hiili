@@ -1,0 +1,34 @@
+{
+  "schema": "continuum.content/0",
+  "game": "tiny-room",
+  "kind": "world",
+  "id": "one-room",
+  "name": "One room",
+  "origin": {
+    "author": "someone",
+    "parent": null,
+    "game": "tiny-room"
+  },
+  "published": "2026-12-01T00:00:00Z",
+  "body": {
+    "world": "continuum.world/0",
+    "vocab": "continuum.vocab/0",
+    "description": "A single empty room.",
+    "rating": "everyone",
+    "places": [
+      {
+        "id": "room",
+        "name": "Room",
+        "description": "Four walls and a window.",
+        "size": "small"
+      }
+    ],
+    "doors": [
+      {
+        "id": "in",
+        "place": "room",
+        "description": "The only door."
+      }
+    ]
+  }
+}

@@ -1,0 +1,736 @@
+{
+  "section": "takeout",
+  "spec": "https://github.com/codecustard/continuum/blob/main/docs/takeout.md",
+  "description": "checkTakeout(record, world|null, known_refs) → match ok and checked. verifyTakeoutWitness(record, trusted|null) → match witness. The test relay key is in `relay_key`.",
+  "relay_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+  "cases": [
+    {
+      "name": "good: re-rolls and the relay signed it",
+      "input": {
+        "record": {
+          "schema": "continuum.content/0",
+          "game": "conformance",
+          "kind": "takeout",
+          "id": "t-ddb9432f",
+          "name": "Kohaku, 28 cm",
+          "origin": {
+            "author": "p-test01",
+            "parent": "suikoi/world:the-pond",
+            "game": "conformance"
+          },
+          "body": {
+            "takeout": "continuum.takeout/0",
+            "derive": {
+              "from": "suikoi/world:the-pond",
+              "via": "roll",
+              "table": "pond-catch",
+              "seed": "relay-test-2",
+              "entry": 1,
+              "witness": {
+                "by": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+                "at": "2026-12-01T12:00:00.000Z",
+                "sig": "VF7PUkQPHRuaGj57jece7q_-gBon1pM-doDB_W9Ec1-9p4FBxyHxBZV8gwTrJ7AslDhgNXsEe-Uu3DsFcd8zAQ",
+                "target": "pond",
+                "world": "suikoi/world:the-pond"
+              }
+            },
+            "thing": {
+              "is": "suikoi/koi",
+              "like": "creature",
+              "name": "Kohaku",
+              "description": "White koi with red patches.",
+              "components": {
+                "holdable": {},
+                "suikoi/koi": {
+                  "pattern": "kohaku",
+                  "generation": 1
+                },
+                "size": {
+                  "value": 28,
+                  "unit": "cm"
+                }
+              }
+            },
+            "size": {
+              "value": 28,
+              "unit": "cm"
+            }
+          },
+          "published": "2026-12-01T12:00:00.000Z"
+        },
+        "world": "worlds/pond.world.json",
+        "known_refs": [],
+        "trusted": null
+      },
+      "expect": {
+        "ok": true,
+        "checked": true,
+        "witness": true
+      }
+    },
+    {
+      "name": "plain: re-rolls, player picked the seed",
+      "input": {
+        "record": {
+          "schema": "continuum.content/0",
+          "game": "conformance",
+          "kind": "takeout",
+          "id": "t-ddb9432f",
+          "name": "Kohaku, 28 cm",
+          "origin": {
+            "author": "p-test01",
+            "parent": "suikoi/world:the-pond",
+            "game": "conformance"
+          },
+          "body": {
+            "takeout": "continuum.takeout/0",
+            "derive": {
+              "from": "suikoi/world:the-pond",
+              "via": "roll",
+              "table": "pond-catch",
+              "seed": "relay-test-2",
+              "entry": 1
+            },
+            "thing": {
+              "is": "suikoi/koi",
+              "like": "creature",
+              "name": "Kohaku",
+              "description": "White koi with red patches.",
+              "components": {
+                "holdable": {},
+                "suikoi/koi": {
+                  "pattern": "kohaku",
+                  "generation": 1
+                },
+                "size": {
+                  "value": 28,
+                  "unit": "cm"
+                }
+              }
+            },
+            "size": {
+              "value": 28,
+              "unit": "cm"
+            }
+          },
+          "published": "2026-12-01T12:00:00.000Z"
+        },
+        "world": "worlds/pond.world.json",
+        "known_refs": [],
+        "trusted": null
+      },
+      "expect": {
+        "ok": true,
+        "checked": true,
+        "witness": false
+      }
+    },
+    {
+      "name": "edited size",
+      "input": {
+        "record": {
+          "schema": "continuum.content/0",
+          "game": "conformance",
+          "kind": "takeout",
+          "id": "t-ddb9432f",
+          "name": "Kohaku, 28 cm",
+          "origin": {
+            "author": "p-test01",
+            "parent": "suikoi/world:the-pond",
+            "game": "conformance"
+          },
+          "body": {
+            "takeout": "continuum.takeout/0",
+            "derive": {
+              "from": "suikoi/world:the-pond",
+              "via": "roll",
+              "table": "pond-catch",
+              "seed": "relay-test-2",
+              "entry": 1,
+              "witness": {
+                "by": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+                "at": "2026-12-01T12:00:00.000Z",
+                "sig": "VF7PUkQPHRuaGj57jece7q_-gBon1pM-doDB_W9Ec1-9p4FBxyHxBZV8gwTrJ7AslDhgNXsEe-Uu3DsFcd8zAQ",
+                "target": "pond",
+                "world": "suikoi/world:the-pond"
+              }
+            },
+            "thing": {
+              "is": "suikoi/koi",
+              "like": "creature",
+              "name": "Kohaku",
+              "description": "White koi with red patches.",
+              "components": {
+                "holdable": {},
+                "suikoi/koi": {
+                  "pattern": "kohaku",
+                  "generation": 1
+                },
+                "size": {
+                  "value": 33,
+                  "unit": "cm"
+                }
+              }
+            },
+            "size": {
+              "value": 33,
+              "unit": "cm"
+            }
+          },
+          "published": "2026-12-01T12:00:00.000Z"
+        },
+        "world": "worlds/pond.world.json",
+        "known_refs": [],
+        "trusted": null
+      },
+      "expect": {
+        "ok": false,
+        "checked": true,
+        "witness": true
+      }
+    },
+    {
+      "name": "bad relay signature",
+      "input": {
+        "record": {
+          "schema": "continuum.content/0",
+          "game": "conformance",
+          "kind": "takeout",
+          "id": "t-ddb9432f",
+          "name": "Kohaku, 28 cm",
+          "origin": {
+            "author": "p-test01",
+            "parent": "suikoi/world:the-pond",
+            "game": "conformance"
+          },
+          "body": {
+            "takeout": "continuum.takeout/0",
+            "derive": {
+              "from": "suikoi/world:the-pond",
+              "via": "roll",
+              "table": "pond-catch",
+              "seed": "relay-test-2",
+              "entry": 1,
+              "witness": {
+                "by": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+                "at": "2026-12-01T12:00:00.000Z",
+                "sig": "VF7PUkQPHRuaGj97jece7q_-gBon1pM-doDB_W9Ec1-9p4FBxyHxBZV8gwTrJ7AslDhgNXsEe-Uu3DsFcd8zAQ",
+                "target": "pond",
+                "world": "suikoi/world:the-pond"
+              }
+            },
+            "thing": {
+              "is": "suikoi/koi",
+              "like": "creature",
+              "name": "Kohaku",
+              "description": "White koi with red patches.",
+              "components": {
+                "holdable": {},
+                "suikoi/koi": {
+                  "pattern": "kohaku",
+                  "generation": 1
+                },
+                "size": {
+                  "value": 28,
+                  "unit": "cm"
+                }
+              }
+            },
+            "size": {
+              "value": 28,
+              "unit": "cm"
+            }
+          },
+          "published": "2026-12-01T12:00:00.000Z"
+        },
+        "world": "worlds/pond.world.json",
+        "known_refs": [],
+        "trusted": null
+      },
+      "expect": {
+        "ok": true,
+        "checked": true,
+        "witness": false
+      }
+    },
+    {
+      "name": "signed for a different player",
+      "input": {
+        "record": {
+          "schema": "continuum.content/0",
+          "game": "conformance",
+          "kind": "takeout",
+          "id": "t-ddb9432f",
+          "name": "Kohaku, 28 cm",
+          "origin": {
+            "author": "p-someone-else",
+            "parent": "suikoi/world:the-pond",
+            "game": "conformance"
+          },
+          "body": {
+            "takeout": "continuum.takeout/0",
+            "derive": {
+              "from": "suikoi/world:the-pond",
+              "via": "roll",
+              "table": "pond-catch",
+              "seed": "relay-test-2",
+              "entry": 1,
+              "witness": {
+                "by": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+                "at": "2026-12-01T12:00:00.000Z",
+                "sig": "VF7PUkQPHRuaGj57jece7q_-gBon1pM-doDB_W9Ec1-9p4FBxyHxBZV8gwTrJ7AslDhgNXsEe-Uu3DsFcd8zAQ",
+                "target": "pond",
+                "world": "suikoi/world:the-pond"
+              }
+            },
+            "thing": {
+              "is": "suikoi/koi",
+              "like": "creature",
+              "name": "Kohaku",
+              "description": "White koi with red patches.",
+              "components": {
+                "holdable": {},
+                "suikoi/koi": {
+                  "pattern": "kohaku",
+                  "generation": 1
+                },
+                "size": {
+                  "value": 28,
+                  "unit": "cm"
+                }
+              }
+            },
+            "size": {
+              "value": 28,
+              "unit": "cm"
+            }
+          },
+          "published": "2026-12-01T12:00:00.000Z"
+        },
+        "world": "worlds/pond.world.json",
+        "known_refs": [],
+        "trusted": null
+      },
+      "expect": {
+        "ok": true,
+        "checked": true,
+        "witness": false
+      }
+    },
+    {
+      "name": "claims a different world",
+      "input": {
+        "record": {
+          "schema": "continuum.content/0",
+          "game": "conformance",
+          "kind": "takeout",
+          "id": "t-ddb9432f",
+          "name": "Kohaku, 28 cm",
+          "origin": {
+            "author": "p-test01",
+            "parent": "some-game/world:elsewhere",
+            "game": "conformance"
+          },
+          "body": {
+            "takeout": "continuum.takeout/0",
+            "derive": {
+              "from": "some-game/world:elsewhere",
+              "via": "roll",
+              "table": "pond-catch",
+              "seed": "relay-test-2",
+              "entry": 1,
+              "witness": {
+                "by": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+                "at": "2026-12-01T12:00:00.000Z",
+                "sig": "VF7PUkQPHRuaGj57jece7q_-gBon1pM-doDB_W9Ec1-9p4FBxyHxBZV8gwTrJ7AslDhgNXsEe-Uu3DsFcd8zAQ",
+                "target": "pond",
+                "world": "suikoi/world:the-pond"
+              }
+            },
+            "thing": {
+              "is": "suikoi/koi",
+              "like": "creature",
+              "name": "Kohaku",
+              "description": "White koi with red patches.",
+              "components": {
+                "holdable": {},
+                "suikoi/koi": {
+                  "pattern": "kohaku",
+                  "generation": 1
+                },
+                "size": {
+                  "value": 28,
+                  "unit": "cm"
+                }
+              }
+            },
+            "size": {
+              "value": 28,
+              "unit": "cm"
+            }
+          },
+          "published": "2026-12-01T12:00:00.000Z"
+        },
+        "world": "worlds/pond.world.json",
+        "known_refs": [],
+        "trusted": null
+      },
+      "expect": {
+        "ok": false,
+        "checked": false,
+        "witness": true
+      }
+    },
+    {
+      "name": "world not loaded: a claim, not checked",
+      "input": {
+        "record": {
+          "schema": "continuum.content/0",
+          "game": "conformance",
+          "kind": "takeout",
+          "id": "t-ddb9432f",
+          "name": "Kohaku, 28 cm",
+          "origin": {
+            "author": "p-test01",
+            "parent": "suikoi/world:the-pond",
+            "game": "conformance"
+          },
+          "body": {
+            "takeout": "continuum.takeout/0",
+            "derive": {
+              "from": "suikoi/world:the-pond",
+              "via": "roll",
+              "table": "pond-catch",
+              "seed": "relay-test-2",
+              "entry": 1,
+              "witness": {
+                "by": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+                "at": "2026-12-01T12:00:00.000Z",
+                "sig": "VF7PUkQPHRuaGj57jece7q_-gBon1pM-doDB_W9Ec1-9p4FBxyHxBZV8gwTrJ7AslDhgNXsEe-Uu3DsFcd8zAQ",
+                "target": "pond",
+                "world": "suikoi/world:the-pond"
+              }
+            },
+            "thing": {
+              "is": "suikoi/koi",
+              "like": "creature",
+              "name": "Kohaku",
+              "description": "White koi with red patches.",
+              "components": {
+                "holdable": {},
+                "suikoi/koi": {
+                  "pattern": "kohaku",
+                  "generation": 1
+                },
+                "size": {
+                  "value": 28,
+                  "unit": "cm"
+                }
+              }
+            },
+            "size": {
+              "value": 28,
+              "unit": "cm"
+            }
+          },
+          "published": "2026-12-01T12:00:00.000Z"
+        },
+        "world": null,
+        "known_refs": [],
+        "trusted": null
+      },
+      "expect": {
+        "ok": true,
+        "checked": false,
+        "witness": true
+      }
+    },
+    {
+      "name": "sui: name for the world, listed as known",
+      "input": {
+        "record": {
+          "schema": "continuum.content/0",
+          "game": "conformance",
+          "kind": "takeout",
+          "id": "t-ddb9432f",
+          "name": "Kohaku, 28 cm",
+          "origin": {
+            "author": "p-test01",
+            "parent": "sui:0xbc52000000000000000000000000000000000000000000000000000000050b",
+            "game": "conformance"
+          },
+          "body": {
+            "takeout": "continuum.takeout/0",
+            "derive": {
+              "from": "sui:0xbc52000000000000000000000000000000000000000000000000000000050b",
+              "via": "roll",
+              "table": "pond-catch",
+              "seed": "relay-test-2",
+              "entry": 1,
+              "witness": {
+                "by": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+                "at": "2026-12-01T12:00:00.000Z",
+                "sig": "VF7PUkQPHRuaGj57jece7q_-gBon1pM-doDB_W9Ec1-9p4FBxyHxBZV8gwTrJ7AslDhgNXsEe-Uu3DsFcd8zAQ",
+                "target": "pond",
+                "world": "suikoi/world:the-pond"
+              }
+            },
+            "thing": {
+              "is": "suikoi/koi",
+              "like": "creature",
+              "name": "Kohaku",
+              "description": "White koi with red patches.",
+              "components": {
+                "holdable": {},
+                "suikoi/koi": {
+                  "pattern": "kohaku",
+                  "generation": 1
+                },
+                "size": {
+                  "value": 28,
+                  "unit": "cm"
+                }
+              }
+            },
+            "size": {
+              "value": 28,
+              "unit": "cm"
+            }
+          },
+          "published": "2026-12-01T12:00:00.000Z"
+        },
+        "world": "worlds/pond.world.json",
+        "known_refs": [
+          "sui:0xbc52000000000000000000000000000000000000000000000000000000050b"
+        ],
+        "trusted": null
+      },
+      "expect": {
+        "ok": true,
+        "checked": true,
+        "witness": true
+      }
+    },
+    {
+      "name": "sui: name for the world, not known",
+      "input": {
+        "record": {
+          "schema": "continuum.content/0",
+          "game": "conformance",
+          "kind": "takeout",
+          "id": "t-ddb9432f",
+          "name": "Kohaku, 28 cm",
+          "origin": {
+            "author": "p-test01",
+            "parent": "sui:0xbc52000000000000000000000000000000000000000000000000000000050b",
+            "game": "conformance"
+          },
+          "body": {
+            "takeout": "continuum.takeout/0",
+            "derive": {
+              "from": "sui:0xbc52000000000000000000000000000000000000000000000000000000050b",
+              "via": "roll",
+              "table": "pond-catch",
+              "seed": "relay-test-2",
+              "entry": 1,
+              "witness": {
+                "by": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+                "at": "2026-12-01T12:00:00.000Z",
+                "sig": "VF7PUkQPHRuaGj57jece7q_-gBon1pM-doDB_W9Ec1-9p4FBxyHxBZV8gwTrJ7AslDhgNXsEe-Uu3DsFcd8zAQ",
+                "target": "pond",
+                "world": "suikoi/world:the-pond"
+              }
+            },
+            "thing": {
+              "is": "suikoi/koi",
+              "like": "creature",
+              "name": "Kohaku",
+              "description": "White koi with red patches.",
+              "components": {
+                "holdable": {},
+                "suikoi/koi": {
+                  "pattern": "kohaku",
+                  "generation": 1
+                },
+                "size": {
+                  "value": 28,
+                  "unit": "cm"
+                }
+              }
+            },
+            "size": {
+              "value": 28,
+              "unit": "cm"
+            }
+          },
+          "published": "2026-12-01T12:00:00.000Z"
+        },
+        "world": "worlds/pond.world.json",
+        "known_refs": [],
+        "trusted": null
+      },
+      "expect": {
+        "ok": false,
+        "checked": false,
+        "witness": true
+      }
+    },
+    {
+      "name": "trusted relay",
+      "input": {
+        "record": {
+          "schema": "continuum.content/0",
+          "game": "conformance",
+          "kind": "takeout",
+          "id": "t-ddb9432f",
+          "name": "Kohaku, 28 cm",
+          "origin": {
+            "author": "p-test01",
+            "parent": "suikoi/world:the-pond",
+            "game": "conformance"
+          },
+          "body": {
+            "takeout": "continuum.takeout/0",
+            "derive": {
+              "from": "suikoi/world:the-pond",
+              "via": "roll",
+              "table": "pond-catch",
+              "seed": "relay-test-2",
+              "entry": 1,
+              "witness": {
+                "by": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+                "at": "2026-12-01T12:00:00.000Z",
+                "sig": "VF7PUkQPHRuaGj57jece7q_-gBon1pM-doDB_W9Ec1-9p4FBxyHxBZV8gwTrJ7AslDhgNXsEe-Uu3DsFcd8zAQ",
+                "target": "pond",
+                "world": "suikoi/world:the-pond"
+              }
+            },
+            "thing": {
+              "is": "suikoi/koi",
+              "like": "creature",
+              "name": "Kohaku",
+              "description": "White koi with red patches.",
+              "components": {
+                "holdable": {},
+                "suikoi/koi": {
+                  "pattern": "kohaku",
+                  "generation": 1
+                },
+                "size": {
+                  "value": 28,
+                  "unit": "cm"
+                }
+              }
+            },
+            "size": {
+              "value": 28,
+              "unit": "cm"
+            }
+          },
+          "published": "2026-12-01T12:00:00.000Z"
+        },
+        "world": "worlds/pond.world.json",
+        "known_refs": [],
+        "trusted": [
+          "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "checked": true,
+        "witness": true
+      }
+    },
+    {
+      "name": "untrusted relay",
+      "input": {
+        "record": {
+          "schema": "continuum.content/0",
+          "game": "conformance",
+          "kind": "takeout",
+          "id": "t-ddb9432f",
+          "name": "Kohaku, 28 cm",
+          "origin": {
+            "author": "p-test01",
+            "parent": "suikoi/world:the-pond",
+            "game": "conformance"
+          },
+          "body": {
+            "takeout": "continuum.takeout/0",
+            "derive": {
+              "from": "suikoi/world:the-pond",
+              "via": "roll",
+              "table": "pond-catch",
+              "seed": "relay-test-2",
+              "entry": 1,
+              "witness": {
+                "by": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+                "at": "2026-12-01T12:00:00.000Z",
+                "sig": "VF7PUkQPHRuaGj57jece7q_-gBon1pM-doDB_W9Ec1-9p4FBxyHxBZV8gwTrJ7AslDhgNXsEe-Uu3DsFcd8zAQ",
+                "target": "pond",
+                "world": "suikoi/world:the-pond"
+              }
+            },
+            "thing": {
+              "is": "suikoi/koi",
+              "like": "creature",
+              "name": "Kohaku",
+              "description": "White koi with red patches.",
+              "components": {
+                "holdable": {},
+                "suikoi/koi": {
+                  "pattern": "kohaku",
+                  "generation": 1
+                },
+                "size": {
+                  "value": 28,
+                  "unit": "cm"
+                }
+              }
+            },
+            "size": {
+              "value": 28,
+              "unit": "cm"
+            }
+          },
+          "published": "2026-12-01T12:00:00.000Z"
+        },
+        "world": "worlds/pond.world.json",
+        "known_refs": [],
+        "trusted": [
+          "not-this-relay"
+        ]
+      },
+      "expect": {
+        "ok": true,
+        "checked": true,
+        "witness": false
+      }
+    },
+    {
+      "name": "not a take-out",
+      "input": {
+        "record": {
+          "schema": "continuum.content/0",
+          "game": "x",
+          "kind": "run",
+          "id": "r",
+          "name": "r",
+          "origin": {
+            "author": "a"
+          },
+          "body": {},
+          "published": "2026-12-01T12:00:00.000Z"
+        },
+        "world": "worlds/pond.world.json",
+        "known_refs": [],
+        "trusted": null
+      },
+      "expect": {
+        "ok": false,
+        "checked": false,
+        "witness": false
+      }
+    }
+  ]
+}

@@ -1051,6 +1051,29 @@ namespace Tomulo {
             }
             return false;
         }
+        bool PlacedObjects::anyWithin(double x, double z, float radius, const std::string& nearOwner, float nearRadius) const {
+            const float limit = radius * radius, nearLimit = nearRadius * nearRadius;
+            for (int cz = gridCoord(z - radius, GridCell); cz <= gridCoord(z + radius, GridCell); cz++) {
+                for (int cx = gridCoord(x - radius, GridCell); cx <= gridCoord(x + radius, GridCell); cx++) {
+                    auto cell = grid.find(gridKey(cx, cz));
+                    if (cell == grid.end()) {
+                        continue;
+                    }
+                    for (uint32_t id : cell->second) {
+                        auto it = objects.find(id);
+                        if (it == objects.end() || Tomulo::Drops::isDrop(it->second.asset)) {
+                            continue;
+                        }
+                        const float dx = static_cast<float>(it->second.position.x - x);
+                        const float dz = static_cast<float>(it->second.position.z - z);
+                        if (dx * dx + dz * dz < (it->second.owner == nearOwner ? nearLimit : limit)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        }
         void PlacedObjects::setTerrain(Tomulo::Terrain::Field* field) {
             if (field == terrain) {
                 return;

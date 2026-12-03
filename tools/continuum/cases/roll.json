@@ -1,0 +1,1567 @@
+{
+  "section": "roll",
+  "spec": "https://github.com/codecustard/continuum/blob/main/docs/roll.md",
+  "description": "roll(world, table, seed) with the world keyed as \"<game>/world:<id>\". Compare entry, nothing, size (value or null), variant (or null). `says` is the human line; optional to match.",
+  "cases": [
+    {
+      "name": "pond/pond-catch/\"seed-0\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-0"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "A nibble, then nothing."
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-1\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-1"
+      },
+      "expect": {
+        "entry": 3,
+        "nothing": false,
+        "size": 22,
+        "variant": null,
+        "says": "Showa, 22 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-2\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-2"
+      },
+      "expect": {
+        "entry": 5,
+        "nothing": false,
+        "size": null,
+        "variant": "Right sandal",
+        "says": "Right sandal"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-3\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-3"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 27,
+        "variant": null,
+        "says": "Sanke, 27 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-4\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-4"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "A nibble, then nothing."
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-5\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-5"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 40,
+        "variant": null,
+        "says": "Kohaku, 40 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-6\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-6"
+      },
+      "expect": {
+        "entry": 4,
+        "nothing": false,
+        "size": 51,
+        "variant": null,
+        "says": "Ogon, 51 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-7\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-7"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 35,
+        "variant": null,
+        "says": "Sanke, 35 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-8\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-8"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 27,
+        "variant": null,
+        "says": "Kohaku, 27 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-9\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-9"
+      },
+      "expect": {
+        "entry": 5,
+        "nothing": false,
+        "size": null,
+        "variant": "Left sandal",
+        "says": "Left sandal"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-10\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-10"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 21,
+        "variant": null,
+        "says": "Sanke, 21 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-11\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-11"
+      },
+      "expect": {
+        "entry": 5,
+        "nothing": false,
+        "size": null,
+        "variant": "Right sandal",
+        "says": "Right sandal"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-12\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-12"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 21,
+        "variant": null,
+        "says": "Sanke, 21 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-13\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-13"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "A nibble, then nothing."
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-14\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-14"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 36,
+        "variant": null,
+        "says": "Kohaku, 36 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-15\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-15"
+      },
+      "expect": {
+        "entry": 3,
+        "nothing": false,
+        "size": 47,
+        "variant": null,
+        "says": "Showa, 47 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-16\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-16"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "A nibble, then nothing."
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-17\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-17"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 32,
+        "variant": null,
+        "says": "Sanke, 32 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-18\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-18"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 31,
+        "variant": null,
+        "says": "Sanke, 31 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-19\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-19"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "A nibble, then nothing."
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-20\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-20"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 20,
+        "variant": null,
+        "says": "Kohaku, 20 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-21\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-21"
+      },
+      "expect": {
+        "entry": 3,
+        "nothing": false,
+        "size": 35,
+        "variant": null,
+        "says": "Showa, 35 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-22\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-22"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 18,
+        "variant": null,
+        "says": "Kohaku, 18 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-23\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-23"
+      },
+      "expect": {
+        "entry": 5,
+        "nothing": false,
+        "size": null,
+        "variant": "Left sandal",
+        "says": "Left sandal"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-24\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-24"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 40,
+        "variant": null,
+        "says": "Kohaku, 40 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-25\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-25"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 23,
+        "variant": null,
+        "says": "Sanke, 23 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-26\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-26"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 36,
+        "variant": null,
+        "says": "Kohaku, 36 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-27\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-27"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "A nibble, then nothing."
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-28\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-28"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "A nibble, then nothing."
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-29\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-29"
+      },
+      "expect": {
+        "entry": 3,
+        "nothing": false,
+        "size": 37,
+        "variant": null,
+        "says": "Showa, 37 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-30\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-30"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "A nibble, then nothing."
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-31\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-31"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 40,
+        "variant": null,
+        "says": "Sanke, 40 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-32\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-32"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "A nibble, then nothing."
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-33\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-33"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 24,
+        "variant": null,
+        "says": "Sanke, 24 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-34\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-34"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "A nibble, then nothing."
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-35\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-35"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 20,
+        "variant": null,
+        "says": "Sanke, 20 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-36\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-36"
+      },
+      "expect": {
+        "entry": 5,
+        "nothing": false,
+        "size": null,
+        "variant": "Left sandal",
+        "says": "Left sandal"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-37\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-37"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 28,
+        "variant": null,
+        "says": "Kohaku, 28 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-38\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-38"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "A nibble, then nothing."
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-39\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-39"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 28,
+        "variant": null,
+        "says": "Sanke, 28 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-40\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-40"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "A nibble, then nothing."
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-41\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-41"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 21,
+        "variant": null,
+        "says": "Sanke, 21 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-42\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-42"
+      },
+      "expect": {
+        "entry": 4,
+        "nothing": false,
+        "size": 50,
+        "variant": null,
+        "says": "Ogon, 50 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-43\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-43"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 34,
+        "variant": null,
+        "says": "Kohaku, 34 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-44\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-44"
+      },
+      "expect": {
+        "entry": 5,
+        "nothing": false,
+        "size": null,
+        "variant": "Right sandal",
+        "says": "Right sandal"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-45\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-45"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 42,
+        "variant": null,
+        "says": "Kohaku, 42 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-46\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-46"
+      },
+      "expect": {
+        "entry": 3,
+        "nothing": false,
+        "size": 35,
+        "variant": null,
+        "says": "Showa, 35 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"seed-47\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "seed-47"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 26,
+        "variant": null,
+        "says": "Kohaku, 26 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": ""
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "A nibble, then nothing."
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"ünïcödé\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "ünïcödé"
+      },
+      "expect": {
+        "entry": 5,
+        "nothing": false,
+        "size": null,
+        "variant": "Left sandal",
+        "says": "Left sandal"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"🐟🐟\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "🐟🐟"
+      },
+      "expect": {
+        "entry": 3,
+        "nothing": false,
+        "size": 26,
+        "variant": null,
+        "says": "Showa, 26 cm"
+      }
+    },
+    {
+      "name": "pond/pond-catch/\"relay:7f3a91|2026-12-01T12:00:00Z\"",
+      "input": {
+        "world": "worlds/pond.world.json",
+        "table": "pond-catch",
+        "seed": "relay:7f3a91|2026-12-01T12:00:00Z"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "A nibble, then nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-0\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-0"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 51,
+        "variant": null,
+        "says": "Whiskered catfish, 51 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-1\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-1"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 20,
+        "variant": null,
+        "says": "Sunfish, 20 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-2\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-2"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-3\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-3"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-4\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-4"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 39,
+        "variant": null,
+        "says": "Whiskered catfish, 39 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-5\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-5"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-6\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-6"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 24,
+        "variant": null,
+        "says": "Sunfish, 24 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-7\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-7"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 36,
+        "variant": null,
+        "says": "Whiskered catfish, 36 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-8\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-8"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 11,
+        "variant": null,
+        "says": "Sunfish, 11 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-9\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-9"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-10\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-10"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 44,
+        "variant": null,
+        "says": "Whiskered catfish, 44 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-11\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-11"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-12\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-12"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-13\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-13"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 51,
+        "variant": null,
+        "says": "Whiskered catfish, 51 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-14\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-14"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 11,
+        "variant": null,
+        "says": "Sunfish, 11 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-15\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-15"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-16\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-16"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-17\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-17"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 47,
+        "variant": null,
+        "says": "Whiskered catfish, 47 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-18\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-18"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 15,
+        "variant": null,
+        "says": "Sunfish, 15 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-19\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-19"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 45,
+        "variant": null,
+        "says": "Whiskered catfish, 45 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-20\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-20"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 18,
+        "variant": null,
+        "says": "Sunfish, 18 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-21\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-21"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-22\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-22"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 21,
+        "variant": null,
+        "says": "Sunfish, 21 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-23\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-23"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-24\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-24"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-25\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-25"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-26\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-26"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-27\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-27"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-28\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-28"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-29\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-29"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 23,
+        "variant": null,
+        "says": "Sunfish, 23 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-30\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-30"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-31\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-31"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 21,
+        "variant": null,
+        "says": "Sunfish, 21 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-32\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-32"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-33\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-33"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 18,
+        "variant": null,
+        "says": "Sunfish, 18 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-34\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-34"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 42,
+        "variant": null,
+        "says": "Whiskered catfish, 42 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-35\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-35"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 43,
+        "variant": null,
+        "says": "Whiskered catfish, 43 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-36\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-36"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-37\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-37"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 24,
+        "variant": null,
+        "says": "Sunfish, 24 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-38\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-38"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 50,
+        "variant": null,
+        "says": "Whiskered catfish, 50 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-39\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-39"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 11,
+        "variant": null,
+        "says": "Sunfish, 11 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-40\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-40"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-41\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-41"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 21,
+        "variant": null,
+        "says": "Sunfish, 21 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-42\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-42"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 12,
+        "variant": null,
+        "says": "Sunfish, 12 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-43\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-43"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-44\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-44"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 10,
+        "variant": null,
+        "says": "Sunfish, 10 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-45\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-45"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 24,
+        "variant": null,
+        "says": "Sunfish, 24 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-46\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-46"
+      },
+      "expect": {
+        "entry": 1,
+        "nothing": false,
+        "size": 22,
+        "variant": null,
+        "says": "Sunfish, 22 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"seed-47\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "seed-47"
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 48,
+        "variant": null,
+        "says": "Whiskered catfish, 48 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": ""
+      },
+      "expect": {
+        "entry": 2,
+        "nothing": false,
+        "size": 43,
+        "variant": null,
+        "says": "Whiskered catfish, 43 cm"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"ünïcödé\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "ünïcödé"
+      },
+      "expect": {
+        "entry": 0,
+        "nothing": true,
+        "size": null,
+        "variant": null,
+        "says": "The float bobs once. Nothing."
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"🐟🐟\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "🐟🐟"
+      },
+      "expect": {
+        "entry": 3,
+        "nothing": false,
+        "size": null,
+        "variant": null,
+        "says": "Golden pebble"
+      }
+    },
+    {
+      "name": "savanna/waterhole-catch/\"relay:7f3a91|2026-12-01T12:00:00Z\"",
+      "input": {
+        "world": "worlds/savanna.world.json",
+        "table": "waterhole-catch",
+        "seed": "relay:7f3a91|2026-12-01T12:00:00Z"
+      },
+      "expect": {
+        "entry": 3,
+        "nothing": false,
+        "size": null,
+        "variant": null,
+        "says": "Golden pebble"
+      }
+    }
+  ]
+}

@@ -1499,6 +1499,19 @@ namespace Tomulo {
                 // from the bag (the material under it first, else soil, sand, gravel, clay or stone), never past fillCap. (Stone
                 // taken so gives no Mining xp and turns up no gems: those are the pickaxe's.) False when nothing changed.
                 bool level(const glm::dvec3& point, float targetY, const Inventory& carrying, Edit& edit);
+                // The world builder's spade (the admins' /continuum: a pond dug, its bank raised), with no bag and no budget:
+                // every column whose middle lies in the box from (x0, z0) to (x1, z1) (meters) gets its ground to the height
+                // height(x, z, ground) gives (x, z: the column's middle; ground: its top now, columnSupport), NaN leaving it
+                // as it is: the loose ground and the stone above taken away, under it filled with fill (on the column's own
+                // loose ground, else fill). Ore, lava and what players placed stay; so do the columns in parcels. At most 8
+                // m up or down. False when nothing changed.
+                bool shapeGround(double x0, double z0, double x1, double z1, const std::function<float(double, double, float)>& height, uint8_t fill, Edit& edit);
+                // And its sponge: the poured water of every column in the box (meters) taken away (a lake's stays). The columns
+                // dried.
+                size_t dryArea(double x0, double z0, double x1, double z1, Edit& edit);
+                // And its bucket: every column in the box that `inside` takes (its middle, meters) filled with water from its
+                // ground up to `level` at once, level (no lake's columns, none in parcels). The columns filled.
+                size_t fillWater(double x0, double z0, double x1, double z1, float level, const std::function<bool(double, double)>& inside, Edit& edit);
                 // Burnt grass (Game/fire.hpp), on a client: black ash and no blades, then bare soil and thin young grass (sprouts),
                 // until it has healed. By column of chunks (z * ChunksX + x), a bit for each square of 2 m in it (z * 8 + x, the
                 // squares counted from the column's corner). The map is never changed in place: the workers building meshes share

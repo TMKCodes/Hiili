@@ -11,5 +11,9 @@ namespace Tomulo {
         constexpr size_t MaxHttpResponse = 4u * 1024u * 1024u;
         bool httpRequest(const std::string& method, const std::string& url, const std::string* jsonBody, int timeoutSeconds,
                          int& status, std::string& response, std::string& error);
+        // The same with any body (bytes, NULs too) of this content type, and PUT too (Continuum stores files on Walrus with a
+        // PUT). Without curl's shell-free --data-raw for bytes, the curl path hands the body over in a temporary file.
+        bool httpRequest(const std::string& method, const std::string& url, const std::string* body, const std::string& contentType,
+                         int timeoutSeconds, int& status, std::string& response, std::string& error);
     }
 }

@@ -10,8 +10,19 @@ namespace Tomulo {
         bool waterAt(const Tomulo::Terrain::Field& field, const glm::dvec3& point, float& surface) {
             const int x = static_cast<int>(std::floor((point.x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
             const int z = static_cast<int>(std::floor((point.z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
-            if (x < 0 || z < 0 || x >= Tomulo::Terrain::SizeX || z >= Tomulo::Terrain::SizeZ || !field.isLakeColumn(x, z)) {
+            if (x < 0 || z < 0 || x >= Tomulo::Terrain::SizeX || z >= Tomulo::Terrain::SizeZ) {
                 return false;
+            }
+            if (!field.isLakeColumn(x, z)) {
+                // Water poured into a pit (a pond of one's own, or a pond a Continuum world brought): as deep as from its
+                // floor to its surface, and never frozen (it is no lake of the cold north).
+                uint32_t surfaceUnits = 0, depthUnits = 0;
+                float floor = 0.0f;
+                if (!field.waterColumn(x, z, surfaceUnits, depthUnits, floor) || field.waterFull(x, z)) {
+                    return false;
+                }
+                surface = Tomulo::Terrain::Field::surfaceMeters(surfaceUnits);
+                return surface - floor >= MinDepth;
             }
             surface = field.waterLevelAt(point.x, point.z);
             if (surface < -1.0e8f || surface - field.drawnGround(point.x, point.z) < MinDepth) {

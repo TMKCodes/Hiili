@@ -1,0 +1,187 @@
+{
+  "section": "world-validate",
+  "spec": "https://github.com/codecustard/continuum/blob/main/docs/world.md#reading-a-world-record-safely",
+  "description": "validateWorld(record): is the world record valid? Match `ok`. Matching `first_error_path` is optional.",
+  "cases": [
+    {
+      "name": "valid/components.world.json",
+      "input": {
+        "world": "worlds/validate/valid-components.world.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "valid/licensed.world.json",
+      "input": {
+        "world": "worlds/validate/valid-licensed.world.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "valid/minimal.world.json",
+      "input": {
+        "world": "worlds/validate/valid-minimal.world.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "valid/unknown-words.world.json",
+      "input": {
+        "world": "worlds/validate/valid-unknown-words.world.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "invalid/bad-license.world.json",
+      "input": {
+        "world": "worlds/validate/invalid-bad-license.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.license"
+      }
+    },
+    {
+      "name": "invalid/bare-game-component.world.json",
+      "input": {
+        "world": "worlds/validate/invalid-bare-game-component.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.places[0].things[0].components[\"hp\"]"
+      }
+    },
+    {
+      "name": "invalid/door-in-missing-place.world.json",
+      "input": {
+        "world": "worlds/validate/invalid-door-in-missing-place.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.doors[0].place"
+      }
+    },
+    {
+      "name": "invalid/entry-nothing-and-thing.world.json",
+      "input": {
+        "world": "worlds/validate/invalid-entry-nothing-and-thing.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.tables.t.entries[0]"
+      }
+    },
+    {
+      "name": "invalid/exit-to-nowhere.world.json",
+      "input": {
+        "world": "worlds/validate/invalid-exit-to-nowhere.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.places[0].exits[0].to"
+      }
+    },
+    {
+      "name": "invalid/extension-without-like.world.json",
+      "input": {
+        "world": "worlds/validate/invalid-extension-without-like.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.places[0].things[0].like"
+      }
+    },
+    {
+      "name": "invalid/missing-place-description.world.json",
+      "input": {
+        "world": "worlds/validate/invalid-missing-place-description.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.places[0].description"
+      }
+    },
+    {
+      "name": "invalid/missing-thing-description.world.json",
+      "input": {
+        "world": "worlds/validate/invalid-missing-thing-description.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.places[0].things[0].description"
+      }
+    },
+    {
+      "name": "invalid/no-doors.world.json",
+      "input": {
+        "world": "worlds/validate/invalid-no-doors.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.doors"
+      }
+    },
+    {
+      "name": "invalid/position-out-of-range.world.json",
+      "input": {
+        "world": "worlds/validate/invalid-position-out-of-range.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.places[0].things[0].at.x"
+      }
+    },
+    {
+      "name": "invalid/unknown-table.world.json",
+      "input": {
+        "world": "worlds/validate/invalid-unknown-table.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.places[0].things[0].table"
+      }
+    },
+    {
+      "name": "invalid/wrong-kind.world.json",
+      "input": {
+        "world": "worlds/validate/invalid-wrong-kind.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.kind"
+      }
+    },
+    {
+      "name": "pond.world.json",
+      "input": {
+        "world": "worlds/pond.world.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "savanna.world.json",
+      "input": {
+        "world": "worlds/savanna.world.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    }
+  ]
+}

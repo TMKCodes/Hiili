@@ -408,6 +408,11 @@ else()
   target_link_libraries(hiili_sculptprobe Threads::Threads)
 endif()
 
+# Continuum probe: the Continuum conformance kit (tools/continuum: hash, roll, world-validate) and the pond, a world from
+# another game, laid out and put down as Hiili pieces. No server, no network. See tools/continuumprobe.cpp.
+add_executable(hiili_continuumprobe tools/continuumprobe.cpp)
+target_link_libraries(hiili_continuumprobe HiiliShared)
+
 # The chisel away from a sculpting table (Sculpt::FreeChiselLevel) on a real server. See tools/chiselprobe.cpp.
 add_executable(hiili_chiselprobe tools/chiselprobe.cpp)
 target_link_libraries(hiili_chiselprobe HiiliShared)

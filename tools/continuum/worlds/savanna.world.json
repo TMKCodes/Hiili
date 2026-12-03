@@ -1,0 +1,255 @@
+{
+  "schema": "continuum.content/0",
+  "game": "custard-savanna",
+  "kind": "world",
+  "id": "the-savanna",
+  "name": "The Custard savanna",
+  "origin": {
+    "author": "0xccgg",
+    "parent": null,
+    "game": "custard-savanna"
+  },
+  "published": "2026-12-01T07:00:00Z",
+  "body": {
+    "world": "continuum.world/0",
+    "vocab": "continuum.vocab/0",
+    "description": "A warm golden savanna: tall grass to the horizon, flat-topped acacias, a round blue waterhole with a short dock, and a giant stone tortoise asleep on the hill.",
+    "rating": "everyone",
+    "start": "grassland",
+    "hints": {
+      "palette": [
+        "#d9a53e",
+        "#f8de8c",
+        "#a8601f",
+        "#7fb7c8",
+        "#86a352"
+      ],
+      "mood": "warm, windy, sleepy afternoon",
+      "style": "toon shading, soft shadows, chunky low-poly"
+    },
+    "places": [
+      {
+        "id": "grassland",
+        "name": "The grassland",
+        "description": "Golden grass to the horizon that bends as you walk through it. Flat-topped acacias, warm wind, drifting pollen.",
+        "size": "large",
+        "exits": [
+          {
+            "to": "waterhole",
+            "dir": "e",
+            "description": "Down the slope to the waterhole."
+          },
+          {
+            "to": "tortoise-hill",
+            "dir": "n",
+            "description": "Up toward the big stone shape on the hill."
+          }
+        ],
+        "things": [
+          {
+            "id": "acacias",
+            "is": "plant",
+            "name": "Acacia trees",
+            "description": "Flat-topped acacia trees with golden and orange canopies.",
+            "at": {
+              "x": 0.5,
+              "y": 0.4
+            },
+            "count": 6
+          },
+          {
+            "id": "tall-grass",
+            "is": "plant",
+            "name": "Tall grass",
+            "description": "Waist-high golden grass that sways in the wind.",
+            "at": {
+              "x": 0.5,
+              "y": 0.6
+            }
+          },
+          {
+            "id": "boulders",
+            "is": "rock",
+            "name": "Boulders",
+            "description": "Big sandy boulders, warm from the sun.",
+            "at": {
+              "x": 0.3,
+              "y": 0.3
+            },
+            "count": 3
+          }
+        ]
+      },
+      {
+        "id": "waterhole",
+        "name": "The waterhole",
+        "description": "A round blue waterhole with white foam at the edge and a short wooden dock on its west side.",
+        "size": "medium",
+        "exits": [
+          {
+            "to": "grassland",
+            "dir": "w",
+            "description": "Back up into the grass."
+          },
+          {
+            "to": "tortoise-hill",
+            "dir": "n",
+            "description": "Around the water to the hill."
+          }
+        ],
+        "things": [
+          {
+            "id": "waterhole-water",
+            "is": "water",
+            "name": "Waterhole",
+            "description": "Clear blue water, shallow at the edges.",
+            "at": {
+              "x": 0.55,
+              "y": 0.5
+            },
+            "verbs": [
+              "fish"
+            ],
+            "table": "waterhole-catch"
+          },
+          {
+            "id": "short-dock",
+            "is": "structure",
+            "name": "Short dock",
+            "description": "A few weathered planks on posts reaching out over the water.",
+            "at": {
+              "x": 0.15,
+              "y": 0.55
+            }
+          },
+          {
+            "id": "shore-stones",
+            "is": "rock",
+            "name": "Shore stones",
+            "description": "Smooth sandy stones around the water.",
+            "at": {
+              "x": 0.5,
+              "y": 0.9
+            },
+            "count": 5
+          }
+        ]
+      },
+      {
+        "id": "tortoise-hill",
+        "name": "Tortoise hill",
+        "description": "A giant stone tortoise sleeps on the hill. Moss and orange sprouts grow on its shell.",
+        "size": "large",
+        "exits": [
+          {
+            "to": "grassland",
+            "dir": "s",
+            "description": "Back down into the grass."
+          },
+          {
+            "to": "waterhole",
+            "dir": "w",
+            "description": "Down to the waterhole."
+          }
+        ],
+        "things": [
+          {
+            "id": "stone-tortoise",
+            "is": "custard-savanna/tortoise",
+            "like": "npc",
+            "name": "The stone tortoise",
+            "description": "A giant tortoise made of stone, as big as a house, with moss, little bushes and orange sprouts on its shell. It opens its eyes when you come close and says 'hrmm.'",
+            "at": {
+              "x": 0.5,
+              "y": 0.45
+            },
+            "verbs": [
+              "talk",
+              "look"
+            ]
+          }
+        ]
+      }
+    ],
+    "doors": [
+      {
+        "id": "pond-gate",
+        "place": "grassland",
+        "at": {
+          "x": 0.08,
+          "y": 0.5
+        },
+        "description": "A shimmer between two acacias where you can smell cool pond water and maple leaves.",
+        "link": {
+          "world": "suikoi/world:the-pond",
+          "door": "savanna-gate",
+          "description": "To the koi pond"
+        }
+      },
+      {
+        "id": "arrival",
+        "place": "grassland",
+        "at": {
+          "x": 0.5,
+          "y": 0.85
+        },
+        "description": "Where visitors usually land: an open patch of grass."
+      }
+    ],
+    "tables": {
+      "waterhole-catch": {
+        "roll": "continuum.roll/0",
+        "verb": "fish",
+        "entries": [
+          {
+            "weight": 40,
+            "nothing": true,
+            "description": "The float bobs once. Nothing."
+          },
+          {
+            "weight": 35,
+            "thing": {
+              "is": "custard-savanna/sunfish",
+              "like": "creature",
+              "name": "Sunfish",
+              "description": "A small round fish, yellow and orange like the grass."
+            },
+            "size": {
+              "min": 10,
+              "max": 24,
+              "unit": "cm"
+            }
+          },
+          {
+            "weight": 20,
+            "thing": {
+              "is": "custard-savanna/catfish",
+              "like": "creature",
+              "name": "Whiskered catfish",
+              "description": "A grey catfish with long whiskers and a sleepy face."
+            },
+            "size": {
+              "min": 25,
+              "max": 60,
+              "unit": "cm"
+            }
+          },
+          {
+            "weight": 5,
+            "thing": {
+              "is": "item",
+              "name": "Golden pebble",
+              "description": "A pebble that shines like the evening grass."
+            }
+          }
+        ]
+      }
+    },
+    "takeout": [
+      {
+        "from": "table:waterhole-catch",
+        "description": "Keep anything you catch."
+      }
+    ]
+  }
+}

@@ -34,6 +34,31 @@ namespace Tomulo {
             }
             return Tomulo::Terrain::carriedName(cell);
         }
+        glm::vec3 cellColor(uint8_t cell) {
+            if (isWoolCell(cell)) {
+                return Tomulo::Dyeing::color(woolShade(cell));
+            }
+            switch (cell) {
+                case Tomulo::Terrain::Soil: return glm::vec3(0.52f, 0.37f, 0.24f);
+                case Tomulo::Terrain::Clay: return glm::vec3(0.78f, 0.47f, 0.30f);
+                case Tomulo::Terrain::Rock: return glm::vec3(0.58f, 0.58f, 0.60f);
+                case Tomulo::Terrain::Sand: return glm::vec3(0.86f, 0.78f, 0.52f);
+                case Tomulo::Terrain::Gravel: return glm::vec3(0.62f, 0.58f, 0.54f);
+                case Tomulo::Terrain::Coal: return glm::vec3(0.16f, 0.16f, 0.18f);
+                case Tomulo::Terrain::IronOre: return glm::vec3(0.52f, 0.30f, 0.26f);
+                case Tomulo::Terrain::CopperOre: return glm::vec3(0.30f, 0.60f, 0.48f);
+                case Tomulo::Terrain::GoldOre: return glm::vec3(0.93f, 0.76f, 0.22f);
+                case Tomulo::Terrain::TinOre: return glm::vec3(0.66f, 0.68f, 0.64f);
+                case Tomulo::Terrain::SilverOre: return glm::vec3(0.82f, 0.84f, 0.90f);
+                case Tomulo::Terrain::MithrilOre: return glm::vec3(0.30f, 0.34f, 0.66f);
+                case Tomulo::Terrain::TungsteniteOre: return glm::vec3(0.22f, 0.50f, 0.30f);
+                case Tomulo::Terrain::AstraliteOre: return glm::vec3(0.30f, 0.72f, 0.78f);
+                case Tomulo::Terrain::Snow: return glm::vec3(0.93f, 0.95f, 0.98f);
+                case Tomulo::Terrain::Ice: return glm::vec3(0.66f, 0.82f, 0.94f);
+                case Tomulo::Terrain::Lava: return glm::vec3(1.0f, 0.42f, 0.06f);
+            }
+            return glm::vec3(0.8f);
+        }
         std::string amountText(uint8_t kind, uint32_t units) {
             const bool wool = kind >= Tomulo::Terrain::MaterialCount;
             const uint32_t per = wool ? WoolCellsPerItem : std::max<uint32_t>(1, Tomulo::Terrain::itemUnits(kind));

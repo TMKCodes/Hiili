@@ -43,14 +43,31 @@ namespace Tomulo {
                 }
                 return true;
             }
+            // A content type that is one header line ("application/octet-stream", "model/gltf-binary").
+            bool validContentType(const std::string& type) {
+                if (type.empty() || type.size() > 100) {
+                    return false;
+                }
+                for (unsigned char c : type) {
+                    if (c < 32 || c >= 127) {
+                        return false;
+                    }
+                }
+                return true;
+            }
+        }
+
+        bool httpRequest(const std::string& method, const std::string& url, const std::string* jsonBody, int timeoutSeconds,
+                         int& status, std::string& response, std::string& error) {
+            return httpRequest(method, url, jsonBody, "application/json", timeoutSeconds, status, response, error);
         }
 
 #ifdef _WIN32
-        bool httpRequest(const std::string& method, const std::string& url, const std::string* jsonBody, int timeoutSeconds,
-                         int& status, std::string& response, std::string& error) {
+        bool httpRequest(const std::string& method, const std::string& url, const std::string* body, const std::string& contentType,
+                         int timeoutSeconds, int& status, std::string& response, std::string& error) {
             status = 0;
             response.clear();
-            if (!validUrl(url) || (method != "GET" && method != "POST")) {
+            if (!validUrl(url) || (method != "GET" && method != "POST" && method != "PUT") || !validContentType(contentType)) {
                 error = "bad address";
                 return false;
             }
@@ -96,9 +113,10 @@ namespace Tomulo {
                 return false;
             }
             BOOL sent;
-            if (jsonBody != nullptr) {
-                sent = WinHttpSendRequest(request, L"Content-Type: application/json\r\n", static_cast<DWORD>(-1),
-                                          const_cast<char*>(jsonBody->data()), static_cast<DWORD>(jsonBody->size()), static_cast<DWORD>(jsonBody->size()), 0);
+            if (body != nullptr) {
+                const std::wstring header = L"Content-Type: " + std::wstring(contentType.begin(), contentType.end()) + L"\r\n";
+                sent = WinHttpSendRequest(request, header.c_str(), static_cast<DWORD>(-1),
+                                          const_cast<char*>(body->data()), static_cast<DWORD>(body->size()), static_cast<DWORD>(body->size()), 0);
             } else {
                 sent = WinHttpSendRequest(request, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
             }
@@ -135,14 +153,47 @@ namespace Tomulo {
             return true;
         }
 #else
-        bool httpRequest(const std::string& method, const std::string& url, const std::string* jsonBody, int timeoutSeconds,
-                         int& status, std::string& response, std::string& error) {
+        bool httpRequest(const std::string& method, const std::string& url, const std::string* body, const std::string& contentType,
+                         int timeoutSeconds, int& status, std::string& response, std::string& error) {
             status = 0;
             response.clear();
-            if (!validUrl(url) || (method != "GET" && method != "POST")) {
+            if (!validUrl(url) || (method != "GET" && method != "POST" && method != "PUT") || !validContentType(contentType)) {
                 error = "bad address";
                 return false;
             }
+            // JSON goes as an argument (--data-raw), as it always has; any other body (bytes, NULs too) in a temporary file
+            // curl reads (--data-binary @file), removed when done.
+            const bool json = contentType == "application/json";
+            const std::string* jsonBody = body != nullptr && json ? body : nullptr;
+            std::string bodyFile;
+            if (body != nullptr && !json) {
+                char name[] = "/tmp/hiili-http-XXXXXX";
+                const int fd = ::mkstemp(name);
+                if (fd < 0) {
+                    error = "could not write the body";
+                    return false;
+                }
+                size_t written = 0;
+                while (written < body->size()) {
+                    const ssize_t put = ::write(fd, body->data() + written, body->size() - written);
+                    if (put < 0 && errno == EINTR) continue;
+                    if (put <= 0) break;
+                    written += static_cast<size_t>(put);
+                }
+                ::close(fd);
+                bodyFile = name;
+                if (written != body->size()) {
+                    ::unlink(bodyFile.c_str());
+                    error = "could not write the body";
+                    return false;
+                }
+            }
+            struct RemoveFile {
+                const std::string& path;
+                ~RemoveFile() {
+                    if (!path.empty()) ::unlink(path.c_str());
+                }
+            } removeFile{bodyFile};
             // curl, started directly with its arguments (no shell sees any of them). --data-raw sends the body as it is
             // (an @ at its start is not a file name).
             const std::string timeout = std::to_string(timeoutSeconds > 0 ? timeoutSeconds : 15);
@@ -153,6 +204,11 @@ namespace Tomulo {
                 args.push_back("Content-Type: application/json");
                 args.push_back("--data-raw");
                 args.push_back(*jsonBody);
+            } else if (!bodyFile.empty()) {
+                args.push_back("-H");
+                args.push_back("Content-Type: " + contentType);
+                args.push_back("--data-binary");
+                args.push_back("@" + bodyFile);
             }
             args.push_back("--");
             args.push_back(url);

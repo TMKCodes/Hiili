@@ -193,6 +193,7 @@ namespace {
                 throw std::runtime_error("Login key: the system's random source failed");
             }
         }
+        continuumPublisher.start(this->config.continuumPublisher, "continuum/world");
         if (this->config.requireAccounts) {
             accounts.setPath(this->config.accountsPath);
             mailer.setWebhook(this->config.mailWebhook);
@@ -207,7 +208,8 @@ namespace {
         }
         loadModeration();
         terrain.setTreeClock(unixSeconds());
-        // New trees do not grow within 8 m of anything players placed: build without trees coming up.
+        // New trees do not grow within 8 m of anything players placed: build without trees coming up. (Grass and what lies in it
+        // keep off as far; only 1.5 m off what a Continuum world brought, Building::ImportedGrowthClearance.)
         // Players walking into new ground need the generator's tiles there, most of a millisecond each: other threads
         // make them ahead (prepareTiles in step), and the caches are sized for many players spread out. Half the machine's
         // threads: a thousand players spread over the world, walking, kept eight of them (the most there were) busy all the
@@ -231,7 +233,7 @@ namespace {
                   << std::endl;
         terrain.setGeneratedCache(size_t(1) << 17);
         terrain.setTreeBlocker([this](int32_t xMm, int32_t zMm) {
-            return world.anyWithin(xMm * 0.001, zMm * 0.001, 8.0f);
+            return world.anyWithin(xMm * 0.001, zMm * 0.001, Building::GrowthClearance, Building::ImportedOwner, Building::ImportedGrowthClearance);
         });
         if (config.worldPath != "none") {
             // The terrain first: placed objects are checked against it.
@@ -2482,6 +2484,8 @@ namespace {
         return *maps;
     }
     void Server::step(float deltaTime) {
+        // Sculptures shared through Continuum that finished storing: their players are told (servercontinuum.cpp).
+        stepContinuum();
         // The world map: tiles drawn go out to who asked; with fog of war, where everyone stands is explored (each second).
         {
             MapService& map = mapService();
@@ -8897,6 +8901,12 @@ namespace {
             reject(player, request.requestId, Building::Result::NotRemovable);
             return;
         }
+        // A world built from another game's (/continuum pond|load) is an admin's to take down (/continuum clear): its pieces
+        // and statues would be things and materials for nothing.
+        if (object->owner == "continuum" && !player.admin) {
+            reject(player, request.requestId, Building::Result::NotRemovable);
+            return;
+        }
         // A chest (or a ship with something in its chest, or anything built on it) that still holds something stays: nothing in
         // it can be lost (take it out first).
         if ((Building::keepsItems(object->asset) && !Storage::empty(world.getChest(object->uid))) || !world.piecesOn(object->uid).empty()) {
@@ -11712,8 +11722,13 @@ namespace {
         if (handleFriendCommand(player, command, args)) {
             return;
         }
+        // Everyone's /continuum world: where Hiili's Continuum world is (servercontinuum.cpp).
+        if (command == "continuum" && (!player.admin || (!args.empty() && args[0] == "world"))) {
+            handleContinuumWorld(player, args);
+            return;
+        }
         if (!player.admin) {
-            tellPlayer(player, "Unknown command /" + command + " (commands are for admins; /msg <player> <message> and /r <message> message anyone, /friend add|remove <player>, /block <player>, /email <address> keeps your address for a lost password, /follow [name] and /stay lead your tagged animals, /release <name> lets one go, /report <player> <reason> tells the admins)");
+            tellPlayer(player, "Unknown command /" + command + " (commands are for admins; /msg <player> <message> and /r <message> message anyone, /friend add|remove <player>, /block <player>, /email <address> keeps your address for a lost password, /follow [name] and /stay lead your tagged animals, /release <name> lets one go, /report <player> <reason> tells the admins, /continuum world tells where other games load this world)");
             return;
         }
         if (command == "help") {
@@ -11743,6 +11758,7 @@ namespace {
             tellPlayer(player, "/storm [seconds] brings a storm now with its rain and lightning (5 min by default), /storm off stops it");
             tellPlayer(player, "/bolt [meters] lets lightning fall that far ahead of you (25 by default, 0 on you), /bolt <x> <z> at a place");
             tellPlayer(player, "/christmas [on|off|auto] turns Christmas (snow, elves, Santa) on or off on this server, or back to the calendar (December); /christmas santa goes to today's grotto of your square");
+            tellPlayer(player, "/continuum world tells where other games load Hiili as one Continuum world (anyone may), /continuum publish updates it now; /continuum pond builds a world made by another game north of you with Hiili's pieces; /continuum load <name>, /continuum roll [table] [seed], /continuum clear");
             tellPlayer(player, "/breed [shiny] <body> [head] [tail] [wings] puts a grown hybrid of them (or a plain one) in front of you, tagged yours: /breed cow pig, /breed brown bear elephant, /breed shiny cow pig wolf, /breed pig pig pig chicken (a flyer, as a griffin, gives its wings: /breed horse horse horse griffin)");
             tellPlayer(player, "/fly puts you on a griffin, /fly <body> <wings> on a rideable animal with a flyer's wings: /fly horse griffin, /fly unicorn eagle");
             return;
@@ -11753,6 +11769,10 @@ namespace {
         }
         if (command == "fly") {
             adminFly(player, args);
+            return;
+        }
+        if (command == "continuum") {
+            handleContinuumCommand(player, args);
             return;
         }
         if (command == "christmas") {

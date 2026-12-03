@@ -934,9 +934,9 @@ namespace Tomulo {
         // Someone else's parcel is not ours to dig (the same guard as the server's, so our predictions match).
         terrain.setColumnParcel([this](int column, int row) { return parcelMap.columnParcel(column, row); });
         terrain.setTreeClock(glfwGetTime());
-        // New trees do not grow within 8 m of anything players placed.
+        // New trees, grass and what lies in it keep 8 m off anything players placed (only 1.5 m off what a Continuum world brought).
         terrain.setTreeBlocker([this](int32_t xMm, int32_t zMm) {
-            return placed.anyWithin(xMm * 0.001, zMm * 0.001, 8.0f);
+            return placed.anyWithin(xMm * 0.001, zMm * 0.001, Tomulo::Building::GrowthClearance, Tomulo::Building::ImportedOwner, Tomulo::Building::ImportedGrowthClearance);
         });
         terrainView = new Tomulo::TerrainView(renderer->getAssets(), scene);
         terrainView->create();
@@ -6393,29 +6393,7 @@ void Application::reconcile() {
     // ---- Sculpting ----
     namespace {
         glm::vec3 sculptColor(uint8_t material) {
-            if (Tomulo::Sculpt::isWoolCell(material)) {
-                return Tomulo::Dyeing::color(Tomulo::Sculpt::woolShade(material));
-            }
-            switch (material) {
-                case Tomulo::Terrain::Soil: return glm::vec3(0.52f, 0.37f, 0.24f);
-                case Tomulo::Terrain::Clay: return glm::vec3(0.78f, 0.47f, 0.30f);
-                case Tomulo::Terrain::Rock: return glm::vec3(0.58f, 0.58f, 0.60f);
-                case Tomulo::Terrain::Sand: return glm::vec3(0.86f, 0.78f, 0.52f);
-                case Tomulo::Terrain::Gravel: return glm::vec3(0.62f, 0.58f, 0.54f);
-                case Tomulo::Terrain::Coal: return glm::vec3(0.16f, 0.16f, 0.18f);
-                case Tomulo::Terrain::IronOre: return glm::vec3(0.52f, 0.30f, 0.26f);
-                case Tomulo::Terrain::CopperOre: return glm::vec3(0.30f, 0.60f, 0.48f);
-                case Tomulo::Terrain::GoldOre: return glm::vec3(0.93f, 0.76f, 0.22f);
-                case Tomulo::Terrain::TinOre: return glm::vec3(0.66f, 0.68f, 0.64f);
-                case Tomulo::Terrain::SilverOre: return glm::vec3(0.82f, 0.84f, 0.90f);
-                case Tomulo::Terrain::MithrilOre: return glm::vec3(0.30f, 0.34f, 0.66f);
-                case Tomulo::Terrain::TungsteniteOre: return glm::vec3(0.22f, 0.50f, 0.30f);
-                case Tomulo::Terrain::AstraliteOre: return glm::vec3(0.30f, 0.72f, 0.78f);
-                case Tomulo::Terrain::Snow: return glm::vec3(0.93f, 0.95f, 0.98f);
-                case Tomulo::Terrain::Ice: return glm::vec3(0.66f, 0.82f, 0.94f);
-                case Tomulo::Terrain::Lava: return glm::vec3(1.0f, 0.42f, 0.06f);
-            }
-            return glm::vec3(0.8f);
+            return Tomulo::Sculpt::cellColor(material);
         }
         // The faces of the filled cells that are open to air, in block coordinates (metres from the corner), each cell
         // coloured by its material (on the white cell of the player atlas), a little darker on the sides and below.
@@ -11149,7 +11127,9 @@ void Application::reconcile() {
                 glyphHeight *= fit;
                 lineHeight *= fit;
             }
-            const glm::mat3 facing(right, up, -front);
+            // The glyphs face the reader, out of the board's front (the HUD's turn, (right, up, -front), is for a front that
+            // points away from the viewer: here it would turn them into the board, where nobody sees them).
+            const glm::mat3 facing(right, up, front);
             const glm::dvec3 topLeft = boardCenter - glm::dvec3(right) * (static_cast<double>(glyphWidth) * static_cast<double>(Columns) * 0.5)
                                        + glm::dvec3(up) * (static_cast<double>(lineHeight) * static_cast<double>(Rows - 1) * 0.5);
             for (size_t row = 0; row < Rows; row++) {
@@ -17532,7 +17512,22 @@ void Application::reconcile() {
         glm::dvec3 point(0.0);
         float surface = 0.0f;
         bool found = false;
-        for (float d = reach; d >= Tomulo::Fishing::MinCast; d -= 0.5f) {
+        // Where the look meets water first, when it does within reach (a pond on a hillside is far over the lakes' level).
+        for (double t = 0.25; t < Tomulo::Fishing::CastReach * 2.0 && !found; t += 0.25) {
+            const glm::dvec3 along = origin + glm::dvec3(direction) * t;
+            const double away = glm::length(glm::dvec2(along.x - feet.x, along.z - feet.z));
+            if (away > Tomulo::Fishing::CastReach) {
+                break;
+            }
+            if (away >= Tomulo::Fishing::MinCast && Tomulo::Fishing::waterAt(terrain, along, surface) && along.y <= surface + 0.05) {
+                point = along;
+                found = true;
+            } else if (along.y < terrain.drawnGround(along.x, along.z) - 0.1) {
+                // Into the ground: no water seen this way.
+                break;
+            }
+        }
+        for (float d = reach; d >= Tomulo::Fishing::MinCast && !found; d -= 0.5f) {
             point = feet + glm::dvec3(flat * d);
             if (Tomulo::Fishing::waterAt(terrain, point, surface)) {
                 found = true;

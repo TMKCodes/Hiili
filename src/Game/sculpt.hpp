@@ -91,6 +91,8 @@ namespace Tomulo {
         bool woolFits(const Tomulo::Terrain::Inventory& bag, int shade, uint32_t cells);
         // What a cell is called ("clay", "red wool") and a bill's amount of it (wool in whole and part items).
         std::string cellName(uint8_t cell);
+        // The colour a cell is drawn in (RGB 0-1, as the vertex colours of the client's sculpture meshes).
+        glm::vec3 cellColor(uint8_t cell);
 
         // The first filled cell along the ray (and the empty cell before it, where an added cell goes), or, through empty
         // cells, the table's top under the block (filled = -1, empty = the cell on it). False if the ray misses the block.

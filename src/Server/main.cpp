@@ -94,6 +94,13 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
         } else if (arg == "--mail-webhook" && hasValue) {
             config.mailWebhook = argv[++i];
             if (config.mailWebhook.compare(0, 7, "http://") != 0 && config.mailWebhook.compare(0, 8, "https://") != 0) throw std::invalid_argument("--mail-webhook is an http:// or https:// address");
+        } else if (arg == "--continuum-publisher" && hasValue) {
+            config.continuumPublisher = argv[++i];
+            if (config.continuumPublisher == "off") config.continuumPublisher.clear();
+            else if (config.continuumPublisher.compare(0, 7, "http://") != 0 && config.continuumPublisher.compare(0, 8, "https://") != 0) throw std::invalid_argument("--continuum-publisher is an http:// or https:// address of a Walrus publisher, or off");
+        } else if (arg == "--continuum-update-minutes" && hasValue) {
+            config.continuumUpdateMinutes = std::stod(argv[++i]);
+            if (!(config.continuumUpdateMinutes >= 0.0 && config.continuumUpdateMinutes <= 10080.0)) throw std::invalid_argument("--continuum-update-minutes must be 0 (only /continuum publish) to 10080");
         } else if (arg == "--idle-minutes" && hasValue) {
             config.idleMinutes = std::stod(argv[++i]);
             if (!(config.idleMinutes >= 0.0 && config.idleMinutes <= 1440.0)) throw std::invalid_argument("--idle-minutes must be 0 (never) to 1440");
@@ -137,7 +144,7 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             // New worlds use the hotspot generator (Terrain::HotspotSeedBit).
             config.terrainSeed = static_cast<uint32_t>(seed) | Tomulo::Terrain::HotspotSeedBit;
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --area-rate KB, --network-threads N, --water-step CM, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --chat-filter PATH, --reports PATH, --mail-webhook URL, --idle-minutes N, --parcel-config PATH, --follow-price 0|1, --map-fog 0|1, --terrain-save-minutes N, --cluster HOST:PORT,..., --node N, --cluster-key KEY)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --area-rate KB, --network-threads N, --water-step CM, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --chat-filter PATH, --reports PATH, --mail-webhook URL, --continuum-publisher URL|off, --continuum-update-minutes N, --idle-minutes N, --parcel-config PATH, --follow-price 0|1, --map-fog 0|1, --terrain-save-minutes N, --cluster HOST:PORT,..., --node N, --cluster-key KEY)");
         }
     }
     if (!config.clusterAddresses.empty() && config.clusterNode < 0) {

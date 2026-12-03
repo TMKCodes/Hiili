@@ -8091,6 +8091,135 @@ namespace Tomulo {
             return !edit.changes.empty();
         }
 
+        bool Field::shapeGround(double x0, double z0, double x1, double z1, const std::function<float(double, double, float)>& height, uint8_t fill, Edit& edit) {
+            edit.clear();
+            edit.kind = EditKind::Dig;
+            if (!std::isfinite(x0) || !std::isfinite(z0) || !std::isfinite(x1) || !std::isfinite(z1) || fill == Air || fill >= MaterialCount) {
+                return false;
+            }
+            auto loose = [](uint8_t material) { return material == Soil || material == Clay || material == Sand || material == Gravel || material == Snow || material == Rock; };
+            const int cx0 = static_cast<int>(std::floor((x0 - OriginX) / VoxelSize)), cx1 = static_cast<int>(std::floor((x1 - OriginX) / VoxelSize));
+            const int cz0 = static_cast<int>(std::floor((z0 - OriginZ) / VoxelSize)), cz1 = static_cast<int>(std::floor((z1 - OriginZ) / VoxelSize));
+            // (No more than a pond's worth: 64 m across.)
+            if (cx1 < cx0 || cz1 < cz0 || cx1 - cx0 > 128 || cz1 - cz0 > 128) {
+                return false;
+            }
+            constexpr int Reach = static_cast<int>(8.0f / VoxelSize);
+            double centerY = 0.0;
+            for (int z = cz0; z <= cz1; z++) {
+                for (int x = cx0; x <= cx1; x++) {
+                    if (!columnInside(x, z) || !columnEditable(x, z)) {
+                        continue;
+                    }
+                    const double mx = OriginX + (x + 0.5) * VoxelSize, mz = OriginZ + (z + 0.5) * VoxelSize;
+                    const float ground = columnSupport(x, z);
+                    const float targetY = height(mx, mz, ground);
+                    if (!std::isfinite(targetY) || ground < OriginY + 1.0f || std::fabs(targetY - ground) > 8.0f) {
+                        continue;
+                    }
+                    centerY = targetY;
+                    const int surface = static_cast<int>(std::lround((targetY - OriginY) / VoxelSize * static_cast<float>(FullFill)));
+                    const int middle = surface / FullFill;
+                    const int yLow = std::max(1, middle - Reach), yHigh = std::min(SizeY - 1, middle + Reach);
+                    // Above the height: taken away, from the top down.
+                    for (int y = yHigh; y >= yLow; y--) {
+                        const Voxel v = read(x, y, z);
+                        const int want = std::clamp(surface - y * FullFill, 0, FullFill);
+                        if (v.fill <= want || !loose(v.material)) {
+                            continue;
+                        }
+                        edit.units[v.material] += (v.fill - want) * static_cast<int32_t>(ItemsPerFill);
+                        change(index(x, y, z), Voxel{static_cast<uint8_t>(want), v.material}, edit);
+                    }
+                    // Under it: filled from the bottom up, each voxel on a full one.
+                    uint8_t under = fill;
+                    for (int y = yLow; y <= yHigh; y++) {
+                        const VoxelIndex i = index(x, y, z);
+                        const Voxel v = read(x, y, z);
+                        const int want = std::min(std::clamp(surface - y * FullFill, 0, FullFill), fillCap(i));
+                        if (v.fill > 0 && loose(v.material)) {
+                            under = v.material == Sand || v.material == Clay || v.material == Gravel ? v.material : fill;
+                        }
+                        if (v.fill >= want || (v.fill > 0 && !loose(v.material))) {
+                            continue;
+                        }
+                        const uint8_t m = v.fill > 0 ? v.material : under;
+                        edit.units[m] -= (want - v.fill) * static_cast<int32_t>(ItemsPerFill);
+                        change(i, Voxel{static_cast<uint8_t>(want), m}, edit);
+                        if (want < FullFill) {
+                            break;
+                        }
+                    }
+                }
+            }
+            edit.center = glm::dvec3((x0 + x1) * 0.5, centerY, (z0 + z1) * 0.5);
+            edit.material = mostMoved(edit.units);
+            return !edit.changes.empty();
+        }
+
+        size_t Field::dryArea(double x0, double z0, double x1, double z1, Edit& edit) {
+            edit.clear();
+            edit.kind = EditKind::Dig;
+            edit.material = Water;
+            if (!std::isfinite(x0) || !std::isfinite(z0) || !std::isfinite(x1) || !std::isfinite(z1)) {
+                return 0;
+            }
+            const int cx0 = static_cast<int>(std::floor((x0 - OriginX) / VoxelSize)), cx1 = static_cast<int>(std::floor((x1 - OriginX) / VoxelSize));
+            const int cz0 = static_cast<int>(std::floor((z0 - OriginZ) / VoxelSize)), cz1 = static_cast<int>(std::floor((z1 - OriginZ) / VoxelSize));
+            if (cx1 < cx0 || cz1 < cz0 || cx1 - cx0 > 256 || cz1 - cz0 > 256) {
+                return 0;
+            }
+            size_t dried = 0;
+            for (int z = cz0; z <= cz1; z++) {
+                for (int x = cx0; x <= cx1; x++) {
+                    if (!columnInside(x, z) || !columnEditable(x, z) || waterStack(x, z).count == 0) {
+                        continue;
+                    }
+                    setStack(columnOf(x, z), WaterStack(), &edit);
+                    dried++;
+                }
+            }
+            edit.center = glm::dvec3((x0 + x1) * 0.5, 0.0, (z0 + z1) * 0.5);
+            return dried;
+        }
+
+        size_t Field::fillWater(double x0, double z0, double x1, double z1, float level, const std::function<bool(double, double)>& inside, Edit& edit) {
+            edit.clear();
+            edit.kind = EditKind::Place;
+            edit.material = Water;
+            if (!std::isfinite(x0) || !std::isfinite(z0) || !std::isfinite(x1) || !std::isfinite(z1) || !std::isfinite(level)) {
+                return 0;
+            }
+            const int cx0 = static_cast<int>(std::floor((x0 - OriginX) / VoxelSize)), cx1 = static_cast<int>(std::floor((x1 - OriginX) / VoxelSize));
+            const int cz0 = static_cast<int>(std::floor((z0 - OriginZ) / VoxelSize)), cz1 = static_cast<int>(std::floor((z1 - OriginZ) / VoxelSize));
+            if (cx1 < cx0 || cz1 < cz0 || cx1 - cx0 > 256 || cz1 - cz0 > 256) {
+                return 0;
+            }
+            const int surface = heightUnits(level);
+            size_t filled = 0;
+            int64_t fine = 0;
+            for (int z = cz0; z <= cz1; z++) {
+                for (int x = cx0; x <= cx1; x++) {
+                    if (!columnInside(x, z) || !columnEditable(x, z) || isLakeColumn(x, z) || !inside(OriginX + (x + 0.5) * VoxelSize, OriginZ + (z + 0.5) * VoxelSize)) {
+                        continue;
+                    }
+                    const int floor = landingUnits(x, z, heightUnits(level + 0.5f));
+                    if (floor < 0 || floor >= surface) {
+                        continue;
+                    }
+                    WaterLayer layer;
+                    const int already = layerOnFloor(x, z, floor, layer) ? static_cast<int>(layer.depth()) : 0;
+                    if (setLayer(columnOf(x, z), floor, surface - floor, &edit)) {
+                        fine += surface - floor - already;
+                        filled++;
+                    }
+                }
+            }
+            edit.units[Water] -= static_cast<int32_t>(std::min<int64_t>(fine / WaterFine * static_cast<int64_t>(ItemsPerFill), INT32_MAX));
+            edit.center = glm::dvec3((x0 + x1) * 0.5, level, (z0 + z1) * 0.5);
+            return filled;
+        }
+
         bool Field::place(uint8_t material, float radius, const glm::dvec3& point, const glm::vec3& surfaceNormal, uint32_t available, Edit& edit) {
             edit.clear();
             edit.kind = EditKind::Place;

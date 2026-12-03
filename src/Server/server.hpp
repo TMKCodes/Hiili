@@ -31,6 +31,8 @@
 #include "Game/storm.hpp"
 #include "accounts.hpp"
 #include "chatfilter.hpp"
+#include "continuumloader.hpp"
+#include "continuumpublisher.hpp"
 #include "mailer.hpp"
 #include "Net/sealed.hpp"
 #include "parcelledger.hpp"
@@ -98,6 +100,13 @@ namespace Tomulo {
         // Where mail is handed to (Server/mailer.hpp): lets a player whose account has an e-mail address reset a lost password
         // (--mail-webhook). Empty: no mail is sent, and a lost password is an admin's /passwd.
         std::string mailWebhook;
+        // Hiili's Continuum world (every item kind and every statue standing in the world; Server/continuumpublisher.hpp) is
+        // stored through a Walrus publisher (--continuum-publisher URL|off): Walrus testnet's public one by default, which
+        // pays, nothing is signed. Empty (off): the world's files are only written to the continuum/world folder.
+        std::string continuumPublisher = "https://walrus-testnet-publisher.nodes.guru";
+        // Minutes between the server's own updates of it (--continuum-update-minutes; the first a few minutes after the
+        // start). 0: only an admin's /continuum publish. Servers with bots, and a cluster's servers but the first, make none.
+        double continuumUpdateMinutes = 30.0;
         // Minutes a player may do nothing (no keys, no turning of the camera, no chat or any other action) before the server
         // sends them away (--idle-minutes). 0: never.
         double idleMinutes = 15.0;
@@ -1908,6 +1917,73 @@ namespace Tomulo {
             std::unordered_map<std::string, double> friendNotices;
             // /friend, /friends, /block, /unblock, /blocked, /msg (/w, /tell) and /r: true if the command was one of them.
             bool handleFriendCommand(Player& player, const std::string& command, const std::vector<std::string>& args);
+
+            // Continuum (Server/servercontinuum.cpp, Game/continuum.hpp): the admins' /continuum pond|load|roll|clear builds a
+            // world made by another game here with Hiili's pieces. The text of the world last built (for /continuum roll; not saved).
+            std::string continuumText;
+            void handleContinuumCommand(Player& player, const std::vector<std::string>& args);
+            // The admins' /continuum pond|load: the world read on the loader's thread, then built here (buildContinuum); the
+            // ground it changed (ponds, boulders), kept to put back with /continuum clear (not saved: after a restart the ground
+            // stays as it is).
+            ContinuumLoader continuumLoader;
+            std::vector<Terrain::Edit> continuumEarth;
+            // Each water built (a pond, or ponds joined): where (its plan's earthworks round ox, oz) and its level, for
+            // /continuum ponds (how deep it stands) and /continuum clear (its water taken away before the ground goes back).
+            struct ContinuumWater {
+                double ox = 0.0, oz = 0.0;
+                Continuum::Plan shape;
+                std::vector<size_t> water;
+                float level = 0.0f;
+            };
+            std::vector<ContinuumWater> continuumWaters;
+            void buildContinuum(const ContinuumLoader::Done& done);
+            // The admins' /continuum run: an encounter (Game/continuumencounter.hpp) fought round where the admin stood, one
+            // wave at a time (at most RunWaveFoes of it at once, scaled), the next RunPauseSeconds after the last is dead,
+            // the boss last (stragglers brought round: RunStraySeconds). A wave not beaten in RunWaveSeconds runs off and the next comes; with nobody alive within
+            // RunReach for RunLostSeconds the run is lost. One at a time; not saved.
+            struct ContinuumRun {
+                bool on = false;
+                // Its foes' number (Chicken::encounter), new for every run.
+                uint32_t key = 0;
+                Continuum::Encounter encounter;
+                std::string admin;
+                glm::dvec3 at = glm::dvec3(0.0);
+                // The wave on (or next), its foes, when it came, when the next one comes (steady seconds; 0: none waiting),
+                // since when nobody has been there (negative: someone is), and when it was last looked at.
+                size_t wave = 0;
+                std::vector<uint32_t> foes;
+                double waveStarted = 0.0, nextWaveAt = 0.0, emptySince = -1.0, lastLook = 0.0;
+                // When each foe was last within RunNear of a living player (steady seconds).
+                std::map<uint32_t, double> lastNear;
+            };
+            static constexpr int RunWaveFoes = 40;
+            static constexpr double RunPauseSeconds = 6.0;
+            static constexpr double RunWaveSeconds = 300.0;
+            static constexpr double RunReach = 90.0;
+            static constexpr double RunLostSeconds = 30.0;
+            // A foe that has not come within RunNear of anyone alive there for RunStraySeconds (stuck behind something, lost)
+            // is brought round to RunNear of the nearest one, so a wave never waits on it.
+            static constexpr double RunNear = 10.0;
+            static constexpr double RunStraySeconds = 20.0;
+            ContinuumRun continuumRun;
+            uint32_t continuumRuns = 0;
+            void startContinuumRun(const ContinuumLoader::Done& done);
+            void stepContinuumRun();
+            void continuumWave();
+            void endContinuumRun(const std::string& said);
+            void tellContinuumRun(const std::string& text);
+            // Hiili as one Continuum world (Game/continuumworld.hpp): every item kind and every statue standing in the world,
+            // kept up to date on Walrus (testnet) by the publisher's thread. stepContinuum starts an update every
+            // continuumUpdateMinutes (or when an admin asks: /continuum publish) and tells who asked how it went; everyone's
+            // /continuum world tells the latest walrus: reference.
+            ContinuumPublisher continuumPublisher;
+            double continuumNextUpdate = 0.0;
+            // The key of statue owners' pseudonymous handles (continuum.secret next to the world file, made on first use).
+            std::string continuumSecret;
+            const std::string& continuumKey();
+            void startContinuumUpdate(const std::string& askedBy);
+            void handleContinuumWorld(Player& player, const std::vector<std::string>& args);
+            void stepContinuum();
             // A player came to this server, or one of another server's is shown here (proxy); one left. Their friends here are
             // told (their lists show who is online), and one of this server's gets its lists.
             void friendJoined(Player& player);

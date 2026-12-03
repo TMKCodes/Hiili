@@ -1,0 +1,61 @@
+{
+  "schema": "continuum.content/0",
+  "game": "tiny-room",
+  "kind": "world",
+  "id": "odd-room",
+  "name": "Odd room",
+  "origin": {
+    "author": "someone",
+    "parent": null,
+    "game": "tiny-room"
+  },
+  "published": "2026-12-01T00:00:00Z",
+  "body": {
+    "world": "continuum.world/0",
+    "vocab": "continuum.vocab/3",
+    "description": "A single empty room.",
+    "rating": "everyone",
+    "places": [
+      {
+        "id": "room",
+        "name": "Room",
+        "description": "Four walls and a window.",
+        "size": "small",
+        "things": [
+          {
+            "id": "kaiju",
+            "is": "monster-game/kaiju",
+            "like": "creature",
+            "description": "A building-sized lizard, asleep.",
+            "verbs": [
+              "monster-game/pet",
+              "fight"
+            ]
+          },
+          {
+            "id": "hoverboard",
+            "is": "vehicle",
+            "like": "item",
+            "description": "A board that floats a hand above the floor.",
+            "verbs": [
+              "ride"
+            ]
+          }
+        ],
+        "mystery": {
+          "x": 1
+        }
+      }
+    ],
+    "doors": [
+      {
+        "id": "in",
+        "place": "room",
+        "description": "The only door."
+      }
+    ]
+  },
+  "futureField": {
+    "anything": true
+  }
+}

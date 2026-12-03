@@ -1,0 +1,42 @@
+{
+  "section": "hash",
+  "spec": "https://github.com/codecustard/continuum/blob/main/docs/roll.md",
+  "description": "fnv1a32(text): 32-bit FNV-1a over the UTF-8 bytes. Output is an unsigned 32-bit integer.",
+  "cases": [
+    {
+      "name": "\"\"",
+      "input": "",
+      "expect": 2166136261
+    },
+    {
+      "name": "\"a\"",
+      "input": "a",
+      "expect": 3826002220
+    },
+    {
+      "name": "\"foobar\"",
+      "input": "foobar",
+      "expect": 3214735720
+    },
+    {
+      "name": "\"suikoi/world:the-pond|po\"",
+      "input": "suikoi/world:the-pond|pond-catch|seed-0#0",
+      "expect": 1185122777
+    },
+    {
+      "name": "\"koi 🐟\"",
+      "input": "koi 🐟",
+      "expect": 3394174
+    },
+    {
+      "name": "\"Ñandú\"",
+      "input": "Ñandú",
+      "expect": 1863947115
+    },
+    {
+      "name": "\"xxxxxxxxxxxxxxxxxxxxxxxx\"",
+      "input": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "expect": 2533439733
+    }
+  ]
+}

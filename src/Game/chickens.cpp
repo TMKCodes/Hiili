@@ -157,7 +157,7 @@ namespace Tomulo {
         bool Flock::takeMount(uint32_t id, Chicken& taken) {
             for (auto it = chickens.begin(); it != chickens.end(); ++it) {
                 // (A young tagged one is too small to carry anyone.)
-                if (it->id == id && !it->dead && rideable(it->species) && Tomulo::Breeding::grown(it->tag, unixNow)) {
+                if (it->id == id && !it->dead && rideable(it->species) && it->encounter == 0 && Tomulo::Breeding::grown(it->tag, unixNow)) {
                     taken = *it;
                     chickens.erase(it);
                     return true;
@@ -187,7 +187,7 @@ namespace Tomulo {
 
         bool Flock::tagAnimal(uint32_t id, const Tomulo::Breeding::Tag& tag) {
             Chicken* chicken = find(id);
-            if (chicken == nullptr || chicken->dead || chicken->raid != 0) {
+            if (chicken == nullptr || chicken->dead || chicken->raid != 0 || chicken->encounter != 0) {
                 return false;
             }
             if (tagged(*chicken)) {
@@ -279,6 +279,75 @@ namespace Tomulo {
             nextPet = std::max(nextPet, pet.tag.pet + 1);
             chickens.push_back(animal);
             return animal.id;
+        }
+
+        int Flock::removePets(const std::string& owner) {
+            const size_t before = chickens.size();
+            chickens.erase(std::remove_if(chickens.begin(), chickens.end(), [&](const Chicken& chicken) { return tagged(chicken) && chicken.tag.owner == owner; }), chickens.end());
+            int removed = static_cast<int>(before - chickens.size());
+            for (auto& cell : resting) {
+                const size_t was = cell.second.size();
+                cell.second.erase(std::remove_if(cell.second.begin(), cell.second.end(), [&](const Chicken& chicken) { return chicken.tag.owner == owner; }), cell.second.end());
+                removed += static_cast<int>(was - cell.second.size());
+            }
+            return removed;
+        }
+
+        bool Flock::foeSpot(const glm::dvec3& at, float spread, glm::dvec3& spot) {
+            for (int tries = 0; tries < 16; tries++) {
+                const float angle = uniform(0.0f, 6.2831853f), distance = tries == 15 ? 0.0f : spread * std::sqrt(uniform(0.0f, 1.0f));
+                const double x = at.x + std::cos(angle) * distance, z = at.z + std::sin(angle) * distance;
+                const float ground = terrain.groundHeight(x, z, static_cast<float>(at.y) + 6.0f);
+                if (ground < Tomulo::Terrain::NoGroundBelow || std::fabs(ground - static_cast<float>(at.y)) > 6.0f || terrain.waterTopAt(x, ground + 0.05f, z) > ground + 0.12f
+                    || terrain.lavaAt(glm::dvec3(x, ground, z))) {
+                    continue;
+                }
+                spot = glm::dvec3(x, ground, z);
+                return true;
+            }
+            return false;
+        }
+
+        uint32_t Flock::summonFoe(uint8_t species, const glm::dvec3& at, float spread, uint32_t encounter, bool boss) {
+            glm::dvec3 spot;
+            if (!foeSpot(at, spread, spot)) {
+                return 0;
+            }
+            Chicken foe;
+            foe.id = newId();
+            foe.species = species;
+            foe.position = spot;
+            foe.yaw = glm::degrees(std::atan2(-(at.z - spot.z), at.x - spot.x));
+            foe.health = Net::maxHealth(species);
+            foe.rest = uniform(0.2f, 1.0f);
+            foe.encounter = encounter;
+            foe.miniBoss = boss;
+            chickens.push_back(foe);
+            return foe.id;
+        }
+
+        bool Flock::bringFoe(uint32_t id, const glm::dvec3& at, float spread) {
+            Chicken* foe = find(id);
+            glm::dvec3 spot;
+            if (foe == nullptr || foe->encounter == 0 || foe->dead || !foeSpot(at, spread, spot)) {
+                return false;
+            }
+            foe->position = spot;
+            foe->walking = false;
+            foe->rage = 0.0f;
+            foe->target = 0;
+            foe->calm = 0.0f;
+            foe->backOff = 0.0f;
+            foe->stuckClock = 0.0f;
+            foe->stuckAnchor = glm::dvec2(spot.x, spot.z);
+            foe->shove = glm::vec2(0.0f);
+            return true;
+        }
+
+        int Flock::dismissFoes(uint32_t encounter) {
+            const size_t before = chickens.size();
+            chickens.erase(std::remove_if(chickens.begin(), chickens.end(), [&](const Chicken& chicken) { return chicken.encounter == encounter && !chicken.dead; }), chickens.end());
+            return static_cast<int>(before - chickens.size());
         }
 
         std::vector<Tomulo::Breeding::Pet> Flock::takeLostPets() {
@@ -1510,6 +1579,32 @@ namespace Tomulo {
             }
         }
 
+        Flock::Fighting const* Flock::fightingFor(const Chicken& chicken) {
+            if (chicken.encounter == 0) {
+                return fightingOf(chicken.species);
+            }
+            // A foe sees players from far and keeps after them; one of a kind that runs here fights as its size lets it (a
+            // charge a little under its run, so a player can get away; a small blow, a small throw).
+            static const std::vector<Fighting> foes = [] {
+                std::vector<Fighting> table(256);
+                for (int s = 0; s < 256; s++) {
+                    const uint8_t species = static_cast<uint8_t>(s);
+                    if (const Fighting* own = fightingOf(species)) {
+                        table[static_cast<size_t>(s)] = *own;
+                    } else {
+                        const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species);
+                        const float r = bodyRadius(species), reach = 0.9f + r * 1.2f;
+                        table[static_cast<size_t>(s)] = {0.0f, 0.0f, std::min(beast != nullptr ? beast->run : RunSpeed, 6.1f) * 0.85f, reach, reach * 0.65f, 1.2f, 0.5f,
+                                                         beast != nullptr ? beast->damage : 0.05f + r * 0.1f, 3.0f + r * 5.0f, 1.0f + r * 2.0f};
+                    }
+                    table[static_cast<size_t>(s)].sense = FoeSense;
+                    table[static_cast<size_t>(s)].giveUp = FoeGiveUp;
+                }
+                return table;
+            }();
+            return &foes[chicken.species];
+        }
+
         bool Flock::seaSpot(uint8_t species, double x, double z, float& height) const {
             const int cx = static_cast<int>(std::floor((x - Tomulo::Terrain::OriginX) / Tomulo::Terrain::VoxelSize));
             const int cz = static_cast<int>(std::floor((z - Tomulo::Terrain::OriginZ) / Tomulo::Terrain::VoxelSize));
@@ -1546,7 +1641,8 @@ namespace Tomulo {
             if (seaAnimal(chicken.species)) {
                 return seaSpot(chicken.species, x, z, height);
             }
-            if (chicken.species == Net::Species::Duck) {
+            if (chicken.species == Net::Species::Duck && chicken.encounter == 0) {
+                // (A duck that is a foe walks the land: Flock::summonFoe.)
                 return swimmable(x, z, height);
             }
             if (koi(chicken.species)) {
@@ -2226,7 +2322,7 @@ namespace Tomulo {
             // A player of a higher combat level than the animal: it is not gone for unprovoked (a wolf at night, an aggressive
             // beast, a griffin after a flyer), only fought back when it strikes. A raid's beasts guard their rooms all the same.
             bool fearsome(const Target& player, const Chicken& animal) {
-                return animal.raid == 0 && player.combatLevel > Net::combatLevel(animal.species);
+                return animal.raid == 0 && animal.encounter == 0 && player.combatLevel > Net::combatLevel(animal.species);
             }
             // How fast an animal at its prey turns to face it (degrees a second): between its blows it backs off, steps to its
             // own side of the prey and comes in again, and facing each of those ways in turn it spun from left to right; so there
@@ -2256,10 +2352,10 @@ namespace Tomulo {
             const bool croc = chicken.species == Net::Species::Crocodile;
             const bool sea = seaAnimal(chicken.species);
             // A cow, a wolf, a crocodile, a shark, a whale and an octopus fight back; the rest run.
-            const Fighting* fighting = fightingOf(chicken.species);
+            const Fighting* fighting = fightingFor(chicken);
             const bool fighter = fighting != nullptr;
             chicken.ramCooldown = std::max(0.0f, chicken.ramCooldown - deltaTime);
-            if (fighter && fighting->sense > 0.0f && (night || !wolf) && chicken.rage <= 0.0f && chicken.calm <= 0.0f && !tagged(chicken)) {
+            if (fighter && fighting->sense > 0.0f && (night || !wolf || chicken.encounter != 0) && chicken.rage <= 0.0f && chicken.calm <= 0.0f && !tagged(chicken)) {
                 // At night a wolf hunts the nearest player that comes close (not one safe in a parcel, nor high above it); a
                 // crocodile, a shark, a whale and an octopus go for one that comes near them any time.
                 const Target* prey = nullptr;
@@ -2871,7 +2967,7 @@ namespace Tomulo {
                     return true;
                 }
                 // (A raid's beasts stay until the raid is cleared; a tagged one rests instead, restPets.)
-                if (chicken.raid != 0 || tagged(chicken)) {
+                if (chicken.raid != 0 || chicken.encounter != 0 || tagged(chicken)) {
                     return false;
                 }
                 return !playerWithin(farGrid, DespawnRadius, chicken.position);
@@ -3924,7 +4020,7 @@ namespace Tomulo {
                 }
                 return false;
             }
-            if (fightingOf(chicken.species) != nullptr) {
+            if (fightingFor(chicken) != nullptr) {
                 // It turns on the one who hit it.
                 chicken.target = by.id;
                 chicken.rage = RageSeconds;

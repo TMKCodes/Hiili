@@ -1,0 +1,43 @@
+{
+  "section": "witness-message",
+  "spec": "https://github.com/codecustard/continuum/blob/main/docs/relay.md",
+  "description": "witnessMessage(world, handle, verb, target, seed, at): the exact text a relay signs. Lines joined by \"\\n\"; a null target is an empty line.",
+  "cases": [
+    {
+      "name": "with target",
+      "input": {
+        "world": "suikoi/world:the-pond",
+        "handle": "p-test01",
+        "verb": "fish",
+        "target": "pond",
+        "seed": "relay-test-2",
+        "at": "2026-12-01T12:00:00.000Z"
+      },
+      "expect": "continuum.witness/0\nsuikoi/world:the-pond\np-test01\nfish\npond\nrelay-test-2\n2026-12-01T12:00:00.000Z"
+    },
+    {
+      "name": "null target",
+      "input": {
+        "world": "suikoi/world:the-pond",
+        "handle": "p-test01",
+        "verb": "look",
+        "target": null,
+        "seed": "s",
+        "at": "2026-12-01T12:00:00.000Z"
+      },
+      "expect": "continuum.witness/0\nsuikoi/world:the-pond\np-test01\nlook\n\ns\n2026-12-01T12:00:00.000Z"
+    },
+    {
+      "name": "unicode",
+      "input": {
+        "world": "custard-savanna/world:the-savanna",
+        "handle": "p-ñandú",
+        "verb": "fish",
+        "target": "waterhole",
+        "seed": "🐟",
+        "at": "2026-12-01T12:00:00.000Z"
+      },
+      "expect": "continuum.witness/0\ncustard-savanna/world:the-savanna\np-ñandú\nfish\nwaterhole\n🐟\n2026-12-01T12:00:00.000Z"
+    }
+  ]
+}

@@ -1,0 +1,62 @@
+{
+  "schema": "continuum.content/0",
+  "game": "tiny-room",
+  "kind": "world",
+  "id": "crate-room",
+  "name": "Crate room",
+  "origin": {
+    "author": "someone",
+    "parent": null,
+    "game": "tiny-room"
+  },
+  "published": "2026-12-01T00:00:00Z",
+  "body": {
+    "world": "continuum.world/0",
+    "vocab": "continuum.vocab/0",
+    "description": "A single empty room.",
+    "rating": "everyone",
+    "places": [
+      {
+        "id": "room",
+        "name": "Room",
+        "description": "Four walls and a window.",
+        "size": "small",
+        "things": [
+          {
+            "id": "crate",
+            "is": "container",
+            "description": "A wooden crate with a goose painted on it.",
+            "components": {
+              "size": {
+                "value": 60,
+                "unit": "cm"
+              },
+              "holdable": {},
+              "owner": {
+                "handle": "0xccgg"
+              },
+              "eoc/stats": {
+                "hp": 22,
+                "atk": 4
+              },
+              "suikoi/koi": {
+                "pattern": "kohaku",
+                "generation": 3
+              },
+              "some-future-game/glow": {
+                "color": "#ffd43b"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "doors": [
+      {
+        "id": "in",
+        "place": "room",
+        "description": "The only door."
+      }
+    ]
+  }
+}

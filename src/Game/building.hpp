@@ -357,6 +357,11 @@ namespace Tomulo {
         // checks the parcel and the length and tells everyone (PlacedObjects::getSignText/setSignText, saved in the
         // world file by the object's uid, like a notice board's notices).
         constexpr float SignReach = 4.0f;
+        // The owner of every piece a Continuum world brought (the admins' /continuum, Server/servercontinuum.cpp).
+        inline const std::string ImportedOwner = "continuum";
+        // How far round any player's piece new trees, grass and what lies in it keep off, and round one of ImportedOwner's.
+        constexpr float GrowthClearance = 8.0f;
+        constexpr float ImportedGrowthClearance = 1.5f;
         // At most this many lines of text, this many characters each (what Net::SignMessage::text holds, '\n' separated).
         constexpr size_t SignTextLines = 4;
         constexpr size_t SignTextLineLength = 15;
@@ -534,6 +539,10 @@ namespace Tomulo {
                 // Is any object's position closer than radius (horizontally) to the point (not counting drops, Game/drops.hpp)?
                 // Through a grid, not all the objects: the trees ask it for every spot they might grow on.
                 bool anyWithin(double x, double z, float radius) const;
+                // The same, but an object of `nearOwner` counts only within nearRadius: what a Continuum world brought
+                // (ImportedOwner, Server/servercontinuum.cpp) keeps the grass and new trees off its own spot only, not 8 m
+                // round it as a player's building does (a pond's reeds, lilies and paths left a bald meadow).
+                bool anyWithin(double x, double z, float radius, const std::string& nearOwner, float nearRadius) const;
                 // The objects whose position is closer than that (not counting drops), added to found.
                 void within(double x, double z, float radius, std::vector<const PlacedObject*>& found) const;
                 // Counts every change to the objects' boxes (added, removed, a door opened or shut, a statue fitted to its
