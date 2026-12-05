@@ -1,0 +1,21 @@
+{
+  "schema": "continuum.content/0",
+  "game": "tiny-room",
+  "kind": "world",
+  "id": "lamp",
+  "name": "Lamp",
+  "origin": {
+    "author": "someone",
+    "parent": null,
+    "game": "tiny-room"
+  },
+  "published": "2026-12-01T00:00:00Z",
+  "body": {
+    "vocab": "continuum.vocab/0",
+    "rating": "everyone",
+    "thing": {
+      "is": "light",
+      "description": "A brass lamp that hums."
+    }
+  }
+}

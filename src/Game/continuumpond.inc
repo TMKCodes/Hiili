@@ -9,9 +9,11 @@ R"json({
   "origin": {
     "author": "0xccgg",
     "parent": null,
-    "game": "suikoi"
+    "game": "suikoi",
+    "supersedes": "walrus:A290nod1GDv3FJ_Lz9QCaUd4m2r_ISaS2foZe3GV6S0"
   },
-  "published": "2026-12-01T08:00:00Z",
+  "published": "2026-12-03T12:00:00Z",
+  "license": "CC-BY-4.0",
   "body": {
     "world": "continuum.world/0",
     "vocab": "continuum.vocab/0",
@@ -291,8 +293,8 @@ R"json({
               "components": {
                 "holdable": {},
                 "suikoi/koi": {
-                  "pattern": "kohaku",
-                  "generation": 1
+                  "generation": 1,
+                  "variety": "kohaku"
                 }
               }
             },
@@ -312,8 +314,8 @@ R"json({
               "components": {
                 "holdable": {},
                 "suikoi/koi": {
-                  "pattern": "sanke",
-                  "generation": 1
+                  "generation": 1,
+                  "variety": "sanke"
                 }
               }
             },
@@ -333,8 +335,8 @@ R"json({
               "components": {
                 "holdable": {},
                 "suikoi/koi": {
-                  "pattern": "showa",
-                  "generation": 1
+                  "generation": 1,
+                  "variety": "showa"
                 }
               }
             },
@@ -354,8 +356,8 @@ R"json({
               "components": {
                 "holdable": {},
                 "suikoi/koi": {
-                  "pattern": "ogon",
-                  "generation": 1
+                  "generation": 1,
+                  "variety": "ogon"
                 }
               }
             },

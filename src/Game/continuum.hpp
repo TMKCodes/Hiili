@@ -10,6 +10,10 @@
 //   hash            fnv1a32
 //   roll            roll (continuum.roll/0)
 //   world-validate  validate (a port of packages/world/src/validate.ts)
+//   chunk-validate  validateChunk
+//   thing-validate  validateThingRecord
+//   envelope        validateEnvelope
+//   caps            limit
 // and plan: a world laid out as Hiili pieces round a point. No network, no chain, no keys: a world is read from a file.
 //
 // Every string in a record is written by a stranger: it is shown (on signs, cleaned and cut) and never acted on.
@@ -55,6 +59,12 @@ namespace Tomulo {
         // A chunk record (more places of a world, docs/world.md#big-worlds-chunks) checked against its world's main record, as
         // packages/world's validateChunk checks it.
         Validation validateChunk(const std::string& text, const Record& main, std::shared_ptr<const Record>* chunk = nullptr);
+        // A record of kind "thing" (docs/content.md#thing: one object on its own, for any game to show), as packages/world's
+        // validateThingRecord checks it; and the envelope alone of a record of any kind (validateEnvelope).
+        Validation validateThingRecord(const std::string& text);
+        Validation validateEnvelope(const std::string& text);
+        // docs/content.md#limits by the name the conformance kit's caps section gives it ("assets", "componentBytes"), 0 for none.
+        size_t limit(const std::string& name);
 
         // "<game>/world:<id>": what the roll keys on and how other worlds link to this one.
         std::string worldRef(const Record& record);
@@ -87,7 +97,8 @@ namespace Tomulo {
         //     as boulders of stone (earth); a dock runs out over the water, a floating lantern floats on it, reeds stand
         //     along its bank, lilies on its shelf and fish swim in it;
         //   - the closest Hiili piece for its word ("is", then "like": a bench, a lantern, a chest, a deck of planks);
-        //   - else a 3D object (Game/continuumshapes.hpp): the thing's own model when its hints point to one on Walrus
+        //   - else a 3D object (Game/continuumshapes.hpp): the thing's own model when its model component (its .vox, else its
+        //     .glb) or its hints point to one on Walrus
         //     (fetched by the caller, modelBlobs), else carved from its words and colours (a koi a fish, white with red
         //     patches; a well a well; a giant tortoise as big as a house a tortoise of 4 m), else a curio on a plinth with
         //     a sign of its name. A character, too, has a sign of its name beside it.

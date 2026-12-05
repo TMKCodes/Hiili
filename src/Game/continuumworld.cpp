@@ -13,9 +13,17 @@ namespace Tomulo {
         using Json = nlohmann::ordered_json;
 
         const char* const WorldId = "hiili";
+        const char* const License = "CC0-1.0";
 
         namespace {
             const char* const Game = "hiili";
+
+            // The envelope's origin: Hiili's own (or a player's, by handle), made here, from nothing, and the version it replaces.
+            Json originOf(const std::string& author, const std::string& supersedes) {
+                Json origin = {{"author", author}, {"parent", nullptr}, {"game", Game}};
+                if (!supersedes.empty()) origin["supersedes"] = supersedes;
+                return origin;
+            }
 
             // "Oak bench" -> "oak-bench": a-z0-9 and single dashes, at most 50 characters.
             std::string slugOf(const std::string& name) {
@@ -75,6 +83,92 @@ namespace Tomulo {
             return "sculptures/statue-" + std::to_string(uid) + ".vox";
         }
 
+        namespace {
+            bool stored(const StatueBlobs* blobs) {
+                return blobs != nullptr && !blobs->glb.empty() && !blobs->vox.empty();
+            }
+            // A statue as a thing, in a chunk or on its own (no "at" either way; a chunk adds it): its model component naming
+            // its files in the record's assets, Hiili's own data, and, in a chunk, its own record.
+            Json statueThing(const Statue& statue, const StatueBlobs* blobs, bool inChunk) {
+                const Sculpt::Carried& sculpture = statue.sculpture;
+                const std::vector<SculptureMaterial> materials = sculptureMaterials(sculpture.block);
+                int lo[3] = {0, 0, 0}, hi[3] = {0, 0, 0};
+                sculptureBox(sculpture.block, lo, hi);
+
+                Json palette = Json::array(), materialList = Json::array(), behaviors = Json::array();
+                for (const SculptureMaterial& m : materials) {
+                    const std::string colour = cellHex(m.cell);
+                    if (palette.size() < 16 && std::find(palette.begin(), palette.end(), colour) == palette.end()) palette.push_back(colour);
+                    if (materialList.size() < 24) materialList.push_back({{"name", Sculpt::cellName(m.cell)}, {"cells", m.cells}, {"color", colour}});
+                }
+                for (uint8_t behavior : sculpture.state.behaviors) {
+                    if (behavior != Sculpt::NoBehavior) behaviors.push_back(Sculpt::behaviorName(behavior));
+                }
+                // The shared model: the glTF in metres, Y up; the voxels as MagicaVoxel writes them, Z up, each cell_m across.
+                Json model;
+                model["glb"] = statueModelPath(statue.uid);
+                model["vox"] = statueVoxelsPath(statue.uid);
+                model["cell_m"] = Sculpt::CellSize;
+                model["up"] = "z";
+                // What only Hiili knows of it: its grid, where its cells are, what they are made of (the .vox palette's order),
+                // what it does, and its own record.
+                Json data;
+                data["v"] = 2;
+                data["grid"] = Sculpt::Side;
+                data["origin"] = "the bottom of the block, in the middle across";
+                data["box"] = {{"x", {lo[0], hi[0]}}, {"y", {lo[1], hi[1]}}, {"z", {lo[2], hi[2]}}};
+                data["materials"] = materialList;
+                data["behaviors"] = behaviors;
+                data["lit"] = sculpture.state.glows();
+                if (inChunk && blobs != nullptr && !blobs->record.empty()) data["record"] = "walrus:" + blobs->record;
+
+                Json thing;
+                thing["id"] = "statue-" + std::to_string(statue.uid);
+                thing["is"] = "hiili/sculpture";
+                thing["like"] = sculptureLike(sculpture);
+                thing["name"] = sculptureName(sculpture);
+                thing["description"] = sculptureDescription(sculpture);
+                const std::vector<std::string> verbs = sculptureVerbs(sculpture);
+                if (!verbs.empty()) thing["verbs"] = verbs;
+                Json hints;
+                hints["palette"] = palette;
+                hints["style"] = "voxel sculpture, 32 cells to the metre";
+                if (stored(blobs)) hints["refs"] = {"walrus:" + blobs->glb, "walrus:" + blobs->vox};
+                thing["hints"] = hints;
+                Json components;
+                components["model"] = model;
+                components["size"] = {{"value", sculptureSizeCm(sculpture.block)}, {"unit", "cm"}};
+                components["holdable"] = Json::object();
+                if (!statue.owner.empty()) components["owner"] = {{"handle", statue.owner}};
+                components["hiili/sculpture"] = data;
+                thing["components"] = components;
+                return thing;
+            }
+            // A statue's files in a record's assets: their blob ids, or before they are stored their own names.
+            void statueAssets(Json& assets, const Statue& statue, const StatueBlobs* blobs) {
+                const bool isStored = stored(blobs);
+                assets[statueModelPath(statue.uid)] = isStored ? blobs->glb : statueModelPath(statue.uid);
+                assets[statueVoxelsPath(statue.uid)] = isStored ? blobs->vox : statueVoxelsPath(statue.uid);
+            }
+        }
+
+        std::string statueRecord(const Statue& statue, const StatueBlobs& blobs, const std::string& supersedes, const std::string& published) {
+            Json assets = Json::object();
+            statueAssets(assets, statue, &blobs);
+            Json record;
+            record["schema"] = "continuum.content/0";
+            record["game"] = Game;
+            record["kind"] = "thing";
+            record["id"] = "statue-" + std::to_string(statue.uid);
+            record["name"] = sculptureName(statue.sculpture);
+            record["origin"] = originOf(statue.owner.empty() ? std::string(Game) : statue.owner, supersedes);
+            record["published"] = published;
+            record["license"] = License;
+            record["assets"] = assets;
+            record["body"] = {{"vocab", "continuum.vocab/0"}, {"rating", "everyone"}, {"thing", statueThing(statue, &blobs, false)}};
+            return record.dump() + "\n";
+        }
+
         // ---- The items ----
         std::vector<ItemEntry> hiiliItems() {
             std::vector<ItemEntry> out;
@@ -122,6 +216,7 @@ namespace Tomulo {
                               : (material == Terrain::Soil || material == Terrain::Clay || material == Terrain::Sand || material == Terrain::Gravel || material == Terrain::Snow) ? "ground"
                               : "rock";
                     item.description = name + ", a material in Hiili: dug out of the ground, carried in the bag, put back down, built and sculpted with.";
+                    if (Sculpt::placeable(kind)) item.colour = cellHex(material);
                 } else {
                     continue;
                 }
@@ -139,7 +234,8 @@ namespace Tomulo {
             return ids;
         }
 
-        std::string galleryChunk(const std::vector<Statue>& statues, size_t chunkIndex, const std::map<uint64_t, StatueBlobs>& blobs, const std::string& published) {
+        std::string galleryChunk(const std::vector<Statue>& statues, size_t chunkIndex, const std::map<uint64_t, StatueBlobs>& blobs, const std::string& supersedes,
+                                 const std::string& published) {
             const size_t first = chunkIndex * StatuesPerChunk;
             const size_t last = std::min(statues.size(), first + StatuesPerChunk);
             const size_t chunks = galleryChunks(statues.size()).size();
@@ -148,60 +244,17 @@ namespace Tomulo {
             Json assets = Json::object();
             for (size_t i = first; i < last; i++) {
                 const Statue& statue = statues[i];
-                const Sculpt::Carried& sculpture = statue.sculpture;
-                const auto stored = blobs.find(statue.uid);
-                const bool isStored = stored != blobs.end() && !stored->second.glb.empty() && !stored->second.vox.empty();
-                const std::vector<SculptureMaterial> materials = sculptureMaterials(sculpture.block);
-                int lo[3] = {0, 0, 0}, hi[3] = {0, 0, 0};
-                sculptureBox(sculpture.block, lo, hi);
-
-                Json palette = Json::array(), materialList = Json::array(), behaviors = Json::array();
-                for (const SculptureMaterial& m : materials) {
-                    const std::string colour = cellHex(m.cell);
-                    if (palette.size() < 16 && std::find(palette.begin(), palette.end(), colour) == palette.end()) palette.push_back(colour);
-                    if (materialList.size() < 24) materialList.push_back({{"name", Sculpt::cellName(m.cell)}, {"cells", m.cells}, {"color", colour}});
+                const auto found = blobs.find(statue.uid);
+                const StatueBlobs* own = found != blobs.end() ? &found->second : nullptr;
+                Json thing = statueThing(statue, own, true);
+                // "at" after the words, as a world's things have it.
+                Json placed;
+                for (auto it = thing.begin(); it != thing.end(); ++it) {
+                    placed[it.key()] = it.value();
+                    if (it.key() == "description") placed["at"] = gridAt(i - first, last - first);
                 }
-                for (uint8_t behavior : sculpture.state.behaviors) {
-                    if (behavior != Sculpt::NoBehavior) behaviors.push_back(Sculpt::behaviorName(behavior));
-                }
-                Json data;
-                data["v"] = 1;
-                data["model"] = statueModelPath(statue.uid);
-                data["voxels"] = statueVoxelsPath(statue.uid);
-                data["grid"] = Sculpt::Side;
-                data["cell_m"] = Sculpt::CellSize;
-                data["up"] = "y";
-                data["origin"] = "the bottom of the block, in the middle across";
-                data["box"] = {{"x", {lo[0], hi[0]}}, {"y", {lo[1], hi[1]}}, {"z", {lo[2], hi[2]}}};
-                data["materials"] = materialList;
-                data["behaviors"] = behaviors;
-                data["lit"] = sculpture.state.glows();
-
-                Json thing;
-                thing["id"] = "statue-" + std::to_string(statue.uid);
-                thing["is"] = "hiili/sculpture";
-                thing["like"] = sculptureLike(sculpture);
-                thing["name"] = sculptureName(sculpture);
-                thing["description"] = sculptureDescription(sculpture);
-                thing["at"] = gridAt(i - first, last - first);
-                const std::vector<std::string> verbs = sculptureVerbs(sculpture);
-                if (!verbs.empty()) thing["verbs"] = verbs;
-                Json hints;
-                hints["palette"] = palette;
-                hints["style"] = "voxel sculpture, 32 cells to the metre";
-                if (isStored) hints["refs"] = {"walrus:" + stored->second.glb, "walrus:" + stored->second.vox};
-                thing["hints"] = hints;
-                Json components;
-                components["size"] = {{"value", sculptureSizeCm(sculpture.block)}, {"unit", "cm"}};
-                components["holdable"] = Json::object();
-                if (!statue.owner.empty()) components["owner"] = {{"handle", statue.owner}};
-                components["hiili/sculpture"] = data;
-                thing["components"] = components;
-                things.push_back(thing);
-                if (isStored) {
-                    assets[statueModelPath(statue.uid)] = stored->second.glb;
-                    assets[statueVoxelsPath(statue.uid)] = stored->second.vox;
-                }
+                things.push_back(placed);
+                statueAssets(assets, statue, own);
             }
 
             Json exits = Json::array();
@@ -223,15 +276,16 @@ namespace Tomulo {
             record["kind"] = "world";
             record["id"] = std::string(WorldId) + "#" + id;
             record["name"] = "Hiili, gallery " + std::to_string(chunkIndex + 1);
-            record["origin"] = {{"author", Game}, {"parent", nullptr}, {"game", Game}};
+            record["origin"] = originOf(Game, supersedes);
             record["published"] = published;
+            record["license"] = License;
             if (!assets.empty()) record["assets"] = assets;
             record["body"] = {{"world", "continuum.world/0"}, {"vocab", "continuum.vocab/0"}, {"chunk", id}, {"places", Json::array({place})}};
             return record.dump() + "\n";
         }
 
         // ---- The main record ----
-        std::string worldRecord(const std::vector<ItemEntry>& items, size_t statues, const std::vector<std::string>& chunkRefs, const std::string& parent,
+        std::string worldRecord(const std::vector<ItemEntry>& items, size_t statues, const std::vector<std::string>& chunkRefs, const std::string& supersedes,
                                 const std::string& published) {
             // The halls, in the order their items first come, each split in parts of ItemsPerHall.
             std::vector<std::string> hallOrder;
@@ -290,6 +344,7 @@ namespace Tomulo {
                     thing["name"] = capitalised(item.name);
                     thing["description"] = item.description;
                     thing["at"] = gridAt(k, hall.items.size());
+                    if (!item.colour.empty()) thing["hints"] = {{"palette", Json::array({item.colour})}};
                     Json components;
                     if (item.sizeCm > 0) components["size"] = {{"value", item.sizeCm}, {"unit", "cm"}};
                     components["holdable"] = Json::object();
@@ -351,8 +406,9 @@ namespace Tomulo {
             record["kind"] = "world";
             record["id"] = WorldId;
             record["name"] = "Hiili";
-            record["origin"] = {{"author", Game}, {"parent", parent.empty() ? Json(nullptr) : Json(parent)}, {"game", Game}};
+            record["origin"] = originOf(Game, supersedes);
             record["published"] = published;
+            record["license"] = License;
             record["body"] = body;
             return record.dump() + "\n";
         }
@@ -361,7 +417,7 @@ namespace Tomulo {
             Json json = Json::parse(record, nullptr, false);
             if (!json.is_object()) return record;
             json.erase("published");
-            if (json.contains("origin") && json["origin"].is_object()) json["origin"]["parent"] = nullptr;
+            if (json.contains("origin") && json["origin"].is_object()) json["origin"].erase("supersedes");
             return json.dump();
         }
     }

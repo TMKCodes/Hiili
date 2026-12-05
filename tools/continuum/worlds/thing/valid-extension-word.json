@@ -1,0 +1,31 @@
+{
+  "schema": "continuum.content/0",
+  "game": "tiny-room",
+  "kind": "thing",
+  "id": "lamp",
+  "name": "Lamp",
+  "origin": {
+    "author": "someone",
+    "parent": null,
+    "game": "tiny-room"
+  },
+  "published": "2026-12-01T00:00:00Z",
+  "body": {
+    "vocab": "continuum.vocab/0",
+    "rating": "everyone",
+    "thing": {
+      "is": "tiny-room/glowbug",
+      "like": "creature",
+      "description": "A bug that glows.",
+      "components": {
+        "size": {
+          "value": 2,
+          "unit": "cm"
+        },
+        "tiny-room/glow": {
+          "hue": 40
+        }
+      }
+    }
+  }
+}

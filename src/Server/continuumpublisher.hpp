@@ -12,9 +12,10 @@
 namespace Tomulo {
     // Keeps Hiili's Continuum world (Game/continuumworld.hpp: every item kind and every statue standing in the world) up to
     // date on Walrus, on a thread of its own so the game never waits for it. Each update stores only what changed: a
-    // statue's model and voxels once (the same file is not stored twice), a gallery chunk when its statues changed, and the
-    // main record when anything did, naming the version before it as its parent. The walrus:<blob id> of the latest main
-    // record is how other games load the world (kept in <folder>/latest.txt, told by /continuum world). Walrus testnet's
+    // statue's model and voxels once (the same file is not stored twice), a statue's own record and a gallery chunk when what
+    // they say changed, and the main record when anything did, each naming the version before it (origin.supersedes). The
+    // walrus:<blob id> of the latest main record is how other games load the world (kept in <folder>/latest.txt, told by
+    // /continuum world); its chunks and every statue's own record are reached from it. Walrus testnet's
     // public publisher pays for the storage itself: no wallet, no key, nothing signed. Without a publisher the files are only
     // written to the folder. What was stored is remembered in <folder>/state.json.
     class ContinuumPublisher {
@@ -52,6 +53,7 @@ namespace Tomulo {
                 // The latest main record's blob id (empty without a publisher), what the update stored, and the world's size.
                 std::string blob;
                 int filesStored = 0;
+                int recordsStored = 0;
                 int chunksStored = 0;
                 size_t items = 0;
                 size_t statues = 0;

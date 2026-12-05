@@ -1,0 +1,84 @@
+{
+  "section": "chunk-validate",
+  "spec": "https://github.com/codecustard/continuum/blob/main/docs/world.md#big-worlds-chunks",
+  "description": "validateChunk(chunk, main): is a chunk record valid for its main world record (input.world)? Match `ok`; matching `first_error_path` is optional.",
+  "cases": [
+    {
+      "name": "valid/forest.json",
+      "input": {
+        "record": "worlds/chunk/valid-forest.json",
+        "world": "worlds/pond.world.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "invalid/exit-to-nowhere.json",
+      "input": {
+        "record": "worlds/chunk/invalid-exit-to-nowhere.json",
+        "world": "worlds/pond.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.places[0].exits[2].to"
+      }
+    },
+    {
+      "name": "invalid/has-doors.json",
+      "input": {
+        "record": "worlds/chunk/invalid-has-doors.json",
+        "world": "worlds/pond.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.doors"
+      }
+    },
+    {
+      "name": "invalid/place-id-clash.json",
+      "input": {
+        "record": "worlds/chunk/invalid-place-id-clash.json",
+        "world": "worlds/pond.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.places[0].id"
+      }
+    },
+    {
+      "name": "invalid/undeclared-chunk.json",
+      "input": {
+        "record": "worlds/chunk/invalid-undeclared-chunk.json",
+        "world": "worlds/pond.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.chunk"
+      }
+    },
+    {
+      "name": "invalid/wrong-game.json",
+      "input": {
+        "record": "worlds/chunk/invalid-wrong-game.json",
+        "world": "worlds/pond.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.game"
+      }
+    },
+    {
+      "name": "invalid/wrong-id.json",
+      "input": {
+        "record": "worlds/chunk/invalid-wrong-id.json",
+        "world": "worlds/pond.world.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.id"
+      }
+    }
+  ]
+}

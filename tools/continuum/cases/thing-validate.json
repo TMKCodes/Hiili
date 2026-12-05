@@ -1,0 +1,137 @@
+{
+  "section": "thing-validate",
+  "spec": "https://github.com/codecustard/continuum/blob/main/docs/content.md#thing",
+  "description": "validateThingRecord(record): is a record of kind \"thing\" valid? Match `ok`; matching `first_error_path` is optional.",
+  "cases": [
+    {
+      "name": "valid/extension-word.json",
+      "input": {
+        "record": "worlds/thing/valid-extension-word.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "valid/lighthouse.json",
+      "input": {
+        "record": "worlds/thing/valid-lighthouse.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "valid/minimal.json",
+      "input": {
+        "record": "worlds/thing/valid-minimal.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "invalid/bad-envelope.json",
+      "input": {
+        "record": "worlds/thing/invalid-bad-envelope.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.origin.author"
+      }
+    },
+    {
+      "name": "invalid/bare-component.json",
+      "input": {
+        "record": "worlds/thing/invalid-bare-component.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.thing.components[\"glow\"]"
+      }
+    },
+    {
+      "name": "invalid/extension-without-like.json",
+      "input": {
+        "record": "worlds/thing/invalid-extension-without-like.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.thing.like"
+      }
+    },
+    {
+      "name": "invalid/like-not-core.json",
+      "input": {
+        "record": "worlds/thing/invalid-like-not-core.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.thing.like"
+      }
+    },
+    {
+      "name": "invalid/no-description.json",
+      "input": {
+        "record": "worlds/thing/invalid-no-description.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.thing.description"
+      }
+    },
+    {
+      "name": "invalid/no-rating.json",
+      "input": {
+        "record": "worlds/thing/invalid-no-rating.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.rating"
+      }
+    },
+    {
+      "name": "invalid/no-thing.json",
+      "input": {
+        "record": "worlds/thing/invalid-no-thing.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.thing"
+      }
+    },
+    {
+      "name": "invalid/no-vocab.json",
+      "input": {
+        "record": "worlds/thing/invalid-no-vocab.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.vocab"
+      }
+    },
+    {
+      "name": "invalid/thing-has-at.json",
+      "input": {
+        "record": "worlds/thing/invalid-thing-has-at.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body.thing.at"
+      }
+    },
+    {
+      "name": "invalid/wrong-kind.json",
+      "input": {
+        "record": "worlds/thing/invalid-wrong-kind.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.kind"
+      }
+    }
+  ]
+}

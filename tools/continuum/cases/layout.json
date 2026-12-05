@@ -1,0 +1,2352 @@
+{
+  "section": "layout",
+  "spec": "https://github.com/codecustard/continuum/blob/main/docs/layout.md",
+  "description": "Lay a world out on a grid: input is a world record, expect is the whole layout (places, paths, things, bounds). Compare as JSON values (key order does not matter; array order does).",
+  "cases": [
+    {
+      "name": "pond",
+      "input": {
+        "schema": "continuum.content/0",
+        "game": "suikoi",
+        "kind": "world",
+        "id": "the-pond",
+        "name": "The pond",
+        "origin": {
+          "author": "0xccgg",
+          "parent": null,
+          "game": "suikoi",
+          "supersedes": "walrus:A290nod1GDv3FJ_Lz9QCaUd4m2r_ISaS2foZe3GV6S0"
+        },
+        "published": "2026-12-03T12:00:00Z",
+        "license": "CC-BY-4.0",
+        "body": {
+          "world": "continuum.world/0",
+          "vocab": "continuum.vocab/0",
+          "description": "A quiet koi pond with a wooden dock and a path into the trees. Koi drift under lily pads; paper lanterns float on the water at dusk.",
+          "rating": "everyone",
+          "start": "dock",
+          "hints": {
+            "palette": [
+              "#1f4e5f",
+              "#e9e4d4",
+              "#d9542b",
+              "#f2b544",
+              "#2d6a4f"
+            ],
+            "mood": "calm, dusk, warm lantern light",
+            "style": "washi paper, soft ink outlines"
+          },
+          "places": [
+            {
+              "id": "dock",
+              "name": "The dock",
+              "description": "Weathered grey planks running out over the water. A good spot to fish or wait for friends.",
+              "size": "small",
+              "exits": [
+                {
+                  "to": "pond",
+                  "dir": "n",
+                  "description": "Off the end of the dock, the open pond."
+                },
+                {
+                  "to": "path",
+                  "dir": "s",
+                  "description": "Back up the bank to the path."
+                }
+              ],
+              "things": [
+                {
+                  "id": "dock-planks",
+                  "is": "structure",
+                  "name": "Dock",
+                  "description": "Wide grey planks on wooden posts, running from the bank out over the water.",
+                  "at": {
+                    "x": 0.5,
+                    "y": 0.6
+                  }
+                },
+                {
+                  "id": "dock-water",
+                  "is": "water",
+                  "name": "Pond edge",
+                  "description": "Dark green water lapping at the dock posts. Koi come close here.",
+                  "at": {
+                    "x": 0.5,
+                    "y": 0.15
+                  },
+                  "verbs": [
+                    "fish"
+                  ],
+                  "table": "pond-catch"
+                },
+                {
+                  "id": "dock-bench",
+                  "is": "seat",
+                  "name": "Bench",
+                  "description": "A low wooden bench at the end of the dock.",
+                  "at": {
+                    "x": 0.25,
+                    "y": 0.4
+                  }
+                },
+                {
+                  "id": "dock-sign",
+                  "is": "sign",
+                  "name": "Notice",
+                  "description": "A small painted sign: 'Catch and keep one koi a day. Be kind to the ducks.'",
+                  "at": {
+                    "x": 0.78,
+                    "y": 0.75
+                  }
+                },
+                {
+                  "id": "dock-lantern",
+                  "is": "suikoi/lantern",
+                  "like": "light",
+                  "name": "Floating lantern",
+                  "description": "A round paper lantern floating on the water beside the dock, glowing warm orange.",
+                  "at": {
+                    "x": 0.75,
+                    "y": 0.2
+                  }
+                }
+              ]
+            },
+            {
+              "id": "pond",
+              "name": "The pond",
+              "description": "Open water ringed with reeds. Lily pads in the middle; koi drift underneath.",
+              "size": "medium",
+              "exits": [
+                {
+                  "to": "dock",
+                  "dir": "s",
+                  "description": "Back to the dock."
+                }
+              ],
+              "things": [
+                {
+                  "id": "pond-water",
+                  "is": "water",
+                  "name": "Pond",
+                  "description": "Still, deep green water.",
+                  "at": {
+                    "x": 0.5,
+                    "y": 0.5
+                  },
+                  "verbs": [
+                    "fish"
+                  ],
+                  "table": "pond-catch"
+                },
+                {
+                  "id": "pond-koi",
+                  "is": "suikoi/koi",
+                  "like": "creature",
+                  "name": "Koi",
+                  "description": "A small school of koi: white with red patches, black and orange, one gold.",
+                  "at": {
+                    "x": 0.45,
+                    "y": 0.45
+                  },
+                  "count": 5,
+                  "components": {
+                    "suikoi/koi": {
+                      "school": true
+                    }
+                  }
+                },
+                {
+                  "id": "pond-lilies",
+                  "is": "plant",
+                  "name": "Lily pads",
+                  "description": "Round green lily pads with a few pink flowers.",
+                  "at": {
+                    "x": 0.6,
+                    "y": 0.35
+                  },
+                  "count": 7
+                },
+                {
+                  "id": "pond-reeds",
+                  "is": "plant",
+                  "name": "Reeds",
+                  "description": "Tall reeds along the far bank.",
+                  "at": {
+                    "x": 0.5,
+                    "y": 0.05
+                  }
+                },
+                {
+                  "id": "pond-lantern",
+                  "is": "suikoi/lantern",
+                  "like": "light",
+                  "name": "Floating lantern",
+                  "description": "A round paper lantern floating on the water, glowing warm orange.",
+                  "at": {
+                    "x": 0.3,
+                    "y": 0.6
+                  },
+                  "count": 3
+                }
+              ]
+            },
+            {
+              "id": "path",
+              "name": "The path",
+              "description": "A dirt path between maple trees, leading down to the pond.",
+              "size": "medium",
+              "exits": [
+                {
+                  "to": "dock",
+                  "dir": "n",
+                  "description": "Down the bank to the dock."
+                },
+                {
+                  "to": "forest:clearing",
+                  "dir": "w",
+                  "description": "Off the path, under the maples, into the woods."
+                }
+              ],
+              "things": [
+                {
+                  "id": "path-trail",
+                  "is": "path",
+                  "name": "Path",
+                  "description": "Packed dirt with roots crossing it.",
+                  "at": {
+                    "x": 0.5,
+                    "y": 0.5
+                  }
+                },
+                {
+                  "id": "path-maples",
+                  "is": "plant",
+                  "name": "Maple trees",
+                  "description": "Red and orange maples on both sides of the path.",
+                  "at": {
+                    "x": 0.2,
+                    "y": 0.4
+                  },
+                  "count": 4
+                },
+                {
+                  "id": "path-rock",
+                  "is": "rock",
+                  "name": "Mossy rock",
+                  "description": "A big rock covered in moss.",
+                  "at": {
+                    "x": 0.8,
+                    "y": 0.6
+                  }
+                },
+                {
+                  "id": "path-keeper",
+                  "is": "npc",
+                  "name": "Pond keeper",
+                  "description": "An old keeper with a straw hat who knows every koi by name.",
+                  "at": {
+                    "x": 0.65,
+                    "y": 0.3
+                  }
+                }
+              ]
+            }
+          ],
+          "doors": [
+            {
+              "id": "dock-door",
+              "place": "dock",
+              "at": {
+                "x": 0.5,
+                "y": 0.9
+              },
+              "description": "Where visitors step onto the dock from another world."
+            },
+            {
+              "id": "savanna-gate",
+              "place": "path",
+              "at": {
+                "x": 0.9,
+                "y": 0.5
+              },
+              "description": "A gap in the maples where warm wind blows in from a golden savanna.",
+              "link": {
+                "world": "custard-savanna/world:the-savanna",
+                "door": "pond-gate",
+                "description": "To the Custard savanna"
+              }
+            }
+          ],
+          "tables": {
+            "pond-catch": {
+              "roll": "continuum.roll/0",
+              "verb": "fish",
+              "entries": [
+                {
+                  "weight": 30,
+                  "nothing": true,
+                  "description": "A nibble, then nothing."
+                },
+                {
+                  "weight": 40,
+                  "thing": {
+                    "is": "suikoi/koi",
+                    "like": "creature",
+                    "name": "Kohaku",
+                    "description": "White koi with red patches.",
+                    "components": {
+                      "holdable": {},
+                      "suikoi/koi": {
+                        "generation": 1,
+                        "variety": "kohaku"
+                      }
+                    }
+                  },
+                  "size": {
+                    "min": 18,
+                    "max": 42,
+                    "unit": "cm"
+                  }
+                },
+                {
+                  "weight": 20,
+                  "thing": {
+                    "is": "suikoi/koi",
+                    "like": "creature",
+                    "name": "Sanke",
+                    "description": "White koi with red and black patches.",
+                    "components": {
+                      "holdable": {},
+                      "suikoi/koi": {
+                        "generation": 1,
+                        "variety": "sanke"
+                      }
+                    }
+                  },
+                  "size": {
+                    "min": 20,
+                    "max": 45,
+                    "unit": "cm"
+                  }
+                },
+                {
+                  "weight": 12,
+                  "thing": {
+                    "is": "suikoi/koi",
+                    "like": "creature",
+                    "name": "Showa",
+                    "description": "Black koi with red and white patches.",
+                    "components": {
+                      "holdable": {},
+                      "suikoi/koi": {
+                        "generation": 1,
+                        "variety": "showa"
+                      }
+                    }
+                  },
+                  "size": {
+                    "min": 22,
+                    "max": 48,
+                    "unit": "cm"
+                  }
+                },
+                {
+                  "weight": 6,
+                  "thing": {
+                    "is": "suikoi/koi",
+                    "like": "creature",
+                    "name": "Ogon",
+                    "description": "A metallic gold koi that shines in the light.",
+                    "components": {
+                      "holdable": {},
+                      "suikoi/koi": {
+                        "generation": 1,
+                        "variety": "ogon"
+                      }
+                    }
+                  },
+                  "size": {
+                    "min": 25,
+                    "max": 55,
+                    "unit": "cm"
+                  }
+                },
+                {
+                  "weight": 12,
+                  "thing": {
+                    "is": "item",
+                    "name": "Old sandal",
+                    "description": "A soggy straw sandal."
+                  },
+                  "variants": [
+                    "Left sandal",
+                    "Right sandal"
+                  ]
+                }
+              ]
+            }
+          },
+          "takeout": [
+            {
+              "from": "table:pond-catch",
+              "description": "Keep anything you catch."
+            }
+          ],
+          "chunks": [
+            {
+              "id": "forest",
+              "ref": "suikoi/world:the-pond#forest",
+              "description": "The maple woods west of the path.",
+              "places": [
+                "clearing",
+                "old-maple"
+              ]
+            }
+          ]
+        }
+      },
+      "expect": {
+        "layout": "continuum.layout/0",
+        "places": [
+          {
+            "place": "dock",
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 12
+          },
+          {
+            "place": "pond",
+            "x": -4,
+            "y": -26,
+            "w": 20,
+            "h": 20
+          },
+          {
+            "place": "path",
+            "x": -4,
+            "y": 18,
+            "w": 20,
+            "h": 20
+          }
+        ],
+        "paths": [
+          {
+            "from": "dock",
+            "to": "pond",
+            "points": [
+              {
+                "x": 6,
+                "y": 6
+              },
+              {
+                "x": 6,
+                "y": -16
+              }
+            ]
+          },
+          {
+            "from": "dock",
+            "to": "path",
+            "points": [
+              {
+                "x": 6,
+                "y": 6
+              },
+              {
+                "x": 6,
+                "y": 28
+              }
+            ]
+          }
+        ],
+        "things": [
+          {
+            "place": "dock",
+            "id": "dock-planks",
+            "kind": "thing",
+            "as": "structure",
+            "is": "structure",
+            "cells": [
+              {
+                "x": 6,
+                "y": 7
+              }
+            ]
+          },
+          {
+            "place": "dock",
+            "id": "dock-water",
+            "kind": "thing",
+            "as": "water",
+            "is": "water",
+            "cells": [
+              {
+                "x": 6,
+                "y": 2
+              }
+            ],
+            "radius": 4
+          },
+          {
+            "place": "dock",
+            "id": "dock-bench",
+            "kind": "thing",
+            "as": "seat",
+            "is": "seat",
+            "cells": [
+              {
+                "x": 3,
+                "y": 4
+              }
+            ]
+          },
+          {
+            "place": "dock",
+            "id": "dock-sign",
+            "kind": "thing",
+            "as": "sign",
+            "is": "sign",
+            "cells": [
+              {
+                "x": 9,
+                "y": 8
+              }
+            ]
+          },
+          {
+            "place": "dock",
+            "id": "dock-lantern",
+            "kind": "thing",
+            "as": "light",
+            "is": "suikoi/lantern",
+            "cells": [
+              {
+                "x": 8,
+                "y": 2
+              }
+            ]
+          },
+          {
+            "place": "pond",
+            "id": "pond-water",
+            "kind": "thing",
+            "as": "water",
+            "is": "water",
+            "cells": [
+              {
+                "x": 6,
+                "y": -16
+              }
+            ],
+            "radius": 6
+          },
+          {
+            "place": "pond",
+            "id": "pond-koi",
+            "kind": "thing",
+            "as": "creature",
+            "is": "suikoi/koi",
+            "cells": [
+              {
+                "x": 5,
+                "y": -17
+              },
+              {
+                "x": 7,
+                "y": -17
+              },
+              {
+                "x": 9,
+                "y": -17
+              },
+              {
+                "x": 11,
+                "y": -17
+              },
+              {
+                "x": 5,
+                "y": -15
+              }
+            ]
+          },
+          {
+            "place": "pond",
+            "id": "pond-lilies",
+            "kind": "thing",
+            "as": "plant",
+            "is": "plant",
+            "cells": [
+              {
+                "x": 7,
+                "y": -19
+              },
+              {
+                "x": 9,
+                "y": -19
+              },
+              {
+                "x": 11,
+                "y": -19
+              },
+              {
+                "x": 13,
+                "y": -19
+              },
+              {
+                "x": 7,
+                "y": -17
+              },
+              {
+                "x": 9,
+                "y": -17
+              },
+              {
+                "x": 11,
+                "y": -17
+              }
+            ]
+          },
+          {
+            "place": "pond",
+            "id": "pond-reeds",
+            "kind": "thing",
+            "as": "plant",
+            "is": "plant",
+            "cells": [
+              {
+                "x": 6,
+                "y": -25
+              }
+            ]
+          },
+          {
+            "place": "pond",
+            "id": "pond-lantern",
+            "kind": "thing",
+            "as": "light",
+            "is": "suikoi/lantern",
+            "cells": [
+              {
+                "x": 2,
+                "y": -15
+              },
+              {
+                "x": 4,
+                "y": -15
+              },
+              {
+                "x": 6,
+                "y": -15
+              }
+            ]
+          },
+          {
+            "place": "path",
+            "id": "path-trail",
+            "kind": "thing",
+            "as": "path",
+            "is": "path",
+            "cells": [
+              {
+                "x": 6,
+                "y": 28
+              }
+            ]
+          },
+          {
+            "place": "path",
+            "id": "path-maples",
+            "kind": "thing",
+            "as": "plant",
+            "is": "plant",
+            "cells": [
+              {
+                "x": 0,
+                "y": 26
+              },
+              {
+                "x": 2,
+                "y": 26
+              },
+              {
+                "x": 4,
+                "y": 26
+              },
+              {
+                "x": 6,
+                "y": 26
+              }
+            ]
+          },
+          {
+            "place": "path",
+            "id": "path-rock",
+            "kind": "thing",
+            "as": "rock",
+            "is": "rock",
+            "cells": [
+              {
+                "x": 11,
+                "y": 29
+              }
+            ]
+          },
+          {
+            "place": "path",
+            "id": "path-keeper",
+            "kind": "thing",
+            "as": "npc",
+            "is": "npc",
+            "cells": [
+              {
+                "x": 8,
+                "y": 24
+              }
+            ]
+          },
+          {
+            "place": "dock",
+            "id": "dock-door",
+            "kind": "door",
+            "as": "door",
+            "cells": [
+              {
+                "x": 6,
+                "y": 10
+              }
+            ]
+          },
+          {
+            "place": "path",
+            "id": "savanna-gate",
+            "kind": "door",
+            "as": "door",
+            "cells": [
+              {
+                "x": 13,
+                "y": 28
+              }
+            ]
+          }
+        ],
+        "bounds": {
+          "x": -4,
+          "y": -26,
+          "w": 20,
+          "h": 64
+        }
+      }
+    },
+    {
+      "name": "savanna",
+      "input": {
+        "schema": "continuum.content/0",
+        "game": "custard-savanna",
+        "kind": "world",
+        "id": "the-savanna",
+        "name": "The Custard savanna",
+        "origin": {
+          "author": "0xccgg",
+          "parent": null,
+          "game": "custard-savanna",
+          "supersedes": "walrus:eEdIHEMW2OJeaZK7Bq0Ne6NLJ7a04cFRd2HXjaeeXZI"
+        },
+        "published": "2026-12-03T12:00:00Z",
+        "license": "CC-BY-4.0",
+        "body": {
+          "world": "continuum.world/0",
+          "vocab": "continuum.vocab/0",
+          "description": "A warm golden savanna: tall grass to the horizon, flat-topped acacias, a round blue waterhole with a short dock, and a giant stone tortoise asleep on the hill.",
+          "rating": "everyone",
+          "start": "grassland",
+          "hints": {
+            "palette": [
+              "#d9a53e",
+              "#f8de8c",
+              "#a8601f",
+              "#7fb7c8",
+              "#86a352"
+            ],
+            "mood": "warm, windy, sleepy afternoon",
+            "style": "toon shading, soft shadows, chunky low-poly"
+          },
+          "places": [
+            {
+              "id": "grassland",
+              "name": "The grassland",
+              "description": "Golden grass to the horizon that bends as you walk through it. Flat-topped acacias, warm wind, drifting pollen.",
+              "size": "large",
+              "exits": [
+                {
+                  "to": "waterhole",
+                  "dir": "e",
+                  "description": "Down the slope to the waterhole."
+                },
+                {
+                  "to": "tortoise-hill",
+                  "dir": "n",
+                  "description": "Up toward the big stone shape on the hill."
+                }
+              ],
+              "things": [
+                {
+                  "id": "acacias",
+                  "is": "plant",
+                  "name": "Acacia trees",
+                  "description": "Flat-topped acacia trees with golden and orange canopies.",
+                  "at": {
+                    "x": 0.5,
+                    "y": 0.4
+                  },
+                  "count": 6
+                },
+                {
+                  "id": "tall-grass",
+                  "is": "plant",
+                  "name": "Tall grass",
+                  "description": "Waist-high golden grass that sways in the wind.",
+                  "at": {
+                    "x": 0.5,
+                    "y": 0.6
+                  }
+                },
+                {
+                  "id": "boulders",
+                  "is": "rock",
+                  "name": "Boulders",
+                  "description": "Big sandy boulders, warm from the sun.",
+                  "at": {
+                    "x": 0.3,
+                    "y": 0.3
+                  },
+                  "count": 3
+                }
+              ]
+            },
+            {
+              "id": "waterhole",
+              "name": "The waterhole",
+              "description": "A round blue waterhole with white foam at the edge and a short wooden dock on its west side.",
+              "size": "medium",
+              "exits": [
+                {
+                  "to": "grassland",
+                  "dir": "w",
+                  "description": "Back up into the grass."
+                },
+                {
+                  "to": "tortoise-hill",
+                  "dir": "n",
+                  "description": "Around the water to the hill."
+                }
+              ],
+              "things": [
+                {
+                  "id": "waterhole-water",
+                  "is": "water",
+                  "name": "Waterhole",
+                  "description": "Clear blue water, shallow at the edges.",
+                  "at": {
+                    "x": 0.55,
+                    "y": 0.5
+                  },
+                  "verbs": [
+                    "fish"
+                  ],
+                  "table": "waterhole-catch"
+                },
+                {
+                  "id": "short-dock",
+                  "is": "structure",
+                  "name": "Short dock",
+                  "description": "A few weathered planks on posts reaching out over the water.",
+                  "at": {
+                    "x": 0.15,
+                    "y": 0.55
+                  }
+                },
+                {
+                  "id": "shore-stones",
+                  "is": "rock",
+                  "name": "Shore stones",
+                  "description": "Smooth sandy stones around the water.",
+                  "at": {
+                    "x": 0.5,
+                    "y": 0.9
+                  },
+                  "count": 5
+                }
+              ]
+            },
+            {
+              "id": "tortoise-hill",
+              "name": "Tortoise hill",
+              "description": "A giant stone tortoise sleeps on the hill. Moss and orange sprouts grow on its shell.",
+              "size": "large",
+              "exits": [
+                {
+                  "to": "grassland",
+                  "dir": "s",
+                  "description": "Back down into the grass."
+                },
+                {
+                  "to": "waterhole",
+                  "dir": "w",
+                  "description": "Down to the waterhole."
+                }
+              ],
+              "things": [
+                {
+                  "id": "stone-tortoise",
+                  "is": "custard-savanna/tortoise",
+                  "like": "npc",
+                  "name": "The stone tortoise",
+                  "description": "A giant tortoise made of stone, as big as a house, with moss, little bushes and orange sprouts on its shell. It opens its eyes when you come close and says 'hrmm.'",
+                  "at": {
+                    "x": 0.5,
+                    "y": 0.45
+                  },
+                  "verbs": [
+                    "talk",
+                    "look"
+                  ]
+                }
+              ]
+            }
+          ],
+          "doors": [
+            {
+              "id": "pond-gate",
+              "place": "grassland",
+              "at": {
+                "x": 0.08,
+                "y": 0.5
+              },
+              "description": "A shimmer between two acacias where you can smell cool pond water and maple leaves.",
+              "link": {
+                "world": "suikoi/world:the-pond",
+                "door": "savanna-gate",
+                "description": "To the koi pond"
+              }
+            },
+            {
+              "id": "arrival",
+              "place": "grassland",
+              "at": {
+                "x": 0.5,
+                "y": 0.85
+              },
+              "description": "Where visitors usually land: an open patch of grass."
+            }
+          ],
+          "tables": {
+            "waterhole-catch": {
+              "roll": "continuum.roll/0",
+              "verb": "fish",
+              "entries": [
+                {
+                  "weight": 40,
+                  "nothing": true,
+                  "description": "The float bobs once. Nothing."
+                },
+                {
+                  "weight": 35,
+                  "thing": {
+                    "is": "custard-savanna/sunfish",
+                    "like": "creature",
+                    "name": "Sunfish",
+                    "description": "A small round fish, yellow and orange like the grass."
+                  },
+                  "size": {
+                    "min": 10,
+                    "max": 24,
+                    "unit": "cm"
+                  }
+                },
+                {
+                  "weight": 20,
+                  "thing": {
+                    "is": "custard-savanna/catfish",
+                    "like": "creature",
+                    "name": "Whiskered catfish",
+                    "description": "A grey catfish with long whiskers and a sleepy face."
+                  },
+                  "size": {
+                    "min": 25,
+                    "max": 60,
+                    "unit": "cm"
+                  }
+                },
+                {
+                  "weight": 5,
+                  "thing": {
+                    "is": "item",
+                    "name": "Golden pebble",
+                    "description": "A pebble that shines like the evening grass."
+                  }
+                }
+              ]
+            }
+          },
+          "takeout": [
+            {
+              "from": "table:waterhole-catch",
+              "description": "Keep anything you catch."
+            }
+          ]
+        }
+      },
+      "expect": {
+        "layout": "continuum.layout/0",
+        "places": [
+          {
+            "place": "grassland",
+            "x": 0,
+            "y": 0,
+            "w": 32,
+            "h": 32
+          },
+          {
+            "place": "waterhole",
+            "x": 38,
+            "y": 6,
+            "w": 20,
+            "h": 20
+          },
+          {
+            "place": "tortoise-hill",
+            "x": 0,
+            "y": -38,
+            "w": 32,
+            "h": 32
+          }
+        ],
+        "paths": [
+          {
+            "from": "grassland",
+            "to": "waterhole",
+            "points": [
+              {
+                "x": 16,
+                "y": 16
+              },
+              {
+                "x": 48,
+                "y": 16
+              }
+            ]
+          },
+          {
+            "from": "grassland",
+            "to": "tortoise-hill",
+            "points": [
+              {
+                "x": 16,
+                "y": 16
+              },
+              {
+                "x": 16,
+                "y": -22
+              }
+            ]
+          },
+          {
+            "from": "waterhole",
+            "to": "tortoise-hill",
+            "points": [
+              {
+                "x": 48,
+                "y": 16
+              },
+              {
+                "x": 16,
+                "y": 16
+              },
+              {
+                "x": 16,
+                "y": -22
+              }
+            ]
+          }
+        ],
+        "things": [
+          {
+            "place": "grassland",
+            "id": "acacias",
+            "kind": "thing",
+            "as": "plant",
+            "is": "plant",
+            "cells": [
+              {
+                "x": 16,
+                "y": 12
+              },
+              {
+                "x": 18,
+                "y": 12
+              },
+              {
+                "x": 20,
+                "y": 12
+              },
+              {
+                "x": 22,
+                "y": 12
+              },
+              {
+                "x": 16,
+                "y": 14
+              },
+              {
+                "x": 18,
+                "y": 14
+              }
+            ]
+          },
+          {
+            "place": "grassland",
+            "id": "tall-grass",
+            "kind": "thing",
+            "as": "plant",
+            "is": "plant",
+            "cells": [
+              {
+                "x": 16,
+                "y": 19
+              }
+            ]
+          },
+          {
+            "place": "grassland",
+            "id": "boulders",
+            "kind": "thing",
+            "as": "rock",
+            "is": "rock",
+            "cells": [
+              {
+                "x": 9,
+                "y": 9
+              },
+              {
+                "x": 11,
+                "y": 9
+              },
+              {
+                "x": 13,
+                "y": 9
+              }
+            ]
+          },
+          {
+            "place": "waterhole",
+            "id": "waterhole-water",
+            "kind": "thing",
+            "as": "water",
+            "is": "water",
+            "cells": [
+              {
+                "x": 48,
+                "y": 16
+              }
+            ],
+            "radius": 6
+          },
+          {
+            "place": "waterhole",
+            "id": "short-dock",
+            "kind": "thing",
+            "as": "structure",
+            "is": "structure",
+            "cells": [
+              {
+                "x": 41,
+                "y": 16
+              }
+            ]
+          },
+          {
+            "place": "waterhole",
+            "id": "shore-stones",
+            "kind": "thing",
+            "as": "rock",
+            "is": "rock",
+            "cells": [
+              {
+                "x": 48,
+                "y": 23
+              },
+              {
+                "x": 50,
+                "y": 23
+              },
+              {
+                "x": 52,
+                "y": 23
+              },
+              {
+                "x": 54,
+                "y": 23
+              },
+              {
+                "x": 48,
+                "y": 25
+              }
+            ]
+          },
+          {
+            "place": "tortoise-hill",
+            "id": "stone-tortoise",
+            "kind": "thing",
+            "as": "npc",
+            "is": "custard-savanna/tortoise",
+            "cells": [
+              {
+                "x": 16,
+                "y": -24
+              }
+            ]
+          },
+          {
+            "place": "grassland",
+            "id": "pond-gate",
+            "kind": "door",
+            "as": "door",
+            "cells": [
+              {
+                "x": 2,
+                "y": 16
+              }
+            ]
+          },
+          {
+            "place": "grassland",
+            "id": "arrival",
+            "kind": "door",
+            "as": "door",
+            "cells": [
+              {
+                "x": 16,
+                "y": 26
+              }
+            ]
+          }
+        ],
+        "bounds": {
+          "x": 0,
+          "y": -38,
+          "w": 58,
+          "h": 70
+        }
+      }
+    },
+    {
+      "name": "lantern-mine",
+      "input": {
+        "schema": "continuum.content/0",
+        "game": "continuum-examples",
+        "kind": "world",
+        "id": "lantern-mine",
+        "name": "The Lantern Mine",
+        "origin": {
+          "author": "0xccgg",
+          "parent": null,
+          "game": "continuum-examples"
+        },
+        "published": "2026-12-02T02:00:00Z",
+        "license": "CC-BY-4.0",
+        "body": {
+          "world": "continuum.world/0",
+          "vocab": "continuum.vocab/0",
+          "description": "An old mine in a hillside, lit by lanterns someone keeps refilling. Carts on rails, a deep shaft, and a cave where the rock glitters.",
+          "rating": "everyone",
+          "start": "entrance",
+          "hints": {
+            "palette": [
+              "#3b2f2a",
+              "#7a5a3a",
+              "#f2b84b",
+              "#9fb4c7",
+              "#5fc9b8"
+            ],
+            "mood": "quiet, warm lamplight against cold rock",
+            "style": "chunky, cozy, a bit dusty"
+          },
+          "places": [
+            {
+              "id": "entrance",
+              "name": "Mine entrance",
+              "description": "A timber-framed opening in the hillside. Lanterns hang on hooks, and a rail track runs inside.",
+              "size": "medium",
+              "exits": [
+                {
+                  "to": "tunnel",
+                  "dir": "in",
+                  "description": "Follow the rails into the hill."
+                }
+              ],
+              "things": [
+                {
+                  "id": "lanterns",
+                  "is": "light",
+                  "name": "Lanterns",
+                  "description": "Brass lanterns on iron hooks, always lit.",
+                  "count": 4,
+                  "at": {
+                    "x": 0.5,
+                    "y": 0.2
+                  }
+                },
+                {
+                  "id": "sign",
+                  "is": "sign",
+                  "name": "Painted sign",
+                  "description": "Faded letters: LANTERN MINE. MIND THE CARTS.",
+                  "at": {
+                    "x": 0.3,
+                    "y": 0.5
+                  }
+                },
+                {
+                  "id": "bench",
+                  "is": "seat",
+                  "name": "Miners' bench",
+                  "description": "A worn wooden bench by the entrance.",
+                  "at": {
+                    "x": 0.7,
+                    "y": 0.6
+                  }
+                }
+              ]
+            },
+            {
+              "id": "tunnel",
+              "name": "Cart tunnel",
+              "description": "A long low tunnel with rails down the middle and lanterns every few steps.",
+              "size": "large",
+              "exits": [
+                {
+                  "to": "entrance",
+                  "dir": "out",
+                  "description": "Back to daylight."
+                },
+                {
+                  "to": "shaft",
+                  "dir": "down",
+                  "description": "A ladder down a deep shaft."
+                },
+                {
+                  "to": "glitter-cave",
+                  "dir": "e",
+                  "description": "A side passage where the walls sparkle."
+                }
+              ],
+              "things": [
+                {
+                  "id": "carts",
+                  "is": "lantern-mine/ore-cart",
+                  "like": "container",
+                  "name": "Ore carts",
+                  "description": "Iron carts on the rails, some half full of rock.",
+                  "count": 3,
+                  "components": {
+                    "holdable": {
+                      "value": false
+                    }
+                  }
+                },
+                {
+                  "id": "rails",
+                  "is": "path",
+                  "name": "Rails",
+                  "description": "Two iron rails worn shiny."
+                }
+              ]
+            },
+            {
+              "id": "shaft",
+              "name": "The deep shaft",
+              "description": "The bottom of a shaft. Water drips, and a pick leans against the wall by a seam of ore.",
+              "size": "small",
+              "exits": [
+                {
+                  "to": "tunnel",
+                  "dir": "up",
+                  "description": "Climb the ladder back up."
+                }
+              ],
+              "things": [
+                {
+                  "id": "seam",
+                  "is": "rock",
+                  "name": "Ore seam",
+                  "description": "A dark seam in the rock, flecked with bright bits.",
+                  "table": "mine-dig"
+                },
+                {
+                  "id": "pick",
+                  "is": "item",
+                  "name": "Pickaxe",
+                  "description": "A sturdy pickaxe anyone may borrow.",
+                  "components": {
+                    "holdable": {
+                      "value": true
+                    }
+                  }
+                },
+                {
+                  "id": "puddle",
+                  "is": "water",
+                  "name": "Drip puddle",
+                  "description": "A cold, clear puddle under the dripping rock."
+                }
+              ]
+            },
+            {
+              "id": "glitter-cave",
+              "name": "The glitter cave",
+              "description": "A round cave whose walls catch the lantern light in a thousand tiny points.",
+              "size": "medium",
+              "exits": [
+                {
+                  "to": "tunnel",
+                  "dir": "w",
+                  "description": "Back to the cart tunnel."
+                }
+              ],
+              "things": [
+                {
+                  "id": "crystals",
+                  "is": "rock",
+                  "name": "Wall crystals",
+                  "description": "Small clear crystals growing out of the walls.",
+                  "count": 12
+                },
+                {
+                  "id": "old-miner",
+                  "is": "npc",
+                  "name": "Old miner",
+                  "description": "A cheerful old miner who refills the lanterns and likes to talk about the mine."
+                },
+                {
+                  "id": "chest",
+                  "is": "container",
+                  "name": "Supply chest",
+                  "description": "A wooden chest with spare lantern oil."
+                }
+              ]
+            }
+          ],
+          "doors": [
+            {
+              "id": "arrival",
+              "place": "entrance",
+              "at": {
+                "x": 0.5,
+                "y": 0.9
+              },
+              "description": "Where visitors arrive: the path up to the entrance."
+            },
+            {
+              "id": "pond-path",
+              "place": "entrance",
+              "at": {
+                "x": 0.05,
+                "y": 0.8
+              },
+              "description": "A footpath down the hill toward a pond with koi.",
+              "link": {
+                "world": "suikoi/world:the-pond",
+                "door": "dock-door",
+                "description": "To the koi pond"
+              }
+            }
+          ],
+          "tables": {
+            "mine-dig": {
+              "roll": "continuum.roll/0",
+              "verb": "use",
+              "entries": [
+                {
+                  "weight": 50,
+                  "nothing": true,
+                  "description": "Chips of plain rock. Nothing else."
+                },
+                {
+                  "weight": 30,
+                  "thing": {
+                    "is": "lantern-mine/copper-nugget",
+                    "like": "item",
+                    "name": "Copper nugget",
+                    "description": "A warm orange lump of copper."
+                  },
+                  "size": {
+                    "min": 1,
+                    "max": 9,
+                    "unit": "cm"
+                  }
+                },
+                {
+                  "weight": 15,
+                  "thing": {
+                    "is": "lantern-mine/glow-crystal",
+                    "like": "item",
+                    "name": "Glow crystal",
+                    "description": "A crystal that keeps a little of the lantern light."
+                  }
+                },
+                {
+                  "weight": 5,
+                  "thing": {
+                    "is": "lantern-mine/lantern-opal",
+                    "like": "item",
+                    "name": "Lantern opal",
+                    "description": "A rare opal with a flame-colored heart."
+                  }
+                }
+              ]
+            }
+          },
+          "takeout": [
+            {
+              "from": "table:mine-dig",
+              "description": "Keep anything you dig up."
+            }
+          ]
+        }
+      },
+      "expect": {
+        "layout": "continuum.layout/0",
+        "places": [
+          {
+            "place": "entrance",
+            "x": 0,
+            "y": 0,
+            "w": 20,
+            "h": 20
+          },
+          {
+            "place": "tunnel",
+            "x": 26,
+            "y": -6,
+            "w": 32,
+            "h": 32
+          },
+          {
+            "place": "shaft",
+            "x": 36,
+            "y": 32,
+            "w": 12,
+            "h": 12
+          },
+          {
+            "place": "glitter-cave",
+            "x": 64,
+            "y": 0,
+            "w": 20,
+            "h": 20
+          }
+        ],
+        "paths": [
+          {
+            "from": "entrance",
+            "to": "tunnel",
+            "points": [
+              {
+                "x": 10,
+                "y": 10
+              },
+              {
+                "x": 42,
+                "y": 10
+              }
+            ]
+          },
+          {
+            "from": "tunnel",
+            "to": "shaft",
+            "points": [
+              {
+                "x": 42,
+                "y": 10
+              },
+              {
+                "x": 42,
+                "y": 38
+              }
+            ]
+          },
+          {
+            "from": "tunnel",
+            "to": "glitter-cave",
+            "points": [
+              {
+                "x": 42,
+                "y": 10
+              },
+              {
+                "x": 74,
+                "y": 10
+              }
+            ]
+          }
+        ],
+        "things": [
+          {
+            "place": "entrance",
+            "id": "lanterns",
+            "kind": "thing",
+            "as": "light",
+            "is": "light",
+            "cells": [
+              {
+                "x": 10,
+                "y": 4
+              },
+              {
+                "x": 12,
+                "y": 4
+              },
+              {
+                "x": 14,
+                "y": 4
+              },
+              {
+                "x": 16,
+                "y": 4
+              }
+            ]
+          },
+          {
+            "place": "entrance",
+            "id": "sign",
+            "kind": "thing",
+            "as": "sign",
+            "is": "sign",
+            "cells": [
+              {
+                "x": 6,
+                "y": 10
+              }
+            ]
+          },
+          {
+            "place": "entrance",
+            "id": "bench",
+            "kind": "thing",
+            "as": "seat",
+            "is": "seat",
+            "cells": [
+              {
+                "x": 13,
+                "y": 11
+              }
+            ]
+          },
+          {
+            "place": "tunnel",
+            "id": "carts",
+            "kind": "thing",
+            "as": "container",
+            "is": "lantern-mine/ore-cart",
+            "cells": [
+              {
+                "x": 28,
+                "y": -4
+              },
+              {
+                "x": 30,
+                "y": -4
+              },
+              {
+                "x": 32,
+                "y": -4
+              }
+            ]
+          },
+          {
+            "place": "tunnel",
+            "id": "rails",
+            "kind": "thing",
+            "as": "path",
+            "is": "path",
+            "cells": [
+              {
+                "x": 31,
+                "y": -4
+              }
+            ]
+          },
+          {
+            "place": "shaft",
+            "id": "seam",
+            "kind": "thing",
+            "as": "rock",
+            "is": "rock",
+            "cells": [
+              {
+                "x": 38,
+                "y": 34
+              }
+            ]
+          },
+          {
+            "place": "shaft",
+            "id": "pick",
+            "kind": "thing",
+            "as": "item",
+            "is": "item",
+            "cells": [
+              {
+                "x": 41,
+                "y": 34
+              }
+            ]
+          },
+          {
+            "place": "shaft",
+            "id": "puddle",
+            "kind": "thing",
+            "as": "water",
+            "is": "water",
+            "cells": [
+              {
+                "x": 44,
+                "y": 34
+              }
+            ],
+            "radius": 4
+          },
+          {
+            "place": "glitter-cave",
+            "id": "crystals",
+            "kind": "thing",
+            "as": "rock",
+            "is": "rock",
+            "cells": [
+              {
+                "x": 66,
+                "y": 2
+              },
+              {
+                "x": 68,
+                "y": 2
+              },
+              {
+                "x": 70,
+                "y": 2
+              },
+              {
+                "x": 72,
+                "y": 2
+              },
+              {
+                "x": 66,
+                "y": 4
+              },
+              {
+                "x": 68,
+                "y": 4
+              },
+              {
+                "x": 70,
+                "y": 4
+              },
+              {
+                "x": 72,
+                "y": 4
+              },
+              {
+                "x": 66,
+                "y": 6
+              },
+              {
+                "x": 68,
+                "y": 6
+              },
+              {
+                "x": 70,
+                "y": 6
+              },
+              {
+                "x": 72,
+                "y": 6
+              }
+            ]
+          },
+          {
+            "place": "glitter-cave",
+            "id": "old-miner",
+            "kind": "thing",
+            "as": "npc",
+            "is": "npc",
+            "cells": [
+              {
+                "x": 69,
+                "y": 2
+              }
+            ]
+          },
+          {
+            "place": "glitter-cave",
+            "id": "chest",
+            "kind": "thing",
+            "as": "container",
+            "is": "container",
+            "cells": [
+              {
+                "x": 72,
+                "y": 2
+              }
+            ]
+          },
+          {
+            "place": "entrance",
+            "id": "arrival",
+            "kind": "door",
+            "as": "door",
+            "cells": [
+              {
+                "x": 10,
+                "y": 17
+              }
+            ]
+          },
+          {
+            "place": "entrance",
+            "id": "pond-path",
+            "kind": "door",
+            "as": "door",
+            "cells": [
+              {
+                "x": 1,
+                "y": 15
+              }
+            ]
+          }
+        ],
+        "bounds": {
+          "x": 0,
+          "y": -6,
+          "w": 84,
+          "h": 50
+        }
+      }
+    },
+    {
+      "name": "minimal",
+      "input": {
+        "schema": "continuum.content/0",
+        "game": "tiny-room",
+        "kind": "world",
+        "id": "one-room",
+        "name": "One room",
+        "origin": {
+          "author": "someone",
+          "parent": null,
+          "game": "tiny-room"
+        },
+        "published": "2026-12-01T00:00:00Z",
+        "body": {
+          "world": "continuum.world/0",
+          "vocab": "continuum.vocab/0",
+          "description": "A single empty room.",
+          "rating": "everyone",
+          "places": [
+            {
+              "id": "room",
+              "name": "Room",
+              "description": "Four walls and a window.",
+              "size": "small"
+            }
+          ],
+          "doors": [
+            {
+              "id": "in",
+              "place": "room",
+              "description": "The only door."
+            }
+          ]
+        }
+      },
+      "expect": {
+        "layout": "continuum.layout/0",
+        "places": [
+          {
+            "place": "room",
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 12
+          }
+        ],
+        "paths": [],
+        "things": [
+          {
+            "place": "room",
+            "id": "in",
+            "kind": "door",
+            "as": "door",
+            "cells": [
+              {
+                "x": 6,
+                "y": 6
+              }
+            ]
+          }
+        ],
+        "bounds": {
+          "x": 0,
+          "y": 0,
+          "w": 12,
+          "h": 12
+        }
+      }
+    },
+    {
+      "name": "edges",
+      "input": {
+        "schema": "continuum.content/0",
+        "game": "conformance",
+        "kind": "world",
+        "id": "edges",
+        "name": "Edges",
+        "origin": {
+          "author": "conformance",
+          "parent": null,
+          "game": "conformance"
+        },
+        "published": "2026-12-02T00:00:00Z",
+        "body": {
+          "world": "continuum.world/0",
+          "vocab": "continuum.vocab/0",
+          "description": "Layout edge cases.",
+          "rating": "everyone",
+          "start": "hub",
+          "places": [
+            {
+              "id": "hub",
+              "name": "hub",
+              "description": "hub",
+              "size": "large",
+              "exits": [
+                {
+                  "to": "a",
+                  "dir": "n",
+                  "description": "a"
+                },
+                {
+                  "to": "b",
+                  "dir": "up",
+                  "description": "b"
+                },
+                {
+                  "to": "c",
+                  "description": "c"
+                },
+                {
+                  "to": "d",
+                  "dir": "w",
+                  "description": "d"
+                }
+              ],
+              "things": [
+                {
+                  "id": "t1",
+                  "is": "rock",
+                  "name": "t1",
+                  "description": "t1"
+                },
+                {
+                  "id": "t2",
+                  "is": "plant",
+                  "name": "t2",
+                  "description": "t2",
+                  "count": 9
+                },
+                {
+                  "id": "t3",
+                  "is": "edges/gizmo",
+                  "name": "t3",
+                  "description": "t3",
+                  "like": "item"
+                },
+                {
+                  "id": "t5",
+                  "is": "water",
+                  "name": "t5",
+                  "description": "t5",
+                  "at": {
+                    "x": 1,
+                    "y": 0
+                  }
+                }
+              ]
+            },
+            {
+              "id": "a",
+              "name": "a",
+              "description": "a",
+              "size": "small",
+              "exits": [
+                {
+                  "to": "hub",
+                  "dir": "s",
+                  "description": "hub"
+                }
+              ],
+              "things": []
+            },
+            {
+              "id": "b",
+              "name": "b",
+              "description": "b",
+              "size": "medium",
+              "exits": [
+                {
+                  "to": "hub",
+                  "dir": "down",
+                  "description": "hub"
+                }
+              ],
+              "things": [
+                {
+                  "id": "b1",
+                  "is": "ground",
+                  "name": "b1",
+                  "description": "b1",
+                  "at": {
+                    "x": 0.5,
+                    "y": 0.5
+                  }
+                }
+              ]
+            },
+            {
+              "id": "c",
+              "name": "c",
+              "description": "c",
+              "size": "small",
+              "exits": [
+                {
+                  "to": "a",
+                  "dir": "e",
+                  "description": "a"
+                }
+              ],
+              "things": []
+            },
+            {
+              "id": "d",
+              "name": "d",
+              "description": "d",
+              "size": "small",
+              "exits": [],
+              "things": []
+            },
+            {
+              "id": "lost1",
+              "name": "lost1",
+              "description": "lost1",
+              "size": "small",
+              "exits": [],
+              "things": []
+            },
+            {
+              "id": "lost2",
+              "name": "lost2",
+              "description": "lost2",
+              "size": "large",
+              "exits": [
+                {
+                  "to": "lost1",
+                  "dir": "n",
+                  "description": "x"
+                }
+              ],
+              "things": []
+            }
+          ],
+          "doors": [
+            {
+              "id": "gate",
+              "place": "hub",
+              "description": "gate"
+            },
+            {
+              "id": "side",
+              "place": "d",
+              "at": {
+                "x": 0,
+                "y": 1
+              },
+              "description": "side"
+            }
+          ]
+        }
+      },
+      "expect": {
+        "layout": "continuum.layout/0",
+        "places": [
+          {
+            "place": "hub",
+            "x": 0,
+            "y": 0,
+            "w": 32,
+            "h": 32
+          },
+          {
+            "place": "a",
+            "x": 10,
+            "y": -18,
+            "w": 12,
+            "h": 12
+          },
+          {
+            "place": "b",
+            "x": 6,
+            "y": -52,
+            "w": 20,
+            "h": 20
+          },
+          {
+            "place": "c",
+            "x": 38,
+            "y": 10,
+            "w": 12,
+            "h": 12
+          },
+          {
+            "place": "d",
+            "x": -18,
+            "y": 10,
+            "w": 12,
+            "h": 12
+          },
+          {
+            "place": "lost1",
+            "x": -18,
+            "y": 38,
+            "w": 12,
+            "h": 12
+          },
+          {
+            "place": "lost2",
+            "x": 0,
+            "y": 38,
+            "w": 32,
+            "h": 32
+          }
+        ],
+        "paths": [
+          {
+            "from": "hub",
+            "to": "a",
+            "points": [
+              {
+                "x": 16,
+                "y": 16
+              },
+              {
+                "x": 16,
+                "y": -12
+              }
+            ]
+          },
+          {
+            "from": "hub",
+            "to": "b",
+            "points": [
+              {
+                "x": 16,
+                "y": 16
+              },
+              {
+                "x": 16,
+                "y": -42
+              }
+            ]
+          },
+          {
+            "from": "hub",
+            "to": "c",
+            "points": [
+              {
+                "x": 16,
+                "y": 16
+              },
+              {
+                "x": 44,
+                "y": 16
+              }
+            ]
+          },
+          {
+            "from": "hub",
+            "to": "d",
+            "points": [
+              {
+                "x": 16,
+                "y": 16
+              },
+              {
+                "x": -12,
+                "y": 16
+              }
+            ]
+          },
+          {
+            "from": "c",
+            "to": "a",
+            "points": [
+              {
+                "x": 44,
+                "y": 16
+              },
+              {
+                "x": 16,
+                "y": 16
+              },
+              {
+                "x": 16,
+                "y": -12
+              }
+            ]
+          }
+        ],
+        "things": [
+          {
+            "place": "hub",
+            "id": "t1",
+            "kind": "thing",
+            "as": "rock",
+            "is": "rock",
+            "cells": [
+              {
+                "x": 2,
+                "y": 2
+              }
+            ]
+          },
+          {
+            "place": "hub",
+            "id": "t2",
+            "kind": "thing",
+            "as": "plant",
+            "is": "plant",
+            "cells": [
+              {
+                "x": 5,
+                "y": 2
+              },
+              {
+                "x": 7,
+                "y": 2
+              },
+              {
+                "x": 9,
+                "y": 2
+              },
+              {
+                "x": 11,
+                "y": 2
+              },
+              {
+                "x": 5,
+                "y": 4
+              },
+              {
+                "x": 7,
+                "y": 4
+              },
+              {
+                "x": 9,
+                "y": 4
+              },
+              {
+                "x": 11,
+                "y": 4
+              },
+              {
+                "x": 5,
+                "y": 6
+              }
+            ]
+          },
+          {
+            "place": "hub",
+            "id": "t3",
+            "kind": "thing",
+            "as": "item",
+            "is": "edges/gizmo",
+            "cells": [
+              {
+                "x": 8,
+                "y": 2
+              }
+            ]
+          },
+          {
+            "place": "hub",
+            "id": "t5",
+            "kind": "thing",
+            "as": "water",
+            "is": "water",
+            "cells": [
+              {
+                "x": 31,
+                "y": 0
+              }
+            ],
+            "radius": 10
+          },
+          {
+            "place": "b",
+            "id": "b1",
+            "kind": "thing",
+            "as": "ground",
+            "is": "ground",
+            "cells": [
+              {
+                "x": 16,
+                "y": -42
+              }
+            ],
+            "radius": 6
+          },
+          {
+            "place": "hub",
+            "id": "gate",
+            "kind": "door",
+            "as": "door",
+            "cells": [
+              {
+                "x": 16,
+                "y": 16
+              }
+            ]
+          },
+          {
+            "place": "d",
+            "id": "side",
+            "kind": "door",
+            "as": "door",
+            "cells": [
+              {
+                "x": -18,
+                "y": 21
+              }
+            ]
+          }
+        ],
+        "bounds": {
+          "x": -18,
+          "y": -52,
+          "w": 68,
+          "h": 122
+        }
+      }
+    }
+  ]
+}

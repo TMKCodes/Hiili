@@ -1,0 +1,23 @@
+{
+  "schema": "continuum.content/0",
+  "game": "every-one-counts",
+  "kind": "run",
+  "id": "week-2026-49",
+  "name": "Goose week",
+  "origin": {
+    "author": "p-0a1b2c3d4e5f",
+    "parent": "walrus:cX0du7n7-XYGuFeRft5YZRZMDW-Y-8WiHGbAz0SS658",
+    "game": "every-one-counts",
+    "supersedes": "walrus:UaMCwp4_ETf5siIOkwxbv-0rhDx9M5uapUXyrhrAX3M"
+  },
+  "published": "2026-12-01T18:00:00Z",
+  "body": {
+    "v": 1,
+    "file": {
+      "note": "the game's own format; readers that don't know it leave it alone"
+    }
+  },
+  "assets": {
+    "cover.png": "walrus:Xb3kq0vRZ7mN2pQ8sT4uV6wY1aC3eG5iK7mO9qS0uW2"
+  }
+}

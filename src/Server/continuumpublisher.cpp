@@ -1,7 +1,9 @@
 #include "continuumpublisher.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <set>
 #include <sstream>
@@ -163,6 +165,7 @@ namespace Tomulo {
         std::error_code failed;
         std::filesystem::create_directories(folder + "/sculptures", failed);
         std::filesystem::create_directories(folder + "/chunks", failed);
+        std::filesystem::create_directories(folder + "/things", failed);
         if (failed) {
             result.error = "could not make " + folder;
             return result;
@@ -174,7 +177,7 @@ namespace Tomulo {
             std::string text;
             if (readText(folder + "/state.json", text)) state = Json::parse(text, nullptr, false);
             if (!state.is_object()) state = Json::object();
-            for (const char* key : {"files", "chunks", "local"}) {
+            for (const char* key : {"files", "chunks", "local", "things"}) {
                 if (!state.contains(key) || !state[key].is_object()) state[key] = Json::object();
             }
             if (!state.contains("world") || !state["world"].is_object()) state["world"] = Json::object();
@@ -197,6 +200,22 @@ namespace Tomulo {
             result.filesStored++;
             return true;
         };
+        // A record (a statue's own, a gallery chunk) kept in entry: stored again when what it says changed or it is getting
+        // old, as a new version that supersedes the one before. make(supersedes) writes it; storedText: what was stored, empty
+        // when nothing needed to be. False when it could not be stored.
+        auto storeRecord = [&](Json& entry, const std::function<std::string(const std::string&)>& make, int& count, std::string& storedText) {
+            storedText.clear();
+            const std::string previous = entry.is_object() ? entry.value("blob", std::string()) : std::string();
+            const std::string content = hashOf(Continuum::recordContent(make(std::string())));
+            if (fresh(entry) && entry.value("content", std::string()) == content) return true;
+            const std::string text = make(previous.empty() ? std::string() : "walrus:" + previous);
+            std::string blob;
+            if (!putBlob(publisher, text, "application/json", blob, result.error)) return false;
+            entry = {{"blob", blob}, {"content", content}, {"stored", now}};
+            storedText = text;
+            count++;
+            return true;
+        };
 
         // The statues' files: stored, and kept in <folder>/sculptures.
         std::map<uint64_t, Continuum::StatueBlobs> blobs;
@@ -214,20 +233,44 @@ namespace Tomulo {
                 writeText(folder + "/sculptures/" + voxName, vox);
                 written = local;
             }
-            if (store) {
-                Continuum::StatueBlobs& b = blobs[statue.uid];
-                if (!storeFile(glb, "model/gltf-binary", b.glb) || !storeFile(vox, "application/octet-stream", b.vox)) {
-                    saveState();
-                    return result;
-                }
+            // Its own record (kind "thing"), checked, then stored once its files are.
+            Continuum::StatueBlobs& b = blobs[statue.uid];
+            if (store && (!storeFile(glb, "model/gltf-binary", b.glb) || !storeFile(vox, "application/octet-stream", b.vox))) {
+                saveState();
+                return result;
             }
+            auto make = [&](const std::string& supersedes) { return Continuum::statueRecord(statue, b, supersedes, published); };
+            const Continuum::Validation thingCheck = Continuum::validateThingRecord(make(std::string()));
+            if (!thingCheck.ok) {
+                result.error = "statue " + std::to_string(statue.uid) + "'s record did not pass Continuum's checks (" + thingCheck.errors.front().path + " "
+                               + thingCheck.errors.front().message + ")";
+                saveState();
+                return result;
+            }
+            const std::string thingFile = folder + "/things/statue-" + std::to_string(statue.uid) + ".json";
+            if (!store) {
+                writeText(thingFile, make(std::string()));
+                continue;
+            }
+            std::string storedText;
+            if (!storeRecord(state["things"][std::to_string(statue.uid)], make, result.recordsStored, storedText)) {
+                saveState();
+                return result;
+            }
+            if (!storedText.empty() || !std::filesystem::exists(thingFile)) writeText(thingFile, storedText.empty() ? make(std::string()) : storedText);
+            b.record = state["things"][std::to_string(statue.uid)]["blob"].get<std::string>();
         }
         for (const auto& entry : std::filesystem::directory_iterator(folder + "/sculptures", failed)) {
             if (keep.count(entry.path().filename().string()) == 0) std::filesystem::remove(entry.path(), failed);
         }
-        for (auto it = state["local"].begin(); it != state["local"].end();) {
-            if (keep.count("statue-" + it.key() + ".glb") == 0) it = state["local"].erase(it);
-            else ++it;
+        for (const auto& entry : std::filesystem::directory_iterator(folder + "/things", failed)) {
+            if (keep.count(entry.path().stem().string() + ".glb") == 0) std::filesystem::remove(entry.path(), failed);
+        }
+        for (const char* key : {"local", "things"}) {
+            for (auto it = state[key].begin(); it != state[key].end();) {
+                if (keep.count("statue-" + it.key() + ".glb") == 0) it = state[key].erase(it);
+                else ++it;
+            }
         }
 
         // The chunks, checked against the main record as it will be (its chunk refs are not known yet; a ref is not checked).
@@ -244,26 +287,25 @@ namespace Tomulo {
             return result;
         }
         for (size_t i = 0; i < chunkIds.size(); i++) {
-            const std::string text = Continuum::galleryChunk(snapshot.statues, i, blobs, published);
+            auto make = [&](const std::string& supersedes) { return Continuum::galleryChunk(snapshot.statues, i, blobs, supersedes, published); };
+            const std::string text = make(std::string());
             const Continuum::Validation check = Continuum::validateChunk(text, *provisional);
             if (!check.ok) {
                 result.error = "gallery chunk " + chunkIds[i] + " did not pass Continuum's checks (" + check.errors.front().path + " " + check.errors.front().message + ")";
                 saveState();
                 return result;
             }
-            writeText(folder + "/chunks/" + chunkIds[i] + ".json", text);
-            if (!store) continue;
-            const std::string content = hashOf(Continuum::recordContent(text));
-            Json& entry = state["chunks"][chunkIds[i]];
-            if (!(fresh(entry) && entry.value("content", std::string()) == content)) {
-                std::string blob;
-                if (!putBlob(publisher, text, "application/json", blob, result.error)) {
-                    saveState();
-                    return result;
-                }
-                entry = {{"blob", blob}, {"content", content}, {"stored", now}};
-                result.chunksStored++;
+            if (!store) {
+                writeText(folder + "/chunks/" + chunkIds[i] + ".json", text);
+                continue;
             }
+            Json& entry = state["chunks"][chunkIds[i]];
+            std::string storedText;
+            if (!storeRecord(entry, make, result.chunksStored, storedText)) {
+                saveState();
+                return result;
+            }
+            if (!storedText.empty()) writeText(folder + "/chunks/" + chunkIds[i] + ".json", storedText);
             refs[i] = "walrus:" + entry["blob"].get<std::string>();
         }
         for (auto it = state["chunks"].begin(); it != state["chunks"].end();) {
@@ -285,6 +327,7 @@ namespace Tomulo {
             saveState();
             return result;
         }
+        // The version before it is the one it supersedes (origin.parent stays null: a new version is no remix).
         const std::string record = Continuum::worldRecord(items, snapshot.statues.size(), refs, store && !previous.empty() ? "walrus:" + previous : std::string(), published);
         const Continuum::Validation check = Continuum::validate(record);
         if (!check.ok) {

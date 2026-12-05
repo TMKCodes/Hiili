@@ -1,0 +1,107 @@
+{
+  "schema": "continuum.content/0",
+  "game": "not-suikoi",
+  "kind": "world",
+  "id": "the-pond#forest",
+  "name": "The pond: the maple woods",
+  "origin": {
+    "author": "0xccgg",
+    "parent": null,
+    "game": "suikoi"
+  },
+  "published": "2026-12-01T07:30:00Z",
+  "body": {
+    "world": "continuum.world/0",
+    "vocab": "continuum.vocab/0",
+    "chunk": "forest",
+    "places": [
+      {
+        "id": "clearing",
+        "name": "The clearing",
+        "description": "A sunny clearing in the maple woods, carpeted with red leaves. A small spring bubbles up between two roots.",
+        "size": "medium",
+        "exits": [
+          {
+            "to": "path",
+            "dir": "e",
+            "description": "Back out to the path."
+          },
+          {
+            "to": "forest:old-maple",
+            "dir": "n",
+            "description": "Deeper in, toward a huge old tree."
+          }
+        ],
+        "things": [
+          {
+            "id": "leaf-carpet",
+            "is": "ground",
+            "name": "Red leaves",
+            "description": "A thick carpet of red and orange maple leaves.",
+            "at": {
+              "x": 0.5,
+              "y": 0.5
+            }
+          },
+          {
+            "id": "spring",
+            "is": "water",
+            "name": "Spring",
+            "description": "A small clear spring. Tiny koi fry dart around in it.",
+            "at": {
+              "x": 0.4,
+              "y": 0.35
+            }
+          },
+          {
+            "id": "fox",
+            "is": "suikoi/fox",
+            "like": "creature",
+            "name": "Fox",
+            "description": "A small red fox with a white-tipped tail, curled up asleep in the leaves.",
+            "at": {
+              "x": 0.7,
+              "y": 0.65
+            }
+          }
+        ]
+      },
+      {
+        "id": "old-maple",
+        "name": "The old maple",
+        "description": "The oldest maple in the woods, hollow at the base. Someone left a lantern inside.",
+        "size": "small",
+        "exits": [
+          {
+            "to": "forest:clearing",
+            "dir": "s",
+            "description": "Back to the clearing."
+          }
+        ],
+        "things": [
+          {
+            "id": "old-maple-tree",
+            "is": "plant",
+            "name": "Old maple",
+            "description": "A huge maple with a hollow trunk, red leaves falling slowly.",
+            "at": {
+              "x": 0.5,
+              "y": 0.4
+            }
+          },
+          {
+            "id": "hollow-lantern",
+            "is": "suikoi/lantern",
+            "like": "light",
+            "name": "Lantern in the hollow",
+            "description": "A round paper lantern sitting inside the hollow trunk, glowing warm orange.",
+            "at": {
+              "x": 0.5,
+              "y": 0.55
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

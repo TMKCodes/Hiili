@@ -37,6 +37,7 @@ namespace Tomulo {
             // packages/world/src/validate.ts LIMITS.
             constexpr size_t LimitPlaces = 256, LimitThingsPerPlace = 256, LimitExitsPerPlace = 32, LimitDoors = 64, LimitEntries = 64;
             constexpr size_t LimitDescription = 2000, LimitName = 120, LimitComponents = 32, LimitComponentBytes = 4096;
+            constexpr size_t LimitId = 128, LimitAuthor = 128, LimitRef = 256, LimitAssets = 64, LimitAssetName = 128;
 
             // The vocabulary (packages/world/vocab/continuum.vocab.0.json).
             const std::set<std::string>& nouns() {
@@ -50,7 +51,7 @@ namespace Tomulo {
                 return words;
             }
             const std::set<std::string>& sharedComponents() {
-                static const std::set<std::string> words = {"size", "holdable", "owner"};
+                static const std::set<std::string> words = {"size", "holdable", "owner", "model"};
                 return words;
             }
 
@@ -98,6 +99,30 @@ namespace Tomulo {
                 }
                 return slugPart(s, 0, slash, 63) && slugPart(s, slash + 1, s.size(), 63);
             }
+            // A Walrus blob id: 43 characters of A-Za-z0-9_- (32 bytes in base64url).
+            bool isBlobId(const std::string& s) {
+                return s.size() == 43 && std::all_of(s.begin(), s.end(), [](char c) { return alnum(c) || c == '_' || c == '-'; });
+            }
+            // ASSET_NAME: 1-128 of A-Za-z0-9._/- with no "..".
+            bool isAssetName(const std::string& s) {
+                return !s.empty() && s.size() <= LimitAssetName && s.find("..") == std::string::npos
+                       && std::all_of(s.begin(), s.end(), [](char c) { return alnum(c) || c == '.' || c == '_' || c == '/' || c == '-'; });
+            }
+            // https:// and 1-1024 characters that are no white space.
+            bool isHttpsUrl(const std::string& s, size_t from = 0) {
+                const std::string head = "https://";
+                if (s.compare(from, head.size(), head) != 0) return false;
+                const size_t n = s.size() - from - head.size();
+                return n >= 1 && n <= 1024 && std::none_of(s.begin() + static_cast<long>(from + head.size()), s.end(), [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; });
+            }
+            // ASSET_REF: a blob id (walrus: optional), an https URL, or before upload a local file name.
+            bool isAssetRef(const std::string& s) {
+                return isBlobId(s) || (s.compare(0, 7, "walrus:") == 0 && isBlobId(s.substr(7))) || isHttpsUrl(s) || isAssetName(s);
+            }
+            // MODEL_REF: a walrus: or https: reference (else a model names one of the record's assets).
+            bool isModelRef(const std::string& s) {
+                return (s.compare(0, 7, "walrus:") == 0 && isBlobId(s.substr(7))) || isHttpsUrl(s);
+            }
             // WORLD_REF
             bool isWorldRef(const std::string& s) {
                 const size_t mark = s.find("/world:");
@@ -105,8 +130,7 @@ namespace Tomulo {
                     return true;
                 }
                 if (s.compare(0, 7, "walrus:") == 0) {
-                    const size_t n = s.size() - 7;
-                    return n >= 20 && n <= 64 && std::all_of(s.begin() + 7, s.end(), [](char c) { return alnum(c) || c == '_' || c == '-'; });
+                    return isBlobId(s.substr(7));
                 }
                 if (s.compare(0, 6, "sui:0x") == 0) {
                     const size_t n = s.size() - 6;
@@ -136,8 +160,8 @@ namespace Tomulo {
                 return s.size() > head.size() && s.compare(0, head.size(), head) == 0
                        && std::all_of(s.begin() + static_cast<long>(head.size()), s.end(), [](char c) { return c >= '0' && c <= '9'; });
             }
-            // What Date.parse takes of RFC 3339 and ISO 8601: a date, then optionally a time (seconds and fractions optional)
-            // and a zone. (Date.parse takes more besides; a record that leans on that is rare, and refused here.)
+            // RFC3339 (docs/content.md#envelope): a full date, a time with seconds (fractions optional) and a zone, that
+            // Date.parse takes too.
             bool isDateTime(const std::string& s) {
                 auto digits = [&](size_t at, size_t n) {
                     if (at + n > s.size()) return false;
@@ -154,10 +178,7 @@ namespace Tomulo {
                     return false;
                 }
                 size_t i = 10;
-                if (i == s.size()) {
-                    return true;
-                }
-                if (s[i] != 'T' && s[i] != 't' && s[i] != ' ') {
+                if (i == s.size() || (s[i] != 'T' && s[i] != 't')) {
                     return false;
                 }
                 i++;
@@ -168,18 +189,15 @@ namespace Tomulo {
                     return false;
                 }
                 i += 5;
-                if (i < s.size() && s[i] == ':') {
-                    if (!digits(i + 1, 2) || std::stoi(s.substr(i + 1, 2)) > 59) return false;
-                    i += 3;
-                    if (i < s.size() && s[i] == '.') {
-                        i++;
-                        const size_t start = i;
-                        while (i < s.size() && s[i] >= '0' && s[i] <= '9') i++;
-                        if (i == start) return false;
-                    }
+                if (i >= s.size() || s[i] != ':' || !digits(i + 1, 2) || std::stoi(s.substr(i + 1, 2)) > 59) {
+                    return false;
                 }
-                if (i == s.size()) {
-                    return true;
+                i += 3;
+                if (i < s.size() && s[i] == '.') {
+                    i++;
+                    const size_t start = i;
+                    while (i < s.size() && s[i] >= '0' && s[i] <= '9') i++;
+                    if (i == start) return false;
                 }
                 if ((s[i] == 'Z' || s[i] == 'z') && i + 1 == s.size()) {
                     return true;
@@ -216,6 +234,9 @@ namespace Tomulo {
             struct Ctx {
                 std::vector<Issue> errors, warnings;
                 bool newerVocab = false;
+                // The record's assets (file names), when it has them: what a model may name.
+                bool hasAssets = false;
+                std::set<std::string> assets;
                 void err(const std::string& path, const std::string& message) { errors.push_back({path, message}); }
                 void warn(const std::string& path, const std::string& message) { warnings.push_back({path, message}); }
             };
@@ -287,6 +308,28 @@ namespace Tomulo {
                 }
                 return k;
             }
+            // model: the thing's own 3D model and/or voxels, as files in the record's assets (or walrus:/https: refs).
+            void modelComponent(Ctx& c, const Json& d, const std::string& p) {
+                const Json* glb = get(d, "glb");
+                const Json* vox = get(d, "vox");
+                if (glb == nullptr && vox == nullptr) return c.err(p, "model needs glb or vox (or both)");
+                for (const char* f : {"glb", "vox"}) {
+                    const Json* file = get(d, f);
+                    if (file == nullptr) continue;
+                    if (!file->is_string() || file->get_ref<const std::string&>().empty() || jsLength(file->get_ref<const std::string&>()) > 1024) {
+                        c.err(p + "." + f, "must be an asset name or a walrus:/https: reference");
+                        continue;
+                    }
+                    const std::string& s = file->get_ref<const std::string&>();
+                    if (!isModelRef(s) && c.hasAssets && c.assets.count(s) == 0) c.err(p + "." + f, "\"" + s + "\" is not in the record's assets");
+                }
+                const Json* cell = get(d, "cell_m");
+                if (vox != nullptr && !(cell != nullptr && cell->is_number() && numberOf(*cell) > 0.0 && numberOf(*cell) <= 10.0)) {
+                    c.err(p + ".cell_m", "required with vox: the size of one voxel in metres (0 < cell_m <= 10)");
+                }
+                const Json* up = get(d, "up");
+                if (up != nullptr && *up != "y" && *up != "z") c.err(p + ".up", "must be \"y\" or \"z\"");
+            }
             void components(Ctx& c, const Json* v, const std::string& path) {
                 if (v == nullptr) return;
                 if (!v->is_object()) return c.err(path, "must be an object of component name -> data");
@@ -327,6 +370,7 @@ namespace Tomulo {
                                                 || jsLength(handle->get_ref<const std::string&>()) > 128)) {
                             c.err(p, "owner must be {handle: string}");
                         }
+                        if (name == "model") modelComponent(c, data, p);
                     }
                 }
             }
@@ -340,7 +384,8 @@ namespace Tomulo {
                     isKind = word(c, *is, path + ".is", true);
                 }
                 if (const Json* like = get(t, "like")) {
-                    if (word(c, *like, path + ".like", true) == WordKind::Extension) {
+                    const WordKind lk = word(c, *like, path + ".like", true);
+                    if (lk == WordKind::Extension || (lk == WordKind::UnknownCore && !c.newerVocab)) {
                         c.err(path + ".like", "must be a core noun (it is the fallback for engines that don't know \"is\")");
                     }
                 } else if (isKind == WordKind::Extension || isKind == WordKind::UnknownCore) {
@@ -359,18 +404,14 @@ namespace Tomulo {
                 components(c, get(t, "components"), path + ".components");
             }
 
-            void validateWorld(Ctx& c, const Json& r) {
-                if (!r.is_object()) {
-                    c.err("$", "must be an object");
-                    return;
-                }
-                // Envelope (continuum.content/0)
+            // The envelope (continuum.content/0) of a record of this kind.
+            void envelope(Ctx& c, const Json& r, const std::string& kindWanted) {
                 const Json* schema = get(r, "schema");
                 if (schema == nullptr || *schema != "continuum.content/0") c.err("$.schema", "must be \"continuum.content/0\"");
                 str(c, r, "game", "$", true, 0, isSlug, "a-z0-9-");
                 const Json* kind = get(r, "kind");
-                if (kind == nullptr || *kind != "world") c.err("$.kind", "must be \"world\"");
-                str(c, r, "id", "$", true, 128);
+                if (kind == nullptr || *kind != kindWanted) c.err("$.kind", "must be \"" + kindWanted + "\"");
+                str(c, r, "id", "$", true, LimitId);
                 str(c, r, "name", "$", true, LimitName);
                 str(c, r, "published", "$", true);
                 const Json* license = get(r, "license");
@@ -378,19 +419,76 @@ namespace Tomulo {
                     c.err("$.license", "must be an SPDX license id (e.g. CC0-1.0, CC-BY-4.0) or LicenseRef-<name>");
                 }
                 const Json* published = get(r, "published");
-                if (published != nullptr && published->is_string() && !isDateTime(published->get_ref<const std::string&>())) {
-                    c.err("$.published", "must be an RFC 3339 date-time");
+                if (published != nullptr && published->is_string() && !published->get_ref<const std::string&>().empty()
+                    && !isDateTime(published->get_ref<const std::string&>())) {
+                    c.err("$.published", "must be an RFC 3339 date-time, e.g. 2026-12-01T18:00:00Z");
                 }
                 const Json* origin = get(r, "origin");
                 if (!isObj(origin)) {
                     c.err("$.origin", "required object {author, parent, game}");
                 } else {
-                    str(c, *origin, "author", "$.origin", true, 128);
+                    str(c, *origin, "author", "$.origin", true, LimitAuthor);
                     const Json* parent = get(*origin, "parent");
                     if (parent == nullptr) c.err("$.origin.parent", "required (string or null)");
                     else if (!parent->is_null() && !parent->is_string()) c.err("$.origin.parent", "must be a string or null");
+                    else if (parent->is_string() && (parent->get_ref<const std::string&>().empty() || jsLength(parent->get_ref<const std::string&>()) > LimitRef)) {
+                        c.err("$.origin.parent", "must be a reference of 1 to " + std::to_string(LimitRef) + " characters");
+                    }
                     str(c, *origin, "game", "$.origin", true, 0, isSlug, "a-z0-9-");
+                    // Optional: the exact version this record replaces (docs/content.md#versions).
+                    if (const Json* supersedes = get(*origin, "supersedes")) {
+                        if (!supersedes->is_string() || supersedes->get_ref<const std::string&>().empty()) {
+                            c.err("$.origin.supersedes", "must be a reference string (the version this one replaces)");
+                        } else if (jsLength(supersedes->get_ref<const std::string&>()) > LimitRef) {
+                            c.err("$.origin.supersedes", "too long (max " + std::to_string(LimitRef) + ")");
+                        }
+                    }
                 }
+                if (const Json* assets = get(r, "assets")) {
+                    if (!assets->is_object() || std::any_of(assets->begin(), assets->end(), [](const Json& v) { return !v.is_string(); })) {
+                        c.err("$.assets", "must be an object of file name -> blob id or URL");
+                    } else {
+                        c.hasAssets = true;
+                        for (auto it = assets->begin(); it != assets->end(); ++it) c.assets.insert(it.key());
+                        if (c.assets.size() > LimitAssets) c.err("$.assets", "more than " + std::to_string(LimitAssets) + " files");
+                        for (auto it = assets->begin(); it != assets->end(); ++it) {
+                            const std::string& name = it.key();
+                            if (!isAssetName(name)) c.err("$.assets[\"" + name.substr(0, 40) + "\"]", "file name must be 1 to " + std::to_string(LimitAssetName) + " characters of A-Za-z0-9._/- (no \"..\")");
+                            else if (!isAssetRef(it.value().get<std::string>())) c.err("$.assets[\"" + name + "\"]", "must be a Walrus blob id (43 characters, optionally walrus:), an https:// URL, or before upload a local file name");
+                        }
+                    }
+                }
+            }
+
+            void validateThingRecord(Ctx& c, const Json& r) {
+                if (!r.is_object()) return c.err("$", "must be an object");
+                envelope(c, r, "thing");
+                const Json* body = get(r, "body");
+                if (!isObj(body)) return c.err("$.body", "required object");
+                const Json& b = *body;
+                const Json* vocab = get(b, "vocab");
+                if (vocab == nullptr || !vocab->is_string() || !isVocab(vocab->get_ref<const std::string&>())) {
+                    c.err("$.body.vocab", "must be like \"continuum.vocab/0\"");
+                } else if (*vocab != "continuum.vocab/0") {
+                    c.newerVocab = true;
+                    c.warn("$.body.vocab", "written against " + vocab->get<std::string>() + "; reading with continuum.vocab/0 (newer words are unknown words)");
+                }
+                const Json* rating = get(b, "rating");
+                if (rating == nullptr || !(*rating == "everyone" || *rating == "teen" || *rating == "mature")) c.err("$.body.rating", "must be everyone, teen or mature");
+                const Json* thing = get(b, "thing");
+                if (!isObj(thing)) return c.err("$.body.thing", "required object (a thing, as in a world)");
+                thingBase(c, *thing, "$.body.thing");
+                for (const char* k : {"at", "table", "count"}) {
+                    if (get(*thing, k) != nullptr) c.err(std::string("$.body.thing.") + k, "not allowed on a thing record (it has no place)");
+                }
+            }
+
+            void validateWorld(Ctx& c, const Json& r) {
+                if (!r.is_object()) {
+                    c.err("$", "must be an object");
+                    return;
+                }
+                envelope(c, r, "world");
 
                 // Body
                 const Json* body = get(r, "body");
@@ -478,6 +576,7 @@ namespace Tomulo {
                                     pos(c, get(t, "at"), tp + ".at");
                                     if (const Json* count = get(t, "count")) {
                                         if (!isInteger(*count) || numberOf(*count) < 1 || numberOf(*count) > 1000) c.err(tp + ".count", "must be an integer from 1 to 1000");
+                                        else if (numberOf(*count) > 64) c.warn(tp + ".count", std::to_string(static_cast<int>(numberOf(*count))) + " is allowed, but grid layouts (docs/layout.md) draw at most 64 of one thing: split a big number across several things or places");
                                     }
                                     if (get(t, "table") != nullptr) {
                                         if (const std::string* tb = str(c, t, "table", tp, false, 0, isSlug, "a-z0-9-")) usedTables.push_back({*tb, tp + ".table"});
@@ -678,6 +777,50 @@ namespace Tomulo {
                 *record = parsed;
             }
             return result;
+        }
+
+        namespace {
+            // The size cap, then JSON, then a check of the parsed record.
+            Validation checkText(const std::string& source, void (*check)(Ctx&, const Json&)) {
+                Validation result;
+                if (source.size() > MaxRecordBytes) {
+                    result.errors.push_back({"$", "record is " + std::to_string(source.size()) + " bytes, cap is " + std::to_string(MaxRecordBytes)});
+                    return result;
+                }
+                const Json json = Json::parse(source, nullptr, false);
+                if (json.is_discarded()) {
+                    result.errors.push_back({"$", "not JSON"});
+                    return result;
+                }
+                Ctx c;
+                check(c, json);
+                result.ok = c.errors.empty();
+                result.errors = std::move(c.errors);
+                result.warnings = std::move(c.warnings);
+                return result;
+            }
+        }
+        Validation validateThingRecord(const std::string& source) {
+            return checkText(source, [](Ctx& c, const Json& r) { validateThingRecord(c, r); });
+        }
+        Validation validateEnvelope(const std::string& source) {
+            return checkText(source, [](Ctx& c, const Json& r) {
+                if (!r.is_object()) return c.err("$", "must be an object");
+                const Json* kind = get(r, "kind");
+                if (kind == nullptr || !kind->is_string() || !isSlug(kind->get<std::string>())) c.err("$.kind", "required: a-z0-9- (what it is, e.g. world, thing, run)");
+                envelope(c, r, kind != nullptr && kind->is_string() ? kind->get<std::string>() : std::string());
+                if (get(r, "body") == nullptr) c.err("$.body", "required");
+            });
+        }
+
+        size_t limit(const std::string& name) {
+            static const std::map<std::string, size_t> limits = {
+                {"bytes", MaxRecordBytes}, {"slug", 64}, {"id", LimitId}, {"author", LimitAuthor}, {"ref", LimitRef}, {"hintText", 200}, {"palette", 16},
+                {"assets", LimitAssets}, {"assetName", LimitAssetName}, {"places", LimitPlaces}, {"thingsPerPlace", LimitThingsPerPlace},
+                {"exitsPerPlace", LimitExitsPerPlace}, {"doors", LimitDoors}, {"entriesPerTable", LimitEntries}, {"description", LimitDescription},
+                {"name", LimitName}, {"components", LimitComponents}, {"componentBytes", LimitComponentBytes}};
+            const auto it = limits.find(name);
+            return it == limits.end() ? 0 : it->second;
         }
 
         // packages/world/src/validate.ts validateChunk, line for line.
@@ -1031,22 +1174,36 @@ namespace Tomulo {
                 for (char ch : blob) sound = sound && (std::isalnum(static_cast<unsigned char>(ch)) || ch == '-' || ch == '_');
                 return sound ? blob : std::string();
             }
-            // The models a thing's hints point to that can be fetched: "walrus:<id>", or a path of its record's assets
-            // (https links are not fetched: the server reads only Walrus). At most three.
+            // A model file a record names, "walrus:<id>" or a path of its assets, as a blob to fetch (empty: none; https links
+            // are not fetched: the server reads only Walrus).
+            std::string modelBlob(const std::string& ref, const Json& assets) {
+                std::string blob = ref.compare(0, 7, "walrus:") == 0 ? blobId(ref) : std::string();
+                if (blob.empty() && assets.is_object()) {
+                    const Json* asset = get(assets, ref.c_str());
+                    if (asset != nullptr && asset->is_string()) blob = blobId(asset->get<std::string>());
+                }
+                return blob;
+            }
+            // The models of a thing that can be fetched: its shared model component's voxels, then its glTF
+            // (continuum.vocab/0), then what its hints point to. At most three.
             std::vector<std::string> modelRefs(const Json& t, const Json& assets) {
                 std::vector<std::string> out;
+                auto add = [&](const Json& r) {
+                    if (!r.is_string() || out.size() >= 3) return;
+                    const std::string blob = modelBlob(r.get<std::string>(), assets);
+                    if (!blob.empty() && std::find(out.begin(), out.end(), blob) == out.end()) out.push_back(blob);
+                };
+                const Json* components = get(t, "components");
+                const Json* model = components != nullptr ? get(*components, "model") : nullptr;
+                if (model != nullptr && model->is_object()) {
+                    for (const char* f : {"vox", "glb"}) {
+                        if (const Json* file = get(*model, f)) add(*file);
+                    }
+                }
                 const Json* hints = get(t, "hints");
                 const Json* refs = hints != nullptr ? get(*hints, "refs") : nullptr;
-                if (refs == nullptr || !refs->is_array()) return out;
-                for (const Json& r : *refs) {
-                    if (!r.is_string() || out.size() >= 3) continue;
-                    const std::string ref = r.get<std::string>();
-                    std::string blob = ref.compare(0, 7, "walrus:") == 0 ? blobId(ref) : std::string();
-                    if (blob.empty() && assets.is_object()) {
-                        const Json* asset = get(assets, ref.c_str());
-                        if (asset != nullptr && asset->is_string()) blob = blobId(asset->get<std::string>());
-                    }
-                    if (!blob.empty() && std::find(out.begin(), out.end(), blob) == out.end()) out.push_back(blob);
+                if (refs != nullptr && refs->is_array()) {
+                    for (const Json& r : *refs) add(r);
                 }
                 return out;
             }
@@ -1485,13 +1642,15 @@ namespace Tomulo {
                             }
                         }
                         piece.sculpture->block = stand;
+                        // Its voxels: the shared model's, or (records before it) Hiili's own "voxels".
+                        const Json* model = components != nullptr ? get(*components, "model") : nullptr;
+                        std::string blob = model != nullptr && model->is_object() ? modelBlob(text(*model, "vox"), *places[i].assets) : std::string();
+                        if (blob.empty() && sculptData != nullptr && sculptData->is_object()) blob = modelBlob(text(*sculptData, "voxels"), *places[i].assets);
+                        if (!blob.empty()) {
+                            piece.voxBlob = blob;
+                            out.exact++;
+                        }
                         if (sculptData != nullptr && sculptData->is_object()) {
-                            const std::string voxPath = text(*sculptData, "voxels");
-                            const std::string blob = text(*places[i].assets, voxPath.c_str());
-                            if (!blob.empty()) {
-                                piece.voxBlob = blob;
-                                out.exact++;
-                            }
                             if (const Json* materials = get(*sculptData, "materials")) {
                                 if (materials->is_array()) {
                                     for (const Json& m : *materials) piece.voxMaterials.push_back(m.is_object() ? text(m, "name") : std::string());

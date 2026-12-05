@@ -1,0 +1,97 @@
+{
+  "section": "caps",
+  "spec": "https://github.com/codecustard/continuum/blob/main/docs/content.md#limits",
+  "description": "The limits table. Use these numbers: check `bytes` (UTF-8 size of the record text) before parsing; lengths are in UTF-16 code units (JavaScript string length). Compare each `expect` to your constant.",
+  "cases": [
+    {
+      "name": "bytes",
+      "input": "bytes",
+      "expect": 524288
+    },
+    {
+      "name": "slug",
+      "input": "slug",
+      "expect": 64
+    },
+    {
+      "name": "id",
+      "input": "id",
+      "expect": 128
+    },
+    {
+      "name": "author",
+      "input": "author",
+      "expect": 128
+    },
+    {
+      "name": "ref",
+      "input": "ref",
+      "expect": 256
+    },
+    {
+      "name": "hintText",
+      "input": "hintText",
+      "expect": 200
+    },
+    {
+      "name": "palette",
+      "input": "palette",
+      "expect": 16
+    },
+    {
+      "name": "assets",
+      "input": "assets",
+      "expect": 64
+    },
+    {
+      "name": "assetName",
+      "input": "assetName",
+      "expect": 128
+    },
+    {
+      "name": "places",
+      "input": "places",
+      "expect": 256
+    },
+    {
+      "name": "thingsPerPlace",
+      "input": "thingsPerPlace",
+      "expect": 256
+    },
+    {
+      "name": "exitsPerPlace",
+      "input": "exitsPerPlace",
+      "expect": 32
+    },
+    {
+      "name": "doors",
+      "input": "doors",
+      "expect": 64
+    },
+    {
+      "name": "entriesPerTable",
+      "input": "entriesPerTable",
+      "expect": 64
+    },
+    {
+      "name": "description",
+      "input": "description",
+      "expect": 2000
+    },
+    {
+      "name": "name",
+      "input": "name",
+      "expect": 120
+    },
+    {
+      "name": "components",
+      "input": "components",
+      "expect": 32
+    },
+    {
+      "name": "componentBytes",
+      "input": "componentBytes",
+      "expect": 4096
+    }
+  ]
+}

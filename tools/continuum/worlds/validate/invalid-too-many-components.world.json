@@ -1,0 +1,142 @@
+{
+  "schema": "continuum.content/0",
+  "game": "tiny-room",
+  "kind": "world",
+  "id": "one-room",
+  "name": "One room",
+  "origin": {
+    "author": "someone",
+    "parent": null,
+    "game": "tiny-room"
+  },
+  "published": "2026-12-01T00:00:00Z",
+  "body": {
+    "world": "continuum.world/0",
+    "vocab": "continuum.vocab/0",
+    "description": "A single empty room.",
+    "rating": "everyone",
+    "places": [
+      {
+        "id": "room",
+        "name": "Room",
+        "description": "Four walls and a window.",
+        "size": "small",
+        "things": [
+          {
+            "id": "t",
+            "description": "A thing.",
+            "is": "item",
+            "components": {
+              "tiny-room/c0": {
+                "v": 0
+              },
+              "tiny-room/c1": {
+                "v": 1
+              },
+              "tiny-room/c2": {
+                "v": 2
+              },
+              "tiny-room/c3": {
+                "v": 3
+              },
+              "tiny-room/c4": {
+                "v": 4
+              },
+              "tiny-room/c5": {
+                "v": 5
+              },
+              "tiny-room/c6": {
+                "v": 6
+              },
+              "tiny-room/c7": {
+                "v": 7
+              },
+              "tiny-room/c8": {
+                "v": 8
+              },
+              "tiny-room/c9": {
+                "v": 9
+              },
+              "tiny-room/c10": {
+                "v": 10
+              },
+              "tiny-room/c11": {
+                "v": 11
+              },
+              "tiny-room/c12": {
+                "v": 12
+              },
+              "tiny-room/c13": {
+                "v": 13
+              },
+              "tiny-room/c14": {
+                "v": 14
+              },
+              "tiny-room/c15": {
+                "v": 15
+              },
+              "tiny-room/c16": {
+                "v": 16
+              },
+              "tiny-room/c17": {
+                "v": 17
+              },
+              "tiny-room/c18": {
+                "v": 18
+              },
+              "tiny-room/c19": {
+                "v": 19
+              },
+              "tiny-room/c20": {
+                "v": 20
+              },
+              "tiny-room/c21": {
+                "v": 21
+              },
+              "tiny-room/c22": {
+                "v": 22
+              },
+              "tiny-room/c23": {
+                "v": 23
+              },
+              "tiny-room/c24": {
+                "v": 24
+              },
+              "tiny-room/c25": {
+                "v": 25
+              },
+              "tiny-room/c26": {
+                "v": 26
+              },
+              "tiny-room/c27": {
+                "v": 27
+              },
+              "tiny-room/c28": {
+                "v": 28
+              },
+              "tiny-room/c29": {
+                "v": 29
+              },
+              "tiny-room/c30": {
+                "v": 30
+              },
+              "tiny-room/c31": {
+                "v": 31
+              },
+              "tiny-room/c32": {
+                "v": 32
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "doors": [
+      {
+        "id": "in",
+        "place": "room",
+        "description": "The only door."
+      }
+    ]
+  }
+}

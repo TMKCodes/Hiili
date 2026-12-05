@@ -1,0 +1,347 @@
+{
+  "section": "envelope",
+  "spec": "https://github.com/codecustard/continuum/blob/main/docs/content.md#envelope",
+  "description": "validateEnvelope(record): is the envelope of a record of any kind (including a game's own) well-formed? The body may be anything. Match `ok`; matching `first_error_path` is optional.",
+  "cases": [
+    {
+      "name": "valid/assets-bare-and-https.json",
+      "input": {
+        "record": "worlds/envelope/valid-assets-bare-and-https.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "valid/assets-placeholder.json",
+      "input": {
+        "record": "worlds/envelope/valid-assets-placeholder.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "valid/pack-licensed.json",
+      "input": {
+        "record": "worlds/envelope/valid-pack-licensed.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "valid/parent-at-cap.json",
+      "input": {
+        "record": "worlds/envelope/valid-parent-at-cap.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "valid/published-offset.json",
+      "input": {
+        "record": "worlds/envelope/valid-published-offset.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "valid/run.json",
+      "input": {
+        "record": "worlds/envelope/valid-run.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "valid/version-with-assets.json",
+      "input": {
+        "record": "worlds/envelope/valid-version-with-assets.json"
+      },
+      "expect": {
+        "ok": true,
+        "first_error_path": null
+      }
+    },
+    {
+      "name": "invalid/assets-http.json",
+      "input": {
+        "record": "worlds/envelope/invalid-assets-http.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.assets[\"cover.png\"]"
+      }
+    },
+    {
+      "name": "invalid/assets-not-strings.json",
+      "input": {
+        "record": "worlds/envelope/invalid-assets-not-strings.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.assets"
+      }
+    },
+    {
+      "name": "invalid/assets-path-escape.json",
+      "input": {
+        "record": "worlds/envelope/invalid-assets-path-escape.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.assets[\"../etc/passwd\"]"
+      }
+    },
+    {
+      "name": "invalid/assets-scheme.json",
+      "input": {
+        "record": "worlds/envelope/invalid-assets-scheme.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.assets[\"demo.vox\"]"
+      }
+    },
+    {
+      "name": "invalid/assets-too-many.json",
+      "input": {
+        "record": "worlds/envelope/invalid-assets-too-many.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.assets"
+      }
+    },
+    {
+      "name": "invalid/author-over-cap.json",
+      "input": {
+        "record": "worlds/envelope/invalid-author-over-cap.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.origin.author"
+      }
+    },
+    {
+      "name": "invalid/bad-game.json",
+      "input": {
+        "record": "worlds/envelope/invalid-bad-game.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.game"
+      }
+    },
+    {
+      "name": "invalid/bad-kind.json",
+      "input": {
+        "record": "worlds/envelope/invalid-bad-kind.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.kind"
+      }
+    },
+    {
+      "name": "invalid/bad-license.json",
+      "input": {
+        "record": "worlds/envelope/invalid-bad-license.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.license"
+      }
+    },
+    {
+      "name": "invalid/bad-published.json",
+      "input": {
+        "record": "worlds/envelope/invalid-bad-published.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.published"
+      }
+    },
+    {
+      "name": "invalid/no-author.json",
+      "input": {
+        "record": "worlds/envelope/invalid-no-author.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.origin.author"
+      }
+    },
+    {
+      "name": "invalid/no-body.json",
+      "input": {
+        "record": "worlds/envelope/invalid-no-body.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.body"
+      }
+    },
+    {
+      "name": "invalid/no-id.json",
+      "input": {
+        "record": "worlds/envelope/invalid-no-id.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.id"
+      }
+    },
+    {
+      "name": "invalid/no-kind.json",
+      "input": {
+        "record": "worlds/envelope/invalid-no-kind.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.kind"
+      }
+    },
+    {
+      "name": "invalid/no-name.json",
+      "input": {
+        "record": "worlds/envelope/invalid-no-name.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.name"
+      }
+    },
+    {
+      "name": "invalid/no-origin.json",
+      "input": {
+        "record": "worlds/envelope/invalid-no-origin.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.origin"
+      }
+    },
+    {
+      "name": "invalid/no-parent.json",
+      "input": {
+        "record": "worlds/envelope/invalid-no-parent.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.origin.parent"
+      }
+    },
+    {
+      "name": "invalid/no-published.json",
+      "input": {
+        "record": "worlds/envelope/invalid-no-published.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.published"
+      }
+    },
+    {
+      "name": "invalid/no-schema.json",
+      "input": {
+        "record": "worlds/envelope/invalid-no-schema.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.schema"
+      }
+    },
+    {
+      "name": "invalid/not-an-object.json",
+      "input": {
+        "record": "worlds/envelope/invalid-not-an-object.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$"
+      }
+    },
+    {
+      "name": "invalid/parent-empty.json",
+      "input": {
+        "record": "worlds/envelope/invalid-parent-empty.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.origin.parent"
+      }
+    },
+    {
+      "name": "invalid/parent-number.json",
+      "input": {
+        "record": "worlds/envelope/invalid-parent-number.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.origin.parent"
+      }
+    },
+    {
+      "name": "invalid/parent-over-cap.json",
+      "input": {
+        "record": "worlds/envelope/invalid-parent-over-cap.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.origin.parent"
+      }
+    },
+    {
+      "name": "invalid/published-date-only.json",
+      "input": {
+        "record": "worlds/envelope/invalid-published-date-only.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.published"
+      }
+    },
+    {
+      "name": "invalid/published-http-date.json",
+      "input": {
+        "record": "worlds/envelope/invalid-published-http-date.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.published"
+      }
+    },
+    {
+      "name": "invalid/published-no-zone.json",
+      "input": {
+        "record": "worlds/envelope/invalid-published-no-zone.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.published"
+      }
+    },
+    {
+      "name": "invalid/wrong-schema.json",
+      "input": {
+        "record": "worlds/envelope/invalid-wrong-schema.json"
+      },
+      "expect": {
+        "ok": false,
+        "first_error_path": "$.schema"
+      }
+    }
+  ]
+}

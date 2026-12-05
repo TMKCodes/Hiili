@@ -1,0 +1,107 @@
+{
+  "schema": "continuum.content/0",
+  "game": "continuum-examples",
+  "kind": "thing",
+  "id": "hiili-little-lighthouse",
+  "name": "Little lighthouse",
+  "origin": {
+    "author": "p-dfe0d1ca9dd9",
+    "parent": "walrus:-zpjDHIIB3GX1nGRV1gsyF5riuS1fChmTyUq0zu6Lt8",
+    "game": "hiili"
+  },
+  "published": "2026-12-02T09:10:00Z",
+  "license": "CC0-1.0",
+  "assets": {
+    "sculpture.glb": "oQER7vRaQmaURpLbDepgLgsFFNJf3V5BZixhO8X8ess",
+    "sculpture.vox": "PguBicZYsNq3_Wu8oowv7aOcZBeDfpc5XYkJf-C9ou0"
+  },
+  "body": {
+    "vocab": "continuum.vocab/0",
+    "rating": "everyone",
+    "thing": {
+      "id": "sculpture",
+      "is": "hiili/sculpture",
+      "like": "structure",
+      "name": "Little lighthouse",
+      "description": "A sculpture carved by a player in Hiili: a little lighthouse in red wool, stone, clay and gold ore, 97 cm tall. Republished as a single thing so any game can show its exact shape.",
+      "hints": {
+        "palette": [
+          "#ea6969",
+          "#c8c8cb",
+          "#e5b695",
+          "#f7e281",
+          "#6f6f76"
+        ],
+        "style": "voxel sculpture"
+      },
+      "components": {
+        "model": {
+          "glb": "sculpture.glb",
+          "vox": "sculpture.vox",
+          "cell_m": 0.03125,
+          "up": "y"
+        },
+        "size": {
+          "value": 97,
+          "unit": "cm"
+        },
+        "hiili/sculpture": {
+          "v": 1,
+          "model": "sculpture.glb",
+          "voxels": "sculpture.vox",
+          "grid": 32,
+          "cell_m": 0.03125,
+          "up": "y",
+          "origin": "the bottom of the block, in the middle across",
+          "box": {
+            "x": [
+              5,
+              26
+            ],
+            "y": [
+              0,
+              30
+            ],
+            "z": [
+              5,
+              26
+            ]
+          },
+          "materials": [
+            {
+              "name": "red wool",
+              "cells": 1200,
+              "color": "#ea6969"
+            },
+            {
+              "name": "stone",
+              "cells": 1152,
+              "color": "#c8c8cb"
+            },
+            {
+              "name": "clay",
+              "cells": 1020,
+              "color": "#e5b695"
+            },
+            {
+              "name": "gold ore",
+              "cells": 240,
+              "color": "#f7e281"
+            },
+            {
+              "name": "coal",
+              "cells": 200,
+              "color": "#6f6f76"
+            }
+          ],
+          "behaviors": [
+            "light on E",
+            "E for anyone"
+          ],
+          "lit": false,
+          "blueprint": false
+        }
+      }
+    }
+  }
+}

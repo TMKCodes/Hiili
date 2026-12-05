@@ -7,9 +7,11 @@
   "origin": {
     "author": "0xccgg",
     "parent": null,
-    "game": "custard-savanna"
+    "game": "custard-savanna",
+    "supersedes": "walrus:eEdIHEMW2OJeaZK7Bq0Ne6NLJ7a04cFRd2HXjaeeXZI"
   },
-  "published": "2026-12-01T07:00:00Z",
+  "published": "2026-12-03T12:00:00Z",
+  "license": "CC-BY-4.0",
   "body": {
     "world": "continuum.world/0",
     "vocab": "continuum.vocab/0",

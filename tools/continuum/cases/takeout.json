@@ -42,8 +42,8 @@
               "components": {
                 "holdable": {},
                 "suikoi/koi": {
-                  "pattern": "kohaku",
-                  "generation": 1
+                  "generation": 1,
+                  "variety": "kohaku"
                 },
                 "size": {
                   "value": 28,
@@ -99,8 +99,8 @@
               "components": {
                 "holdable": {},
                 "suikoi/koi": {
-                  "pattern": "kohaku",
-                  "generation": 1
+                  "generation": 1,
+                  "variety": "kohaku"
                 },
                 "size": {
                   "value": 28,
@@ -163,8 +163,8 @@
               "components": {
                 "holdable": {},
                 "suikoi/koi": {
-                  "pattern": "kohaku",
-                  "generation": 1
+                  "generation": 1,
+                  "variety": "kohaku"
                 },
                 "size": {
                   "value": 33,
@@ -227,8 +227,8 @@
               "components": {
                 "holdable": {},
                 "suikoi/koi": {
-                  "pattern": "kohaku",
-                  "generation": 1
+                  "generation": 1,
+                  "variety": "kohaku"
                 },
                 "size": {
                   "value": 28,
@@ -291,8 +291,8 @@
               "components": {
                 "holdable": {},
                 "suikoi/koi": {
-                  "pattern": "kohaku",
-                  "generation": 1
+                  "generation": 1,
+                  "variety": "kohaku"
                 },
                 "size": {
                   "value": 28,
@@ -355,8 +355,8 @@
               "components": {
                 "holdable": {},
                 "suikoi/koi": {
-                  "pattern": "kohaku",
-                  "generation": 1
+                  "generation": 1,
+                  "variety": "kohaku"
                 },
                 "size": {
                   "value": 28,
@@ -419,8 +419,8 @@
               "components": {
                 "holdable": {},
                 "suikoi/koi": {
-                  "pattern": "kohaku",
-                  "generation": 1
+                  "generation": 1,
+                  "variety": "kohaku"
                 },
                 "size": {
                   "value": 28,
@@ -483,8 +483,8 @@
               "components": {
                 "holdable": {},
                 "suikoi/koi": {
-                  "pattern": "kohaku",
-                  "generation": 1
+                  "generation": 1,
+                  "variety": "kohaku"
                 },
                 "size": {
                   "value": 28,
@@ -549,8 +549,8 @@
               "components": {
                 "holdable": {},
                 "suikoi/koi": {
-                  "pattern": "kohaku",
-                  "generation": 1
+                  "generation": 1,
+                  "variety": "kohaku"
                 },
                 "size": {
                   "value": 28,
@@ -613,8 +613,8 @@
               "components": {
                 "holdable": {},
                 "suikoi/koi": {
-                  "pattern": "kohaku",
-                  "generation": 1
+                  "generation": 1,
+                  "variety": "kohaku"
                 },
                 "size": {
                   "value": 28,
@@ -679,8 +679,8 @@
               "components": {
                 "holdable": {},
                 "suikoi/koi": {
-                  "pattern": "kohaku",
-                  "generation": 1
+                  "generation": 1,
+                  "variety": "kohaku"
                 },
                 "size": {
                   "value": 28,
@@ -700,6 +700,201 @@
         "trusted": [
           "not-this-relay"
         ]
+      },
+      "expect": {
+        "ok": true,
+        "checked": true,
+        "witness": false
+      }
+    },
+    {
+      "name": "witness names its verb (fish)",
+      "input": {
+        "record": {
+          "schema": "continuum.content/0",
+          "game": "conformance",
+          "kind": "takeout",
+          "id": "t-ddb9432f",
+          "name": "Kohaku, 28 cm",
+          "origin": {
+            "author": "p-test01",
+            "parent": "suikoi/world:the-pond",
+            "game": "conformance"
+          },
+          "body": {
+            "takeout": "continuum.takeout/0",
+            "derive": {
+              "from": "suikoi/world:the-pond",
+              "via": "roll",
+              "table": "pond-catch",
+              "seed": "relay-test-2",
+              "entry": 1,
+              "witness": {
+                "by": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+                "at": "2026-12-01T12:00:00.000Z",
+                "sig": "VF7PUkQPHRuaGj57jece7q_-gBon1pM-doDB_W9Ec1-9p4FBxyHxBZV8gwTrJ7AslDhgNXsEe-Uu3DsFcd8zAQ",
+                "target": "pond",
+                "world": "suikoi/world:the-pond",
+                "verb": "fish"
+              }
+            },
+            "thing": {
+              "is": "suikoi/koi",
+              "like": "creature",
+              "name": "Kohaku",
+              "description": "White koi with red patches.",
+              "components": {
+                "holdable": {},
+                "suikoi/koi": {
+                  "generation": 1,
+                  "variety": "kohaku"
+                },
+                "size": {
+                  "value": 28,
+                  "unit": "cm"
+                }
+              }
+            },
+            "size": {
+              "value": 28,
+              "unit": "cm"
+            }
+          },
+          "published": "2026-12-01T12:00:00.000Z"
+        },
+        "world": "worlds/pond.world.json",
+        "known_refs": [],
+        "trusted": null
+      },
+      "expect": {
+        "ok": true,
+        "checked": true,
+        "witness": true
+      }
+    },
+    {
+      "name": "witness for another verb, signed for it",
+      "input": {
+        "record": {
+          "schema": "continuum.content/0",
+          "game": "conformance",
+          "kind": "takeout",
+          "id": "t-ddb9432f",
+          "name": "Kohaku, 28 cm",
+          "origin": {
+            "author": "p-test01",
+            "parent": "suikoi/world:the-pond",
+            "game": "conformance"
+          },
+          "body": {
+            "takeout": "continuum.takeout/0",
+            "derive": {
+              "from": "suikoi/world:the-pond",
+              "via": "roll",
+              "table": "pond-catch",
+              "seed": "relay-test-2",
+              "entry": 1,
+              "witness": {
+                "by": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+                "at": "2026-12-01T12:00:00.000Z",
+                "sig": "6H2mCIiYnw6lBonfqfneasZxSUxeGJqExb8-LjY_3iGF91ftBTKwA8JO7BwXczDu2s1ZlrvopdnahQnr2aryDQ",
+                "target": "pond",
+                "world": "suikoi/world:the-pond",
+                "verb": "use"
+              }
+            },
+            "thing": {
+              "is": "suikoi/koi",
+              "like": "creature",
+              "name": "Kohaku",
+              "description": "White koi with red patches.",
+              "components": {
+                "holdable": {},
+                "suikoi/koi": {
+                  "generation": 1,
+                  "variety": "kohaku"
+                },
+                "size": {
+                  "value": 28,
+                  "unit": "cm"
+                }
+              }
+            },
+            "size": {
+              "value": 28,
+              "unit": "cm"
+            }
+          },
+          "published": "2026-12-01T12:00:00.000Z"
+        },
+        "world": "worlds/pond.world.json",
+        "known_refs": [],
+        "trusted": null
+      },
+      "expect": {
+        "ok": true,
+        "checked": true,
+        "witness": true
+      }
+    },
+    {
+      "name": "witness claims another verb than it was signed for",
+      "input": {
+        "record": {
+          "schema": "continuum.content/0",
+          "game": "conformance",
+          "kind": "takeout",
+          "id": "t-ddb9432f",
+          "name": "Kohaku, 28 cm",
+          "origin": {
+            "author": "p-test01",
+            "parent": "suikoi/world:the-pond",
+            "game": "conformance"
+          },
+          "body": {
+            "takeout": "continuum.takeout/0",
+            "derive": {
+              "from": "suikoi/world:the-pond",
+              "via": "roll",
+              "table": "pond-catch",
+              "seed": "relay-test-2",
+              "entry": 1,
+              "witness": {
+                "by": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+                "at": "2026-12-01T12:00:00.000Z",
+                "sig": "VF7PUkQPHRuaGj57jece7q_-gBon1pM-doDB_W9Ec1-9p4FBxyHxBZV8gwTrJ7AslDhgNXsEe-Uu3DsFcd8zAQ",
+                "target": "pond",
+                "world": "suikoi/world:the-pond",
+                "verb": "use"
+              }
+            },
+            "thing": {
+              "is": "suikoi/koi",
+              "like": "creature",
+              "name": "Kohaku",
+              "description": "White koi with red patches.",
+              "components": {
+                "holdable": {},
+                "suikoi/koi": {
+                  "generation": 1,
+                  "variety": "kohaku"
+                },
+                "size": {
+                  "value": 28,
+                  "unit": "cm"
+                }
+              }
+            },
+            "size": {
+              "value": 28,
+              "unit": "cm"
+            }
+          },
+          "published": "2026-12-01T12:00:00.000Z"
+        },
+        "world": "worlds/pond.world.json",
+        "known_refs": [],
+        "trusted": null
       },
       "expect": {
         "ok": true,

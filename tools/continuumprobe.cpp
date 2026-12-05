@@ -2,13 +2,14 @@
 // tools/continuum (cases/ and worlds/, from github.com/codecustard/continuum, MIT) for the sections Hiili implements, one
 // line each ("pass  roll: 104/104"), and skips the rest; then lays out the pond (a world made by another game) as Hiili
 // pieces and puts every piece down on flat ground, as the server's /continuum pond does, and checks that each place, exit,
-// door and thing of it is there as something. Then makes Hiili's own world (every item kind, 150 sample statues in three
-// gallery chunks) as the server's updates do, without storing it: every record passes Continuum's checks, every place is
-// reached, a statue's model is a sound glTF whose faces cover exactly its cells' open faces and its voxels read back cell for
-// cell. Exits non-zero on any failure.
+// door and thing of it is there as something. Then makes Hiili's own world (every item kind, 150 sample statues in five
+// gallery chunks, each statue's own thing record) as the server's updates do, without storing it: every record passes
+// Continuum's checks, every place is reached, a statue's model is a sound glTF whose faces cover exactly its cells' open
+// faces and its voxels read back cell for cell. Exits non-zero on any failure.
 //
 //   hiili_continuumprobe [--kit DIR] [--out DIR]   (default tools/continuum, run from the repo's root; --out writes the
-//                                                   world.json, chunks/ and a statue's sculpture.glb and .vox there)
+//                                                   world.json, chunks/, a statue's own statue.thing.json and its
+//                                                   sculpture.glb and .vox there)
 //   hiili_continuumprobe --server HOST PORT ADMIN PASSWORD [--publish] [--refs GLB-BLOB]
 //   hiili_continuumprobe --sample-line PLAYER [N]   (the world file lines that give PLAYER N sample sculptures to carry)
 //
@@ -132,20 +133,22 @@ namespace {
         section("roll", passed, total, misses);
     }
 
-    void runValidate(const std::string& kit) {
+    // A validation section: each case's input files read and checked; ok matched, the first error's path told.
+    using Check = std::function<bool(const std::string& kit, const Json& input, Continuum::Validation& v)>;
+    void runChecks(const std::string& kit, const char* sectionName, const Check& check) {
         Json cases;
-        if (!readJson(kit + "/cases/world-validate.json", cases)) return section("world-validate", 0, 1, {"cannot read cases/world-validate.json"});
+        const std::string file = std::string("cases/") + sectionName + ".json";
+        if (!readJson(kit + "/" + file, cases)) return section(sectionName, 0, 1, {"cannot read " + file});
         int passed = 0, total = 0, samePath = 0;
         std::vector<std::string> misses, otherPaths;
         for (const Json& c : cases["cases"]) {
             total++;
             const std::string name = c["name"].get<std::string>();
-            std::string text;
-            if (!readFile(kit + "/" + c["input"]["world"].get<std::string>(), text)) {
+            Continuum::Validation v;
+            if (!check(kit, c["input"], v)) {
                 misses.push_back(name + ": cannot read");
                 continue;
             }
-            const Continuum::Validation v = Continuum::validate(text);
             const bool want = c["expect"]["ok"].get<bool>();
             if (v.ok == want) passed++;
             else misses.push_back(name + ": got " + (v.ok ? "valid" : "invalid: " + v.errors.front().path + " " + v.errors.front().message));
@@ -155,9 +158,51 @@ namespace {
             if (path == wantPath) samePath++;
             else otherPaths.push_back(name + ": first error at " + path + ", reference " + wantPath);
         }
-        section("world-validate", passed, total, misses);
+        section(sectionName, passed, total, misses);
         std::printf("        (first error's path as the reference's: %d/%d)\n", samePath, total);
         for (const std::string& o : otherPaths) std::printf("        %s\n", o.c_str());
+    }
+
+    void runValidate(const std::string& kit) {
+        runChecks(kit, "world-validate", [](const std::string& k, const Json& in, Continuum::Validation& v) {
+            std::string text;
+            if (!readFile(k + "/" + in["world"].get<std::string>(), text)) return false;
+            v = Continuum::validate(text);
+            return true;
+        });
+        runChecks(kit, "chunk-validate", [](const std::string& k, const Json& in, Continuum::Validation& v) {
+            std::string text, main;
+            if (!readFile(k + "/" + in["record"].get<std::string>(), text) || !readFile(k + "/" + in["world"].get<std::string>(), main)) return false;
+            std::shared_ptr<const Continuum::Record> world;
+            if (!Continuum::validate(main, &world).ok) return false;
+            v = Continuum::validateChunk(text, *world);
+            return true;
+        });
+        runChecks(kit, "thing-validate", [](const std::string& k, const Json& in, Continuum::Validation& v) {
+            std::string text;
+            if (!readFile(k + "/" + in["record"].get<std::string>(), text)) return false;
+            v = Continuum::validateThingRecord(text);
+            return true;
+        });
+        runChecks(kit, "envelope", [](const std::string& k, const Json& in, Continuum::Validation& v) {
+            std::string text;
+            if (!readFile(k + "/" + in["record"].get<std::string>(), text)) return false;
+            v = Continuum::validateEnvelope(text);
+            return true;
+        });
+        // The limits table: each cap the same number as Hiili's.
+        Json cases;
+        if (!readJson(kit + "/cases/caps.json", cases)) return section("caps", 0, 1, {"cannot read cases/caps.json"});
+        int passed = 0, total = 0;
+        std::vector<std::string> misses;
+        for (const Json& c : cases["cases"]) {
+            total++;
+            const std::string name = c["input"].get<std::string>();
+            const size_t mine = Continuum::limit(name);
+            if (mine == c["expect"].get<size_t>()) passed++;
+            else misses.push_back(name + ": Hiili's is " + std::to_string(mine) + ", the table's " + c["expect"].dump());
+        }
+        section("caps", passed, total, misses);
     }
 
     // The pond, built: every piece is a Hiili asset and goes down on flat ground without cutting into another.
@@ -747,7 +792,7 @@ namespace {
         for (const auto& h : halls) hallList += (hallList.empty() ? "" : ", ") + h.first + " " + std::to_string(h.second);
         std::printf("    %zu item kinds: %s\n", items.size(), hallList.c_str());
         check(items.size() > 300 && slugs.size() == items.size(), "every item kind once (" + std::to_string(items.size()) + ")");
-        check(clay != nullptr && clay->hall == "materials" && clay->like == "ground", "clay is a material, like ground");
+        check(clay != nullptr && clay->hall == "materials" && clay->like == "ground" && clay->colour == Continuum::cellHex(Terrain::Clay), "clay is a material, like ground, in its colour");
         check(bench != nullptr && bench->like == "seat" && bench->asset == "bench_oak" && bench->sizeCm > 0, "an oak bench is a piece like a seat, with its size");
         check(lantern == nullptr || lantern->like == "light", "an oak lantern is like a light");
         check(tool, "the pickaxes are in the tools' hall");
@@ -787,16 +832,39 @@ namespace {
         check(same, "its voxels read back cell for cell (" + std::to_string(vox.size() / 1024) + " KB)" + (voxRead ? std::string() : ": " + error));
         check(colours, "their palette is the sculpture's colours");
 
-        // The world with 150 statues: the main record and three gallery chunks, every file stored (blob ids made up).
+        // The world with 150 statues: each statue's own record, the main record and five gallery chunks, every file stored
+        // (blob ids made up, 43 characters as Walrus's are).
         const std::vector<Continuum::Statue> statues = sampleStatues(150, handle);
         std::map<uint64_t, Continuum::StatueBlobs> blobs;
-        for (const Continuum::Statue& st : statues) blobs[st.uid] = {"Xb3kq0vRz8yT1mN4pL6wJ2dF9sA7cH5gE0uI3o" + std::to_string(10000 + st.uid), "Yc4lr1wSa9zU2nO5qM7xK3eG0tB8dI6hF1vJ4p" + std::to_string(10000 + st.uid)};
+        for (const Continuum::Statue& st : statues) {
+            blobs[st.uid] = {"Xb3kq0vRz8yT1mN4pL6wJ2dF9sA7cH5gE0uI3oK" + std::to_string(1000 + st.uid), "Yc4lr1wSa9zU2nO5qM7xK3eG0tB8dI6hF1vJ4pL" + std::to_string(1000 + st.uid),
+                             "Zr5ms2xTb0aV3oP6rN8yL4fH1uC9eJ7iG2wK5qM" + std::to_string(1000 + st.uid)};
+        }
+        // Each statue on its own: a thing record any game reads, its owner its author, free to reuse.
+        {
+            bool thingsOk = true;
+            std::string why2;
+            for (const Continuum::Statue& st : statues) {
+                const std::string text = Continuum::statueRecord(st, blobs[st.uid], st.uid == statues[0].uid ? std::string() : "walrus:Aa1bb2cc3dd4ee5ff6gg7hh8ii9jj0kk1ll2mm3nOo", std::string("2026-12-02T10:00:00Z"));
+                const Continuum::Validation v = Continuum::validateThingRecord(text);
+                const Json r = Json::parse(text);
+                const Json& model = r["body"]["thing"]["components"]["model"];
+                const bool ok = v.ok && v.warnings.empty() && r["license"] == "CC0-1.0" && r["origin"]["author"] == handle && r["origin"]["parent"].is_null()
+                                && r["assets"][model["glb"].get<std::string>()] == blobs[st.uid].glb && r["assets"][model["vox"].get<std::string>()] == blobs[st.uid].vox
+                                && model["up"] == "z" && model["cell_m"] == Sculpt::CellSize && !r["body"]["thing"].contains("at");
+                if (!ok && thingsOk) why2 = v.ok ? (v.warnings.empty() ? r.dump().substr(0, 200) : v.warnings.front().path + " " + v.warnings.front().message) : v.errors.front().path + " " + v.errors.front().message;
+                thingsOk = thingsOk && ok;
+            }
+            check(thingsOk, "each statue is a thing record of its own, its owner's, CC0, its model its files (" + std::to_string(Continuum::statueRecord(statues[0], blobs[statues[0].uid], std::string(), std::string("2026-12-02T10:00:00Z")).size()) + " bytes)" + (thingsOk ? std::string() : ": " + why2));
+            check(Json::parse(Continuum::statueRecord(statues[1], blobs[statues[1].uid], "walrus:Aa1bb2cc3dd4ee5ff6gg7hh8ii9jj0kk1ll2mm3nOo", std::string("2026-12-02T10:00:00Z")))["origin"]["supersedes"] == "walrus:Aa1bb2cc3dd4ee5ff6gg7hh8ii9jj0kk1ll2mm3nOo",
+                  "and a new version of one supersedes the one before");
+        }
         const std::vector<std::string> chunkIds = Continuum::galleryChunks(statues.size());
-        check(chunkIds == std::vector<std::string>({"gallery-1", "gallery-2", "gallery-3"}), "150 statues are three gallery chunks of 64");
+        check(chunkIds == std::vector<std::string>({"gallery-1", "gallery-2", "gallery-3", "gallery-4", "gallery-5"}), "150 statues are five gallery chunks of 32 (two files each, 64 assets at most)");
         std::vector<std::string> refs;
         for (size_t i = 0; i < chunkIds.size(); i++) refs.push_back("walrus:Zd5ms2xTb0aV3oP6rN8yL4fH1uC9eJ7iG2wK5q" + std::to_string(100 + i));
         const std::string published = "2026-12-02T10:00:00Z";
-        const std::string main = Continuum::worldRecord(items, statues.size(), refs, "walrus:Aa1bb2cc3dd4ee5ff6gg7hh8ii9jj0kk1ll2mm3n", published);
+        const std::string main = Continuum::worldRecord(items, statues.size(), refs, "walrus:Aa1bb2cc3dd4ee5ff6gg7hh8ii9jj0kk1ll2mm3nOo", published);
         std::shared_ptr<const Continuum::Record> mainRecord;
         const Continuum::Validation mainCheck = Continuum::validate(main, &mainRecord);
         check(mainCheck.ok && mainCheck.warnings.empty(), "the main record passes Continuum's checks (" + std::to_string(main.size() / 1024) + " KB of 512; "
@@ -809,7 +877,7 @@ namespace {
         size_t statueThings = 0, chunkBytes = 0;
         bool chunksOk = true, assetsOk = true;
         for (size_t i = 0; i < chunkIds.size(); i++) {
-            const std::string text = Continuum::galleryChunk(statues, i, blobs, published);
+            const std::string text = Continuum::galleryChunk(statues, i, blobs, std::string(), published);
             const Continuum::Validation v = Continuum::validateChunk(text, *mainRecord);
             if (!v.ok || !v.warnings.empty()) {
                 chunksOk = false;
@@ -822,10 +890,14 @@ namespace {
                 const uint64_t uid = std::stoull(thing["id"].get<std::string>().substr(7));
                 assetsOk = assetsOk && chunks.back()["assets"][Continuum::statueModelPath(uid)] == blobs[uid].glb && chunks.back()["assets"][Continuum::statueVoxelsPath(uid)] == blobs[uid].vox
                            && thing["hints"]["refs"] == Json::array({"walrus:" + blobs[uid].glb, "walrus:" + blobs[uid].vox})
-                           && thing["components"]["hiili/sculpture"]["model"] == Continuum::statueModelPath(uid) && thing["components"]["owner"]["handle"] == handle;
+                           && thing["components"]["model"]["glb"] == Continuum::statueModelPath(uid) && thing["components"]["model"]["vox"] == Continuum::statueVoxelsPath(uid)
+                           && thing["components"]["hiili/sculpture"]["record"] == "walrus:" + blobs[uid].record && thing["components"]["owner"]["handle"] == handle;
             }
         }
         check(chunksOk, "each gallery chunk passes Continuum's chunk checks against it (" + std::to_string(chunkBytes / 1024) + " KB at most)");
+        bool licensed = true;
+        for (const Json& ch : chunks) licensed = licensed && ch["license"] == "CC0-1.0" && ch["assets"].size() <= Continuum::limit("assets");
+        check(licensed, "every chunk CC0, its assets under the cap");
 
         // Read back into Hiili as another game's world would be (/continuum load hiili): its pieces as the pieces they are,
         // each statue carved exactly as it was from its .vox (fetched here from what was made, not from Walrus).
@@ -833,7 +905,7 @@ namespace {
             std::vector<std::shared_ptr<const Continuum::Record>> chunkRecords;
             for (size_t i = 0; i < chunkIds.size(); i++) {
                 std::shared_ptr<const Continuum::Record> chunkRecord;
-                Continuum::validateChunk(Continuum::galleryChunk(statues, i, blobs, published), *mainRecord, &chunkRecord);
+                Continuum::validateChunk(Continuum::galleryChunk(statues, i, blobs, std::string(), published), *mainRecord, &chunkRecord);
                 chunkRecords.push_back(chunkRecord);
             }
             Continuum::Plan back = Continuum::plan(*mainRecord, chunkRecords);
@@ -863,14 +935,16 @@ namespace {
             check(wanted == static_cast<int>(statues.size()) && exact == wanted, "every statue comes back cell for cell from its .vox (" + std::to_string(exact) + " of " + std::to_string(wanted) + ")");
         }
         check(statueThings == statues.size(), "every statue is in the gallery once (" + std::to_string(statueThings) + ")");
-        check(assetsOk, "each with its model and voxels in its chunk's assets and its hints, and its owner's handle");
+        check(assetsOk, "each with its model component naming its files in its chunk's assets, its own record, and its owner's handle");
         size_t itemThings = 0;
         for (const Json& pl : m["body"]["places"]) itemThings += pl.contains("things") ? pl["things"].size() : 0;
         check(itemThings == items.size(), "every item kind is a thing in the item halls (" + std::to_string(itemThings) + ")");
         size_t total = 0;
         const size_t reached = reachable(m, chunks, total);
         check(reached == total, "every place is reached from the entrance (" + std::to_string(reached) + " of " + std::to_string(total) + ")");
-        check(m["origin"]["parent"] == "walrus:Aa1bb2cc3dd4ee5ff6gg7hh8ii9jj0kk1ll2mm3n" && m["id"] == "hiili" && m["body"]["chunks"].size() == 3, "it is hiili/world:hiili, naming the version before it");
+        check(m["origin"]["supersedes"] == "walrus:Aa1bb2cc3dd4ee5ff6gg7hh8ii9jj0kk1ll2mm3nOo" && m["origin"]["parent"].is_null() && m["license"] == "CC0-1.0" && m["id"] == "hiili"
+                  && m["body"]["chunks"].size() == 5,
+              "it is hiili/world:hiili, CC0, superseding the version before it (no remix of it)");
         const Json& firstStatue = chunks[0]["body"]["places"][0]["things"][0];
         check(firstStatue["is"] == "hiili/sculpture" && firstStatue["like"] == "light" && firstStatue["components"]["size"] == Json({{"value", 97}, {"unit", "cm"}}),
               "a statue is a hiili/sculpture like a light, 97 cm");
@@ -878,21 +952,24 @@ namespace {
 
         // What tells whether a new version is needed.
         check(Continuum::recordContent(main) == Continuum::recordContent(Continuum::worldRecord(items, statues.size(), refs, std::string(), "2027-01-01T00:00:00Z")),
-              "a new time or parent alone is no change");
+              "a new time or version before alone is no change");
         std::vector<Continuum::Statue> renamed = statues;
         renamed[70].sculpture.name = "Big lighthouse";
-        check(Continuum::recordContent(Continuum::galleryChunk(renamed, 1, blobs, published)) != Continuum::recordContent(Continuum::galleryChunk(statues, 1, blobs, published))
-                  && Continuum::recordContent(Continuum::galleryChunk(renamed, 0, blobs, published)) == Continuum::recordContent(Continuum::galleryChunk(statues, 0, blobs, published)),
+        check(Continuum::recordContent(Continuum::galleryChunk(renamed, 2, blobs, std::string(), published)) != Continuum::recordContent(Continuum::galleryChunk(statues, 2, blobs, std::string(), published))
+                  && Continuum::recordContent(Continuum::galleryChunk(renamed, 0, blobs, std::string(), published)) == Continuum::recordContent(Continuum::galleryChunk(statues, 0, blobs, std::string(), published)),
               "a statue renamed changes its own chunk only");
         const std::string empty = Continuum::worldRecord(items, 0, {}, std::string(), published);
         check(Continuum::validate(empty).ok && !Json::parse(empty)["body"].contains("chunks"), "a world with no statues is a world too");
-        const std::string local = Continuum::galleryChunk(statues, 0, {}, published);
-        check(Continuum::validateChunk(local, *mainRecord).ok && !Json::parse(local).contains("assets"), "before its files are stored a chunk names them only");
+        const std::string local = Continuum::galleryChunk(statues, 0, {}, std::string(), published);
+        const Json localJson = Json::parse(local);
+        check(Continuum::validateChunk(local, *mainRecord).ok && localJson["assets"][Continuum::statueModelPath(statues[0].uid)] == Continuum::statueModelPath(statues[0].uid),
+              "before its files are stored a chunk names them only (each its own placeholder)");
 
         if (!outDir.empty()) {
             std::error_code failed;
             std::filesystem::create_directories(outDir + "/chunks", failed);
             bool written = writeFile(outDir + "/world.json", main) && writeFile(outDir + "/sculpture.glb", glb) && writeFile(outDir + "/sculpture.vox", vox);
+            written = written && writeFile(outDir + "/statue.thing.json", Continuum::statueRecord(statues[0], blobs[statues[0].uid], std::string(), published));
             for (size_t i = 0; i < chunkIds.size(); i++) written = written && writeFile(outDir + "/chunks/" + chunkIds[i] + ".json", chunks[i].dump(1));
             check(written, "written to " + outDir);
         }
@@ -1098,14 +1175,14 @@ namespace {
         told = until(admin, 300.0, [&] { return admin.heardWith("world updated") || admin.heardWith("up to date") || admin.heardWith("failed"); });
         for (const std::string& line : admin.heard) std::printf("    server: %s\n", line.c_str());
         const std::string second = toldBlob(admin, "world updated");
-        check(told && !second.empty() && second != first && admin.heardWith("stored 1 files, 1 gallery chunks"),
-              "the update stores only the new model (its voxels were there), its chunk and the world: walrus:" + second);
+        check(told && !second.empty() && second != first && admin.heardWith("stored 1 files, 1 statue records, 1 gallery chunks"),
+              "the update stores only the new model (its voxels were there), its record, its chunk and the world: walrus:" + second);
         if (second.empty()) return;
         Json next;
         std::vector<Json> nextChunks;
         const bool readNext = readWorld(second, next, nextChunks, why);
-        check(readNext && statueThings(nextChunks).size() == 3 && next["origin"]["parent"] == "walrus:" + first,
-              "the new version has all three, and names the one before it" + (readNext ? std::string() : " (" + why + ")"));
+        check(readNext && statueThings(nextChunks).size() == 3 && next["origin"]["supersedes"] == "walrus:" + first && next["origin"]["parent"].is_null(),
+              "the new version has all three, and supersedes the one before it" + (readNext ? std::string() : " (" + why + ")"));
         admin.heard.clear();
         say("/continuum world");
         check(until(admin, 3.0, [&] { return admin.heardWith("walrus:" + second); }), "/continuum world tells the latest");
@@ -1126,7 +1203,7 @@ namespace {
         world["assets"] = {{"models/well.glb", glbBlob}};
         Json things = Json::array();
         things.push_back({{"id", "lighthouse"}, {"is", "model-room/lighthouse"}, {"like", "item"}, {"name", "Lighthouse"}, {"description", "A little lighthouse."}, {"at", {{"x", 0.3}, {"y", 0.5}}},
-                          {"hints", {{"refs", {"walrus:" + glbBlob}}}}});
+                          {"components", {{"model", {{"glb", "walrus:" + glbBlob}}}}}});
         things.push_back({{"id", "well"}, {"is", "model-room/well"}, {"like", "structure"}, {"name", "Old well"}, {"description", "An old well, by its own model."}, {"at", {{"x", 0.7}, {"y", 0.5}}},
                           {"hints", {{"refs", {"models/well.glb", "https://example.com/never-fetched.glb"}}}}});
         things.push_back({{"id", "zorp"}, {"is", "model-room/zorp"}, {"like", "item"}, {"name", "Zorp"}, {"description", "A zorp, whatever that is."}, {"at", {{"x", 0.5}, {"y", 0.2}}}});

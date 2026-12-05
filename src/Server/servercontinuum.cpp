@@ -635,7 +635,8 @@ namespace Tomulo {
             return;
         }
         tellPlayer(player, "Hiili as one Continuum world (every item kind and every statue standing in the world): walrus:" + blob
-                               + (published.empty() ? std::string() : ", published " + published) + ". Any Continuum game loads it by that");
+                               + (published.empty() ? std::string() : ", published " + published) + ". Any Continuum game loads it by that, and its"
+                               " galleries and each statue's own record from it; all " + Continuum::License + ", free to reuse and remix");
         if (continuumPublisher.publisherUrl() == ContinuumPublisher::TestnetPublisher) {
             tellPlayer(player, std::string("The record: ") + ContinuumPublisher::TestnetAggregator + "/v1/blobs/" + blob);
         }
@@ -671,7 +672,7 @@ namespace Tomulo {
                 said = "Hiili's Continuum world written to continuum/world (" + std::to_string(done.items) + " item kinds, " + std::to_string(done.statues) + " statues)";
             } else {
                 said = "Hiili's Continuum world updated (" + std::to_string(done.items) + " item kinds, " + std::to_string(done.statues) + " statues; stored "
-                       + std::to_string(done.filesStored) + " files, " + std::to_string(done.chunksStored) + " gallery chunks and the world): walrus:" + done.blob;
+                       + std::to_string(done.filesStored) + " files, " + std::to_string(done.recordsStored) + " statue records, " + std::to_string(done.chunksStored) + " gallery chunks and the world; " + Continuum::License + "): walrus:" + done.blob;
             }
             std::cout << "[server] Continuum: " << said << std::endl;
             if (!done.askedBy.empty()) {
