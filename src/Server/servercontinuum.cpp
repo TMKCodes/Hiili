@@ -643,12 +643,21 @@ namespace Tomulo {
     }
 
     void Server::stepContinuum() {
-        // The server's own updates: a few minutes after the start, then every continuumUpdateMinutes (not on servers with
-        // bots, which are tests, nor on a cluster's servers but the first, which keeps the world clock).
+        // The server's own updates: every continuumUpdateMinutes, counted from the last version stored (state.json, so a
+        // restart does not start the wait again), the first at least a few minutes after the start; never stored, a few
+        // minutes after it. Not on servers with bots, which are tests, nor on a cluster's servers but the first, which
+        // keeps the world clock.
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
         if (config.continuumUpdateMinutes > 0.0 && config.bots == 0 && worldClock()) {
             if (continuumNextUpdate == 0.0) {
-                continuumNextUpdate = now + std::min(180.0, config.continuumUpdateMinutes * 60.0);
+                const double interval = config.continuumUpdateMinutes * 60.0;
+                double wait = std::min(180.0, interval);
+                const int64_t stored = continuumPublisher.latestStoredAt();
+                if (stored > 0) {
+                    const double unixNow = std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
+                    wait = std::max(wait, static_cast<double>(stored) + interval - unixNow);
+                }
+                continuumNextUpdate = now + wait;
             } else if (now >= continuumNextUpdate) {
                 continuumNextUpdate = now + config.continuumUpdateMinutes * 60.0;
                 if (!continuumPublisher.busy()) startContinuumUpdate(std::string());

@@ -66,6 +66,8 @@ namespace Tomulo {
             if (state.is_object() && state.contains("world") && state["world"].is_object()) {
                 latestBlob = state["world"].value("blob", std::string());
                 latestPublished = state["world"].value("published", std::string());
+                const Json& stored = state["world"]["stored"];
+                if (stored.is_number()) latestStored = stored.get<int64_t>();
             }
         }
         if (!thread.joinable()) {
@@ -98,6 +100,10 @@ namespace Tomulo {
         std::lock_guard<std::mutex> lock(mutex);
         blob = latestBlob;
         published = latestPublished;
+    }
+    int64_t ContinuumPublisher::latestStoredAt() const {
+        std::lock_guard<std::mutex> lock(mutex);
+        return latestStored;
     }
     void ContinuumPublisher::loop() {
         for (;;) {
@@ -351,6 +357,7 @@ namespace Tomulo {
             writeText(folder + "/latest.txt", "walrus:" + blob + "\n");
             std::lock_guard<std::mutex> lock(mutex);
             latestPublished = published;
+            latestStored = now;
         }
         saveState();
         return result;

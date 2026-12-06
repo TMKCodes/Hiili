@@ -104,9 +104,11 @@ namespace Tomulo {
         // stored through a Walrus publisher (--continuum-publisher URL|off): Walrus testnet's public one by default, which
         // pays, nothing is signed. Empty (off): the world's files are only written to the continuum/world folder.
         std::string continuumPublisher = "https://walrus-testnet-publisher.nodes.guru";
-        // Minutes between the server's own updates of it (--continuum-update-minutes; the first a few minutes after the
-        // start). 0: only an admin's /continuum publish. Servers with bots, and a cluster's servers but the first, make none.
-        double continuumUpdateMinutes = 30.0;
+        // Minutes between the server's own updates of it (--continuum-update-minutes; a week: every version stored is paid
+        // for, on mainnet). Counted from the last version stored, so a restart does not start the week again; the first
+        // update is a few minutes after the start when one is due. 0: only an admin's /continuum publish. Servers with
+        // bots, and a cluster's servers but the first, make none.
+        double continuumUpdateMinutes = 7.0 * 24.0 * 60.0;
         // Minutes a player may do nothing (no keys, no turning of the camera, no chat or any other action) before the server
         // sends them away (--idle-minutes). 0: never.
         double idleMinutes = 15.0;

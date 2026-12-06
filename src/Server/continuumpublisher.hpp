@@ -66,6 +66,8 @@ namespace Tomulo {
             std::vector<Done> take();
             // The latest stored version: its blob id and when it was published (empty for none yet).
             void latest(std::string& blob, std::string& published) const;
+            // When the latest version was stored (Unix seconds, 0 for none yet; read from state.json at start).
+            int64_t latestStoredAt() const;
 
             // Stores bytes on Walrus through the publisher: the blob id (already there is fine), false with a reason otherwise.
             static bool putBlob(const std::string& publisher, const std::string& bytes, const std::string& contentType, std::string& blobId, std::string& error);
@@ -80,6 +82,7 @@ namespace Tomulo {
             Snapshot pending;
             std::vector<Done> done;
             std::string latestBlob, latestPublished;
+            int64_t latestStored = 0;
             bool stopping = false;
             void loop();
             Done run(const Snapshot& snapshot);
