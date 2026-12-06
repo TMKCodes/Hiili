@@ -1,6 +1,7 @@
 // Continuum (Game/continuum.hpp) on the server. Hiili as one Continuum world (Game/continuumworld.hpp: every item kind and
-// every statue standing in the world), kept up to date on Walrus testnet by Server/continuumpublisher.hpp: everyone's
-// /continuum world tells where it is, an admin's /continuum publish updates it now. And the admins' /continuum pond|load,
+// every statue standing in the world), stored on Walrus testnet by Server/continuumpublisher.hpp when an admin asks
+// (/continuum publish; on a schedule only with --continuum-update-minutes): everyone's /continuum world tells where it
+// is. And the admins' /continuum pond|load,
 // which builds a world made by another game here: read (built in, from the server's continuum folder, or from Walrus with
 // its chunks and sculptures) by Server/continuumloader.hpp, laid out round the admin, its ground dug and filled (ponds,
 // boulders), its pieces and statues put down. Everything is the "continuum" owner's (only admins take it down), so
@@ -630,7 +631,7 @@ namespace Tomulo {
         std::string blob, published;
         continuumPublisher.latest(blob, published);
         if (blob.empty()) {
-            tellPlayer(player, continuumPublisher.storing() ? "Hiili's Continuum world isn't stored yet" + std::string(continuumPublisher.busy() ? ": the first update is on its way" : "")
+            tellPlayer(player, continuumPublisher.storing() ? "Hiili's Continuum world isn't stored yet" + std::string(continuumPublisher.busy() ? ": the first update is on its way" : " (an admin stores it: /continuum publish)")
                                                             : "Hiili's Continuum world is only written to the server's continuum/world folder (storing is off)");
             return;
         }

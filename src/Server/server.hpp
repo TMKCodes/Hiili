@@ -104,11 +104,11 @@ namespace Tomulo {
         // stored through a Walrus publisher (--continuum-publisher URL|off): Walrus testnet's public one by default, which
         // pays, nothing is signed. Empty (off): the world's files are only written to the continuum/world folder.
         std::string continuumPublisher = "https://walrus-testnet-publisher.nodes.guru";
-        // Minutes between the server's own updates of it (--continuum-update-minutes; a week: every version stored is paid
-        // for, on mainnet). Counted from the last version stored, so a restart does not start the week again; the first
-        // update is a few minutes after the start when one is due. 0: only an admin's /continuum publish. Servers with
-        // bots, and a cluster's servers but the first, make none.
-        double continuumUpdateMinutes = 7.0 * 24.0 * 60.0;
+        // Minutes between the server's own updates of it (--continuum-update-minutes, at most a week). 0 (the default): none,
+        // only when an admin asks (/continuum publish), as every version stored is paid for on mainnet. Counted from the
+        // last version stored, so a restart does not start the wait again; the first update is a few minutes after the
+        // start when one is due. Servers with bots, and a cluster's servers but the first, make none.
+        double continuumUpdateMinutes = 0.0;
         // Minutes a player may do nothing (no keys, no turning of the camera, no chat or any other action) before the server
         // sends them away (--idle-minutes). 0: never.
         double idleMinutes = 15.0;
@@ -1975,8 +1975,8 @@ namespace Tomulo {
             void endContinuumRun(const std::string& said);
             void tellContinuumRun(const std::string& text);
             // Hiili as one Continuum world (Game/continuumworld.hpp): every item kind and every statue standing in the world,
-            // kept up to date on Walrus (testnet) by the publisher's thread. stepContinuum starts an update every
-            // continuumUpdateMinutes (or when an admin asks: /continuum publish) and tells who asked how it went; everyone's
+            // stored on Walrus (testnet) by the publisher's thread when an admin asks (/continuum publish), or every
+            // continuumUpdateMinutes when that is set (stepContinuum); who asked is told how it went; everyone's
             // /continuum world tells the latest walrus: reference.
             ContinuumPublisher continuumPublisher;
             double continuumNextUpdate = 0.0;

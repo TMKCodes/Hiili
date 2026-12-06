@@ -10,8 +10,8 @@
 #include "Game/continuumworld.hpp"
 
 namespace Tomulo {
-    // Keeps Hiili's Continuum world (Game/continuumworld.hpp: every item kind and every statue standing in the world) up to
-    // date on Walrus, on a thread of its own so the game never waits for it. Each update stores only what changed: a
+    // Stores Hiili's Continuum world (Game/continuumworld.hpp: every item kind and every statue standing in the world) on
+    // Walrus when asked (update), on a thread of its own so the game never waits for it. Each update stores only what changed: a
     // statue's model and voxels once (the same file is not stored twice), a statue's own record and a gallery chunk when what
     // they say changed, and the main record when anything did, each naming the version before it (origin.supersedes). The
     // walrus:<blob id> of the latest main record is how other games load the world (kept in <folder>/latest.txt, told by
