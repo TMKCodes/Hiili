@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.9.0 (8.12.2026)
 
-Network protocol 194, as in 1.8.0: 1.8.0 clients and servers play with these ones.
+Network protocol 194, as in 1.8.0: 1.8.0 clients and servers play with 1.9.0 ones. Update the server to stop the sales; a 1.8.0 client shows no parcels or coins for sale on a 1.9.0 server.
 
 ### Nothing sold for KAS by the game
 - Land parcels and coins are not sold any more: the wallet has no LAND PARCELS sizes to buy and no COINS page. Market stalls stay: players still sell to each other for KAS, straight from the buyer's wallet to the seller's.

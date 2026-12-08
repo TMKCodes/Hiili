@@ -52,7 +52,7 @@ says what a client and a server of this build would be told.
 
 ```json
 {
-  "client": {"version": "1.8.0", "security": false},
-  "server": {"version": "1.8.0", "security": false}
+  "client": {"version": "1.9.0", "security": false},
+  "server": {"version": "1.9.0", "security": false}
 }
 ```

@@ -1,6 +1,6 @@
 # Cybersecurity risk assessment
 
-CRA Article 13(2)-(4) and Annex VII(3). This covers the Hiili client and the Hiili server as of version 1.8.0. Review it
+CRA Article 13(2)-(4) and Annex VII(3). This covers the Hiili client and the Hiili server as of version 1.9.0. Review it
 whenever a release changes the attack surface (see [README.md](README.md#every-release)).
 
 Last reviewed: 8.12.2026, Toni Lukkaroinen.
