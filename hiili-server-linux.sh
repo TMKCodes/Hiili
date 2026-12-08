@@ -76,6 +76,15 @@ if [ "$skip_build" -eq 0 ]; then
         echo "Missing: ${missing[*]}. Install with: sudo apt install cmake g++ libglm-dev" >&2
         exit 1
     fi
+    # A build folder configured from another source folder (the repository moved, or was renamed from TerraForge) is refused
+    # by CMake: it only holds build output, so it is made again.
+    if [ -f "$build/CMakeCache.txt" ]; then
+        cached_source="$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$build/CMakeCache.txt")"
+        if [ -n "$cached_source" ] && [ "$cached_source" != "$root" ]; then
+            echo "== $build was configured for $cached_source: making it again for $root"
+            rm -rf "$build"
+        fi
+    fi
     echo "== Building HiiliServer in $build"
     # Built for this machine's processor with link-time optimisation (HIILI_NATIVE, HIILI_LTO in CMakeLists.txt): it runs
     # here and nowhere else. HIILI_PORTABLE=1 in the environment leaves both out (a build to copy to another machine), and
