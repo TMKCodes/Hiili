@@ -19,7 +19,7 @@
 #                       libraries first and says what to install, then starts bin/Hiili; --install-desktop puts it in the menu
 #     bin/Hiili         the game, built with libstdc++ and libgcc inside it, and looking for libraries in lib/ first
 #     lib/              the libraries it needs that a desktop Linux may not have (libglfw.so.3)
-#     shaders/*.spv, textures/, models/, hiili.png, THIRD-PARTY-NOTICES.txt, SECURITY.txt, sbom.cdx.json, README.txt
+#     shaders/*.spv, textures/, models/, hiili.png, LICENSE.txt, THIRD-PARTY-NOTICES.txt, SECURITY.txt, sbom.cdx.json, README.txt
 # then packs that folder to dist/Hiili-<version>-linux-x86_64.tar.gz. The game needs from the system only glibc (the version
 # goes in the README), the Vulkan loader (libvulkan.so.1) with a driver, X11 or Wayland, and ALSA for sound (without it the game
 # is silent).
@@ -209,6 +209,8 @@ if [ -n "$server" ]; then
     printf 'server %s\n' "$server" > "$package/hiili-login.txt"
 fi
 
+# The GPL the game is under, and the licenses of the libraries in it.
+cp "$root/LICENSE" "$package/LICENSE.txt"
 cp "$root/THIRD-PARTY-NOTICES.txt" "$package/"
 # The Cyber Resilience Act's user information (support period, reporting a vulnerability, updates, removing your data) and the
 # Software Bill of Materials: what the game is built of, with versions, and the hashes of the program and lib/ as shipped. See docs/cra/.
@@ -225,6 +227,8 @@ Health warning: the game has flashing lights (lightning, fire, spells), which ca
 Use a password you use nowhere else.
 Security: SECURITY.txt says how long this version gets security updates, how the game tells you of a new one, where to report
 a vulnerability and how to remove your data. sbom.cdx.json lists the software the game is built of.
+License: free software under the GNU General Public License version 3 or later (LICENSE.txt), with the source at
+https://github.com/TMKCodes/Hiili. THIRD-PARTY-NOTICES.txt lists the libraries in it and their licenses.
 
 Requirements: 64-bit Linux (x86_64) with glibc $min_glibc or newer (Ubuntu, Debian, Fedora, Arch, openSUSE... of the
 last few years), X11 or Wayland, and a graphics card with a Vulkan driver: Mesa's for AMD and Intel (on Debian and Ubuntu

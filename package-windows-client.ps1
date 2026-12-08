@@ -6,7 +6,7 @@
     Windows / MinGW, set up as for run-multiplayer.ps1 (MINGW_PATH and VULKAN_SDK_PATH in .env.cmake).
     Builds in build-dist\ (not build\, so a game running from build\ is left alone), compiles the shaders, and
     puts the game with everything it loads into dist\Hiili\:
-        Hiili.exe, shaders\*.spv, textures\, models\, README.txt
+        Hiili.exe, shaders\*.spv, textures\, models\, LICENSE.txt, THIRD-PARTY-NOTICES.txt, README.txt
     then zips that folder to dist\Hiili-<version>-windows.zip, with its .sha256 and .sha256.sig.
     Hiili.exe is signed (Authenticode) with the "Hiili code signing" certificate and the .sha256 with the release key,
     both made once by tools\make-signing-keys.ps1. Without them the package is made unsigned, with a warning.
@@ -184,6 +184,8 @@ if ($Server) {
     Set-Content -Path (Join-Path $packageDir 'hiili-login.txt') -Value "server $Server" -Encoding ascii
 }
 
+# The GPL the game is under, and the licenses of the libraries in it.
+Copy-Item (Join-Path $root 'LICENSE') (Join-Path $packageDir 'LICENSE.txt')
 Copy-Item (Join-Path $root 'THIRD-PARTY-NOTICES.txt') $packageDir
 # The Cyber Resilience Act's user information (support period, reporting a vulnerability, updates, removing your data) and the
 # Software Bill of Materials: what the game is built of, with versions, and the hashes of the exe and DLLs as shipped. See docs/cra/.
@@ -204,6 +206,8 @@ Health warning: the game has flashing lights (lightning, fire, spells), which ca
 Use a password you use nowhere else.
 Security: SECURITY.txt says how long this version gets security updates, how the game tells you of a new one, where to report
 a vulnerability and how to remove your data. sbom.cdx.json lists the software the game is built of.
+License: free software under the GNU General Public License version 3 or later (LICENSE.txt), with the source at
+https://github.com/TMKCodes/Hiili. THIRD-PARTY-NOTICES.txt lists the libraries in it and their licenses.
 
 Requirements: Windows 10 or 11 (64-bit) and a graphics card with Vulkan support (keep its driver up to date).
 

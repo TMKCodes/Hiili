@@ -1069,3 +1069,17 @@ others don't see the tool in your hand;
 placed objects appear after the server confirms them (one round trip, no optimistic placement);
 anyone can remove anyone's placed objects; the static world is built identically everywhere (the
 spinning cube spins locally); no authentication or encryption.
+
+## License
+
+Copyright (c) 2022-2026 Toni Lukkaroinen
+
+Hiili is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as
+published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is
+distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+This covers the game's own code and assets (`src/`, `shaders/`, `textures/`, `models/`, `packaging/`, `tools/`, `docs/`).
+The libraries under `external/` keep their own licenses (MIT, zlib, BSD, ISC, Apache 2.0, CC0), all of which can be
+combined with the GPL; [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt) lists them. `tools/continuum/` is MIT (its own
+`LICENSE`).

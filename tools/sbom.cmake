@@ -192,7 +192,7 @@ file(WRITE "${OUT}" "{
       \"version\": \"${VERSION}\",
       \"description\": \"${exe_name}\",
       \"hashes\": [{\"alg\": \"SHA-256\", \"content\": \"${exe_sha}\"}],
-      \"licenses\": [{\"license\": {\"name\": \"Proprietary\"}}],
+      \"licenses\": [{\"expression\": \"GPL-3.0-or-later\"}],
       \"externalReferences\": [
         {\"type\": \"distribution\", \"url\": \"https://tomulo.itch.io/hiili\"},
         {\"type\": \"security-contact\", \"url\": \"https://hiili.hoosat.fi/security/\"}
