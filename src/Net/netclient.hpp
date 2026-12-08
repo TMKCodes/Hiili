@@ -310,10 +310,9 @@ namespace Tomulo {
             // Gets on a living horse or unicorn (Net::SeatMessage::MountBit); sendSeat(0) gets off again.
             void sendMount(uint32_t animal);
             const Tomulo::Transform& ownServerTransform() const;
-            // Land parcels (see Net/parcelprotocol.hpp): link our wallet, start buying a size, claim a signed (not yet sent)
-            // payment, activate an owned parcel where we stand. Answered with ParcelStatus / ParcelInvoice / ParcelOwned events.
+            // Land parcels and stall payments (see Net/parcelprotocol.hpp): link our wallet, claim a signed (not yet sent) payment,
+            // activate an owned parcel where we stand. Answered with ParcelStatus / ParcelInvoice / ParcelOwned events.
             void sendWalletLink(const Net::WalletLinkMessage& message);
-            void sendParcelBuy(uint8_t tier);
             // The world map: ask the server for a tile; the tiles that came since the last call.
             void sendMapRequest(int level, int tx, int tz);
             std::vector<Net::MapTileMessage> takeMapTiles();

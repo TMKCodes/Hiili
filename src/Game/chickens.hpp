@@ -512,6 +512,14 @@ namespace Tomulo {
         // The beasts of this level and over seldom drop the boss metals' arms and armour (Flock::loot), this likely a kill (%).
         constexpr int BossArmsLevel = 300;
         float bossArmsChance(int level);
+        // A monster: a chimera beast (Beasts::Beast::chimera), the chimera, the manticore or the scylla. They drop three times
+        // the coins (Flock::coinsFor) and, rarely, a land parcel.
+        bool monster(uint8_t species);
+        // The land parcel a looted monster or boss drops (Server::handleLoot gives it to the looter, unplaced, like /give
+        // parcel): its radius in meters for roll (0 to 100), or 0 for none. A monster drops one 0.25 % of the time at level 1,
+        // up to 1.5 % from level 500 on: radius 8 m, 12 m from level 200, 16 m from level 400. A boss gives each looter one
+        // 10 % of the time, radius 16 m. Anything else never drops one.
+        float parcelDrop(uint8_t species, float roll);
 
         class Flock {
             public:

@@ -381,8 +381,8 @@ namespace Tomulo {
         // from the beasts of level 300 and over, and the Krikken talon bow, from Krikkenkakkelkookel's hoard.
         constexpr int FirstBossBowLoot = FirstJewelleryLoot + JewelleryKinds;
         constexpr int BossBowKinds = 2;
-        // Then the coin (287): money, dropped by beasts and monsters by their level (Flock::loot) and bought with KAS in
-        // the wallet (Server/parcelledger.hpp's coin packs). A plain stackable item: carried, stored and traded like loot.
+        // Then the coin (287): money, dropped by beasts and monsters by their level (Flock::loot). (Until 1.8.0 it was also
+        // sold for KAS in the wallet.) A plain stackable item: carried, stored and traded like loot.
         constexpr int CoinLoot = FirstBossBowLoot + BossBowKinds;
         // Then the meats of the beasts by their level (Game/cooking.hpp's MeatLadder; 288 to 337): each tier raw, then cooked.
         constexpr int FirstMeatLoot = CoinLoot + 1;

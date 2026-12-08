@@ -8,7 +8,7 @@
 //
 //   hiili_marketprobe HOST PORT SELLER BUYER CHAINPORT STATEFILE [--register | --resume]
 //
-// Point the server's parcels.cfg at the pretend node (api http://127.0.0.1:CHAINPORT, follow-price 0, claim-pending-minutes 1),
+// Point the server's parcels.cfg at the pretend node (api http://127.0.0.1:CHAINPORT, claim-pending-minutes 1),
 // and start it with --fixed-spawn so the players start together. SELLER must be an admin: run with --register once, stop the
 // server, add " admin" after the creation date on its line in the accounts file, start it again. Then run it without a mode,
 // restart the server, and run it with --resume. Its world gets a stall: never point this at one you care about.

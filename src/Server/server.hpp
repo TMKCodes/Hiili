@@ -115,11 +115,10 @@ namespace Tomulo {
         // Minutes a player may do nothing (no keys, no turning of the camera, no chat or any other action) before the server
         // sends them away (--idle-minutes). 0: never.
         double idleMinutes = 15.0;
-        // Land parcels sold for KAS (Server/parcelledger.hpp): the settings file, empty = parcels.cfg next to the world file
-        // (written with the defaults if it is missing). What was bought is kept next to the world (<world>.parcels).
+        // Land parcels and market stall payments (Server/parcelledger.hpp): the settings file, empty = parcels.cfg next to the
+        // world file (written with the defaults if it is missing). The parcels and payments are kept next to the world
+        // (<world>.parcels).
         std::string parcelConfigPath;
-        // --follow-price 0 or 1: overrides follow-price in the parcel settings (-1: as the file says).
-        int followPrice = -1;
         // The world map's fog of war (--map-fog 1): players see on the map only where they have been. Off: all of it.
         bool mapFog = false;
         // A cluster of servers playing one world (Server/cluster.hpp): every server's address (host:port, in node order,
@@ -1224,6 +1223,9 @@ namespace Tomulo {
             // A strike at a chicken (the target is a Net::ChickenIdBase id), and taking what a dead one dropped.
             void handleChickenStrike(Player& player, const Net::AttackRequestMessage& request);
             void handleLoot(Player& player, const Net::LootRequestMessage& request);
+            // A looted monster or boss seldom drops a land parcel (Chickens::parcelDrop): given to the player, unplaced, like /give
+            // parcel. Only on the server that keeps the parcels (on a cluster: the first one).
+            void dropParcel(Player& player, uint8_t species);
             // Makes what the items in the crafting grid are a recipe of from the player's bag, if a crafting table is within reach.
             void handleCraft(Player& player, const Net::CraftRequestMessage& request);
             // Storage chests: open, close, and moving items between the bag and the chest that is open (Storage::move).
@@ -1846,10 +1848,8 @@ namespace Tomulo {
             MapService& mapService();
             std::unique_ptr<Chain::Worker> chainWorker;
             Parcels::Map parcelMap;
-            // Why parcels are not sold here (empty: they are).
+            // Why this server keeps no parcels (empty: it does; monsters drop them, and admins give them with /give parcel).
             std::string parcelsOff;
-            // Why coins can't be bought here (empty: they can). Apart from parcelsOff: coins-enabled is its own switch.
-            std::string coinsOff;
             // Why lots on market stalls can't be bought here (empty: they can).
             std::string marketOff;
             // Sales in the ledger looked at so far, and when to do it all again (steady seconds).
@@ -1860,22 +1860,12 @@ namespace Tomulo {
             double chainDaaAt = -1.0e9;
             double nextDaaAsk = 0.0;
             double nextParcelExpire = 0.0;
-            // Coins bought in the wallet (ParcelLedger::coinGrants) go into the buyer's purse once (it always has room);
-            // the world file remembers which payments' coins were given (PlacedObjects::coinsDelivered), with the bag.
+            // Coins bought in the wallet while they were sold (ParcelLedger::coinGrants, 1.8.0 and before) go into the buyer's
+            // purse once (it always has room) when they join; the world file remembers which payments' coins were given
+            // (PlacedObjects::coinsDelivered), with the bag.
             void deliverCoins(Player& player);
-            bool coinsUndelivered = false;
-            // USD pricing (ParcelConfig::usdPerSquareMeter): fetches the KAS price; when to fetch next (steady seconds), and
-            // whether prices could be given at the last look (players are told when that changes).
-            std::unique_ptr<Prices::Worker> priceWorker;
-            double nextPriceFetch = 0.0;
-            // Purchases (the first this many waiting in the ledger) the running price round was started for.
-            size_t purchasesCovered = 0;
-            bool pricesUsable = false;
-            std::string priceSourcesFailing;
-            void updatePrices(double clock, int64_t now);
             void setupParcels();
-            // newChallenge: a fresh link challenge (false: only the prices changed, a link in progress stays good).
-            void sendParcelOffer(Player& player, bool newChallenge = true);
+            void sendParcelOffer(Player& player);
             void sendOwnedParcels(const Player& player);
             void sendParcelStatus(const Player& player, const Net::ParcelStatusMessage& status);
             void sendParcelStatus(const Player& player, uint8_t state, const std::string& text, uint32_t invoice = 0);
@@ -1883,7 +1873,6 @@ namespace Tomulo {
             // Parcel requests at most once a second per player.
             bool parcelRequestAllowed(Player& player);
             void handleWalletLink(Player& player, const Net::WalletLinkMessage& message);
-            void handleParcelBuy(Player& player, const Net::ParcelBuyMessage& message);
             // The KAS wallet by age (Net::WalletAllowed, WalletNeedsBirth, WalletUnder18), from the account's date of birth and
             // today: every wallet request (link, buy, claim) is refused unless allowed. Without accounts: allowed (no dates).
             uint8_t walletAge(const Player& player) const;
@@ -1948,11 +1937,11 @@ namespace Tomulo {
             // admin's /deleteaccount <player>. deleteAccount does it on this server: the account (Accounts::remove, which takes the
             // name off everyone's friends and blocked lists too), the player sent away if on here, the world's record of them and
             // their pieces made nobody's (PlacedObjects::forgetPlayer), their tagged animals let go, their explored map, their land
-            // parcels, linked wallet addresses and payments being checked (ParcelLedger::forget, on the server that sells them), the
+            // parcels, linked wallet addresses and payments being checked (ParcelLedger::forget, on the server that keeps them), the
             // reports they made (their name and place in them; reports others made about them stay, the admins' record), and what
             // is held of them while the server runs. tellCluster: the other servers do the same (an Account message with no line).
-            // What stays: the server's log for its days (HIILI_LOG_DAYS), the purchases file kept for bookkeeping, and versions of
-            // the Continuum world already stored on Walrus (the next one no longer names them).
+            // What stays: the server's log for its days (HIILI_LOG_DAYS), and versions of the Continuum world already stored on
+            // Walrus (the next one no longer names them).
             void deleteAccount(const std::string& name, bool tellCluster);
             void handleDeleteAccount(Player& player, const std::vector<std::string>& args);
             // In the reports file: the reports name made have their name and place replaced (the report itself stays).

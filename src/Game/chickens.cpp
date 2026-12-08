@@ -4106,15 +4106,13 @@ namespace Tomulo {
             if (level < 2 || Tomulo::Npc::person(species)) {
                 return 0;
             }
-            const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species);
-            const bool monster = beast != nullptr ? beast->chimera
-                                                  : species == Net::Species::Chimera || species == Net::Species::Manticore || species == Net::Species::Scylla;
-            if (!monster && level < 10 && uniform(0.0f, 1.0f) < 0.5f) {
+            const bool fiend = monster(species);
+            if (!fiend && level < 10 && uniform(0.0f, 1.0f) < 0.5f) {
                 return 0;
             }
             uint32_t low = static_cast<uint32_t>(std::max(1, level / 8));
             uint32_t high = static_cast<uint32_t>(std::max(1, level / 4));
-            if (monster) {
+            if (fiend) {
                 low *= 3;
                 high *= 3;
             }
@@ -4123,6 +4121,28 @@ namespace Tomulo {
 
         float bossArmsChance(int level) {
             return std::clamp(1.0f + 3.0f * static_cast<float>(level - BossArmsLevel) / 300.0f, 1.0f, 4.0f);
+        }
+
+        bool monster(uint8_t species) {
+            if (const Tomulo::Beasts::Beast* beast = Tomulo::Beasts::of(species)) {
+                return beast->chimera;
+            }
+            return species == Net::Species::Chimera || species == Net::Species::Manticore || species == Net::Species::Scylla;
+        }
+
+        float parcelDrop(uint8_t species, float roll) {
+            if (Net::isBoss(species)) {
+                return roll < 10.0f ? 16.0f : 0.0f;
+            }
+            if (!monster(species) || Tomulo::Npc::person(species)) {
+                return 0.0f;
+            }
+            const int level = std::max(1, Net::combatLevel(species));
+            const float chance = std::clamp(0.25f + 1.25f * static_cast<float>(level - 1) / 499.0f, 0.25f, 1.5f);
+            if (roll >= chance) {
+                return 0.0f;
+            }
+            return level >= 400 ? 16.0f : level >= 200 ? 12.0f : 8.0f;
         }
 
         Tomulo::Terrain::ItemKind Flock::bossArmsDrop(int metal) {

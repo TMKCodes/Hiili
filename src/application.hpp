@@ -1170,8 +1170,7 @@ namespace Tomulo {
             std::string parcelLinkAddress;
             int parcelLinkTries = 0;
             bool parcelLinkWaiting = false;
-            // The size being confirmed on page 8, the price we agreed to and where a purchase is.
-            int parcelChoice = -1;
+            // The price we agreed to (a stall's lot) and where a purchase is.
             // The date of birth being typed in the wallet (an older account without one: Net::WalletNeedsBirth), digits.
             std::string walletBirth;
             uint64_t parcelAgreedPrice = 0;
@@ -1210,7 +1209,6 @@ namespace Tomulo {
             // We or the player we strike stand in a parcel (nobody fights there).
             bool parcelPeace(uint32_t target);
             void noteParcel(const std::string& text, bool error, bool toast);
-            void buyParcel(int tier);
             void activateParcel(uint32_t id);
             // Adds unused parcel id's area to the own active parcel we stand in or next to (Parcels::extendTarget).
             void extendParcel(uint32_t id);

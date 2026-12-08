@@ -1504,11 +1504,6 @@ namespace Tomulo {
         pets = mapPets;
         return true;
     }
-    void NetClient::sendParcelBuy(uint8_t tier) {
-        Net::ParcelBuyMessage message;
-        message.tier = tier;
-        send(Net::encode(message), Net::ReliableChannel, true);
-    }
     void NetClient::sendParcelClaim(const Net::ParcelClaimMessage& message) {
         send(Net::encode(message), Net::ReliableChannel, true);
     }

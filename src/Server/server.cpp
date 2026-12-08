@@ -1600,7 +1600,6 @@ namespace {
                 break;
             }
             case Net::MessageType::WalletLink:
-            case Net::MessageType::ParcelBuy:
             case Net::MessageType::ParcelClaim:
             case Net::MessageType::ParcelActivate: {
                 auto it = players.find(id);
@@ -1612,9 +1611,6 @@ namespace {
                 if (type == Net::MessageType::WalletLink) {
                     Net::WalletLinkMessage message;
                     if (Net::decode(data, size, message)) handleWalletLink(player, message);
-                } else if (type == Net::MessageType::ParcelBuy) {
-                    Net::ParcelBuyMessage message;
-                    if (Net::decode(data, size, message)) handleParcelBuy(player, message);
                 } else if (type == Net::MessageType::ParcelClaim) {
                     Net::ParcelClaimMessage message;
                     if (Net::decode(data, size, message)) handleParcelClaim(player, message);
@@ -4122,14 +4118,48 @@ namespace {
         if (chicken == nullptr || !chicken->dead || self == nullptr || glm::distance(self->transform.position, chicken->position) > Net::LootReach + 1.0f) {
             return;
         }
+        const uint8_t species = chicken->species;
         const Tomulo::Chickens::Loot dropped = flock.loot(*chicken, player.id);
         // (What does not fit in the bag is lost, like wood.)
+        bool any = false;
         for (int kind = 0; kind < Terrain::LootKinds; kind++) {
             player.inventory.loot[static_cast<size_t>(kind)] += std::min(dropped.pieces[kind], player.inventory.roomFor(Terrain::lootItem(kind)));
+            any = any || dropped.pieces[kind] > 0;
         }
         world.setInventory(player.name, player.inventory);
         sendInventory(player);
         std::cout << "[server] " << player.name << " looted an animal" << std::endl;
+        // (Nothing at all: a boss this player took their share of already.)
+        if (any) {
+            dropParcel(player, species);
+        }
+    }
+
+    void Server::dropParcel(Player& player, uint8_t species) {
+        if (!ledger || player.bot || player.remote()) {
+            return;
+        }
+        std::uniform_real_distribution<float> roll(0.0f, 100.0f);
+        const float radius = Tomulo::Chickens::parcelDrop(species, roll(damageRandom));
+        if (!(radius > 0.0f)) {
+            return;
+        }
+        const std::string size = std::to_string(static_cast<int>(std::lround(Parcels::area(radius)))) + " m2";
+        if (ledger->owned(player.name).size() >= Net::MaxOwnedParcels) {
+            tellPlayer(player, std::string("The ") + Tomulo::Chickens::speciesName(species) + " dropped a land parcel of " + size + ", but you have " +
+                                   std::to_string(Net::MaxOwnedParcels) + " parcels already, the most there can be");
+            return;
+        }
+        const uint32_t id = ledger->give(player.name, radius, static_cast<int64_t>(std::time(nullptr)));
+        std::string error;
+        if (!ledger->save(error)) {
+            std::cout << "[server] saving the parcels failed: " << error << std::endl;
+        }
+        std::cout << "[server] " << player.name << " got parcel " << id << " (radius " << radius << " m, " << size << ") from a "
+                  << Tomulo::Chickens::speciesName(species) << std::endl;
+        sendOwnedParcels(player);
+        tellPlayer(player, std::string("The ") + Tomulo::Chickens::speciesName(species) + " dropped a land parcel of " + size +
+                               "! Place it from ESC, WALLET, LAND PARCELS");
     }
 
     void Server::handleAttack(Player& player, const Net::AttackRequestMessage& request) {
@@ -11554,15 +11584,13 @@ namespace {
     void Server::setupParcels() {
         terrain.setColumnParcel([this](int column, int row) { return parcelMap.columnParcel(column, row); });
         if (!worldClock()) {
-            parcelsOff = "parcels are sold on the cluster's first server";
-            coinsOff = "coins are sold on the cluster's first server";
+            parcelsOff = "parcels are kept on the cluster's first server";
             marketOff = "stall goods are bought on the cluster's first server";
             std::cout << "[server] parcels: off (" << parcelsOff << "; the parcels come from it)" << std::endl;
             return;
         }
         if (config.worldPath == "none") {
             parcelsOff = "this server keeps no world file";
-            coinsOff = parcelsOff;
             marketOff = parcelsOff;
             std::cout << "[server] parcels: off (" << parcelsOff << ")" << std::endl;
             return;
@@ -11592,59 +11620,34 @@ namespace {
                 }
             }
         }
-        if (config.followPrice >= 0) {
-            parcelConfig.followPrice = config.followPrice;
-            if (!parcelConfig.checkFollowPrice(error)) {
-                throw std::runtime_error("--follow-price: " + error);
-            }
+        if (!parcelConfig.retired.empty()) {
+            std::string keys;
+            for (const std::string& key : parcelConfig.retired) keys += (keys.empty() ? "" : ", ") + key;
+            std::cout << "[server] parcels: " << configPath << ": ignoring " << keys << " (parcels and coins are not sold any more; these lines can go)" << std::endl;
         }
         ledger.reset(new ParcelLedger(parcelConfig, config.worldPath + ".parcels"));
         if (!ledger->load(error)) {
             throw std::runtime_error("Parcels file: " + error);
         }
-        // Parcels bought before stay where they are, whatever the settings say now.
+        // Parcels stay where they are, whatever the settings say now.
         parcelMap.set(ledger->active());
-        if (!parcelConfig.enabled) {
-            parcelsOff = "parcels are not sold on this server";
-        } else if (!ledger->settings().enabled) {
-            parcelsOff = "the payment address in the settings can't be paid";
-        } else if (parcelConfig.requireAccounts && !config.requireAccounts) {
-            parcelsOff = "parcels need accounts (this server runs without them)";
-        }
-        if (!parcelConfig.coinsEnabled) {
-            coinsOff = "coins are not sold on this server";
-        } else if (!ledger->payable()) {
-            coinsOff = "the payment address in the settings can't be paid";
-        } else if (parcelConfig.requireAccounts && !config.requireAccounts) {
-            coinsOff = "coins need accounts (this server runs without them)";
+        for (const std::string& note : ledger->loadNotes()) {
+            std::cout << "[server] parcels: dropped " << note << ": parcels and coins are not sold any more, so nothing is given for it; look"
+                      << " it up on the chain and settle it by hand (/give parcel, or pay it back)" << std::endl;
         }
         if (!parcelConfig.marketEnabled) {
             marketOff = "stall sales are off on this server";
         } else if (parcelConfig.requireAccounts && !config.requireAccounts) {
             marketOff = "stall sales need accounts (this server runs without them)";
         }
-        if (parcelsOff.empty() || coinsOff.empty() || marketOff.empty() || ledger->claimCount() > 0) {
-            // Payments being checked are checked to the end even when sales are off now.
+        if (marketOff.empty() || ledger->claimCount() > 0) {
+            // Payments being checked are checked to the end even when stall sales are off now.
             chainWorker.reset(new Chain::Worker(Chain::makeRestBackend(parcelConfig.api)));
         }
-        if ((parcelsOff.empty() && parcelConfig.usdPricing()) || (coinsOff.empty() && parcelConfig.usdCoinPricing())) {
-            priceWorker.reset(new Prices::Worker(parcelConfig.priceSources, Prices::httpFetch()));
-            std::string why;
-            pricesUsable = !ledger->tiers(static_cast<int64_t>(std::time(nullptr)), why).empty();
-            std::cout << "[server] parcels: price following on: $" << parcelConfig.usdPerSquareMeter << " per m2 in KAS from " << parcelConfig.priceSources.size()
-                      << " price source(s), every " << parcelConfig.priceRefreshMinutes << " min; last saved rate "
-                      << (ledger->rate() > 0.0 ? std::to_string(ledger->rate()) + " USD/KAS" : std::string("none")) << std::endl;
-        }
-        if (!parcelConfig.usdPricing()) {
-            std::cout << "[server] parcels: price following off: fixed " << Parcels::formatKas(parcelConfig.sompiPerSquareMeter)
-                      << " KAS per m2, no price fetching" << std::endl;
-        }
-        std::cout << "[server] coins: " << (coinsOff.empty() ? "on" : "off (" + coinsOff + ")") << std::endl;
-        std::cout << "[server] stall sales: " << (marketOff.empty() ? "on" : "off (" + marketOff + ")") << std::endl;
-        std::cout << "[server] parcels: " << (parcelsOff.empty() ? "on" : "off (" + parcelsOff + ")") << ", " << ledger->records().size()
-                  << " owned, " << parcelMap.all().size() << " active, " << ledger->claimCount() << " payment(s) being checked; "
-                  << Parcels::formatKas(parcelConfig.sompiPerSquareMeter) << " KAS per m2 to " << parcelConfig.address << " (" << configPath
-                  << "), " << parcelConfig.confirmations << " DAA deep, chain " << parcelConfig.api << std::endl;
+        std::cout << "[server] stall sales: " << (marketOff.empty() ? "on" : "off (" + marketOff + ")") << ", " << parcelConfig.confirmations << " DAA deep, chain "
+                  << parcelConfig.api << " (" << configPath << ")" << std::endl;
+        std::cout << "[server] parcels: " << ledger->records().size() << " owned, " << parcelMap.all().size() << " active, "
+                  << ledger->claimCount() << " payment(s) being checked" << std::endl;
     }
 
     Server::Player* Server::findPlayerByName(const std::string& name) {
@@ -12918,37 +12921,14 @@ namespace {
         return reach > 0.0f ? parcelMap.foreignTouching(player.name, point.x, point.z, reach) : parcelMap.foreignAt(player.name, point.x, point.z);
     }
 
-    void Server::sendParcelOffer(Player& player, bool newChallenge) {
+    void Server::sendParcelOffer(Player& player) {
         if (player.peer == nullptr) {
             return;
         }
         Net::ParcelOfferMessage offer;
-        offer.enabled = ledger != nullptr && parcelsOff.empty();
-        offer.reason = parcelsOff;
+        offer.reason = marketOff;
         if (ledger) {
-            if (newChallenge) {
-                Kas::randomBytes(player.parcelChallenge.data(), player.parcelChallenge.size());
-            }
-            const int64_t now = static_cast<int64_t>(std::time(nullptr));
-            offer.address = parcelConfig.address;
-            std::string why;
-            uint64_t perSquareMeter = 0;
-            offer.tiers = ledger->tiers(now, why);
-            if (coinsOff.empty()) {
-                offer.coinPacks = ledger->coinPacks(now);
-            }
-            if (ledger->sompiPerSquareMeter(now, perSquareMeter, why)) {
-                offer.sompiPerSquareMeter = perSquareMeter;
-            }
-            if (offer.enabled && offer.tiers.empty()) {
-                // No price to sell at (USD pricing without a fresh rate): nothing is offered until there is one.
-                offer.enabled = false;
-                offer.reason = why;
-            }
-            if (parcelConfig.usdPricing() && ledger->rate() > 0.0) {
-                offer.usdPicoPerKas = static_cast<uint64_t>(std::llround(ledger->rate() * 1.0e12));
-                offer.usdMicroPerSquareMeter = static_cast<uint32_t>(std::llround(parcelConfig.usdPerSquareMeter * 1.0e6));
-            }
+            Kas::randomBytes(player.parcelChallenge.data(), player.parcelChallenge.size());
             offer.confirmations = parcelConfig.confirmations;
             offer.bindingChange = parcelConfig.bindingChange;
             offer.linked = ledger->linked(player.name);
@@ -12959,10 +12939,7 @@ namespace {
         offer.walletAge = walletAge(player);
         if (offer.walletAge != Net::WalletAllowed) {
             offer.market = false;
-            offer.enabled = false;
             offer.reason = offer.walletAge == Net::WalletUnder18 ? "The wallet is available from age 18" : "Tell your date of birth to use the wallet";
-            offer.tiers.clear();
-            offer.coinPacks.clear();
             offer.linked.clear();
         }
         send(player.peer, Net::encode(offer), Net::ReliableChannel, true);
@@ -13057,8 +13034,8 @@ namespace {
             sendParcelStatus(player, Net::ParcelStatusMessage::LinkFailed, "The wallet is available from age 18");
             return;
         }
-        if (!ledger || (!parcelsOff.empty() && !coinsOff.empty() && !marketOff.empty())) {
-            sendParcelStatus(player, Net::ParcelStatusMessage::LinkFailed, parcelsOff.empty() ? "parcels are not sold here" : parcelsOff);
+        if (!ledger || !marketOff.empty()) {
+            sendParcelStatus(player, Net::ParcelStatusMessage::LinkFailed, marketOff.empty() ? "no wallet payments here" : marketOff);
             return;
         }
         if (!parcelRequestAllowed(player)) {
@@ -13081,46 +13058,13 @@ namespace {
         sendParcelOffer(player);
     }
 
-    void Server::handleParcelBuy(Player& player, const Net::ParcelBuyMessage& message) {
-        auto refuse = [&](const std::string& why) {
-            Net::ParcelInvoiceMessage none;
-            send(player.peer, Net::encode(none), Net::ReliableChannel, true);
-            sendParcelStatus(player, Net::ParcelStatusMessage::BuyRefused, why);
-        };
-        if (walletAge(player) != Net::WalletAllowed) {
-            refuse("The wallet is available from age 18");
-            return;
-        }
-        const std::string& off = Net::isCoinTier(message.tier) ? coinsOff : parcelsOff;
-        if (!ledger || !off.empty()) {
-            refuse(off.empty() ? "not sold here" : off);
-            return;
-        }
-        if (!parcelRequestAllowed(player)) {
-            refuse("too fast, try again");
-            return;
-        }
-        const double clock = steadySeconds();
-        Net::ParcelInvoiceMessage invoice;
-        std::string error;
-        if (!ledger->invoice(player.name, message.tier, chainDaa, clock - chainDaaAt, static_cast<int64_t>(std::time(nullptr)), invoice, error)) {
-            std::cout << "[server] " << player.name << " can't buy a parcel: " << error << std::endl;
-            refuse(error);
-            return;
-        }
-        std::cout << "[server] " << player.name << " started buying a radius " << invoice.radius << " parcel for " << Parcels::formatKas(invoice.price)
-                  << " KAS (invoice " << invoice.invoice << ")" << std::endl;
-        send(player.peer, Net::encode(invoice), Net::ReliableChannel, true);
-    }
-
     void Server::handleParcelClaim(Player& player, const Net::ParcelClaimMessage& message) {
         if (walletAge(player) != Net::WalletAllowed) {
             sendParcelStatus(player, Net::ParcelStatusMessage::ClaimRefused, "The wallet is available from age 18", message.invoice);
             return;
         }
-        // (The ledger refuses a claim for whichever of parcels, coins and stall sales is off.)
-        if (!ledger || (!parcelsOff.empty() && !coinsOff.empty() && !marketOff.empty())) {
-            sendParcelStatus(player, Net::ParcelStatusMessage::ClaimRefused, parcelsOff.empty() ? "parcels are not sold here" : parcelsOff, message.invoice);
+        if (!ledger || !marketOff.empty()) {
+            sendParcelStatus(player, Net::ParcelStatusMessage::ClaimRefused, marketOff.empty() ? "no wallet payments here" : marketOff, message.invoice);
             return;
         }
         std::string error;
@@ -13206,90 +13150,12 @@ namespace {
         std::cout << "[server] " << player.name << " activated parcel " << made.id << " (radius " << made.radius << ") at (" << x << ", " << z << ")" << std::endl;
     }
 
-    void Server::updatePrices(double clock, int64_t now) {
-        if (!priceWorker) {
-            // Fixed prices: there is no rate to look up.
-            if (ledger) ledger->flushPurchases(ledger->purchasesWaiting(), false, 0.0, 0);
-            return;
-        }
-        if (clock >= nextPriceFetch && priceWorker->ask()) {
-            nextPriceFetch = clock + parcelConfig.priceRefreshMinutes * 60.0;
-            purchasesCovered = ledger->purchasesWaiting();
-        }
-        // Purchases granted since the round that is running began: ask for a round of their own, so each is logged with the
-        // price at the time it was paid, not the last scheduled one.
-        if (ledger->purchasesWaiting() > purchasesCovered && priceWorker->ask()) {
-            purchasesCovered = ledger->purchasesWaiting();
-        }
-        // A purchase that gets no answer for 3 minutes is logged with the last good rate.
-        if (ledger->purchasesWaiting() > 0 && now - ledger->oldestPurchase() > 180) {
-            std::cout << "[server] parcels: no fresh KAS price for a purchase, logging the last one" << std::endl;
-            ledger->flushPurchases(ledger->purchasesWaiting(), false, 0.0, 0);
-            purchasesCovered = 0;
-        }
-        Prices::Fetched fetched;
-        if (priceWorker->poll(fetched)) {
-            const size_t covered = purchasesCovered;
-            purchasesCovered = 0;
-            std::vector<double> quotes;
-            std::ostringstream seen;
-            for (const auto& quote : fetched.quotes) {
-                quotes.push_back(quote.second);
-                seen << " " << quote.first << " " << quote.second;
-            }
-            for (const std::string& error : fetched.errors) seen << " (" << error << ")";
-            double rate = 0.0;
-            if (Prices::combine(quotes, rate)) {
-                std::string note;
-                const double before = ledger->rate();
-                ledger->setRate(rate, now, note);
-                // The rate the sources gave, not the one limited by priceMaxJump.
-                ledger->flushPurchases(covered, true, rate, now);
-                // Logged when something changed (the price, or which sources fail).
-                std::ostringstream failing;
-                for (const std::string& error : fetched.errors) failing << error.substr(0, error.find(':')) << " ";
-                if (ledger->rate() != before || !note.empty() || failing.str() != priceSourcesFailing) {
-                    std::cout << "[server] parcels: KAS price " << ledger->rate() << " USD from" << seen.str() << (note.empty() ? "" : "; " + note) << std::endl;
-                }
-                priceSourcesFailing = failing.str();
-                std::string error;
-                if (!ledger->save(error)) {
-                    std::cout << "[server] saving the parcels failed: " << error << std::endl;
-                }
-                // Everyone sees the new prices (a link in progress keeps its challenge).
-                if (ledger->rate() != before || !pricesUsable) {
-                    for (auto& entry : players) {
-                        if (!entry.second.bot) sendParcelOffer(entry.second, false);
-                    }
-                }
-                pricesUsable = true;
-            } else {
-                ledger->flushPurchases(covered, false, 0.0, 0);
-                // Keep the last good rate; ask again in a minute.
-                std::cout << "[server] parcels: no usable KAS price:" << seen.str() << "; keeping " << ledger->rate() << " USD from "
-                          << (ledger->rateTime() > 0 ? std::to_string(now - ledger->rateTime()) + " s ago" : std::string("never")) << std::endl;
-                nextPriceFetch = std::min(nextPriceFetch, clock + std::min(60.0, parcelConfig.priceRefreshMinutes * 60.0));
-            }
-        }
-        // The rate went out of date (or came back): tell everyone, sales stop or start again.
-        std::string why;
-        const bool usable = !ledger->tiers(now, why).empty();
-        if (usable != pricesUsable) {
-            pricesUsable = usable;
-            std::cout << "[server] parcels: prices " << (usable ? "available again" : "unavailable: " + why) << std::endl;
-            for (auto& entry : players) {
-                if (!entry.second.bot) sendParcelOffer(entry.second, false);
-            }
-        }
-    }
-
     void Server::updateParcels() {
         if (!ledger || !chainWorker) {
             return;
         }
         const double clock = steadySeconds();
         const int64_t now = static_cast<int64_t>(std::time(nullptr));
-        updatePrices(clock, now);
         std::vector<ParcelLedger::Notice> notices;
         for (const Chain::Worker::Result& result : chainWorker->poll()) {
             if (result.lookup.virtualDaa != 0 && result.lookup.virtualDaa >= chainDaa) {
@@ -13328,16 +13194,12 @@ namespace {
         for (const ParcelLedger::Notice& notice : notices) {
             Player* owner = findPlayerByName(notice.owner);
             if (notice.status.state == Net::ParcelStatusMessage::Granted) {
-                std::cout << "[server] parcels: " << notice.owner << " was given " << (notice.sale ? notice.status.text : notice.coins > 0 ? std::to_string(notice.coins) + " coins" : std::string("a parcel"))
-                          << " (invoice " << notice.status.invoice << ")" << std::endl;
+                std::cout << "[server] parcels: " << notice.owner << " was given " << notice.status.text << " (invoice " << notice.status.invoice << ")" << std::endl;
             } else if (notice.status.state == Net::ParcelStatusMessage::Failed) {
                 std::cout << "[server] parcels: " << notice.owner << "'s purchase " << notice.status.invoice << " failed: " << notice.status.text << std::endl;
             }
             if (owner != nullptr) {
                 sendParcelStatus(*owner, notice.status);
-                if (notice.granted) {
-                    sendOwnedParcels(*owner);
-                }
             }
         }
         if (ledger->dirty()) {
@@ -13345,20 +13207,6 @@ namespace {
             if (!ledger->save(error)) {
                 std::cout << "[server] saving the parcels failed: " << error << std::endl;
             }
-        }
-        // Bought coins into purses right after the purchase, once the ledger that records them is saved (if that save
-        // failed: on the next pass, or when the buyer joins).
-        bool coinsBought = false;
-        for (const ParcelLedger::Notice& notice : notices) {
-            coinsBought = coinsBought || notice.coins > 0;
-        }
-        if (!ledger->dirty() && (coinsBought || coinsUndelivered)) {
-            coinsUndelivered = false;
-            for (auto& entry : players) {
-                deliverCoins(entry.second);
-            }
-        } else if (coinsBought) {
-            coinsUndelivered = true;
         }
     }
 }

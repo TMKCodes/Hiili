@@ -52,10 +52,8 @@ void Application::updateSales() {
     if (!salesPrices) {
         salesPrices.reset(new Prices::Worker(Prices::defaultSources(), Prices::httpFetch()));
     }
-    // The server's own price (what the parcel offer showed) is all there is when the sources do not answer.
-    auto fallback = [&](size_t count) {
-        writeSales(count, static_cast<double>(parcelOffer.usdPicoPerKas) / 1e12, 0, parcelOffer.usdPicoPerKas > 0 ? "server" : "none");
-    };
+    // No price at all when the sources do not answer.
+    auto fallback = [&](size_t count) { writeSales(count, 0.0, 0, "none"); };
     // Sales since the round that is running began get a round of their own.
     if (pendingSales.size() > salesCovered && salesPrices->ask()) {
         salesCovered = pendingSales.size();
@@ -73,7 +71,7 @@ void Application::updateSales() {
             fallback(covered);
         }
     }
-    // No answer within 3 minutes: the server's price.
+    // No answer within 3 minutes: written without a price.
     if (!pendingSales.empty() && glfwGetTime() - pendingSales.front().asked > 180.0) {
         fallback(pendingSales.size());
         salesCovered = 0;

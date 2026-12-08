@@ -19,10 +19,7 @@ std::string upper(std::string text) {
 
 std::string lotName(const Tomulo::Market::Lot& lot) { return std::to_string(lot.count) + " " + upper(Tomulo::Crafting::kindName(lot.kind)); }
 
-std::string priceText(uint64_t sompi, uint64_t usdPicoPerKas) {
-    const std::string usd = Tomulo::Parcels::usdText(sompi, usdPicoPerKas);
-    return Tomulo::Parcels::formatKas(sompi) + " KAS" + (usd.empty() ? std::string() : " (" + usd + ")");
-}
+std::string priceText(uint64_t sompi) { return Tomulo::Parcels::formatKas(sompi) + " KAS"; }
 
 void denied() { Tomulo::Audio::playUi(Tomulo::Sfx::Deny, 0.3f); }
 
@@ -84,7 +81,6 @@ void Application::buyLot(const Tomulo::Market::Lot& lot) {
         noteParcel("not enough KAS: " + Tomulo::Parcels::formatKas(lot.price) + " KAS and a little for the fee", true, true);
         return;
     }
-    parcelChoice = static_cast<int>(Net::MarketTier);
     parcelAgreedPrice = lot.price;
     stallAgreedAddress = stallPayTo;
     parcelStep = ParcelStep::Invoice;
@@ -240,7 +236,6 @@ void Application::handleStallKeys() {
 
 void Application::stallPanel(std::vector<std::string>& lines, size_t rows) const {
     const bool mine = stallOwner == config.playerName;
-    const uint64_t usd = parcelOffer.usdPicoPerKas;
     std::string title = "MARKET STALL";
     if (const Tomulo::Building::PlacedObject* stall = placed.find(noticeBoardId)) {
         title = (mine ? std::string("YOUR ") : stall->owner + "'S ") + title;
@@ -252,7 +247,7 @@ void Application::stallPanel(std::vector<std::string>& lines, size_t rows) const
         lines.push_back("A NEW LOT");
         lines.push_back("");
         lines.push_back("SELLING:  " + std::to_string(stallCount) + " " + (kind != 0 ? upper(Tomulo::Crafting::kindName(kind)) : std::string("(PICK A STACK ON THE HOTBAR)")));
-        lines.push_back("FOR ALL:  " + (noticeTyping ? noticeText + "_ KAS" : stallPrice > 0 ? priceText(stallPrice, usd) : std::string("(SET A PRICE)")));
+        lines.push_back("FOR ALL:  " + (noticeTyping ? noticeText + "_ KAS" : stallPrice > 0 ? priceText(stallPrice) : std::string("(SET A PRICE)")));
         lines.push_back("");
         lines.push_back(hotbarKeys(true) + ": THE STACK TO SELL   UP DOWN: HOW MANY (SHIFT: 10 AT A TIME)");
         lines.push_back("THE GOODS STAY ON THE STALL UNTIL SOLD OR TAKEN BACK");
@@ -266,7 +261,7 @@ void Application::stallPanel(std::vector<std::string>& lines, size_t rows) const
         const Tomulo::Market::Lot& lot = stallLots[static_cast<size_t>(std::clamp(noticeSelected, 0, static_cast<int>(stallLots.size()) - 1))];
         lines.push_back("BUY " + lotName(lot));
         lines.push_back("");
-        lines.push_back("YOU PAY:  " + priceText(lot.price, usd) + " AND THE NETWORK FEE");
+        lines.push_back("YOU PAY:  " + priceText(lot.price) + " AND THE NETWORK FEE");
         lines.push_back("TO:       " + stallOwner + "'S WALLET");
         lines.push_back(stallPayTo);
         lines.push_back("");
@@ -283,7 +278,7 @@ void Application::stallPanel(std::vector<std::string>& lines, size_t rows) const
         const Tomulo::Market::Lot& lot = stallLots[i];
         std::string text = (static_cast<int>(i) == noticeSelected ? "> " : "  ") + lotName(lot);
         text.resize(std::max<size_t>(text.size() + 1, 36), ' ');
-        text += priceText(lot.price, usd);
+        text += priceText(lot.price);
         if (lot.held != 0) {
             text += mine ? " - SELLING" : " - TAKEN";
         }

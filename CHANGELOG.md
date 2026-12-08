@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+Network protocol 194, as in 1.8.0: 1.8.0 clients and servers play with these ones.
+
+### Nothing sold for KAS by the game
+- Land parcels and coins are not sold any more: the wallet has no LAND PARCELS sizes to buy and no COINS page. Market stalls stay: players still sell to each other for KAS, straight from the buyer's wallet to the seller's.
+- A parcel bought before stays its owner's, and coins bought before and not yet in the purse still go there. New parcels are rare drops: looting a monster (a chimera beast, the chimera, the manticore, the scylla) gives you one 0.25 % of the time at level 1, up to 1.5 % from level 500 on (radius 8 m, 12 m from level 200, 16 m from level 400), and each player who loots a boss gets one 10 % of the time (radius 16 m). It goes straight into your parcels, unplaced. Admins still give them with `/give parcel <radius> [player]`. The parcels page (ESC, WALLET, LAND PARCELS) is open to players under 18 too: owning land needs no wallet.
+
+### Server owners
+- `parcels.cfg` keeps only `market-enabled`, `confirmations`, `api`, `claim-pending-minutes`, `claim-hours`, `spawn-exclusion`, `binding-change` and `require-accounts`. The sale settings of an older one (`enabled`, `payment-address`, `follow-price`, `usd-per-m2`, `price-source`, `kas-per-m2`, `radii`, `invoice-minutes`, `coins-enabled`, `coin-packs`, ...) and `--follow-price` are ignored, and the log says so.
+- The server no longer fetches the KAS/USD price and no longer writes `<world>.parcels.purchases.csv` (one written before stays where it is).
+- A payment for a parcel or a coin pack still being checked when the server is updated is dropped: the log names the player, the invoice, the amount and the transaction, to look up on the chain and settle by hand.
+
 ## 1.8.0 (8.12.2026)
 
 Network protocol 194 (1.7.x is on 193): clients and servers must both be 1.8.0, and every server of a cluster too (cluster version 8). A server's first start on a world copies its files to `*.before-protocol-194`, to roll back with.

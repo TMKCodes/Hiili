@@ -9,9 +9,9 @@ Last reviewed: 8.12.2026, Toni Lukkaroinen.
 
 **Intended purpose.** Hiili is a multiplayer sandbox game. Players (13+) run the client on a Windows or Linux desktop and
 play on a Hiili server over the internet. Anyone may run a server: there are the official ones, and others run by players
-and communities. Players aged 18 and up can use the KAS wallet built into the client. With it they buy land parcels and
-coin packs from the server operator, and trade with each other at market stalls. Payments are ordinary Kaspa
-transactions that the client signs.
+and communities. Players aged 18 and up can use the KAS wallet built into the client. With it they trade with each other
+at market stalls; the game itself sells nothing (land parcels and coin packs were sold for KAS until 1.8.0). Payments are
+ordinary Kaspa transactions that the client signs, from the buyer straight to the seller.
 
 **Reasonably foreseeable misuse.** Connecting to a hostile server. Running a modified client to cheat or to attack a
 server. Running a public server with `--no-accounts`. Reusing a password. Keeping large KAS amounts in the game wallet.
@@ -28,7 +28,7 @@ behind a firewall that opens only the game's UDP port.
 | Wallet keys (seed, private keys) | Client, `hiili-wallet.json` (encrypted) | Real money |
 | Account passwords | Typed in the client; salted hash on the server (`accounts.txt`) | Account takeover, password reuse elsewhere |
 | Personal data: date of birth, e-mail, IP addresses, chat | Server (`accounts.txt`, logs for 90 days) | GDPR, privacy, minors |
-| The world: buildings, inventories, parcels paid for | Server (`server-data/`) | Players' time and purchases |
+| The world: buildings, inventories, parcels | Server (`server-data/`) | Players' time and purchases |
 | The server's login key | Server key file (owner-only permissions) | Impersonating the server and collecting passwords |
 | Cluster key | Server config / `HIILI_CLUSTER_KEY` | A fake node joining a cluster |
 | Availability of the servers | Server | The game itself |
@@ -64,7 +64,7 @@ Likelihood and impact are each Low / Medium / High. The residual risk is what is
 | T6 | Password reset codes guessed or abused | Random 8-digit code e-mailed to the account's address, compared in constant time, dead after five wrong tries. Wrong codes are logged | Low |
 | T7 | Eavesdropping on or tampering with game traffic (chat, moves, trades) on the network path | Every packet after the Hello is sealed (XChaCha20-Poly1305) with per-connection keys from the client's key pair, the server's lasting key and a per-connection server key (forward secrecy). Each packet has its own nonce from its channel and number: changed, made-up, reordered reliable and replayed packets are refused. KAS cannot be stolen this way either: payments are signed by the client and checked on the chain | **Low.** A man-in-the-middle on the very first connection (T3). Packet sizes and timing still show. Server-to-server cluster links are authenticated (HMAC) but not encrypted: run them on a private network |
 | T8 | The wallet file copied from the player's computer | Argon2id (64 MiB) key from the wallet password, XChaCha20-Poly1305. Keys are never sent anywhere. The wallet opens only from age 18 | Low to medium, depending on the player's password. Users are told to choose a strong one |
-| T9 | A hostile server tricks a player into paying | The payment screen shows the amount in KAS (and USD), the receiving address and the balance, and pays only on PAY NOW. Coin packs show the 14-day right of withdrawal | Low |
+| T9 | A hostile server tricks a player into paying | The stall's payment screen shows the amount in KAS, whose wallet it pays and its address, and pays only on a second Enter. The client pays only the price and the address that screen showed (a different invoice is refused before anything is paid). The game itself sells nothing | Low |
 | T10 | Server crashes or is flooded (denial of service) | Max clients per host, login work in a worker queue, idle players sent away, per-player rate limits on building and digging. Volumetric UDP floods are left to the hosting provider | Medium (inherent to a public UDP service) |
 | T11 | Untrusted Continuum content (JSON, glTF, voxels from Walrus) exploits the server | Admin-only command. HTTPS. Responses capped at 4 MiB. File names restricted to `a-z0-9-`. JSON parsed with nlohmann/json, which throws on malformed input | **Medium.** Complex formats, not fuzzed. Action A1 |
 | T12 | A player gains admin powers | Admin is a flag in `accounts.txt`, set only by the operator. Every admin command checks it and is logged | Low |

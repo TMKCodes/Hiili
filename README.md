@@ -65,7 +65,7 @@ Builds with CMake on Linux and on Windows (MinGW).
     licenses. The client also compiles in a Kaspa (KAS) wallet (libsecp256k1, BLAKE3,
     Argon2 and Monocypher, under `external/`). Keys stay in `hiili-wallet.json` in the directory
     the game is started from. The server never holds a key: it only links the hashing and address code
-    (and libsecp256k1 to check signatures) to check land parcel payments on the chain (see Land parcels).
+    (and libsecp256k1 to check signatures) to check market stall payments on the chain (see Market stalls).
 
     Arch based Wayland distributions:
     ```
@@ -741,7 +741,7 @@ such account, ...). After the login a loading screen shows HIILI and a bar for h
 you is ready (at most 45 seconds; the rest streams in while you play). The server and your name are remembered in
 `hiili-login.txt` next to the game (never the password). The login screen is skipped with `--connect HOST --name NAME --password PASSWORD` (the password can also come from
 the environment variable `HIILI_PASSWORD`; add `--register` to create the account). The server keeps the accounts in `accounts.txt` (`--accounts
-PATH`): only a random salt and an Argon2id hash (19 MiB, 2 passes), never the password. A player deletes their own account with `/deleteaccount <their name>` in the chat (`/deleteaccount` alone says what goes): the account, its name on everyone's friends and blocked lists, everything the world keeps of the player (bag, gear, look, place, xp, quests), their tagged animals (wild again), explored map, parcels, linked wallet addresses and payments being checked, and their name in the reports they made, on every server of a cluster; what they built stays, nobody's (anyone's to take down). The server's log, the purchases file (bookkeeping), reports others made about them and Continuum versions already on Walrus stay. `hiili_deleteprobe` tests it on a cluster of two. Deleting a
+PATH`): only a random salt and an Argon2id hash (19 MiB, 2 passes), never the password. A player deletes their own account with `/deleteaccount <their name>` in the chat (`/deleteaccount` alone says what goes): the account, its name on everyone's friends and blocked lists, everything the world keeps of the player (bag, gear, look, place, xp, quests), their tagged animals (wild again), explored map, parcels, linked wallet addresses and payments being checked, and their name in the reports they made, on every server of a cluster; what they built stays, nobody's (anyone's to take down). The server's log, reports others made about them and Continuum versions already on Walrus stay. `hiili_deleteprobe` tests it on a cluster of two. Deleting a
 line by hand only frees the name (older hashes, SHA-256 run 20000 times, still log in, and are remade as Argon2id when they do). Names are not case sensitive, a password has 4-64 characters, an account can only play
 once at a time, and three wrong passwords in a row make the account wait (1 to 60 seconds). The server
 refuses a wrong login with the reason, which the client prints. `--no-accounts` turns accounts off (anyone
@@ -791,8 +791,7 @@ chests, villages, the ground and water, snapshots, areas),
 `--world PATH` (world file, default `world.txt` in the working directory; `none` keeps the world in
 memory only; the terrain is saved next to it as `world.terrain` and the folder `world.terrain.regions/`, a file for each 512 m square with changes in it, and only the squares that changed are written again), `--terrain-save-minutes N` (how often the terrain is saved, default 2; the placed objects and the players are saved every 30 s, and everything when the server stops: Ctrl+C, closing its window, logging off or shutting down Windows, SIGTERM or SIGHUP), `--max-objects N` (most objects players may place, default 0: no limit), `--fixed-spawn` (new players start at the spawn points in the flat area instead of a random place in the world),
 `--seed N` (terrain seed 1-2147483647 for a new world; an existing terrain file keeps its own. New worlds use the hotspot generator: mountain clusters, lake basins, rock crags, hill domes, forest patches and long rivers in every direction, more trees, and winter in the north (-Z, "N" on the HUD compass) from about 2.5 km out: a snow cover (dig it with the shovel, carried and put down like soil), frozen lakes of ice (walkable; the pickaxe breaks ice), glaciers, snowy massifs and snow-laden pine woods, plus snow caps on peaks over about 95 m anywhere. A `world.terrain` saved before it keeps the first rules so its digs and buildings stay on the ground they were made on; delete or rename `world.terrain` and `world.terrain.regions/` (and restart the server) to get the new terrain), `--parcel-config PATH` (land
-parcel settings, default `parcels.cfg` next to the world file, see Land parcels), `--follow-price 0|1` (parcel prices
-fixed in KAS, or following the KAS/USD price; overrides `follow-price` in `parcels.cfg`). Stop it with Ctrl+C. Playing over a network needs the
+parcel and market stall settings, default `parcels.cfg` next to the world file, see Land parcels). Stop it with Ctrl+C. Playing over a network needs the
 UDP port open in the firewall.
 
 What players changed in the world (dug ground, poured water, placed objects) reaches each player in areas of 64 x 64 m,
@@ -916,7 +915,7 @@ key to each other first. Players connect to any of them. How it works (`src/Serv
   chest's contents, a sculpture, a board) or of one player (bag, gear, look, xp, where they were), and the terrain
   edits and fallen trees as the clients get them. They all go through server 0, which passes them on to the
   rest, so every server applies them in the same order. Server 0 also runs the world's own clock: slumping,
-  running water, the weather, loot chests, bosses and parcel sales. Accounts registered on any server reach all.
+  running water, the weather, loot chests, bosses and the stall payments. Accounts registered on any server reach all.
 - When a server connects to server 0 it gets the whole world from it first (and drops what only it had). While a
   server is out of touch with server 0 its players can still play, but not change the world.
 - Each server has the animals near its own players and shows the others'; where players of several servers meet
@@ -933,14 +932,18 @@ build, dig, hit and carry their bags across), or `hiili_loadtest --ports 7777,77
 
 ## Land parcels
 
-Players buy land with KAS from their own wallet in the game and own it on this server: ESC, WALLET, LAND
-PARCELS. Each size on sale is a button ("RADIUS 8 M, 201 M2: 180,000 KAS (~$3.06)"); a click shows what is paid and to
-which address, PAY sends it. When the payment is deep enough in the chain the parcel is yours (the wallet page
-shows each step: the server checks it, sent, confirming n / 200 DAA, bought). It stays unused until you press
+Parcels are not sold (until 1.8.0 they were bought with KAS, and coins too; a parcel bought then stays its owner's). They are
+rare drops: looting a monster (a chimera beast, the chimera, the manticore or the scylla) gives you a parcel 0.25 % of the time
+at level 1, rising to 1.5 % from level 500 on: radius 8 m, 12 m from level 200, 16 m from level 400. Each player who takes their
+share of a boss gets one (radius 16 m) 10 % of the time (`Chickens::parcelDrop`). The chat says so, and it goes straight into
+your parcels, unplaced (not with 64 parcels already, the most there can be). On a cluster only the first server keeps parcels,
+so only its players get them. An admin also gives them: `/give parcel <radius 2-128> [player]` (to the admin, or to a player
+online or with an account). The owner sees them
+in ESC, WALLET, LAND PARCELS (also open to players under 18: owning land needs no wallet). A parcel stays unused until you press
 ACTIVATE HERE: a circle of its radius around the spot you stand on becomes yours, for good (a parcel can't be
 moved once it is active, so nothing built in it is ever left unprotected or dropped on someone else).
 
-Bought more than one? Two ways to make your land bigger with another unused parcel (the wallet page shows each
+More than one? Two ways to make your land bigger with another unused parcel (the parcels page shows each
 active parcel's radius and area, and their total):
 - EXTEND MY PARCEL (shown while you stand in one of your active parcels or within 12 m of its edge): the unused
   parcel's area is added to that parcel. The circle stays centred where it was and grows to the radius of the summed
@@ -950,7 +953,7 @@ active parcel's radius and area, and their total):
 - ACTIVATE HERE next to your land: your own parcels may overlap or touch each other (the 1 m gap only applies to
   other owners' parcels). Overlapping circles of one owner are one piece of land: protected as a whole, one wall
   along its outer outline only (none inside your land) and "Entering alice's parcel" only when you cross that
-  outline. The overlap is paid twice (extending uses every square meter). Circles that don't overlap (even 0.5 m
+  outline. The overlap counts twice (extending uses every square meter). Circles that don't overlap (even 0.5 m
   apart) stay separate, with a wall each and an unprotected strip between them.
 
 Inside an active parcel (the whole column: deep underground and high in the air too) only its owner digs, mines, puts down soil or stone, places, removes or chops objects,
@@ -963,77 +966,28 @@ shared code (`src/Game/parcels.hpp`). Every active parcel has a dim see-through 
 following the ground and fading out going up, seen by everyone, and "Entering alice's parcel" shows when you
 walk in. Server bots don't build near parcels.
 
-With `follow-price 1`, prices follow the dollar: the price is set in US dollars per square meter and the server turns it into KAS with
-the KAS price it reads every 10 minutes from public tickers (read only: NonKYC's KAS/USDT market, the exchange that
-trades KAS, and CoinPaprika). It takes the median of the sources that answer, leaves out any more than 30 % from it
-(two sources that far apart give no price at all), moves the price by at most x1.5 per fetch, and rounds the KAS
-price up to two significant digits (at $0.000017 an KAS: radius 8 180,000, 16 720,000, 32 2,900,000 KAS). The
-last good KAS price is saved with the parcels; if no source answers it is kept, and once it is older than an hour
-nothing new is sold (the menu says why) rather than selling at a stale price. Clients get the new prices pushed and
-show KAS with about how many dollars. A price, once quoted, holds: the invoice keeps its price for
-`invoice-minutes`, and a payment the server accepted before it was sent only has to reach that price, however the
-rate moves until it is confirmed. CoinGecko is not a default source (it rate-limits anonymous use and has no Kaspa
-entry), but any ticker with a JSON price can be added as a `price-source`.
-
-With `follow-price 0` the price is the fixed `kas-per-m2` (area times it, rounded up to `round-to`): the server
-fetches no prices at all, never refuses a sale for a stale price, and clients show KAS only. Without a
-`follow-price` line the server decides as before: it follows the price when `usd-per-m2` is above 0 (its default is
-0.015) and there is a price source, so an older `parcels.cfg` with only `kas-per-m2` follows the price until
-`follow-price 0` is added.
-
-Prices and settings are in `parcels.cfg` next to the world file (written with the defaults on the first start,
-`--parcel-config PATH` to use another; restart the server after a change). The server sends the sizes, the prices
-and the address to every client, so both always agree:
+The settings of parcels and market stalls are in `parcels.cfg` next to the world file (written with the defaults on the first
+start, `--parcel-config PATH` to use another; restart the server after a change):
 ```
-enabled 1
-payment-address kaspa:qq7vppufh4wga7nxzckyx7w54ggprjr0682hpp8vxjdgkn2mhru2vdxpkw475
-follow-price 1         # 1: follow the KAS/USD price, 0: fixed kas-per-m2, no price fetching
-usd-per-m2 0.015       # radius 8 (201 m2) about $3
-price-refresh-minutes 10
-price-max-age-minutes 60   # no sales with an older KAS price
-price-max-jump 50      # percent one fetch may move it
-price-digits 2         # KAS prices rounded up to 2 significant digits
-min-kas-per-m2 0       # optional limits of the KAS price per m2 (0: none)
-max-kas-per-m2 0
-price-source nonkyc https://api.nonkyc.io/api/v2/ticker/KAS_USDT last_price
-price-source coinpaprika https://api.coinpaprika.com/v1/tickers/kas-kaspa quotes.USD.price
-kas-per-m2 0.5         # with follow-price 0: area x this, rounded up to round-to
-round-to 1   
-radii 8 16 32          # 1 to 6 sizes
+market-enabled 1       # 1: lots on market stalls can be bought (see Market stalls)
 confirmations 200      # DAA score a payment must be deep (about 20 s)
 api https://api.kaspa.org
-invoice-minutes 10     # how long a quoted price holds
 claim-pending-minutes 5  # drop a claim never seen on the chain (failed broadcast) so a retry works
 claim-hours 24         # how long a seen payment is looked for
 spawn-exclusion 48     # no parcel this close to the middle of the world
-market-enabled 1       # 1: lots on market stalls can be bought (see Market stalls)
 binding-change 0.5     # KAS a payment sends back to the payer (ties it to the player)
-require-accounts 1
+require-accounts 1     # stall sales only on a server with accounts
 ```
-Parcels and payments are kept in `<world>.parcels` (written like the world file), with the last good KAS price
-(`rate <usd per kas> <unix time>`). An extended parcel is
-saved with its grown radius, and a `merged <used parcel> <into parcel>` line keeps the parcel that went into it
-(so its payment stays used and it can't be activated); files from before extending load as they are.
+An older `parcels.cfg` with the prices and switches of the parcel and coin sales (`enabled`, `payment-address`, `follow-price`,
+`usd-per-m2`, `price-source`, `kas-per-m2`, `radii`, `invoice-minutes`, `coins-enabled`, `coin-packs`, ...) still loads: the server
+says in its log that it ignores them. So does `--follow-price` on its command line.
 
-How a payment is tied to the player (KAS is always non-custodial: the server has no keys and keeps no balances,
-it only reads the chain through the Kaspa REST API):
-1. Link: the server sends each client a one-time challenge; the wallet signs it (Schnorr, with the player's name
-   and the address) with the keys of its receive and change addresses, and the server checks both signatures
-   against the keys in the addresses. Only an account login can link (`require-accounts`).
-2. Invoice: the player picks a size; the server answers with the price (held for `invoice-minutes`) and the address.
-3. Claim, before anything is paid: the wallet builds and signs the payment but doesn't send it. It sends the
-   server the transaction id and everything the id covers. The server recomputes the id and checks that one
-   output pays at least the price to the payment address and another at least 0.1 KAS back to an address linked
-   to this player, and that no one claimed or used this transaction before. Only when the server accepts does
-   the wallet send the payment. Someone else's payment can't be claimed (its change doesn't go to your linked
-   wallet, and a transaction id fixes every output), the same payment counts once (used ids are kept for good),
-   and a payment that comes up short is refused before it is sent.
-4. The server watches the payment address on the chain until the payment's output is there and 200 DAA deep, then
-   gives the parcel and keeps the transaction id as used. The node being down only delays it (it asks again,
-   waiting longer each time); a payment that disappears (a reorg) goes back to waiting; one that never shows up
-   fails after `claim-hours`. A claim that was never seen on the chain (broadcast failed) is dropped after
-   `claim-pending-minutes` so a retry always works; only a confirmed payment marks the transaction id spent. The server's owner should not spend from the payment address while purchases
-   are being checked (it looks for the unspent output).
+Parcels and payments are kept in `<world>.parcels` (written like the world file). An extended parcel is
+saved with its grown radius, and a `merged <used parcel> <into parcel>` line keeps the parcel that went into it
+(so it can't be activated); files from before extending load as they are. In a file from 1.8.0 or before, the KAS price
+goes, and so does a payment for a parcel or a coin pack that was still being checked: the server's log names each one (the player,
+the invoice, the amount and the transaction) so its owner can look it up on the chain and settle it by hand. Coins bought then
+and not yet in their buyer's purse still go there when the buyer comes.
 
 ## Market stalls
 
@@ -1053,8 +1007,11 @@ A lot is bought whole. While you pay it is held for you (nobody else can buy it,
 is `confirmations` DAA deep (200: about a minute), the goods come into your bag, also if you are away meanwhile. If they don't all
 fit, the rest waits for room: nothing is lost. A payment on the chain can't be taken back.
 
-How a sale is checked (`src/Server/parcelledger.hpp`, `src/Server/servermarket.cpp`): the same steps as a parcel, with the seller's
-linked address in place of the server's. The wallet builds and signs the payment and the server checks it before it goes out: at
+How a sale is checked (`src/Server/parcelledger.hpp`, `src/Server/servermarket.cpp`; KAS is always non-custodial: the server has no
+keys and keeps no balances, it only reads the chain through the Kaspa REST API): first the wallet is linked. The server sends each
+client a one-time challenge; the wallet signs it (Schnorr, with the player's name and the address) with the keys of its receive and
+change addresses, and the server checks both signatures against the keys in the addresses. Only an account login can link
+(`require-accounts`). Then the wallet builds and signs the payment and the server checks it before it goes out: at
 least the price to the seller, at least `binding-change` back to the buyer's linked wallet, a transaction never used before. If the
 server refuses, nothing is paid. A seller can spend what was paid at once, and spent outputs no longer show at the address, so the
 server looks for either the seller's output or the buyer's: both exist only if the transaction is in the chain, and each side

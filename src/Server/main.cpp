@@ -29,8 +29,7 @@
 //          --water-step CM (running water is sent when a column's surface moved this much, default 20), --threads N (movement threads), --bots N, --duration SECONDS, --stats,
 //          --world PATH (placed objects and inventories, default world.txt, "none" = don't save; the
 //          terrain goes next to it, e.g. world.terrain), --max-objects N (0, the default: no limit), --seed N (terrain of a new world),
-//          --parcel-config PATH (land parcels sold for KAS, default parcels.cfg next to the world file),
-//          --follow-price 0|1 (parcel prices: fixed kas-per-m2, or following the KAS/USD price; overrides parcels.cfg),
+//          --parcel-config PATH (land parcels and market stall payments, default parcels.cfg next to the world file),
 //          --map-fog 0|1 (the world map's fog of war: 1 shows each player only where they have been, default 0: everything),
 //          --chat-filter PATH (the words the chat and new names may not have, default chatfilter.txt next to the accounts),
 //          --reports PATH (where the players' reports are written, default reports.txt next to the accounts),
@@ -114,9 +113,10 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
         } else if (arg == "--parcel-config" && hasValue) {
             config.parcelConfigPath = argv[++i];
         } else if (arg == "--follow-price" && hasValue) {
-            const std::string value = argv[++i];
-            if (value != "0" && value != "1") throw std::invalid_argument("--follow-price must be 0 or 1");
-            config.followPrice = value == "1" ? 1 : 0;
+            // How parcels were priced while they were sold (1.8.0 and before): read past, so a start script that still has
+            // it starts the server.
+            ++i;
+            std::cout << "[server] --follow-price is ignored: parcels are not sold any more" << std::endl;
         } else if (arg == "--terrain-save-minutes" && hasValue) {
             config.terrainSaveMinutes = std::stod(argv[++i]);
             if (!(config.terrainSaveMinutes > 0.0)) throw std::invalid_argument("--terrain-save-minutes must be more than 0");
@@ -151,7 +151,7 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             // New worlds use the hotspot generator (Terrain::HotspotSeedBit).
             config.terrainSeed = static_cast<uint32_t>(seed) | Tomulo::Terrain::HotspotSeedBit;
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --area-rate KB, --network-threads N, --water-step CM, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --chat-filter PATH, --reports PATH, --mail-webhook URL, --continuum-publisher URL|off, --continuum-update-minutes N, --idle-minutes N, --parcel-config PATH, --follow-price 0|1, --map-fog 0|1, --terrain-save-minutes N, --cluster HOST:PORT,..., --node N, --cluster-key KEY, --no-update-check, --version)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --area-rate KB, --network-threads N, --water-step CM, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --chat-filter PATH, --reports PATH, --mail-webhook URL, --continuum-publisher URL|off, --continuum-update-minutes N, --idle-minutes N, --parcel-config PATH, --map-fog 0|1, --terrain-save-minutes N, --cluster HOST:PORT,..., --node N, --cluster-key KEY, --no-update-check, --version)");
         }
     }
     if (!config.clusterAddresses.empty() && config.clusterNode < 0) {

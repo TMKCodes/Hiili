@@ -10,9 +10,10 @@
 #include <string>
 #include <vector>
 
-// Land parcels on the client: what the server sells (ParcelOffer), buying one with our own wallet, the walls around the
+// Land parcels on the client: the ones we own (monsters drop them, or an admin gives them), activating and extending them, the walls around the
 // parcels, and saying no to what the server would refuse inside someone else's parcel (Game/parcels.hpp,
-// Server/parcelledger.hpp).
+// Server/parcelledger.hpp). Also paying for a lot on a market stall with our own wallet (ParcelOffer, ParcelInvoice,
+// ParcelStatus: the same messages).
 namespace Tomulo {
 namespace {
 
@@ -67,12 +68,12 @@ void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) 
     using Status = Net::ParcelStatusMessage;
     switch (event.type) {
         case Tomulo::NetClient::WorldEvent::Type::ParcelOffer: {
-            // The same challenge again: only the prices changed (a link on its way stays good).
-            const bool samePrices = parcelOfferKnown && event.parcelOffer.challenge == parcelOffer.challenge;
+            // The same challenge again: a link on its way stays good.
+            const bool sameChallenge = parcelOfferKnown && event.parcelOffer.challenge == parcelOffer.challenge;
             parcelOffer = event.parcelOffer;
             parcelOfferKnown = true;
             parcelLinked = parcelOffer.linked;
-            if (!samePrices) parcelLinkWaiting = false;
+            if (!sameChallenge) parcelLinkWaiting = false;
             break;
         }
         case Tomulo::NetClient::WorldEvent::Type::ParcelOwned:
@@ -99,15 +100,13 @@ void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) 
                 parcelStep = ParcelStep::Idle;
                 break;
             }
-            // Only what was agreed on page 8: this size, at most this price, to the address shown there. On a market stall: that
-            // lot's price, to the seller's address it showed.
-            const std::string& agreedAddress = parcelChoice == static_cast<int>(Net::MarketTier) ? stallAgreedAddress : parcelOffer.address;
-            if (static_cast<int>(invoice.tier) == parcelChoice && invoice.address == agreedAddress && invoice.price > parcelAgreedPrice) {
+            // Only what the stall showed: that lot's price, to the seller's address it showed.
+            if (invoice.tier == Net::MarketTier && invoice.address == stallAgreedAddress && invoice.price > parcelAgreedPrice) {
                 parcelStep = ParcelStep::Idle;
-                noteParcel("the KAS price moved: it costs " + Tomulo::Parcels::formatKas(invoice.price) + " KAS now. Nothing was paid, look again", true, true);
+                noteParcel("the price changed: it costs " + Tomulo::Parcels::formatKas(invoice.price) + " KAS now. Nothing was paid, look again", true, true);
                 break;
             }
-            if (static_cast<int>(invoice.tier) != parcelChoice || invoice.price > parcelAgreedPrice || invoice.address != agreedAddress) {
+            if (invoice.tier != Net::MarketTier || invoice.price > parcelAgreedPrice || invoice.address != stallAgreedAddress) {
                 parcelStep = ParcelStep::Idle;
                 noteParcel("the server asked for something else. Nothing was paid", true, true);
                 break;
@@ -189,12 +188,8 @@ void Application::handleParcelEvent(const Tomulo::NetClient::WorldEvent& event) 
                     break;
                 case Status::Granted:
                     if (ours) parcelStep = ParcelStep::Idle;
-                    // A coin pack ("<n> coins are yours") or a lot ("... from <seller>'s stall"): the server puts them in the bag (it
-                    // says so when they are in).
-                    noteParcel("Bought: " + status.text + (status.text.find(" coins are yours") != std::string::npos || status.text.find("'s stall") != std::string::npos
-                                                               ? std::string(". They go into your bag")
-                                                               : std::string(". Activate it where you stand")),
-                               false, true);
+                    // A lot ("... from <seller>'s stall"): the server puts it in the bag (it says so when it is in).
+                    noteParcel("Bought: " + status.text + ". They go into your bag", false, true);
                     Tomulo::Audio::playUi(Tomulo::Sfx::Place, 0.9f);
                     break;
                 case Status::Failed:
@@ -241,46 +236,6 @@ void Application::parcelWalletEvent(KasWallet::Event event) {
         std::cout << "Parcel: payment submit failed: " << why << std::endl;
         noteParcel("the payment may not have gone out: " + why + " (try again; nothing was paid)", true, true);
     }
-}
-
-void Application::buyParcel(int tier) {
-    // Tiers from Net::CoinTierBase are the offer's coin packs (sold even when parcels are not).
-    const bool coinPack = tier >= static_cast<int>(Net::CoinTierBase);
-    if (!parcelOfferKnown || (!coinPack && !parcelOffer.enabled)) {
-        noteParcel(parcelOffer.reason.empty() ? "parcels are not sold here" : parcelOffer.reason, true, true);
-        return;
-    }
-    const size_t pack = coinPack ? static_cast<size_t>(tier - static_cast<int>(Net::CoinTierBase)) : 0;
-    if (coinPack ? pack >= parcelOffer.coinPacks.size() : (tier < 0 || tier >= static_cast<int>(parcelOffer.tiers.size()))) {
-        return;
-    }
-    if (!kasWallet.unlocked()) {
-        noteParcel("unlock the wallet first", true, true);
-        return;
-    }
-    if (parcelLinked.empty() || parcelLinked != kasWallet.address()) {
-        noteParcel("the wallet is not linked yet, try again in a moment", true, true);
-        return;
-    }
-    if (parcelStep != ParcelStep::Idle && parcelStep != ParcelStep::Watching) {
-        noteParcel("a purchase is under way", true, true);
-        return;
-    }
-    if (kasWallet.busy()) {
-        noteParcel("the wallet is still working", true, true);
-        return;
-    }
-    const uint64_t price = coinPack ? parcelOffer.coinPacks[pack].price : parcelOffer.tiers[static_cast<size_t>(tier)].price;
-    if (kasWallet.balanceKnown() && kasWallet.balanceSompi() < price + parcelOffer.bindingChange) {
-        noteParcel("not enough KAS: " + Tomulo::Parcels::formatKas(price) + " KAS and a little for the fee", true, true);
-        return;
-    }
-    parcelChoice = tier;
-    parcelAgreedPrice = price;
-    parcelStep = ParcelStep::Invoice;
-    parcelStepSince = glfwGetTime();
-    net->sendParcelBuy(static_cast<uint8_t>(tier));
-    noteParcel("asking the server", false, false);
 }
 
 void Application::activateParcel(uint32_t id) {
@@ -349,14 +304,14 @@ void Application::parcelTick() {
     const double now = glfwGetTime();
     auto self = net->getEntities().find(net->getPlayerId());
     const std::string me = self != net->getEntities().end() ? self->second.name : config.playerName;
-    // Link the wallet when the parcels or a stall are looked at (not before: the server learns our addresses).
-    const bool wanted = (menuOpen && (menuPage == 7 || menuPage == 8 || menuPage == 12)) || parcelStep != ParcelStep::Idle || stallOpen;
+    // Link the wallet when a stall is looked at (not before: the server learns our addresses).
+    const bool wanted = parcelStep != ParcelStep::Idle || stallOpen;
     if (kasWallet.unlocked() && kasWallet.address() != parcelLinkAddress) {
         // Another wallet (or the first unlock): three more tries.
         parcelLinkAddress = kasWallet.address();
         parcelLinkTries = 0;
     }
-    if (wanted && parcelOfferKnown && (parcelOffer.enabled || !parcelOffer.coinPacks.empty() || parcelOffer.market) && kasWallet.unlocked() && !parcelLinkWaiting && parcelLinkTries < 3
+    if (wanted && parcelOfferKnown && parcelOffer.market && kasWallet.unlocked() && !parcelLinkWaiting && parcelLinkTries < 3
         && parcelLinked != kasWallet.address()) {
         Net::WalletLinkMessage link;
         const std::string error = kasWallet.signLink(parcelOffer.challenge.data(), me, link.receive, link.change, link.receiveSignature.data(),

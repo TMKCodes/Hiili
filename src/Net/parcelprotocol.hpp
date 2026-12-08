@@ -8,18 +8,20 @@
 #include "Game/parcels.hpp"
 
 namespace Tomulo {
-    // Messages for land parcels bought with KAS (Game/parcels.hpp, Server/parcelledger.hpp). KAS never passes through the
-    // server: the player's own wallet pays the server's payment address on the Kaspa chain, and the server only reads the
-    // chain to see that the payment is there. Same framing as Net/protocol.hpp (type byte first, little endian).
+    // Messages for land parcels (Game/parcels.hpp, Server/parcelledger.hpp) and for paying for lots on market stalls with KAS
+    // (Game/market.hpp). Parcels are not sold: monsters drop them, or an admin gives them. KAS never passes through the server: the
+    // buyer's own wallet pays the seller's linked address on the Kaspa chain, and the server only reads the chain to see that
+    // the payment is there. Same framing as Net/protocol.hpp (type byte first, little endian).
     //
-    //   ParcelOffer    server -> client  reliable    enabled u8, reason str, address str, sompi per m2 u64, confirmations u32,
-    //                                                binding change u64, linked str (the wallet address linked to this player, or
-    //                                                empty), challenge 32 bytes, tiers u8, tiers x (radius f32, price u64 sompi)
+    //   ParcelOffer    server -> client  reliable    0 u8, reason str, "" str, 0 u64, 0 u64, 0 u32, confirmations u32, binding
+    //                                                change u64, linked str (the wallet address linked to this player, or empty),
+    //                                                challenge 32 bytes, 0 u8, 0 u8, wallet age u8, market u8. The zeros and the
+    //                                                empty string were what parcels and coin packs cost when they were sold (1.8.0
+    //                                                and before): written so, and skipped when read, so those versions still play.
     //   WalletLink     client -> server  reliable    receive address str, change address str, 2 x 64 byte Schnorr signature of
     //                                                Kas::parcelLinkDigest(challenge, player name, address)
-    //   ParcelBuy      client -> server  reliable    tier u8
-    //   ParcelInvoice  server -> client  reliable    invoice u32 (0: refused, see ParcelStatus), tier u8, radius f32, price u64,
-    //                                                address str, seconds to pay u32
+    //   ParcelInvoice  server -> client  reliable    invoice u32 (0: refused, see ParcelStatus), tier u8 (MarketTier), radius f32
+    //                                                (0), price u64, address str, seconds to pay u32, 0 u32
     //   ParcelClaim    client -> server  reliable    invoice u32, txid 32 bytes, then the transaction without its signatures (all the
     //                                                transaction id covers): version u16, inputs u16, inputs x (txid 32 bytes,
     //                                                index u32, sequence u64, sig op count u8), outputs u8, outputs x (amount u64,
@@ -42,43 +44,19 @@ namespace Tomulo {
         constexpr size_t MaxClaimPayload = 1024;
         constexpr size_t MaxOwnedParcels = 64;
 
-        struct ParcelTierInfo {
-            float radius = 0.0f;
-            uint64_t price = 0;
-        };
-        // Coins (Terrain::CoinLoot) are bought the same way as parcels: ParcelBuyMessage::tier CoinTierBase + i buys coin pack
-        // i of the offer's coinPacks, and the server puts the coins in the buyer's inventory once the payment is deep enough.
-        constexpr uint8_t CoinTierBase = 128;
-        constexpr size_t MaxCoinPacks = 6;
-        inline bool isCoinTier(uint8_t tier) { return tier >= CoinTierBase && tier < CoinTierBase + MaxCoinPacks; }
-        // A lot on a market stall (Game/market.hpp) is bought the same way too, but asked for with a MarketRequest: its invoice
-        // has this tier, radius 0, and the seller's own address instead of the server's.
+        // A lot on a market stall (Game/market.hpp) is asked for with a MarketRequest: its invoice has this tier, radius 0, and
+        // the seller's own address. (Tiers below it were parcel sizes, and 128 on coin packs, while those were sold.)
         constexpr uint8_t MarketTier = 250;
-        struct CoinPackInfo {
-            uint32_t coins = 0;
-            uint64_t price = 0;
-        };
         struct ParcelOfferMessage {
-            bool enabled = false;
-            // Why parcels can't be bought here (when not enabled).
+            // Why this account can't use the wallet here (when walletAge is not WalletAllowed).
             std::string reason;
-            std::string address;
-            // The KAS price per square meter now (sompi).
-            uint64_t sompiPerSquareMeter = 0;
-            // USD pricing (0: prices are fixed in KAS): what an KAS is worth in US dollars (in 10^-12 dollars) and the price
-            // per square meter in US dollars (in 10^-6 dollars), for showing about how much a parcel costs.
-            uint64_t usdPicoPerKas = 0;
-            uint32_t usdMicroPerSquareMeter = 0;
-            // How deep (DAA score) a payment must be in the chain before the parcel is given.
+            // How deep (DAA score) a payment must be in the chain before what it pays for is handed over.
             uint32_t confirmations = 0;
-            // A payment for a parcel must send at least this much back to the payer's own (linked) address: that output is
-            // what ties the payment to the player (see Server/parcelledger.hpp).
+            // A payment must send at least this much back to the payer's own (linked) address: that output is what ties the
+            // payment to the player (see Server/parcelledger.hpp).
             uint64_t bindingChange = 0;
             std::string linked;
             std::array<uint8_t, 32> challenge{};
-            std::vector<ParcelTierInfo> tiers;
-            // Coin packs on sale (empty: none).
-            std::vector<CoinPackInfo> coinPacks;
             // May this account use the KAS wallet here (computed by the server from the account's date of birth)?
             // WalletAllowed; WalletNeedsBirth: an older account without a date of birth, asked for it (BirthDateMessage);
             // WalletUnder18: not until 18. Not allowed: nothing is offered and the server refuses every wallet request.
@@ -95,18 +73,12 @@ namespace Tomulo {
             std::array<uint8_t, 64> receiveSignature{};
             std::array<uint8_t, 64> changeSignature{};
         };
-        struct ParcelBuyMessage {
-            uint8_t tier = 0;
-        };
         struct ParcelInvoiceMessage {
             uint32_t invoice = 0;
             uint8_t tier = 0;
-            float radius = 0.0f;
             uint64_t price = 0;
             std::string address;
             uint32_t seconds = 0;
-            // A coin pack (tier CoinTierBase + i, radius 0): how many coins.
-            uint32_t coins = 0;
         };
         // The part of a Kaspa transaction its id covers (everything but the signature scripts).
         struct ParcelTx {
@@ -182,7 +154,6 @@ namespace Tomulo {
 
         std::vector<uint8_t> encode(const ParcelOfferMessage& message);
         std::vector<uint8_t> encode(const WalletLinkMessage& message);
-        std::vector<uint8_t> encode(const ParcelBuyMessage& message);
         std::vector<uint8_t> encode(const ParcelInvoiceMessage& message);
         std::vector<uint8_t> encode(const ParcelClaimMessage& message);
         std::vector<uint8_t> encode(const ParcelStatusMessage& message);
@@ -191,7 +162,6 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const ParcelsMessage& message);
         bool decode(const uint8_t* data, size_t size, ParcelOfferMessage& message);
         bool decode(const uint8_t* data, size_t size, WalletLinkMessage& message);
-        bool decode(const uint8_t* data, size_t size, ParcelBuyMessage& message);
         bool decode(const uint8_t* data, size_t size, ParcelInvoiceMessage& message);
         bool decode(const uint8_t* data, size_t size, ParcelClaimMessage& message);
         bool decode(const uint8_t* data, size_t size, ParcelStatusMessage& message);

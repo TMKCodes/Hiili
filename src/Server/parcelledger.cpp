@@ -111,67 +111,20 @@ int paymentOutput(const Net::ParcelTx& tx, const std::vector<uint8_t>& script, u
 
 // ---- ParcelConfig ------------------------------------------------------------------------------------------------------
 
-uint64_t ParcelConfig::price(float radius) const {
-    if (!(radius >= Parcels::MinRadius && radius <= Parcels::MaxRadius)) return 0;
-    const long double raw = static_cast<long double>(Parcels::area(radius)) * static_cast<long double>(sompiPerSquareMeter);
-    const long double step = roundTo == 0 ? 1.0L : static_cast<long double>(roundTo);
-    const long double steps = std::ceil(raw / step - 1.0e-9L);
-    const long double total = steps * step;
-    if (!(total > 0.0L) || total > 9.0e18L) return 0;
-    return static_cast<uint64_t>(total);
-}
-
-uint64_t ParcelConfig::priceAt(float radius, uint64_t perSquareMeter, bool significant) const {
-    if (!(radius >= Parcels::MinRadius && radius <= Parcels::MaxRadius) || perSquareMeter == 0) return 0;
-    long double raw = static_cast<long double>(Parcels::area(radius)) * static_cast<long double>(perSquareMeter);
-    if (significant && priceDigits > 0 && raw > 0.0L) {
-        // Up to the leading digits, in whole KAS at least.
-        const long double kas = raw / static_cast<long double>(Parcels::SompiPerKas);
-        const int digits = static_cast<int>(std::floor(std::log10(static_cast<double>(kas)))) + 1;
-        const long double unit = std::pow(10.0L, static_cast<long double>(std::max(0, digits - static_cast<int>(priceDigits))));
-        raw = std::ceil(kas / unit - 1.0e-9L) * unit * static_cast<long double>(Parcels::SompiPerKas);
-    }
-    const long double step = roundTo == 0 ? 1.0L : static_cast<long double>(roundTo);
-    const long double total = std::ceil(raw / step - 1.0e-9L) * step;
-    if (!(total > 0.0L) || total > 9.0e18L) return 0;
-    return static_cast<uint64_t>(total);
-}
-
-uint64_t ParcelConfig::coinPrice(uint32_t count, uint64_t perCoin, bool significant) const {
-    if (count == 0 || perCoin == 0) return 0;
-    long double raw = static_cast<long double>(count) * static_cast<long double>(perCoin);
-    if (significant && priceDigits > 0) {
-        const long double kas = raw / static_cast<long double>(Parcels::SompiPerKas);
-        const int digits = kas >= 1.0L ? static_cast<int>(std::floor(std::log10(static_cast<double>(kas)))) + 1 : 1;
-        const long double unit = std::pow(10.0L, static_cast<long double>(std::max(0, digits - static_cast<int>(priceDigits))));
-        raw = std::ceil(kas / unit - 1.0e-9L) * unit * static_cast<long double>(Parcels::SompiPerKas);
-    }
-    const long double total = std::ceil(raw - 1.0e-9L);
-    if (!(total > 0.0L) || total > 9.0e18L) return 0;
-    return static_cast<uint64_t>(total);
-}
-
-std::vector<Net::ParcelTierInfo> ParcelConfig::tiers() const {
-    std::vector<Net::ParcelTierInfo> list;
-    for (float radius : radii) {
-        Net::ParcelTierInfo tier;
-        tier.radius = radius;
-        tier.price = price(radius);
-        list.push_back(tier);
-    }
-    return list;
-}
-
 bool ParcelConfig::load(const std::string& file, std::string& error) {
     std::ifstream in(file);
     if (!in) {
         error = "cannot read " + file;
         return false;
     }
+    // What the parcel and coin sales of 1.8.0 and before were set with: read past (an older parcels.cfg has them all).
+    static const std::string retiredKeys[] = {
+        "enabled",      "payment-address", "follow-price",  "usd-per-m2",     "price-refresh-minutes", "price-max-age-minutes", "price-max-jump",
+        "price-digits", "min-kas-per-m2",  "max-kas-per-m2", "price-source",  "kas-per-m2",            "round-to",              "radii",
+        "invoice-minutes", "coins-enabled", "coin-packs",   "usd-per-coin",   "kas-per-coin"};
+    retired.clear();
     std::string line;
     int number = 0;
-    // The first price-source line replaces the default sources.
-    bool ownSources = false;
     while (std::getline(in, line)) {
         number++;
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -194,103 +147,35 @@ bool ParcelConfig::load(const std::string& file, std::string& error) {
         };
         std::string text;
         uint64_t number64 = 0;
-        if (key == "enabled" || key == "require-accounts" || key == "coins-enabled" || key == "market-enabled") {
+        if (std::find(std::begin(retiredKeys), std::end(retiredKeys), key) != std::end(retiredKeys)) {
+            if (std::find(retired.begin(), retired.end(), key) == retired.end()) retired.push_back(key);
+        } else if (key == "require-accounts" || key == "market-enabled") {
             if (!one(text)) return false;
             if (text != "0" && text != "1") {
                 error = where + key + " is 0 or 1";
                 return false;
             }
-            (key == "enabled" ? enabled : (key == "coins-enabled" ? coinsEnabled : (key == "market-enabled" ? marketEnabled : requireAccounts))) = text == "1";
-        } else if (key == "coin-packs") {
-            if (values.empty() || values.size() > Net::MaxCoinPacks) {
-                error = where + "coin-packs takes 1 to " + std::to_string(Net::MaxCoinPacks) + " values";
-                return false;
-            }
-            std::vector<uint32_t> list;
-            for (const std::string& item : values) {
-                if (!parseU64(item, number64) || number64 < 1 || number64 > 1000000 || (!list.empty() && number64 <= list.back())) {
-                    error = where + "coin-packs are increasing coin counts from 1 to 1000000";
-                    return false;
-                }
-                list.push_back(static_cast<uint32_t>(number64));
-            }
-            coinPacks = list;
-        } else if (key == "usd-per-coin") {
-            if (!one(text)) return false;
-            float number = 0.0f;
-            if (!parseFloat(text, number) || number < 0.0f || number > 1000.0f) {
-                error = where + "usd-per-coin is a number from 0 to 1000";
-                return false;
-            }
-            usdPerCoin = number;
-        } else if (key == "kas-per-coin") {
-            if (!one(text)) return false;
-            if (!parseKas(text, number64) || number64 == 0 || number64 > 1000000000ull * Parcels::SompiPerKas) {
-                error = where + "kas-per-coin is an KAS amount above 0 (up to 8 decimals)";
-                return false;
-            }
-            sompiPerCoin = number64;
-        } else if (key == "follow-price") {
-            if (!one(text)) return false;
-            if (text != "0" && text != "1") {
-                error = where + "follow-price is 0 (fixed kas-per-m2) or 1 (follow the KAS/USD price)";
-                return false;
-            }
-            followPrice = text == "1" ? 1 : 0;
-        } else if (key == "payment-address") {
-            if (!one(text)) return false;
-            if (!validAddress(text)) {
-                error = where + "not a Kaspa address that can be paid";
-                return false;
-            }
-            address = text;
-        } else if (key == "kas-per-m2" || key == "round-to" || key == "binding-change") {
+            (key == "market-enabled" ? marketEnabled : requireAccounts) = text == "1";
+        } else if (key == "binding-change") {
             if (!one(text)) return false;
             if (!parseKas(text, number64) || number64 > 1000000000ull * Parcels::SompiPerKas) {
                 error = where + key + " is an KAS amount (up to 8 decimals)";
                 return false;
             }
-            if (key == "kas-per-m2") {
-                if (number64 == 0) {
-                    error = where + "kas-per-m2 can't be 0";
-                    return false;
-                }
-                sompiPerSquareMeter = number64;
-            } else if (key == "round-to") {
-                roundTo = number64;
-            } else {
-                if (number64 < Parcels::SompiPerKas / 5) {
-                    error = where + "binding-change must be at least 0.2 KAS (Kaspa rejects smaller outputs)";
-                    return false;
-                }
-                bindingChange = number64;
-            }
-        } else if (key == "radii") {
-            if (values.empty() || values.size() > Parcels::MaxTiers) {
-                error = where + "radii takes 1 to " + std::to_string(Parcels::MaxTiers) + " values";
+            if (number64 < Parcels::SompiPerKas / 5) {
+                error = where + "binding-change must be at least 0.2 KAS (Kaspa rejects smaller outputs)";
                 return false;
             }
-            std::vector<float> list;
-            for (const std::string& item : values) {
-                float radius = 0.0f;
-                if (!parseFloat(item, radius) || radius < Parcels::MinRadius || radius > Parcels::MaxRadius ||
-                    (!list.empty() && radius <= list.back())) {
-                    error = where + "radii are increasing meters from " + floatText(Parcels::MinRadius) + " to " + floatText(Parcels::MaxRadius);
-                    return false;
-                }
-                list.push_back(radius);
-            }
-            radii = list;
-        } else if (key == "confirmations" || key == "invoice-minutes" || key == "claim-pending-minutes" || key == "claim-hours") {
+            bindingChange = number64;
+        } else if (key == "confirmations" || key == "claim-pending-minutes" || key == "claim-hours") {
             if (!one(text)) return false;
-            const uint64_t low = key == "confirmations" ? 1 : (key == "invoice-minutes" ? 5 : 1);
+            const uint64_t low = 1;
             const uint64_t high = key == "confirmations" ? 1000000 : (key == "claim-hours" ? 720 : 1440);
             if (!parseU64(text, number64) || number64 < low || number64 > high) {
                 error = where + key + " is a whole number from " + std::to_string(low) + " to " + std::to_string(high);
                 return false;
             }
             if (key == "confirmations") confirmations = static_cast<uint32_t>(number64);
-            else if (key == "invoice-minutes") invoiceMinutes = static_cast<uint32_t>(number64);
             else if (key == "claim-pending-minutes") claimPendingMinutes = static_cast<uint32_t>(number64);
             else claimHours = static_cast<uint32_t>(number64);
         } else if (key == "api") {
@@ -308,80 +193,10 @@ bool ParcelConfig::load(const std::string& file, std::string& error) {
                 return false;
             }
             spawnExclusion = meters;
-        } else if (key == "usd-per-m2" || key == "price-refresh-minutes" || key == "price-max-age-minutes" || key == "price-max-jump") {
-            if (!one(text)) return false;
-            float number = 0.0f;
-            const float low = key == "price-refresh-minutes" ? 0.05f : (key == "price-max-age-minutes" ? 0.1f : 0.0f);
-            const float high = key == "usd-per-m2" ? 1000.0f : (key == "price-max-jump" ? 1000.0f : 10080.0f);
-            if (!parseFloat(text, number) || number < low || number > high) {
-                error = where + key + " is a number from " + floatText(low) + " to " + floatText(high) + (key == "price-max-jump" ? " (percent)" : "");
-                return false;
-            }
-            if (key == "usd-per-m2") usdPerSquareMeter = number;
-            else if (key == "price-refresh-minutes") priceRefreshMinutes = number;
-            else if (key == "price-max-age-minutes") priceMaxAgeMinutes = number;
-            else priceMaxJump = number / 100.0;
-        } else if (key == "price-source") {
-            if (!ownSources) {
-                priceSources.clear();
-                ownSources = true;
-            }
-            if (values.size() == 1 && values[0] == "none") continue;
-            if (values.size() != 3 || values[0].size() > 32 || (values[1].compare(0, 7, "http://") != 0 && values[1].compare(0, 8, "https://") != 0) ||
-                values[1].size() > 400 || values[2].empty() || values[2].size() > 100) {
-                error = where + "price-source is <name> <http(s) address> <field.path> (or none)";
-                return false;
-            }
-            if (priceSources.size() >= 8) {
-                error = where + "at most 8 price sources";
-                return false;
-            }
-            priceSources.push_back(Prices::Source{values[0], values[1], values[2]});
-        } else if (key == "min-kas-per-m2" || key == "max-kas-per-m2") {
-            if (!one(text)) return false;
-            if (text == "0") number64 = 0;
-            else if (!parseKas(text, number64) || number64 > 1000000000ull * Parcels::SompiPerKas) {
-                error = where + key + " is an KAS amount (0: no limit)";
-                return false;
-            }
-            (key == "min-kas-per-m2" ? minSompiPerSquareMeter : maxSompiPerSquareMeter) = number64;
-        } else if (key == "price-digits") {
-            if (!one(text)) return false;
-            if (!parseU64(text, number64) || number64 < 1 || number64 > 9) {
-                error = where + "price-digits is 1 to 9";
-                return false;
-            }
-            priceDigits = static_cast<uint32_t>(number64);
         } else {
             error = where + "unknown setting " + key;
             return false;
         }
-    }
-    if (minSompiPerSquareMeter > 0 && maxSompiPerSquareMeter > 0 && maxSompiPerSquareMeter < minSompiPerSquareMeter) {
-        error = file + ": max-kas-per-m2 is below min-kas-per-m2";
-        return false;
-    }
-    if (!checkFollowPrice(error)) {
-        error = file + ": " + error;
-        return false;
-    }
-    for (float radius : radii) {
-        if (price(radius) == 0) {
-            error = file + ": the price of a radius " + floatText(radius) + " parcel is out of range";
-            return false;
-        }
-    }
-    return true;
-}
-
-bool ParcelConfig::checkFollowPrice(std::string& error) const {
-    if (followPrice == 1 && !(usdPerSquareMeter > 0.0)) {
-        error = "follow-price 1 needs usd-per-m2 above 0";
-        return false;
-    }
-    if (followPrice == 1 && priceSources.empty()) {
-        error = "follow-price 1 needs a price-source";
-        return false;
     }
     return true;
 }
@@ -393,47 +208,20 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
         return false;
     }
     ParcelConfig defaults;
-    out << "# Hiili land parcels, bought with KAS (Kaspa). Players pay this address from their own wallet in the game;\n"
-           "# the server only reads the chain to see the payment. Restart the server after changing this file.\n"
+    out << "# Hiili land parcels and market stalls. Parcels are not sold: monsters and bosses seldom drop one, and an admin\n"
+           "# gives them (/give parcel <radius> [player]).\n"
+           "# On market stalls players sell lots of goods for KAS (Kaspa), paid from the buyer's wallet in the game straight to\n"
+           "# the seller's: the server never has the KAS, it only reads the chain to see the payment. Restart the server after\n"
+           "# changing this file.\n"
            "#\n"
-           "# 1 to sell parcels, 0 not to.\n"
-           "enabled 1\n"
-           "# Where the payments go. Don't spend what arrives here while purchases are still being checked (the server looks\n"
-           "# for the unspent payment until it is deep enough).\n"
-           "payment-address " << defaults.address << "\n"
-           "# 1: the price follows the KAS/USD price (usd-per-m2 and the price sources below). 0: the fixed kas-per-m2 further\n"
-           "# down, and the server fetches no prices at all. --follow-price 0 or 1 on the server's command line overrides this.\n"
-           "follow-price 1\n"
-           "# Price per square meter of land in US dollars (0.015: a radius 8 parcel, 201 m2, about $3). The server turns it\n"
-           "# into KAS with the KAS price it reads every price-refresh-minutes from the price sources (the median of those that\n"
-           "# answer and agree within 30 %), rounded up to price-digits significant digits. If no source answers it keeps the\n"
-           "# last good price, and starts no new purchase once that is older than price-max-age-minutes. One fetch moves the\n"
-           "# price by at most price-max-jump percent.\n"
-           "usd-per-m2 0.015\n"
-           "price-refresh-minutes 10\n"
-           "price-max-age-minutes 60\n"
-           "price-max-jump 50\n"
-           "price-digits 2\n"
-           "# Optional limits of the KAS price per square meter (0: none).\n"
-           "min-kas-per-m2 0\n"
-           "max-kas-per-m2 0\n"
-           "# Where the KAS price comes from: <name> <address> <field in the JSON answer>, read only. Lines here replace these\n"
-           "# defaults; \"price-source none\" turns USD pricing off.\n";
-    for (const Prices::Source& source : defaults.priceSources) out << "price-source " << source.name << " " << source.url << " " << source.path << "\n";
-    out << "# With follow-price 0: price per square meter in KAS. A parcel's price is its area times this, rounded up to round-to KAS\n"
-           "# (8 16 32 cost 202,000, 805,000 and 3,217,000 KAS at 1000).\n"
-           "kas-per-m2 1000\n"
-           "round-to 1000\n"
-           "# The sizes on sale: radius in meters (1 to 6 sizes, increasing, 2 to 128).\n"
-           "radii 8 16 32\n"
-           "# How deep a payment must be before the parcel is given, in DAA score (about 10 per second).\n"
+           "# 1 to let lots on market stalls be bought, 0 not to.\n"
+           "market-enabled 1\n"
+           "# How deep a payment must be before the goods are handed over, in DAA score (about 10 per second).\n"
            "confirmations " << defaults.confirmations << "\n"
            "# The Kaspa REST API the server reads (the public proxy, or your own node with the same API).\n"
            "api " << defaults.api << "\n"
-           "# Minutes an invoice (the price quote) holds. claim-pending-minutes: drop a claim that was never seen on the chain\n"
-           "# (broadcast failed) and free its payment id so a retry works. claim-hours: how long a seen payment is looked for.\n"
-           "# A payment the server accepted before it was sent only has to reach the price of its invoice.\n"
-           "invoice-minutes " << defaults.invoiceMinutes << "\n"
+           "# claim-pending-minutes: drop a claim that was never seen on the chain (broadcast failed) and free its payment id so\n"
+           "# a retry works. claim-hours: how long a seen payment is looked for.\n"
            "claim-pending-minutes " << defaults.claimPendingMinutes << "\n"
            "claim-hours " << defaults.claimHours << "\n"
            "# No parcel within this many meters of the middle of the world (where players start and come back after dying).\n"
@@ -441,24 +229,8 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
            "# KAS a payment must send back to the payer's own (linked) address: it ties the payment to the player. At least 0.2\n"
            "# (Kaspa rejects smaller outputs).\n"
            "binding-change 0.5\n"
-           "# 1: parcels only with accounts (--no-accounts lets anyone use any name, so anyone could claim as anyone).\n"
-           "require-accounts 1\n"
-           "#\n"
-           "# Market stalls: players sell lots of goods for KAS, paid from the buyer's wallet straight to the seller's. 1 to allow it\n"
-           "# (whatever enabled says). The server only checks the payments on the chain, and needs accounts like the parcels.\n"
-           "market-enabled 1\n"
-           "#\n"
-           "# Coins (the game's money, also dropped by beasts and monsters) bought the same way, from the wallet. 1 to sell them\n"
-           "# (whatever enabled says: that one is for parcels).\n"
-           "coins-enabled 1\n"
-           "# The packs on sale: coins in each (1 to 6 packs, increasing).\n"
-           "coin-packs 10000 50000 250000\n"
-           "# With follow-price 1: price of one coin in US dollars (0: use kas-per-coin even then). A pack costs its coins times\n"
-           "# this in KAS, rounded up to price-digits significant digits.\n"
-           "usd-per-coin 0\n"
-           "# With follow-price 0 (or usd-per-coin 0, the default): price of one coin in KAS; a pack costs exactly its coins times\n"
-           "# this (0.001: a 10000 coin pack costs 10 KAS).\n"
-           "kas-per-coin 1\n";
+           "# 1: stall sales only with accounts (--no-accounts lets anyone use any name, so anyone could claim as anyone).\n"
+           "require-accounts 1\n";
     out.flush();
     if (!out) {
         error = "failed writing " + file;
@@ -469,14 +241,7 @@ bool ParcelConfig::writeTemplate(const std::string& file, std::string& error) {
 
 // ---- ParcelLedger ------------------------------------------------------------------------------------------------------
 
-ParcelLedger::ParcelLedger(const ParcelConfig& config, const std::string& path) : config(config), path(path) {
-    std::string error;
-    if (!Kas::addressScript(config.address, paymentScript, paymentVersion, error)) {
-        paymentScript.clear();
-        this->config.enabled = false;
-        this->config.coinsEnabled = false;
-    }
-}
+ParcelLedger::ParcelLedger(const ParcelConfig& config, const std::string& path) : config(config), path(path) {}
 
 bool ParcelLedger::load(std::string& error) {
     if (path.empty()) return true;
@@ -485,6 +250,11 @@ bool ParcelLedger::load(std::string& error) {
     std::string line;
     int number = 0;
     bool header = false;
+    // Payments for parcels and coin packs that were being checked (transaction id, what to say), and whether the file has
+    // anything else of those sales the next save leaves out.
+    std::vector<std::pair<std::string, std::string>> retiredClaims;
+    bool retiredLines = false;
+    notes.clear();
     while (std::getline(in, line)) {
         number++;
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -533,16 +303,6 @@ bool ParcelLedger::load(std::string& error) {
                 parcels.push_back(record);
                 spentIds.insert(record.txid);
                 nextParcel = std::max(nextParcel, record.id + 1);
-            }
-        } else if (v[0] == "rate" && v.size() == 3) {
-            double r = 0.0;
-            int64_t at = 0;
-            char* end = nullptr;
-            r = std::strtod(v[1].c_str(), &end);
-            ok = end != nullptr && *end == '\0' && std::isfinite(r) && r > 0.0 && parseI64(v[2], at);
-            if (ok) {
-                usdPerKas = r;
-                usdPerKasAt = at;
             }
         } else if (v[0] == "merged" && v.size() == 3 && parseU64(v[1], a) && parseU64(v[2], b)) {
             // After the parcel lines (save writes them so).
@@ -596,7 +356,6 @@ bool ParcelLedger::load(std::string& error) {
                  count <= 0xffffffffull && validName(v[19]);
             if (ok) {
                 claim.invoice = static_cast<uint32_t>(invoiceId);
-                claim.tier = Net::MarketTier;
                 claim.txid = v[3];
                 claim.index = static_cast<uint32_t>(index);
                 claim.owner = v[9];
@@ -612,29 +371,22 @@ bool ParcelLedger::load(std::string& error) {
                 claims.push_back(claim);
                 nextInvoice = std::max(nextInvoice, claim.invoice + 1);
             }
+        } else if (v[0] == "rate" && v.size() == 3) {
+            // The KAS/USD rate parcel and coin prices followed (1.8.0 and before): nothing uses it now.
+            ok = true;
+            retiredLines = true;
         } else if (v[0] == "claim" && (v.size() == 12 || v.size() == 13 || v.size() == 14)) {
-            Claim claim;
-            uint64_t invoiceId = 0, tier = 0, index = 0, count = 0;
-            // A coin pack's claim ends in "coins:<n>" and has radius 0.
-            const bool coinClaim = v.size() == 14 && v[13].compare(0, 6, "coins:") == 0 && parseU64(v[13].substr(6), count) && count > 0 &&
-                                   count <= 0xffffffffull;
-            ok = (v.size() < 14 || coinClaim) && parseU64(v[1], invoiceId) && invoiceId > 0 && invoiceId < 0xffffffffull && parseU64(v[2], tier) &&
-                 tier < 256 && coinClaim == Net::isCoinTier(static_cast<uint8_t>(tier)) && parseFloat(v[3], claim.radius) &&
-                 (coinClaim ? claim.radius == 0.0f : claim.radius >= Parcels::MinRadius && claim.radius <= Parcels::MaxRadius) &&
-                 parseU64(v[4], claim.price) && claim.price > 0 && validTxid(v[5]) && parseU64(v[6], index) && index < 0xffffffffull &&
-                 parseU64(v[7], claim.amount) && claim.amount >= claim.price && parseU64(v[8], claim.floorDaa) &&
-                 parseI64(v[9], claim.created) && parseI64(v[10], claim.deadline) && validName(v[11]) &&
-                 (v.size() == 12 || v[12] == "seen" || v[12] == "pending");
+            // claim <invoice> <tier> <radius> <price> <txid> <output> <amount> <floor daa> <created> <deadline> <player>
+            // [seen|pending] [coins:<n>]: a payment for a parcel or a coin pack being checked when they were sold (1.8.0 and
+            // before). Not checked any more (the server has no payment address now): it goes, and the log says so.
+            uint64_t invoiceId = 0, amount = 0;
+            ok = parseU64(v[1], invoiceId) && invoiceId > 0 && invoiceId < 0xffffffffull && validTxid(v[5]) && parseU64(v[7], amount) && validName(v[11]);
             if (ok) {
-                claim.coins = static_cast<uint32_t>(count);
-                claim.invoice = static_cast<uint32_t>(invoiceId);
-                claim.tier = static_cast<uint8_t>(tier);
-                claim.txid = v[5];
-                claim.index = static_cast<uint32_t>(index);
-                claim.owner = v[11];
-                claim.sighted = v.size() == 13 && v[12] == "seen";
-                claims.push_back(claim);
-                nextInvoice = std::max(nextInvoice, claim.invoice + 1);
+                const std::string what = v.size() == 14 ? std::string("coin pack (") + v[13] + ")" : "radius " + v[3] + " parcel";
+                retiredClaims.push_back({v[5], v[11] + "'s payment for a " + what + ", invoice " + v[1] + ", " + Parcels::formatKas(amount) + " KAS, transaction " +
+                                                   v[5] + (v.size() >= 13 && v[12] == "seen" ? " (seen on the chain)" : " (never seen on the chain)")});
+                nextInvoice = std::max(nextInvoice, static_cast<uint32_t>(invoiceId) + 1);
+                retiredLines = true;
             }
         }
         (void)b;
@@ -645,6 +397,11 @@ bool ParcelLedger::load(std::string& error) {
     }
     // A claim whose payment was given meanwhile (saved together, but be safe) is done.
     claims.erase(std::remove_if(claims.begin(), claims.end(), [&](const Claim& claim) { return spentIds.count(claim.txid) != 0; }), claims.end());
+    for (const auto& retired : retiredClaims) {
+        if (spentIds.count(retired.first) == 0) notes.push_back(retired.second);
+    }
+    // (Saved again without them.)
+    if (retiredLines) changed = true;
     return true;
 }
 
@@ -661,23 +418,17 @@ bool ParcelLedger::save(std::string& error) {
             return false;
         }
         out << "tomulo-parcels 1\n"
-               "# Land parcels bought with KAS (see parcels.cfg). Written by the server: don't edit it while the server runs.\n"
+               "# Land parcels, linked wallets and KAS payments for market stall lots (see parcels.cfg). Written by the server: don't\n"
+               "# edit it while the server runs.\n"
                "# parcel <id> <tier> <radius> <active> <x> <z> <granted> <shirt> <txid> <owner>, spent <txid> (a payment that\n"
-               "# counted), link <receive> <change> <player>, claim <invoice> <tier> <radius> <price> <txid> <output> <amount>\n"
-               "# <floor daa> <created> <deadline> <player> [seen|pending] (a payment being checked), merged <parcel> <into> (a\n"
-               "# extending the active parcel into: its area is in that one's radius), rate <usd per kas> <unix time> (the last\n"
-               "# good KAS price, for usd-per-m2), coins <invoice> <coins> <granted> <txid> <player> (coins bought; a coin\n"
-               "# pack's claim ends in coins:<n>), sale <invoice> <granted> <txid> <buyer> <price> <stall uid> <lot> <kind> <count>\n"
-               "# <seller> (a lot paid for at a market stall), sale-claim <invoice> <price> <txid> <output> <amount> <floor daa> <created>\n"
-               "# <deadline> <buyer> <seen|pending> <paid address> <buyer's address> <its output> <its amount> <stall uid> <lot> <kind>\n"
-               "# <count> <seller> (one being checked).\n";
+               "# counted), link <receive> <change> <player>, merged <parcel> <into> (a parcel used up extending the active parcel\n"
+               "# into: its area is in that one's radius), coins <invoice> <coins> <granted> <txid> <player> (coins bought while\n"
+               "# they were sold), sale <invoice> <granted> <txid> <buyer> <price> <stall uid> <lot> <kind> <count> <seller> (a lot\n"
+               "# paid for at a market stall), sale-claim <invoice> <price> <txid> <output> <amount> <floor daa> <created> <deadline>\n"
+               "# <buyer> <seen|pending> <paid address> <buyer's address> <its output> <its amount> <stall uid> <lot> <kind> <count>\n"
+               "# <seller> (one being checked).\n";
         out << "next-parcel " << nextParcel << "\n";
         out << "next-invoice " << nextInvoice << "\n";
-        if (usdPerKas > 0.0) {
-            char rateText[64];
-            std::snprintf(rateText, sizeof(rateText), "%.12g", usdPerKas);
-            out << "rate " << rateText << " " << usdPerKasAt << "\n";
-        }
         for (const Link& link : links) out << "link " << link.receive << " " << link.change << " " << link.owner << "\n";
         for (const Record& r : parcels) {
             out << "parcel " << r.id << " " << static_cast<int>(r.tier) << " " << floatText(r.radius) << " " << (r.active ? 1 : 0) << " "
@@ -694,17 +445,9 @@ bool ParcelLedger::save(std::string& error) {
         }
         for (const std::string& id : spentIds) out << "spent " << id << "\n";
         for (const Claim& c : claims) {
-            if (c.sale.any()) {
-                out << "sale-claim " << c.invoice << " " << c.price << " " << c.txid << " " << c.index << " " << c.amount << " " << c.floorDaa << " " << c.created
-                    << " " << c.deadline << " " << c.owner << (c.sighted ? " seen " : " pending ") << c.sale.payTo << " " << c.bindAddress << " " << c.bindIndex << " "
-                    << c.bindAmount << " " << c.sale.stall << " " << c.sale.lot << " " << static_cast<int>(c.sale.kind) << " " << c.sale.count << " " << c.sale.seller << "\n";
-                continue;
-            }
-            out << "claim " << c.invoice << " " << static_cast<int>(c.tier) << " " << floatText(c.radius) << " " << c.price << " " << c.txid
-                << " " << c.index << " " << c.amount << " " << c.floorDaa << " " << c.created << " " << c.deadline << " " << c.owner
-                << (c.sighted ? " seen" : " pending");
-            if (c.coins > 0) out << " coins:" << c.coins;
-            out << "\n";
+            out << "sale-claim " << c.invoice << " " << c.price << " " << c.txid << " " << c.index << " " << c.amount << " " << c.floorDaa << " " << c.created
+                << " " << c.deadline << " " << c.owner << (c.sighted ? " seen " : " pending ") << c.sale.payTo << " " << c.bindAddress << " " << c.bindIndex << " "
+                << c.bindAmount << " " << c.sale.stall << " " << c.sale.lot << " " << static_cast<int>(c.sale.kind) << " " << c.sale.count << " " << c.sale.seller << "\n";
         }
         out.flush();
         if (!out) {
@@ -809,14 +552,13 @@ bool ParcelLedger::saleInvoice(const std::string& buyer, const Sale& sale, uint6
     invoice.id = nextInvoice++;
     if (nextInvoice == 0 || nextInvoice >= 0xfffffff0u) nextInvoice = 1;
     invoice.owner = buyer;
-    invoice.tier = Net::MarketTier;
     invoice.floorDaa = daa > FloorMargin ? daa - FloorMargin : 0;
     invoice.expires = now + Market::HoldSeconds;
     invoices.push_back(invoice);
     changed = true;
     out = Net::ParcelInvoiceMessage();
     out.invoice = invoice.id;
-    out.tier = invoice.tier;
+    out.tier = Net::MarketTier;
     out.price = invoice.price;
     out.address = invoice.sale.payTo;
     out.seconds = static_cast<uint32_t>(Market::HoldSeconds);
@@ -833,70 +575,14 @@ bool ParcelLedger::saleAlive(uint32_t invoice) const {
     return saleInvoices.count(invoice) != 0;
 }
 
-bool ParcelLedger::invoice(const std::string& owner, uint8_t tier, uint64_t daa, double daaAge, int64_t now, Net::ParcelInvoiceMessage& out,
-                           std::string& error) {
-    const bool coinPack = Net::isCoinTier(tier);
-    // Parcels and coins are switched on and off apart (enabled, coins-enabled).
-    if (coinPack ? !config.coinsEnabled : !config.enabled) {
-        error = coinPack ? "coins are not sold on this server" : "parcels are not sold on this server";
-        return false;
-    }
-    if (coinPack ? (!config.coinsEnabled || tier - Net::CoinTierBase >= config.coinPacks.size()) : tier >= config.radii.size()) {
-        error = coinPack ? "no such coin pack" : "no such parcel size";
-        return false;
-    }
-    size_t pendingClaims = 0;
-    if (!canStart(owner, daa, daaAge, now, pendingClaims, error)) return false;
-    size_t ownedCount = 0;
-    for (const Record& record : parcels) ownedCount += record.owner == owner ? 1 : 0;
-    if (!coinPack && ownedCount + pendingClaims >= Net::MaxOwnedParcels) {
-        error = "you own as many parcels as one player can";
-        return false;
-    }
-    // The price now, held for the invoice's life (and the claim's, once it is accepted).
-    Invoice invoice;
-    if (coinPack) {
-        uint64_t perCoin = 0;
-        if (!sompiPerCoin(now, perCoin, error)) return false;
-        invoice.coins = config.coinPacks[tier - Net::CoinTierBase];
-        invoice.price = config.coinPrice(invoice.coins, perCoin, config.usdCoinPricing());
-    } else {
-        uint64_t perSquareMeter = 0;
-        if (!sompiPerSquareMeter(now, perSquareMeter, error)) return false;
-        invoice.radius = config.radii[tier];
-        invoice.price = config.priceAt(invoice.radius, perSquareMeter, config.usdPricing());
-    }
-    if (invoice.price == 0) {
-        error = "no price for that size right now";
-        return false;
-    }
-    invoice.id = nextInvoice++;
-    if (nextInvoice == 0 || nextInvoice >= 0xfffffff0u) nextInvoice = 1;
-    invoice.owner = owner;
-    invoice.tier = tier;
-    invoice.floorDaa = daa > FloorMargin ? daa - FloorMargin : 0;
-    invoice.expires = now + static_cast<int64_t>(config.invoiceMinutes) * 60;
-    invoices.push_back(invoice);
-    changed = true;
-    out = Net::ParcelInvoiceMessage();
-    out.invoice = invoice.id;
-    out.tier = tier;
-    out.radius = invoice.radius;
-    out.price = invoice.price;
-    out.address = config.address;
-    out.seconds = config.invoiceMinutes * 60;
-    out.coins = invoice.coins;
-    return true;
-}
-
 bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage& message, int64_t now, std::string& error) {
     auto found = std::find_if(invoices.begin(), invoices.end(), [&](const Invoice& invoice) { return invoice.id == message.invoice; });
     if (found == invoices.end() || found->owner != owner) {
         error = "that purchase is unknown (start again)";
         return false;
     }
-    if (found->sale.any() ? !config.marketEnabled : found->coins > 0 ? !config.coinsEnabled : !config.enabled) {
-        error = found->sale.any() ? "stall sales are off on this server" : found->coins > 0 ? "coins are not sold on this server" : "parcels are not sold on this server";
+    if (!config.marketEnabled) {
+        error = "stall sales are off on this server";
         return false;
     }
     if (found->expires <= now) {
@@ -921,10 +607,10 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
         }
     }
     const Invoice invoice = *found;
-    // A sale pays the seller's address, everything else the server's.
-    std::vector<uint8_t> payScript = paymentScript;
-    uint16_t payVersion = paymentVersion;
-    if (invoice.sale.any() && !Kas::addressScript(invoice.sale.payTo, payScript, payVersion, error)) {
+    // The seller's address is paid.
+    std::vector<uint8_t> payScript;
+    uint16_t payVersion = 0;
+    if (!Kas::addressScript(invoice.sale.payTo, payScript, payVersion, error)) {
         error = "the seller's address can't be paid: " + error;
         return false;
     }
@@ -934,7 +620,7 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
         return false;
     }
     if (index < 0) {
-        error = "the payment does not pay " + Parcels::formatKas(invoice.price) + (invoice.sale.any() ? " KAS to the seller" : " KAS to the parcel address");
+        error = "the payment does not pay " + Parcels::formatKas(invoice.price) + " KAS to the seller";
         return false;
     }
     // The binding: an output to one of this player's linked addresses.
@@ -965,14 +651,13 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
         error = "the payment must send at least " + Parcels::formatKas(config.bindingChange) + " KAS back to your linked wallet";
         return false;
     }
-    // Only after the payment checks out: drop this owner's never-seen claims (failed broadcast) and any unsighted claim
-    // of this tx id so a fresh invoice can always retry. Sighted claims were refused above; spent ids stay spent.
+    // Only after the payment checks out: drop any unsighted claim of this tx id so a fresh invoice can always retry. (Not
+    // this owner's other never-seen claims: their goods are held for them, and a failed broadcast frees them with
+    // claim-pending-minutes.) Sighted claims were refused above; spent ids stay spent.
     {
         std::vector<Claim> kept;
         kept.reserve(claims.size());
         for (const Claim& existing : claims) {
-            // (Not a sale's: its goods are held for it, and a failed broadcast frees them with claim-pending-minutes.)
-            if (existing.owner == owner && !existing.sighted && !existing.sale.any()) continue;
             if (existing.txid == txid && !existing.sighted) continue;
             kept.push_back(existing);
         }
@@ -983,10 +668,7 @@ bool ParcelLedger::claim(const std::string& owner, const Net::ParcelClaimMessage
     }
     Claim claim;
     claim.invoice = invoice.id;
-    claim.tier = invoice.tier;
-    claim.radius = invoice.radius;
     claim.price = invoice.price;
-    claim.coins = invoice.coins;
     claim.sale = invoice.sale;
     claim.bindAddress = bindAddress;
     claim.bindIndex = bindIndex;
@@ -1016,7 +698,7 @@ std::vector<ParcelLedger::Check> ParcelLedger::due(double clock) {
     for (Claim& claim : claims) {
         if (claim.asking || claim.nextCheck > clock) continue;
         claim.asking = true;
-        list.push_back(Check{claim.invoice, claim.txid, !claim.sale.any() ? config.address : claim.lookAtBind ? claim.bindAddress : claim.sale.payTo});
+        list.push_back(Check{claim.invoice, claim.txid, claim.lookAtBind ? claim.bindAddress : claim.sale.payTo});
     }
     return list;
 }
@@ -1090,11 +772,9 @@ void ParcelLedger::answer(uint32_t invoice, const Chain::Lookup& lookup, double 
         claim->confirmations = 0;
         const double age = static_cast<double>(now - claim->created);
         claim->nextCheck = clock + (age < 600.0 ? 6.0 : 60.0);
-        // A sale: the seller may have spent it, so the buyer's own output is asked about too.
-        if (claim->sale.any()) {
-            claim->lookAtBind = !claim->lookAtBind;
-            if (claim->lookAtBind) claim->nextCheck = clock;
-        }
+        // The seller may have spent it, so the buyer's own output is asked about too.
+        claim->lookAtBind = !claim->lookAtBind;
+        if (claim->lookAtBind) claim->nextCheck = clock;
         if (now >= claim->deadline) {
             Claim copy = *claim;
             notices.push_back(notice(copy, Net::ParcelStatusMessage::Failed, "the payment never arrived"));
@@ -1110,118 +790,29 @@ void ParcelLedger::answer(uint32_t invoice, const Chain::Lookup& lookup, double 
     }
 }
 
-void ParcelLedger::logPurchase(const Claim& claim, int64_t now) {
-    if (path.empty()) return;
-    PurchaseLog entry;
-    entry.time = now;
-    entry.kind = claim.sale.any() ? "market" : claim.coins > 0 ? "coins" : "parcel";
-    entry.invoice = claim.invoice;
-    entry.txid = claim.txid;
-    entry.owner = claim.owner;
-    entry.amount = claim.amount;
-    purchaseLog.push_back(entry);
-}
-
-void ParcelLedger::writePurchases(size_t count, double rate, int64_t rateAt, bool live) {
-    count = std::min(count, purchaseLog.size());
-    if (count == 0) return;
-    const std::string file = path + ".purchases.csv";
-    bool header = false;
-    {
-        std::ifstream probe(file, std::ios::binary);
-        header = !probe || probe.peek() == std::ifstream::traits_type::eof();
-    }
-    std::ofstream out(file, std::ios::app);
-    if (out) {
-        if (header) out << "time,kind,invoice,txid,player,sompi_paid,kas_paid,usd_per_kas,usd_per_kas_at,usd_value,rate_source\n";
-        for (size_t i = 0; i < count; i++) {
-            const PurchaseLog& p = purchaseLog[i];
-            char rateText[64], usdText[64];
-            std::snprintf(rateText, sizeof(rateText), "%.12g", rate);
-            const double kas = static_cast<double>(p.amount) / static_cast<double>(Parcels::SompiPerKas);
-            std::snprintf(usdText, sizeof(usdText), "%.4f", kas * rate);
-            out << p.time << "," << p.kind << "," << p.invoice << "," << p.txid << "," << p.owner << "," << p.amount << "," << kas << "," << rateText << ","
-                << rateAt << "," << usdText << "," << (live ? "live" : "last") << "\n";
-        }
-        out.flush();
-    }
-    purchaseLog.erase(purchaseLog.begin(), purchaseLog.begin() + static_cast<std::ptrdiff_t>(count));
-}
-
-void ParcelLedger::flushPurchases(size_t count, bool live, double rate, int64_t rateAt) {
-    writePurchases(count, live ? rate : usdPerKas, live ? rateAt : usdPerKasAt, live);
-}
-
-ParcelLedger::~ParcelLedger() {
-    // The server stops before a price round answered: the last good rate is all there is.
-    writePurchases(purchaseLog.size(), usdPerKas, usdPerKasAt, false);
-}
-
 void ParcelLedger::grant(const Claim& claim, int64_t now, std::vector<Notice>& notices) {
-    logPurchase(claim, now);
-    if (claim.sale.any()) {
-        SaleGrant saleGrant;
-        saleGrant.invoice = claim.invoice;
-        saleGrant.granted = now;
-        saleGrant.txid = claim.txid;
-        saleGrant.buyer = claim.owner;
-        saleGrant.price = claim.price;
-        saleGrant.sale = claim.sale;
-        sales.push_back(saleGrant);
-        saleInvoices.insert(claim.invoice);
-        spentIds.insert(claim.txid);
-        changed = true;
-        Notice done = notice(claim, Net::ParcelStatusMessage::Granted,
-                             std::to_string(claim.sale.count) + " " + Crafting::kindName(claim.sale.kind) + " from " + claim.sale.seller + "'s stall");
-        done.status.confirmations = claim.confirmations;
-        done.status.needed = config.confirmations;
-        done.sale = true;
-        notices.push_back(done);
-        return;
-    }
-    if (claim.coins > 0) {
-        CoinGrant coinGrant;
-        coinGrant.invoice = claim.invoice;
-        coinGrant.coins = claim.coins;
-        coinGrant.granted = now;
-        coinGrant.txid = claim.txid;
-        coinGrant.owner = claim.owner;
-        coins.push_back(coinGrant);
-        spentIds.insert(claim.txid);
-        changed = true;
-        Notice done = notice(claim, Net::ParcelStatusMessage::Granted, std::to_string(claim.coins) + " coins are yours");
-        done.status.confirmations = claim.confirmations;
-        done.status.needed = config.confirmations;
-        done.coins = claim.coins;
-        notices.push_back(done);
-        return;
-    }
-    Record record;
-    record.id = nextParcel++;
-    record.tier = claim.tier;
-    record.radius = claim.radius;
-    record.granted = now;
-    record.txid = claim.txid;
-    record.owner = claim.owner;
-    parcels.push_back(record);
+    SaleGrant saleGrant;
+    saleGrant.invoice = claim.invoice;
+    saleGrant.granted = now;
+    saleGrant.txid = claim.txid;
+    saleGrant.buyer = claim.owner;
+    saleGrant.price = claim.price;
+    saleGrant.sale = claim.sale;
+    sales.push_back(saleGrant);
+    saleInvoices.insert(claim.invoice);
     spentIds.insert(claim.txid);
     changed = true;
     Notice done = notice(claim, Net::ParcelStatusMessage::Granted,
-                         "a parcel of " + std::to_string(static_cast<int>(std::lround(Parcels::area(claim.radius)))) + " m2 is yours");
+                         std::to_string(claim.sale.count) + " " + Crafting::kindName(claim.sale.kind) + " from " + claim.sale.seller + "'s stall");
     done.status.confirmations = claim.confirmations;
     done.status.needed = config.confirmations;
-    done.granted = true;
+    done.sale = true;
     notices.push_back(done);
 }
 
 uint32_t ParcelLedger::give(const std::string& owner, float radius, int64_t now) {
     Record record;
     record.id = nextParcel++;
-    for (size_t i = 0; i < config.radii.size(); i++) {
-        if (std::fabs(config.radii[i] - radius) < std::fabs(config.radii[record.tier] - radius)) {
-            record.tier = static_cast<uint8_t>(i);
-        }
-    }
     record.radius = radius;
     record.granted = now;
     char txid[65];
@@ -1332,106 +923,6 @@ bool ParcelLedger::activate(const std::string& owner, uint32_t id, float x, floa
     made.radius = record->radius;
     made.shirt = shirt;
     return true;
-}
-
-void ParcelLedger::setRate(double rateNow, int64_t now, std::string& note) {
-    note.clear();
-    if (!std::isfinite(rateNow) || rateNow <= 0.0) {
-        note = "not a rate";
-        return;
-    }
-    const bool fresh = usdPerKas > 0.0 && now - usdPerKasAt <= static_cast<int64_t>(config.priceMaxAgeMinutes * 60.0);
-    if (fresh && config.priceMaxJump > 0.0) {
-        const double limit = 1.0 + config.priceMaxJump;
-        const double held = std::min(std::max(rateNow, usdPerKas / limit), usdPerKas * limit);
-        if (held != rateNow) {
-            char text[160];
-            std::snprintf(text, sizeof(text), "moved only to %.10g of %.10g (at most x%.2f a fetch)", held, rateNow, limit);
-            note = text;
-        }
-        rateNow = held;
-    }
-    usdPerKas = rateNow;
-    usdPerKasAt = now;
-    changed = true;
-}
-
-bool ParcelLedger::sompiPerSquareMeter(int64_t now, uint64_t& perSquareMeter, std::string& error) const {
-    if (!config.usdPricing()) {
-        perSquareMeter = config.sompiPerSquareMeter;
-        return true;
-    }
-    if (!(usdPerKas > 0.0)) {
-        error = "the server doesn't know the KAS price yet. Try again in a few minutes";
-        return false;
-    }
-    if (now - usdPerKasAt > static_cast<int64_t>(config.priceMaxAgeMinutes * 60.0)) {
-        error = "the server's KAS price is out of date (no price source answers). Try again later";
-        return false;
-    }
-    long double sompi = static_cast<long double>(config.usdPerSquareMeter) / static_cast<long double>(usdPerKas) * static_cast<long double>(Parcels::SompiPerKas);
-    if (config.minSompiPerSquareMeter > 0) sompi = std::max(sompi, static_cast<long double>(config.minSompiPerSquareMeter));
-    if (config.maxSompiPerSquareMeter > 0) sompi = std::min(sompi, static_cast<long double>(config.maxSompiPerSquareMeter));
-    if (!(sompi >= 1.0L) || sompi > 1.0e17L) {
-        error = "no price right now";
-        return false;
-    }
-    perSquareMeter = static_cast<uint64_t>(std::ceil(sompi));
-    return true;
-}
-
-bool ParcelLedger::sompiPerCoin(int64_t now, uint64_t& perCoin, std::string& error) const {
-    if (!config.usdCoinPricing()) {
-        perCoin = config.sompiPerCoin;
-        return true;
-    }
-    if (!(usdPerKas > 0.0)) {
-        error = "the server doesn't know the KAS price yet. Try again in a few minutes";
-        return false;
-    }
-    if (now - usdPerKasAt > static_cast<int64_t>(config.priceMaxAgeMinutes * 60.0)) {
-        error = "the server's KAS price is out of date (no price source answers). Try again later";
-        return false;
-    }
-    const long double sompi = static_cast<long double>(config.usdPerCoin) / static_cast<long double>(usdPerKas) * static_cast<long double>(Parcels::SompiPerKas);
-    if (!(sompi >= 1.0L) || sompi > 1.0e17L) {
-        error = "no price right now";
-        return false;
-    }
-    perCoin = static_cast<uint64_t>(std::ceil(sompi));
-    return true;
-}
-
-std::vector<Net::CoinPackInfo> ParcelLedger::coinPacks(int64_t now) const {
-    std::vector<Net::CoinPackInfo> list;
-    uint64_t perCoin = 0;
-    std::string error;
-    if (!config.coinsEnabled || !payable() || !sompiPerCoin(now, perCoin, error)) return list;
-    for (uint32_t count : config.coinPacks) {
-        Net::CoinPackInfo pack;
-        pack.coins = count;
-        pack.price = config.coinPrice(count, perCoin, config.usdCoinPricing());
-        if (pack.price == 0) return {};
-        list.push_back(pack);
-    }
-    return list;
-}
-
-std::vector<Net::ParcelTierInfo> ParcelLedger::tiers(int64_t now, std::string& error) const {
-    std::vector<Net::ParcelTierInfo> list;
-    uint64_t perSquareMeter = 0;
-    if (!sompiPerSquareMeter(now, perSquareMeter, error)) return list;
-    for (float radius : config.radii) {
-        Net::ParcelTierInfo tier;
-        tier.radius = radius;
-        tier.price = config.priceAt(radius, perSquareMeter, config.usdPricing());
-        if (tier.price == 0) {
-            error = "no price right now";
-            return {};
-        }
-        list.push_back(tier);
-    }
-    return list;
 }
 
 bool ParcelLedger::extend(const std::string& owner, uint32_t id, uint32_t into, float x, float z, const Parcels::Map& map,

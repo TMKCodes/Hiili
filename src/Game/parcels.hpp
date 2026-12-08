@@ -21,8 +21,7 @@ namespace Tomulo {
         constexpr float MaxGrownRadius = 512.0f;
         // Extending: the player stands in his parcel or at most this far outside its edge (meters).
         constexpr float ExtendReach = 12.0f;
-        // At most this many sizes on sale, and active parcels in a world (one Parcels message lists them all).
-        constexpr size_t MaxTiers = 6;
+        // At most this many active parcels in a world (one Parcels message lists them all).
         constexpr size_t MaxActive = 4000;
         // Space between the walls of two parcels, and between a parcel and the world's edge (meters).
         constexpr float Gap = 1.0f;
@@ -119,7 +118,5 @@ namespace Tomulo {
 
         // "1,234,567" (whole KAS, from sompi; decimals only when there are any).
         std::string formatKas(uint64_t sompi);
-        // About what an KAS amount is worth in US dollars at the server's rate (usdPicoPerKas, 0: no rate): "~$3.06", or empty.
-        std::string usdText(uint64_t sompi, uint64_t usdPicoPerKas);
     }
 }

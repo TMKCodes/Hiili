@@ -272,8 +272,8 @@ namespace Tomulo {
     //   Experience     server -> client  reliable    skill u8 (Skills::Skill), xp u32: that skill's total xp, sent for every skill right
     //                                                after Welcome and again whenever one changes (Game/skills.hpp)
     //   TreeFelled     server -> client  reliable    animate u8, count u16, count x (x mm i32, z mm i32, direction f32, age seconds u32)
-    //   ParcelOffer, WalletLink, ParcelBuy, ParcelInvoice, ParcelClaim, ParcelStatus, ParcelOwned, ParcelActivate, Parcels:
-    //                  land parcels bought with KAS, see Net/parcelprotocol.hpp
+    //   ParcelOffer, WalletLink, ParcelInvoice, ParcelClaim, ParcelStatus, ParcelOwned, ParcelActivate, Parcels:
+    //                  land parcels and paying for stall lots with KAS, see Net/parcelprotocol.hpp
     //   MapRequest, MapTile, MapPetsRequest, MapPets: the world map, see Net/mapprotocol.hpp
     //   PetTag         client -> server  reliable    animal u32, name str: put a wooden tag from the bag on that animal (within reach) and
     //                                                name it, or give our own tagged one a new name (Game/breeding.hpp; Breeding::cleanName);
@@ -410,10 +410,10 @@ namespace Tomulo {
             StorageRequest = 32,
             Storage = 33,
             Door = 34,
-            // Land parcels bought with KAS (Net/parcelprotocol.hpp).
+            // Land parcels and KAS payments for stall lots (Net/parcelprotocol.hpp).
             ParcelOffer = 35,
             WalletLink = 36,
-            ParcelBuy = 37,
+            // 37 was ParcelBuy: parcels and coin packs were sold for KAS until 1.8.0.
             ParcelInvoice = 38,
             ParcelClaim = 39,
             ParcelStatus = 40,

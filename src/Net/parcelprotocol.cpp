@@ -22,32 +22,27 @@ namespace Tomulo {
             bool sane(float meters) {
                 return std::isfinite(meters) && std::fabs(meters) < 1.0e6f;
             }
+            // The most parcel sizes and coin packs a 1.8.0 (or older) server put in a ParcelOffer.
+            constexpr uint8_t RetiredMaxSizes = 6;
+            constexpr uint8_t RetiredMaxCoinPacks = 6;
         }
 
         std::vector<uint8_t> encode(const ParcelOfferMessage& message) {
             Writer w = begin(MessageType::ParcelOffer);
-            w.u8(message.enabled ? 1 : 0);
+            // (Nothing on sale: parcels not sold, no payment address, no prices; see the top of Net/parcelprotocol.hpp.)
+            w.u8(0);
             w.str(message.reason);
-            w.str(message.address);
-            w.u64(message.sompiPerSquareMeter);
-            w.u64(message.usdPicoPerKas);
-            w.u32(message.usdMicroPerSquareMeter);
+            w.str(std::string());
+            w.u64(0);
+            w.u64(0);
+            w.u32(0);
             w.u32(message.confirmations);
             w.u64(message.bindingChange);
             w.str(message.linked);
             w.raw(message.challenge.data(), message.challenge.size());
-            const size_t count = std::min(message.tiers.size(), Tomulo::Parcels::MaxTiers);
-            w.u8(static_cast<uint8_t>(count));
-            for (size_t i = 0; i < count; i++) {
-                w.f32(message.tiers[i].radius);
-                w.u64(message.tiers[i].price);
-            }
-            const size_t packs = std::min(message.coinPacks.size(), MaxCoinPacks);
-            w.u8(static_cast<uint8_t>(packs));
-            for (size_t i = 0; i < packs; i++) {
-                w.u32(message.coinPacks[i].coins);
-                w.u64(message.coinPacks[i].price);
-            }
+            // (No parcel sizes, no coin packs.)
+            w.u8(0);
+            w.u8(0);
             w.u8(message.walletAge);
             w.u8(message.market ? 1 : 0);
             return w.data();
@@ -55,36 +50,29 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, ParcelOfferMessage& message) {
             Reader r(data, size);
             if (!expect(r, MessageType::ParcelOffer)) return false;
+            // A 1.8.0 (or older) server still sends what parcels and coin packs cost there: read past it. Nothing is bought
+            // with it any more.
             const uint8_t enabled = r.u8();
             message.reason = r.str();
-            message.address = r.str();
-            message.sompiPerSquareMeter = r.u64();
-            message.usdPicoPerKas = r.u64();
-            message.usdMicroPerSquareMeter = r.u32();
+            (void)r.str();
+            (void)r.u64();
+            (void)r.u64();
+            (void)r.u32();
             message.confirmations = r.u32();
             message.bindingChange = r.u64();
             message.linked = r.str();
             r.raw(message.challenge.data(), message.challenge.size());
-            const uint8_t count = r.u8();
-            if (enabled > 1 || count > Tomulo::Parcels::MaxTiers) return false;
-            message.enabled = enabled == 1;
-            message.tiers.clear();
-            for (uint8_t i = 0; i < count; i++) {
-                ParcelTierInfo tier;
-                tier.radius = r.f32();
-                tier.price = r.u64();
-                if (!(tier.radius >= Tomulo::Parcels::MinRadius && tier.radius <= Tomulo::Parcels::MaxRadius)) return false;
-                message.tiers.push_back(tier);
+            const uint8_t sizes = r.u8();
+            if (enabled > 1 || sizes > RetiredMaxSizes) return false;
+            for (uint8_t i = 0; i < sizes; i++) {
+                (void)r.f32();
+                (void)r.u64();
             }
             const uint8_t packs = r.u8();
-            if (packs > MaxCoinPacks) return false;
-            message.coinPacks.clear();
+            if (packs > RetiredMaxCoinPacks) return false;
             for (uint8_t i = 0; i < packs; i++) {
-                CoinPackInfo pack;
-                pack.coins = r.u32();
-                pack.price = r.u64();
-                if (pack.coins == 0) return false;
-                message.coinPacks.push_back(pack);
+                (void)r.u32();
+                (void)r.u64();
             }
             message.walletAge = r.u8();
             message.market = r.u8() == 1;
@@ -109,27 +97,16 @@ namespace Tomulo {
             return finish(r);
         }
 
-        std::vector<uint8_t> encode(const ParcelBuyMessage& message) {
-            Writer w = begin(MessageType::ParcelBuy);
-            w.u8(message.tier);
-            return w.data();
-        }
-        bool decode(const uint8_t* data, size_t size, ParcelBuyMessage& message) {
-            Reader r(data, size);
-            if (!expect(r, MessageType::ParcelBuy)) return false;
-            message.tier = r.u8();
-            return finish(r) && (message.tier < Tomulo::Parcels::MaxTiers || isCoinTier(message.tier));
-        }
-
         std::vector<uint8_t> encode(const ParcelInvoiceMessage& message) {
             Writer w = begin(MessageType::ParcelInvoice);
             w.u32(message.invoice);
             w.u8(message.tier);
-            w.f32(message.radius);
+            // (A parcel's radius and a coin pack's coins, when those were sold.)
+            w.f32(0.0f);
             w.u64(message.price);
             w.str(message.address);
             w.u32(message.seconds);
-            w.u32(message.coins);
+            w.u32(0);
             return w.data();
         }
         bool decode(const uint8_t* data, size_t size, ParcelInvoiceMessage& message) {
@@ -137,14 +114,13 @@ namespace Tomulo {
             if (!expect(r, MessageType::ParcelInvoice)) return false;
             message.invoice = r.u32();
             message.tier = r.u8();
-            message.radius = r.f32();
+            const float radius = r.f32();
             message.price = r.u64();
             message.address = r.str();
             message.seconds = r.u32();
-            message.coins = r.u32();
-            if (isCoinTier(message.tier)) return finish(r) && message.coins > 0 && message.radius == 0.0f;
-            if (message.tier == MarketTier) return finish(r) && message.coins == 0 && message.radius == 0.0f;
-            return finish(r) && sane(message.radius);
+            const uint32_t coins = r.u32();
+            // A refusal (invoice 0) or a lot on a stall: nothing else is invoiced now.
+            return finish(r) && radius == 0.0f && coins == 0 && (message.invoice == 0 || message.tier == MarketTier);
         }
 
         std::vector<uint8_t> encode(const ParcelClaimMessage& message) {

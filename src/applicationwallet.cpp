@@ -311,8 +311,9 @@ void Application::updateWalletMenu() {
     };
 
     // The server says this account may not use the wallet (under 18, or no date of birth given yet): every wallet page is
-    // this one instead (the server refuses the wallet's requests anyway).
-    const bool walletBlocked = parcelOfferKnown && parcelOffer.walletAge != Net::WalletAllowed && ((menuPage >= 2 && menuPage <= 8) || menuPage == 12);
+    // this one instead (the server refuses the wallet's requests anyway). Not the land parcels' page (7): owning land needs no
+    // wallet.
+    const bool walletBlocked = parcelOfferKnown && parcelOffer.walletAge != Net::WalletAllowed && menuPage >= 2 && menuPage <= 6;
     const bool askBirth = walletBlocked && parcelOffer.walletAge == Net::WalletNeedsBirth;
     std::string* field = nullptr;
     if (askBirth) field = &walletBirth;
@@ -448,6 +449,10 @@ void Application::updateWalletMenu() {
             label(0.0f, 0.40f, 0.045f, "THE WALLET IS AVAILABLE FROM AGE 18", true);
             label(0.0f, 0.28f, 0.028f, "YOUR COINS AND LAND STAY YOURS, AND MONSTERS STILL DROP COINS", true);
         }
+        if (button(0.0f, -0.30f, 0.6f, 0.09f, "LAND PARCELS", 0.04f)) {
+            mouseActed = true;
+            menuPage = 7;
+        }
         if (button(0.0f, -0.44f, 0.6f, 0.09f, "BACK", 0.045f)) {
             mouseActed = true;
             menuPage = 0;
@@ -515,42 +520,8 @@ void Application::updateWalletMenu() {
     } else if (menuPage == 7) {
         label(0.0f, 0.74f, 0.06f, "LAND PARCELS", true);
         label(0.0f, 0.65f, 0.026f, "ONLY YOU DIG AND BUILD IN YOUR PARCEL. NOBODY FIGHTS THERE", true);
-        float y = 0.53f;
-        if (!parcelOfferKnown) {
-            label(0.0f, y, 0.032f, "WAITING FOR THE SERVER", true);
-            y -= 0.12f;
-        } else if (!parcelOffer.enabled) {
-            label(0.0f, y, 0.03f, parcelOffer.reason.empty() ? "PARCELS ARE NOT SOLD HERE" : parcelOffer.reason, true);
-            y -= 0.12f;
-        } else {
-            std::string perSquareMeter = Tomulo::Parcels::formatKas(parcelOffer.sompiPerSquareMeter) + " KAS PER M2";
-            if (parcelOffer.usdMicroPerSquareMeter > 0) {
-                char usd[32];
-                std::snprintf(usd, sizeof(usd), "$%.4g", parcelOffer.usdMicroPerSquareMeter * 1.0e-6);
-                perSquareMeter = std::string(usd) + " PER M2 (" + Tomulo::Parcels::formatKas(parcelOffer.sompiPerSquareMeter) + " KAS NOW)";
-            }
-            label(0.0f, y + 0.035f, 0.024f, perSquareMeter + ", PAID FROM THIS WALLET", true);
-            y -= 0.04f;
-            for (size_t i = 0; i < parcelOffer.tiers.size(); i++) {
-                const Net::ParcelTierInfo& tier = parcelOffer.tiers[i];
-                const std::string text = "RADIUS " + meters(tier.radius) + " M, " + std::to_string(std::lround(Tomulo::Parcels::area(tier.radius)))
-                                         + " M2: " + Tomulo::Parcels::formatKas(tier.price) + " KAS"
-                                         + (parcelOffer.usdPicoPerKas > 0 ? " (" + Tomulo::Parcels::usdText(tier.price, parcelOffer.usdPicoPerKas) + ")" : std::string());
-                if (button(0.0f, y, 1.45f, 0.095f, text, 0.032f)) {
-                    mouseActed = true;
-                    if (!kasWallet.unlocked()) noteParcel("unlock the wallet first", true, true);
-                    else {
-                        parcelChoice = static_cast<int>(i);
-                        menuPage = 8;
-                    }
-                }
-                y -= 0.115f;
-            }
-        }
-        if (parcelOfferKnown && parcelOffer.enabled && !kasWallet.unlocked()) {
-            label(0.0f, y + 0.03f, 0.024f, "UNLOCK THE WALLET TO BUY", true);
-            y -= 0.04f;
-        }
+        label(0.0f, 0.59f, 0.026f, "MONSTERS AND BOSSES SOMETIMES DROP ONE. NONE ARE SOLD", true);
+        float y = 0.49f;
         double land = 0.0;
         bool anyActive = false, anyUnused = false;
         for (const Net::OwnedParcel& parcel : ownedParcels) {
@@ -596,120 +567,12 @@ void Application::updateWalletMenu() {
             y -= 0.105f;
             shown++;
         }
-        if (anyUnused) label(0.0f, -0.415f, 0.024f, "ACTIVATING A PARCEL ASKS FOR IT AT ONCE AND ENDS YOUR 14-DAY RIGHT TO CANCEL", true);
         if (shown < ownedParcels.size()) label(0.0f, y + 0.04f, 0.024f, "+" + std::to_string(ownedParcels.size() - shown) + " MORE", true);
         if (button(0.0f, -0.48f, 0.5f, 0.08f, "BACK", 0.04f)) {
             mouseActed = true;
             menuPage = 2;
         }
         label(0.0f, -0.60f, 0.026f, "ESC: BACK", true);
-    } else if (menuPage == 12) {
-        // Coins (the game's money; beasts and monsters drop them too), bought with KAS on their own page: it works where
-        // parcels are not sold too.
-        label(0.0f, 0.74f, 0.06f, "BUY COINS", true);
-        label(0.0f, 0.65f, 0.026f, "COINS FOR YOUR PURSE. BEASTS AND MONSTERS DROP THEM TOO", true);
-        float y = 0.50f;
-        if (!parcelOfferKnown) {
-            label(0.0f, y, 0.032f, "WAITING FOR THE SERVER", true);
-            y -= 0.12f;
-        } else if (parcelOffer.coinPacks.empty()) {
-            label(0.0f, y, 0.03f, "COINS ARE NOT SOLD HERE", true);
-            y -= 0.12f;
-        } else {
-            label(0.0f, y + 0.035f, 0.024f, "PAID FROM THIS WALLET. BUYING COINS IS OPTIONAL", true);
-            y -= 0.05f;
-            for (size_t i = 0; i < parcelOffer.coinPacks.size(); i++) {
-                const Net::CoinPackInfo& pack = parcelOffer.coinPacks[i];
-                const std::string text = grouped(std::to_string(pack.coins)) + " COINS: " + Tomulo::Parcels::formatKas(pack.price) + " KAS"
-                                         + (parcelOffer.usdPicoPerKas > 0 ? " (" + Tomulo::Parcels::usdText(pack.price, parcelOffer.usdPicoPerKas) + ")" : std::string());
-                if (button(0.0f, y, 1.45f, 0.095f, text, 0.032f)) {
-                    mouseActed = true;
-                    if (!kasWallet.unlocked()) noteParcel("unlock the wallet first", true, true);
-                    else {
-                        parcelChoice = static_cast<int>(Net::CoinTierBase) + static_cast<int>(i);
-                        menuPage = 8;
-                    }
-                }
-                y -= 0.115f;
-            }
-            if (!kasWallet.unlocked()) {
-                label(0.0f, y + 0.03f, 0.024f, "UNLOCK THE WALLET TO BUY", true);
-                y -= 0.04f;
-            }
-        }
-        if (button(0.0f, -0.48f, 0.5f, 0.08f, "BACK", 0.04f)) {
-            mouseActed = true;
-            menuPage = 2;
-        }
-        label(0.0f, -0.60f, 0.026f, "ESC: BACK", true);
-    } else if (menuPage == 8 && parcelChoice >= static_cast<int>(Net::CoinTierBase)) {
-        const size_t index = static_cast<size_t>(parcelChoice - static_cast<int>(Net::CoinTierBase));
-        if (index >= parcelOffer.coinPacks.size()) {
-            menuPage = 12;
-        } else {
-            const Net::CoinPackInfo& pack = parcelOffer.coinPacks[index];
-            label(0.0f, 0.72f, 0.06f, "BUY COINS", true);
-            label(0.0f, 0.56f, 0.04f, grouped(std::to_string(pack.coins)) + " COINS", true);
-            label(0.0f, 0.42f, 0.06f, Tomulo::Parcels::formatKas(pack.price) + " KAS", true);
-            if (parcelOffer.usdPicoPerKas > 0) {
-                char rate[48];
-                std::snprintf(rate, sizeof(rate), "1 KAS = $%.3g", parcelOffer.usdPicoPerKas * 1.0e-12);
-                label(0.0f, 0.355f, 0.024f, "ABOUT " + Tomulo::Parcels::usdText(pack.price, parcelOffer.usdPicoPerKas).substr(1) + " (" + rate + ", THE PRICE HOLDS WHILE YOU PAY)", true);
-            }
-            label(0.0f, 0.30f, 0.028f, "PAID FROM THIS WALLET TO", true);
-            std::string first, second;
-            splitHalf(parcelOffer.address, first, second);
-            label(0.0f, 0.22f, 0.028f, first, true);
-            label(0.0f, 0.15f, 0.028f, second, true);
-            label(0.0f, 0.04f, 0.032f, kasWallet.balanceKnown() ? "BALANCE " + kasWallet.balanceText() + " KAS" : "BALANCE ...", true);
-            label(0.0f, -0.06f, 0.024f, "THE COINS GO INTO YOUR PURSE WHEN THE PAYMENT IS " + std::to_string(parcelOffer.confirmations) + " DAA DEEP", true);
-            label(0.0f, -0.12f, 0.024f, "(THE PURSE TAKES NO BAG SLOT: A FULL BAG IS FINE)", true);
-            label(0.0f, -0.165f, 0.024f, "PAY NOW ASKS FOR THEM AT ONCE: ONCE THEY ARE IN YOUR PURSE,", true);
-            label(0.0f, -0.2f, 0.024f, "YOU LOSE YOUR 14-DAY RIGHT TO CANCEL", true);
-            if (button(-0.38f, -0.28f, 0.6f, 0.1f, "PAY NOW", 0.05f)) {
-                mouseActed = true;
-                buyParcel(parcelChoice);
-                menuPage = 12;
-            }
-            if (button(0.38f, -0.28f, 0.6f, 0.1f, "CANCEL", 0.045f)) {
-                mouseActed = true;
-                menuPage = 12;
-            }
-            label(0.0f, -0.58f, 0.026f, "ESC: BACK", true);
-        }
-    } else if (menuPage == 8) {
-        if (parcelChoice < 0 || parcelChoice >= static_cast<int>(parcelOffer.tiers.size())) {
-            menuPage = 7;
-        } else {
-            const Net::ParcelTierInfo& tier = parcelOffer.tiers[static_cast<size_t>(parcelChoice)];
-            label(0.0f, 0.72f, 0.06f, "BUY A PARCEL", true);
-            label(0.0f, 0.56f, 0.04f, "RADIUS " + meters(tier.radius) + " M, " + std::to_string(std::lround(Tomulo::Parcels::area(tier.radius))) + " M2", true);
-            label(0.0f, 0.42f, 0.06f, Tomulo::Parcels::formatKas(tier.price) + " KAS", true);
-            if (parcelOffer.usdPicoPerKas > 0) {
-                char rate[48];
-                std::snprintf(rate, sizeof(rate), "1 KAS = $%.3g", parcelOffer.usdPicoPerKas * 1.0e-12);
-                label(0.0f, 0.355f, 0.024f, "ABOUT " + Tomulo::Parcels::usdText(tier.price, parcelOffer.usdPicoPerKas).substr(1) + " (" + rate + ", THE PRICE HOLDS WHILE YOU PAY)", true);
-            }
-            label(0.0f, 0.30f, 0.028f, "PAID FROM THIS WALLET TO", true);
-            std::string first, second;
-            splitHalf(parcelOffer.address, first, second);
-            label(0.0f, 0.22f, 0.028f, first, true);
-            label(0.0f, 0.15f, 0.028f, second, true);
-            label(0.0f, 0.04f, 0.032f, kasWallet.balanceKnown() ? "BALANCE " + kasWallet.balanceText() + " KAS" : "BALANCE ...", true);
-            label(0.0f, -0.06f, 0.024f, "YOURS WHEN THE PAYMENT IS " + std::to_string(parcelOffer.confirmations) + " DAA DEEP. THEN ACTIVATE IT", true);
-            label(0.0f, -0.12f, 0.024f, "WHERE YOU STAND. IT CAN'T BE MOVED AFTER THAT", true);
-            label(0.0f, -0.18f, 0.024f, "ACTIVATING IT ENDS YOUR 14-DAY RIGHT TO CANCEL", true);
-            if (button(-0.38f, -0.28f, 0.6f, 0.1f, "PAY NOW", 0.05f)) {
-                mouseActed = true;
-                buyParcel(parcelChoice);
-                menuPage = 7;
-            }
-            if (button(0.38f, -0.28f, 0.6f, 0.1f, "CANCEL", 0.045f)) {
-                mouseActed = true;
-                menuPage = 7;
-            }
-            label(0.0f, -0.58f, 0.026f, "ESC: BACK", true);
-        }
     } else if (menuPage == 6) {
         label(0.0f, 0.72f, 0.06f, "SEND KAS", true);
         const std::string balance = kasWallet.balanceKnown() ? "BALANCE " + kasWallet.balanceText() : "BALANCE ...";
@@ -792,13 +655,9 @@ void Application::updateWalletMenu() {
                     walletNextRefresh = now + 15.0;
                 }
             }
-            if (button(-0.38f, -0.30f, 0.55f, 0.09f, "LAND PARCELS", 0.034f)) {
+            if (button(0.0f, -0.30f, 0.55f, 0.09f, "LAND PARCELS", 0.034f)) {
                 mouseActed = true;
                 menuPage = 7;
-            }
-            if (button(0.38f, -0.30f, 0.55f, 0.09f, "COINS", 0.042f)) {
-                mouseActed = true;
-                menuPage = 12;
             }
             if (button(0.38f, -0.18f, 0.55f, 0.09f, "LOCK", 0.045f)) {
                 mouseActed = true;
@@ -819,13 +678,9 @@ void Application::updateWalletMenu() {
                 mouseActed = true;
                 beginUnlock();
             }
-            if (button(-0.38f, -0.18f, 0.55f, 0.09f, "LAND PARCELS", 0.034f)) {
+            if (button(0.0f, -0.18f, 0.55f, 0.09f, "LAND PARCELS", 0.034f)) {
                 mouseActed = true;
                 menuPage = 7;
-            }
-            if (button(0.38f, -0.18f, 0.55f, 0.09f, "COINS", 0.042f)) {
-                mouseActed = true;
-                menuPage = 12;
             }
         } else {
             if (button(0.0f, 0.22f, 0.9f, 0.11f, "CREATE WALLET", 0.05f)) {
@@ -849,13 +704,9 @@ void Application::updateWalletMenu() {
                 walletStatus.clear();
                 walletStatusError = false;
             }
-            if (button(-0.38f, -0.14f, 0.55f, 0.09f, "LAND PARCELS", 0.034f)) {
+            if (button(0.0f, -0.14f, 0.55f, 0.09f, "LAND PARCELS", 0.034f)) {
                 mouseActed = true;
                 menuPage = 7;
-            }
-            if (button(0.38f, -0.14f, 0.55f, 0.09f, "COINS", 0.042f)) {
-                mouseActed = true;
-                menuPage = 12;
             }
         }
         if (button(0.0f, -0.44f, 0.6f, 0.09f, "BACK", 0.045f)) {

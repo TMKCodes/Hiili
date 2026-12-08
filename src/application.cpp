@@ -11697,10 +11697,7 @@ void Application::reconcile() {
                 wipeWalletEntry();
                 menuPage = 2;
             } else if (menuPage == 7) {
-                menuPage = 2;
-            } else if (menuPage == 8) {
-                menuPage = parcelChoice >= static_cast<int>(Net::CoinTierBase) ? 12 : 7;
-            } else if (menuPage == 12) {
+                // (The page it was opened from: the wallet, or the one that says it is not for under 18s.)
                 menuPage = 2;
             } else if (menuPage == 9) {
                 menuPage = 0;
