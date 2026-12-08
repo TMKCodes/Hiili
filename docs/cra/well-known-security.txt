@@ -1,0 +1,6 @@
+# Publish at https://hiili.hoosat.fi/.well-known/security.txt (RFC 9116). Renew Expires before it passes (at most a year ahead).
+Contact: mailto:toni.lukkaroinen@hoosat.fi
+Expires: 2027-12-01T00:00:00.000Z
+Policy: https://hiili.hoosat.fi/security/
+Preferred-Languages: en, fi
+Canonical: https://hiili.hoosat.fi/.well-known/security.txt

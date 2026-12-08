@@ -109,6 +109,9 @@ namespace Tomulo {
         // last version stored, so a restart does not start the wait again; the first update is a few minutes after the
         // start when one is due. Servers with bots, and a cluster's servers but the first, make none.
         double continuumUpdateMinutes = 0.0;
+        // Look for a newer Hiili server when starting and once a day after, and say so in the log (Net::UpdateCheck, read in
+        // main.cpp). Off with --no-update-check.
+        bool updateCheck = true;
         // Minutes a player may do nothing (no keys, no turning of the camera, no chat or any other action) before the server
         // sends them away (--idle-minutes). 0: never.
         double idleMinutes = 15.0;
@@ -243,6 +246,11 @@ namespace Tomulo {
                 // (Connect: the connection's id, to tell it from a later one in the same peer slot.)
                 uint32_t connectID = 0;
                 std::vector<uint8_t> data;
+                // (Connect: this connection's challenge and its own key, made by the network thread, which keeps the secret
+                // half: NetHost::crypto. ready false: the random source failed.)
+                Net::Challenge challenge{};
+                Net::PublicKey ephemeral{};
+                bool ready = false;
             };
             // What the tick sends goes in its outbox, and at the end of the tick to the network thread (handed), which
             // alone gives it to ENet. The tick used to take enetMutex for every message, thousands a tick, and the network
@@ -261,8 +269,19 @@ namespace Tomulo {
             // The ENet hosts (sockets on the port) and the threads that service them, each with its share of the clients
             // (ServerConfig::networkThreads): netHosts[0]'s is host, its lock enetMutex (the cluster's links are made on
             // it). Each gets the outbox's packets for its own peers (handOutbox).
+            // Each connection's encryption (Net::Session), by peer slot: made on connecting, started by its Hello. Only the
+            // host's network thread (or the tick once those have stopped) touches it, with the host's mutex held: it opens
+            // what comes in before the tick sees it and seals what deliver sends.
+            struct PeerCrypto {
+                Net::Challenge challenge{};
+                Net::SecretKey ephemeralSecret{};
+                Net::PublicKey ephemeral{};
+                bool ready = false;
+                Net::Session session;
+            };
             struct NetHost {
                 _ENetHost* host = nullptr;
+                std::vector<PeerCrypto> crypto;
                 std::mutex ownMutex;
                 std::mutex* mutex = nullptr;
                 std::mutex handedMutex;
@@ -287,12 +306,25 @@ namespace Tomulo {
             void handOutbox();
             // (A host's network thread, or the tick once they have stopped: the host's mutex held.)
             void deliver(NetHost& net, std::vector<Outgoing>& items);
+            // (The network thread, the host's mutex held.) A new connection's keys; and a packet as it came, opened (or the
+            // Hello that starts the encryption, as it is): false if it is not for the tick.
+            void startCrypto(NetHost& net, _ENetPeer* peer, QueuedNetEvent& queued);
+            bool openIncoming(NetHost& net, _ENetPeer* peer, uint8_t channel, const uint8_t* data, size_t size, bool reliable, std::vector<uint8_t>& out);
+            // Packets refused for not being sealed right (--stats).
+            std::atomic<uint32_t> refusedPackets{0};
             // The connection in each peer slot, as the tick knows it (from the connect and disconnect events).
             std::unordered_map<_ENetPeer*, uint32_t> peerConnections;
             // The server's key for sealed logins (Net/sealed.hpp), kept next to the accounts, and each connection's challenge.
             Net::SecretKey loginSecret{};
             Net::PublicKey loginPublic{};
             std::unordered_map<_ENetPeer*, Net::Challenge> peerChallenges;
+            // What each connection was given on connecting (QueuedNetEvent): its challenge and ephemeral key, said in ServerKey
+            // (peerChallenges once it has asked).
+            struct PeerKey {
+                Net::Challenge challenge{};
+                Net::PublicKey ephemeral{};
+            };
+            std::unordered_map<_ENetPeer*, PeerKey> peerKeys;
             // Lost passwords (handleResetPassword): the code e-mailed to each name (lower case), when each name was last asked
             // about, and how many asks a connection has made.
             struct ResetCode {
@@ -741,6 +773,9 @@ namespace Tomulo {
                 double hookedAt = 0.0;
                 // An admin (kicks, bans, teleports): the account is flagged admin in the accounts file.
                 bool admin = false;
+                // The account was deleted (Server::deleteAccount) and the player is being sent away: when it goes, nothing of it
+                // is kept (removePlayer forgets it again instead of saving it).
+                bool forgotten = false;
                 // Experience in every skill (Game/skills.hpp), loaded with the rest of the player's saved state.
                 Tomulo::Skills::Experience experience;
                 // The quests taken (Game/quests.hpp; saved as the world's quest log) and the one tracked (0: none).
@@ -1798,6 +1833,8 @@ namespace Tomulo {
             // (nothing past what the animal had left, as last told).
             float hitRemoteAnimal(Player& player, uint32_t animal, const glm::dvec3& from, float damage, int attack, bool arrow);
             void sendAccount(const std::string& name);
+            // That the account was deleted: an Account message with the name and no line.
+            void sendAccountDeleted(const std::string& name);
             // A world change from a player of a server out of touch with the first one: refused (told why now and then).
             bool refuseWorldChange(Player& player, uint32_t requestId);
 
@@ -1906,6 +1943,20 @@ namespace Tomulo {
             void handleFilterCommand(Player& player, const std::vector<std::string>& args);
             // A name for a new account that the filter allows (logged if not).
             bool nameAllowed(const std::string& name);
+
+            // Deleting an account and everything kept of it (Server/servermoderation.cpp): the player's own /deleteaccount, or an
+            // admin's /deleteaccount <player>. deleteAccount does it on this server: the account (Accounts::remove, which takes the
+            // name off everyone's friends and blocked lists too), the player sent away if on here, the world's record of them and
+            // their pieces made nobody's (PlacedObjects::forgetPlayer), their tagged animals let go, their explored map, their land
+            // parcels, linked wallet addresses and payments being checked (ParcelLedger::forget, on the server that sells them), the
+            // reports they made (their name and place in them; reports others made about them stay, the admins' record), and what
+            // is held of them while the server runs. tellCluster: the other servers do the same (an Account message with no line).
+            // What stays: the server's log for its days (HIILI_LOG_DAYS), the purchases file kept for bookkeeping, and versions of
+            // the Continuum world already stored on Walrus (the next one no longer names them).
+            void deleteAccount(const std::string& name, bool tellCluster);
+            void handleDeleteAccount(Player& player, const std::vector<std::string>& args);
+            // In the reports file: the reports name made have their name and place replaced (the report itself stays).
+            void forgetReporter(const std::string& name);
 
             // Friends, blocks and private messages (Server/serverfriends.cpp). The lists are kept on the account (so they go to
             // the other servers of a cluster with its line); a private message goes to the player wherever in the world, on

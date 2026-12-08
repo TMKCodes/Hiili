@@ -32,7 +32,8 @@ namespace Tomulo {
     //   ServerVersion  server -> client  reliable    protocol u16, version str (the server's build, "0.45.0"): sent just before ServerKey,
     //                                                so a client of another protocol can say who has to update before it sends a password.
     //                                                It reads the same in every version: new fields only ever go at the end.
-    //   ServerKey      server -> client  reliable    publicKey str, challenge str: the answer, and what a Hello waits for
+    //   ServerKey      server -> client  reliable    publicKey str, challenge str, ephemeral str (this connection's own key: Net::Session): the answer, and what a Hello waits for
+    //                                                Everything after the Hello, both ways, is sealed with the connection's keys (Net/sealed.hpp).
     //   ResetPassword  client -> server  reliable    name str, sealed str (empty: e-mail me a code; else the new password and the code)
     //   ResetResult    server -> client  reliable    status u8 (Net::ResetStatus)
     //   Whisper        server -> client  reliable    name str, outgoing u8, text str: a private message (/msg, /r) from that player to
@@ -305,7 +306,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 193;
+        constexpr uint16_t ProtocolVersion = 194;
         // The Terms of Service a new login has to accept: raise this when they change enough to ask again. The server keeps which
         // one each account accepted, and when.
         constexpr uint16_t TermsVersion = 1;
@@ -315,6 +316,12 @@ namespace Tomulo {
         constexpr const char* DownloadUrl = "https://tomulo.itch.io/hiili";
         // This build's version, "0.45.0" (the project's VERSION in CMakeLists.txt).
         const char* gameVersion();
+        // The Cyber Resilience Act's support period (docs/cra/): each release gets security fixes, as a newer release, this many
+        // years after it came out. And where vulnerabilities are reported (SECURITY.md, published at this address).
+        constexpr int SupportYears = 5;
+        constexpr const char* SecurityUrl = "https://hiili.hoosat.fi/security/";
+        // What --version prints: "<name> 1.7.1 (network protocol 193)", the support period and where to report.
+        std::string productText(const char* name);
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;
         constexpr uint8_t UnreliableChannel = 1;
@@ -526,7 +533,9 @@ namespace Tomulo {
             // Away from the keyboard too long (--idle-minutes).
             ReasonIdle = 14,
             // A new account's name has a word the server's chat filter does not allow (Server/chatfilter.hpp).
-            ReasonBadName = 15
+            ReasonBadName = 15,
+            // The account was deleted (/deleteaccount: the player's own, or an admin's), and everything kept of it.
+            ReasonAccountDeleted = 16
         };
         const char* disconnectReasonText(uint32_t reason);
 
@@ -550,6 +559,7 @@ namespace Tomulo {
         struct ServerKeyMessage {
             std::string publicKey;
             std::string challenge;
+            std::string ephemeral;
         };
         // client -> server, without a login: sealed empty asks for a code to be e-mailed to the account's address; else it is
         // sealed to the server's key like a Hello (Net/sealed.hpp) with the NEW password and the 8-digit code in the place

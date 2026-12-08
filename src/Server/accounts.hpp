@@ -12,7 +12,8 @@
 
 namespace Tomulo {
     // The accounts of a server: a player name and a password. Passwords are never stored, only a random
-    // salt and a hash made from them (SHA-256, repeated 20000 times so guessing is slow). Names are not
+    // salt and a hash made from them (Argon2id, slow and memory-hard so guessing is slow; hashes from before, SHA-256
+    // repeated 20000 times, still log in and are remade as Argon2id when they do). Names are not
     // case sensitive ("Alice" and "alice" are one account) and keep the capitals they were registered
     // with. Passwords reach the server sealed to its key (Net/sealed.hpp).
     // An account can be flagged admin (runs the server with commands in the chat) or banned (cannot log in): by
@@ -99,6 +100,10 @@ namespace Tomulo {
             bool setPassword(const std::string& name, const std::string& password, std::string& error);
             // A random password of 12 easy-to-read characters, to hand to a player who lost his.
             static std::string randomPassword();
+            // Deletes an account for good (Server::deleteAccount: the player's own /deleteaccount, or an admin's): its line,
+            // and its name on every other account's friends and blocked lists (else whoever registers the name next would be
+            // on them). Saves. False: no such account; error is set if saving failed (it is gone for this run anyway).
+            bool remove(const std::string& name, std::string& error);
             // The e-mail address a lost password's code is sent to (empty: none). setEmail keeps one and saves (empty clears it).
             // False: no such account, or an address that is not allowed (validEmail); error is set if saving failed.
             std::string email(const std::string& name) const;
@@ -167,6 +172,8 @@ namespace Tomulo {
             // tick, and one on a login thread under the lock the tick asks; with thousands of accounts, a crowd joining
             // stalled the tick for seconds.)
             bool save(const Account& changed, std::string& error) const;
+            // The same for a change that is not one account's (one removed).
+            bool requestWrite(std::string& error) const;
             // The writer: the changes asked for and those in the file, the error of the last write (empty: it went well).
             void writeLoop() const;
             static bool writeFile(const std::string& path, const std::string& text, std::string& error);
@@ -182,6 +189,7 @@ namespace Tomulo {
             // One line of the file (false: it is not an account; error says why).
             static bool parse(const std::string& line, Account& account, std::string& error);
             static std::string key(const std::string& name);
+            // The hash of a new password (Argon2id at today's cost), empty if there was no memory for it.
             static std::string stretch(const std::string& salt, const std::string& password);
     };
 }

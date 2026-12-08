@@ -619,6 +619,26 @@ raw beef, iron and gold ingots and pearls. Its lair stays empty for 30 minutes a
 it restarts). The boss is in `src/Game/boss.cpp` (server) and `src/Client/bossview.cpp` (how it looks); its textures come
 from `python3 tools/generate_boss_textures.py`.
 
+# Security
+
+Hiili is a product under the EU Cyber Resilience Act; its manufacturer is Toni Lukkaroinen. Vulnerabilities are reported
+as [SECURITY.md](SECURITY.md) says. The technical documentation (risk assessment, essential requirements, vulnerability
+handling, the update manifest, the declaration of conformity) is in [docs/cra/](docs/cra/README.md).
+
+- Each release gets security fixes for 5 years after it comes out (`Net::SupportYears`). `Hiili --version` and
+  `HiiliServer --version` print the version, the support period and where to report.
+- The client checks `https://hiili.hoosat.fi/latest.json` when it starts, and the server when it starts and once a day.
+  A newer release is shown on the login screen and in the chat, or in the server's log, marked when it is a security
+  fix. Turn it off with Esc, CREDITS, CHECK FOR UPDATES, or with `--no-update-check` on either. The format is in
+  [docs/cra/update-manifest.md](docs/cra/update-manifest.md), and `hiili_updateprobe` tests it.
+- Every package gets `SECURITY.txt` (the user information) and `sbom.cdx.json` (the Software Bill of Materials, CycloneDX,
+  from `tools/sbom.cmake`), and every archive gets a `.sha256` signed with the release key (`.sha256.sig`); `Hiili.exe` is
+  Authenticode-signed. The keys are made once with `tools/make-signing-keys.ps1`; their public halves are in
+  `packaging/signing/`, and `SECURITY.txt` says how players check a download.
+- Every program is built with exploit mitigations (`HIILI_HARDENING`, on by default): the stack protector,
+  `_FORTIFY_SOURCE`, ASLR and DEP, and on Linux PIE and full RELRO. The packaging scripts check the built program with
+  `tools/hardening.cmake` and stop if one is missing (`cmake -DEXE=<program> -P tools/hardening.cmake` checks any build).
+
 # Assets
 
 `textures/tomulo.png`, `textures/ground.png`, `textures/crate.png`, `textures/player_0..3.png`,
@@ -716,17 +736,17 @@ such account, ...). After the login a loading screen shows HIILI and a bar for h
 you is ready (at most 45 seconds; the rest streams in while you play). The server and your name are remembered in
 `hiili-login.txt` next to the game (never the password). The login screen is skipped with `--connect HOST --name NAME --password PASSWORD` (the password can also come from
 the environment variable `HIILI_PASSWORD`; add `--register` to create the account). The server keeps the accounts in `accounts.txt` (`--accounts
-PATH`): only a random salt and a SHA-256 hash that was run 20000 times, never the password, so deleting a
-line frees the name. Names are not case sensitive, a password has 4-64 characters, an account can only play
+PATH`): only a random salt and an Argon2id hash (19 MiB, 2 passes), never the password. A player deletes their own account with `/deleteaccount <their name>` in the chat (`/deleteaccount` alone says what goes): the account, its name on everyone's friends and blocked lists, everything the world keeps of the player (bag, gear, look, place, xp, quests), their tagged animals (wild again), explored map, parcels, linked wallet addresses and payments being checked, and their name in the reports they made, on every server of a cluster; what they built stays, nobody's (anyone's to take down). The server's log, the purchases file (bookkeeping), reports others made about them and Continuum versions already on Walrus stay. `hiili_deleteprobe` tests it on a cluster of two. Deleting a
+line by hand only frees the name (older hashes, SHA-256 run 20000 times, still log in, and are remade as Argon2id when they do). Names are not case sensitive, a password has 4-64 characters, an account can only play
 once at a time, and three wrong passwords in a row make the account wait (1 to 60 seconds). The server
 refuses a wrong login with the reason, which the client prints. `--no-accounts` turns accounts off (anyone
-joins under any name, as before). The password and date of birth go sealed to the server's key (`src/Net/sealed.hpp`; the key is in `login-key.txt` next to the accounts, and the server prints the public half when it starts); the rest of the traffic, chat included, is not encrypted. The client remembers each server's key in `hiili-known-servers.txt`, and if it changes refuses to send the password until its line is deleted, so keep `login-key.txt` with your backups. Nobody under 13 can make an account (or log in, with a date on the account that says so), and a login needs the Terms of Service accepted (`TermsVersion` in `src/Net/protocol.hpp`): the login screen asks once per version on a computer, and each account keeps which one it accepted and when (`terms=VERSION:SECONDS`). `--connect` skips the screen and accepts them for you. `hiili_logintest` tests all of this against a real server. `run-multiplayer.ps1` starts the local server and one client at the login screen.
+joins under any name, as before). The password and date of birth go sealed to the server's key (`src/Net/sealed.hpp`; the key is in `login-key.txt` next to the accounts, and the server prints the public half when it starts); everything after the login, chat and the game included, is encrypted both ways with keys of that connection's own, and a packet changed or sent again on the way is refused. The client remembers each server's key in `hiili-known-servers.txt`, and if it changes refuses to send the password until its line is deleted, so keep `login-key.txt` with your backups. Nobody under 13 can make an account (or log in, with a date on the account that says so), and a login needs the Terms of Service accepted (`TermsVersion` in `src/Net/protocol.hpp`): the login screen asks once per version on a computer, and each account keeps which one it accepted and when (`terms=VERSION:SECONDS`). `--connect` skips the screen and accepts them for you. `hiili_logintest` tests all of this against a real server. `run-multiplayer.ps1` starts the local server and one client at the login screen.
 
 Admins: stop the server, add the word `admin` at the end of your account's line in `accounts.txt`
 (`account <name> <salt> <hash> <created> admin`) and start it again. An admin types commands in the chat; only the
 admin sees them and their answers: `/tp <x> <z>` (onto the ground there), `/tp <x> <y> <z>`, `/tp <player>`,
 `/where`, `/town` (to the village nearest the spawn), `/kick <player> [reason]`, `/ban <player> [reason]` (kicks too, and the account cannot log in again),
-`/unban <player>`, `/bans`, `/op <player>` (makes another account an admin), `/admins`, `/passwd <player> [new password]` (resets a lost password; without a password it makes a random one and shows it to the admin only), `/give <item> [count]` (puts
+`/unban <player>`, `/bans`, `/op <player>` (makes another account an admin), `/admins`, `/passwd <player> [new password]` (resets a lost password; without a password it makes a random one and shows it to the admin only), `/deleteaccount <player>` (deletes another account and everything kept of it, as a player's own `/deleteaccount` does; not an admin's), `/give <item> [count]` (puts
 items in the admin's own bag, as many as fit: `/give iron pickaxe`, `/give lava 20`, `/give oak wood 64`; a name is what
 the bag calls the item, spaces optional, or its item kind number, and part of a name lists what it matches) and `/help`. `/op` and `/ban`
 write the `admin` and `banned` flags into `accounts.txt`. Admins cannot kick or ban each other; take an admin's flag off

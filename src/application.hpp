@@ -29,6 +29,7 @@
 #include "Game/sorcery.hpp"
 #include "Game/raidpath.hpp"
 #include "Net/netclient.hpp"
+#include "Net/updatecheck.hpp"
 #include "Terrain/terrain.hpp"
 #include "Client/terrainview.hpp"
 #include "Client/framepacer.hpp"
@@ -102,6 +103,8 @@ namespace Tomulo {
         double simLatencyMs = 0.0;
         double simJitterMs = 0.0;
         double simLossPercent = 0.0;
+        // Look for a newer Hiili when starting (off with --no-update-check for this run; the CREDITS page turns it off for good).
+        bool updateCheck = true;
     };
 
     // A date of birth typed as digits DDMMYYYY (up to 8): shown as DD.MM.YYYY, and as YYYYMMDD (0 until all 8 digits are
@@ -604,6 +607,12 @@ namespace Tomulo {
             // from the same frame count the --stats console printout uses (see printStats).
             std::vector<uint32_t> fpsGlyphIds;
             bool showFps = false;
+            // CHECK FOR UPDATES on the CREDITS page (hiili-options.txt "updateCheck"), the check itself, and whether the game has said
+            // what it found (once, in the chat).
+            bool updateCheckOn = true;
+            Tomulo::Net::UpdateCheck updateCheck;
+            bool updateTold = false;
+            void startUpdateCheck();
             double displayFps = 0.0;
             // The options' MAX FPS: frames a second at most, 0 for no limit, -1 (the default) the display's refresh rate.
             int fpsLimit = -1;

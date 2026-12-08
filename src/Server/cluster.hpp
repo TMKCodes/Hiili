@@ -21,7 +21,8 @@
 //   - The world. A change to an object (placed, removed, a door, a chest, a sculpture, a board) goes to the others as its
 //     record: everything the world file keeps of that object (ObjectRecord); the terrain as the edits the clients get
 //     (TerrainEdit), the trees that fell (TreesFelled). What a player carries, its look, xp and place go as its record
-//     (PlayerRecord): while it plays on one server, that one alone changes it. Accounts go the same way (Account).
+//     (PlayerRecord): while it plays on one server, that one alone changes it. Accounts go the same way (Account; one with no
+//     line: the account was deleted).
 //   - The world's own clock runs on the first server (node 0) only: slumping, running water, the weather, the loot
 //     chests, the bosses in their lairs and the sale of parcels. It sends the results like any other change (Weather,
 //     Parcels). When another server connects to it, it sends it the whole world first (SyncBegin ... SyncEnd); a server
@@ -36,8 +37,9 @@
 namespace Tomulo {
     namespace Cluster {
         // Bumped when these messages change (Net::ProtocolVersion must match too).
-        // (7: Tell, and an account's line may have friend= and blocked=, which an older server cannot read.)
-        constexpr uint32_t Version = 7;
+        // (7: Tell, and an account's line may have friend= and blocked=, which an older server cannot read. 8: an Account message
+        // with no line deletes the account and everything kept of it, Server::deleteAccount.)
+        constexpr uint32_t Version = 8;
         constexpr int MaxNodes = 64;
         // The objects each server makes: uids in its own range (Building::PlacedObjects::setUidRange).
         constexpr uint64_t UidBits = 40;

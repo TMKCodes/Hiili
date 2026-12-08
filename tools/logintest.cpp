@@ -4,7 +4,8 @@
 // With --mail-file FILE, also a lost password: start the server with --mail-webhook pointing at a relay that writes every mail's
 // JSON to FILE (tools/mailrelay.py does), and the test e-mails itself a code and sets a new password with it.
 // With --idle-test (the server started with --idle-minutes 0.1), a player who does nothing is sent away after 6 seconds.
-// A password and a date of birth are sealed to the server's key, a recording can't be sent again, the server refuses those under
+// A password and a date of birth are sealed to the server's key, all after the Hello is sealed both ways with the connection's own
+// keys (a packet changed, made up or sent again is refused), a recording can't be sent again, the server refuses those under
 // 13 and those who did not accept the Terms, and the client refuses a server whose key has changed. The server says its version
 // before its key, and the client tells a pretend server of a newer or an older protocol which of them has to update, without
 // sending it a password (that part needs no server). Exit code 0: all good.
@@ -55,6 +56,10 @@ namespace {
         bool versionFirst = false;
         Net::PublicKey publicKey{};
         Net::Challenge challenge{};
+        Net::PublicKey ephemeral{};
+        Net::Session session;
+        // Whether the Welcome came sealed (and not as it is).
+        bool welcomeSealed = false;
         bool open(uint16_t port, bool askForKey = true) {
             ENetAddress address;
             enet_address_set_host(&address, "127.0.0.1");
@@ -85,15 +90,36 @@ namespace {
                     if (got) {
                         std::copy(key.publicKey.begin(), key.publicKey.end(), publicKey.begin());
                         std::copy(key.challenge.begin(), key.challenge.end(), challenge.begin());
+                        std::copy(key.ephemeral.begin(), key.ephemeral.end(), ephemeral.begin());
                         return true;
                     }
                 }
             }
             return false;
         }
-        // The server's answer: why it disconnected, or -1 if it welcomed us, or -2 if it said nothing.
-        int say(const std::vector<uint8_t>& message) {
+        // A Hello sealed for this connection, and the keys for what follows it.
+        std::vector<uint8_t> hello(const std::string& name, const std::string& password, Net::SessionKeys& keys) {
+            Net::HelloMessage message;
+            message.name = name;
+            message.sealed = Net::sealHello(publicKey, ephemeral, challenge, password, 0, keys);
+            message.terms = Net::TermsVersion;
+            return Net::encode(message);
+        }
+        // The server's answer: why it disconnected, or -1 if it welcomed us, or -2 if it said nothing. With keys: the message
+        // was a Hello, and what follows is sealed.
+        int say(const std::vector<uint8_t>& message, const Net::SessionKeys* keys = nullptr) {
             enet_peer_send(peer, Net::ReliableChannel, enet_packet_create(message.data(), message.size(), ENET_PACKET_FLAG_RELIABLE));
+            if (keys != nullptr) {
+                session.start(*keys, false);
+            }
+            return listen();
+        }
+        // Sent as it is, not sealed (after the Hello the server must not take it).
+        int sayPlain(const std::vector<uint8_t>& message) {
+            enet_peer_send(peer, Net::ReliableChannel, enet_packet_create(message.data(), message.size(), ENET_PACKET_FLAG_RELIABLE));
+            return listen();
+        }
+        int listen() {
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
             while (std::chrono::steady_clock::now() < deadline) {
                 ENetEvent event;
@@ -105,9 +131,19 @@ namespace {
                     return static_cast<int>(event.data);
                 }
                 if (event.type == ENET_EVENT_TYPE_RECEIVE) {
-                    const bool welcome = Net::peekType(event.packet->data, event.packet->dataLength) == static_cast<uint8_t>(Net::MessageType::Welcome);
+                    std::vector<uint8_t> opened;
+                    const bool sealed = session.active() && session.open(event.packet->data, event.packet->dataLength, event.channelID,
+                                                                         (event.packet->flags & ENET_PACKET_FLAG_RELIABLE) != 0, opened);
+                    if (!sealed) {
+                        opened.assign(event.packet->data, event.packet->data + event.packet->dataLength);
+                    }
+                    const bool unread = session.active() && !sealed;
                     enet_packet_destroy(event.packet);
-                    if (welcome) {
+                    if (unread) {
+                        continue;
+                    }
+                    if (Net::peekType(opened.data(), opened.size()) == static_cast<uint8_t>(Net::MessageType::Welcome)) {
+                        welcomeSealed = sealed;
                         return -1;
                     }
                 }
@@ -116,7 +152,8 @@ namespace {
         }
         ~Raw() {
             if (peer != nullptr) {
-                enet_peer_reset(peer);
+                // (Said, so a login made here does not stay online until it times out.)
+                enet_peer_disconnect_now(peer, 0);
             }
             if (host != nullptr) {
                 enet_host_destroy(host);
@@ -149,6 +186,71 @@ namespace {
         check("a sealed message fits a one-byte string", Net::sealCredentials(publicKey, challenge, std::string(1000, 'x'), 0).size() <= 255);
         std::string longOpened;
         check("a long password stays too long for the server to accept", Net::openCredentials(secret, publicKey, challenge, Net::sealCredentials(publicKey, challenge, std::string(1000, 'x'), 0), longOpened, birth) && longOpened.size() > 64);
+
+        // The connection's keys: the client's from its Hello, the server's from the same Hello.
+        Net::SecretKey ephemeralSecret, otherEphemeralSecret;
+        Net::PublicKey ephemeral, otherEphemeral;
+        Net::makeKeyPair(ephemeralSecret, ephemeral);
+        Net::makeKeyPair(otherEphemeralSecret, otherEphemeral);
+        Net::SessionKeys clientKeys, serverKeys, otherKeys;
+        const std::string hello = Net::sealHello(publicKey, ephemeral, challenge, password, 0, clientKeys);
+        check("a Hello's credentials open as before", Net::openCredentials(secret, publicKey, challenge, hello, opened, birth) && opened == password);
+        check("the server makes the same keys from the Hello",
+              Net::helloSessionKeys(secret, publicKey, ephemeralSecret, ephemeral, challenge, hello, serverKeys) && serverKeys.toServer == clientKeys.toServer
+              && serverKeys.toClient == clientKeys.toClient && clientKeys.toServer != clientKeys.toClient);
+        check("another server key makes other keys", Net::helloSessionKeys(otherSecret, otherPublic, ephemeralSecret, ephemeral, challenge, hello, otherKeys)
+              && otherKeys.toClient != clientKeys.toClient);
+        check("another connection key makes other keys", Net::helloSessionKeys(secret, publicKey, otherEphemeralSecret, otherEphemeral, challenge, hello, otherKeys)
+              && otherKeys.toClient != clientKeys.toClient);
+        check("another challenge makes other keys", Net::helloSessionKeys(secret, publicKey, ephemeralSecret, ephemeral, otherChallenge, hello, otherKeys)
+              && otherKeys.toClient != clientKeys.toClient);
+        check("a client key of no use is refused", !Net::helloSessionKeys(secret, publicKey, ephemeralSecret, ephemeral, challenge, std::string(Net::Session::TagSize + 80, '\0'), otherKeys));
+
+        Net::Session client, server, wrong;
+        client.start(clientKeys, false);
+        server.start(serverKeys, true);
+        wrong.start(clientKeys, true);
+        auto sealWith = [](Net::Session& session, const std::string& text, uint8_t channel, bool reliable) {
+            std::vector<uint8_t> out(Net::Session::sealedSize(text.size(), reliable));
+            if (!session.seal(reinterpret_cast<const uint8_t*>(text.data()), text.size(), channel, reliable, out.data())) {
+                out.clear();
+            }
+            return out;
+        };
+        auto openWith = [](Net::Session& session, const std::vector<uint8_t>& sealed, uint8_t channel, bool reliable, std::string& text) {
+            std::vector<uint8_t> out;
+            const bool good = session.open(sealed.data(), sealed.size(), channel, reliable, out);
+            text.assign(out.begin(), out.end());
+            return good;
+        };
+        const std::string chat = "meet me by the old oak at dusk";
+        std::string got;
+        const std::vector<uint8_t> first = sealWith(client, chat, Net::ReliableChannel, true);
+        check("a sealed chat can't be read on the way", std::search(first.begin(), first.end(), chat.begin(), chat.end()) == first.end());
+        check("the server opens the client's reliable packet", openWith(server, first, Net::ReliableChannel, true, got) && got == chat);
+        check("the same reliable packet again is refused", !openWith(server, first, Net::ReliableChannel, true, got));
+        const std::vector<uint8_t> second = sealWith(client, "two", Net::ReliableChannel, true);
+        const std::vector<uint8_t> third = sealWith(client, "three", Net::ReliableChannel, true);
+        check("reliable packets out of order are refused", !openWith(server, third, Net::ReliableChannel, true, got));
+        check("in order they open", openWith(server, second, Net::ReliableChannel, true, got) && got == "two" && openWith(server, third, Net::ReliableChannel, true, got) && got == "three");
+        const std::vector<uint8_t> back = sealWith(server, "welcome", Net::ReliableChannel, true);
+        check("the client opens the server's packet", openWith(client, back, Net::ReliableChannel, true, got) && got == "welcome");
+        check("one sealed by the client can't be sent back to it as the server's", !openWith(client, sealWith(wrong, "x", Net::ReliableChannel, true), Net::ReliableChannel, true, got));
+        const std::vector<uint8_t> u1 = sealWith(client, "move 1", Net::UnreliableChannel, false);
+        const std::vector<uint8_t> u2 = sealWith(client, "move 2", Net::UnreliableChannel, false);
+        const std::vector<uint8_t> u3 = sealWith(client, "move 3", Net::UnreliableChannel, false);
+        check("a lost unreliable packet costs nothing", openWith(server, u2, Net::UnreliableChannel, false, got) && got == "move 2");
+        check("an older unreliable packet is refused", !openWith(server, u1, Net::UnreliableChannel, false, got));
+        check("an unreliable packet again is refused", !openWith(server, u2, Net::UnreliableChannel, false, got));
+        check("on another channel it is refused", !openWith(server, u3, Net::ReliableChannel, false, got));
+        std::vector<uint8_t> changed3 = u3;
+        changed3[6] ^= 1;
+        check("a changed unreliable packet is refused", !openWith(server, changed3, Net::UnreliableChannel, false, got));
+        std::vector<uint8_t> renumbered = u3;
+        renumbered[0] ^= 8;
+        check("one with a changed number is refused", !openWith(server, renumbered, Net::UnreliableChannel, false, got));
+        check("the newer one still opens", openWith(server, u3, Net::UnreliableChannel, false, got) && got == "move 3");
+        check("a reliable one is not taken as unreliable", !openWith(server, sealWith(client, "r", Net::UnreliableChannel, true), Net::UnreliableChannel, false, got));
     }
 
     // A pretend server that says it runs another protocol: the client has to leave at once, say who has to update, and send no
@@ -185,6 +287,7 @@ namespace {
                     Net::ServerKeyMessage key;
                     key.publicKey.assign(32, '');
                     key.challenge.assign(16, '');
+                    key.ephemeral.assign(32, '');
                     const std::vector<uint8_t> second = Net::encode(key);
                     enet_peer_send(event.peer, Net::ReliableChannel, enet_packet_create(second.data(), second.size(), ENET_PACKET_FLAG_RELIABLE));
                 } else if (type == static_cast<uint8_t>(Net::MessageType::Hello)) {
@@ -370,6 +473,7 @@ namespace {
             check("the server sends its key on connecting", raw.open(port) && raw.key.publicKey.size() == 32 && raw.key.challenge.size() == 16);
             check("before the key, the server says its protocol and build (" + raw.version.version + ")",
                   raw.versionFirst && raw.version.protocol == Net::ProtocolVersion && raw.version.version == Net::gameVersion());
+            check("the server gives the connection a key of its own", raw.key.ephemeral.size() == 32 && raw.ephemeral != raw.publicKey);
             Net::HelloMessage hello;
             hello.name = adult;
             hello.sealed = Net::sealCredentials(raw.publicKey, raw.challenge, "secret-1234", 0);
@@ -401,12 +505,23 @@ namespace {
             {
                 Raw first;
                 first.open(port);
-                Net::HelloMessage hello;
-                hello.name = adult;
-                hello.sealed = Net::sealCredentials(first.publicKey, first.challenge, "secret-1234", 0);
-                hello.terms = Net::TermsVersion;
-                recorded = Net::encode(hello);
-                check("a good login by hand works", first.say(recorded) == -1);
+                Net::SessionKeys keys;
+                recorded = first.hello(adult, "secret-1234", keys);
+                check("a good login by hand works", first.say(recorded, &keys) == -1);
+                check("the Welcome comes sealed", first.welcomeSealed);
+                Net::ChatMessage chat;
+                chat.text = "not sealed";
+                check("a message not sealed after the Hello ends the connection", first.sayPlain(Net::encode(chat, Net::MessageType::ChatRequest)) == Net::ReasonBadMessage);
+            }
+            std::this_thread::sleep_for(std::chrono::seconds(1));
+            {
+                Raw other;
+                other.open(port);
+                Net::SessionKeys keys, guessed;
+                const std::vector<uint8_t> hello = other.hello(adult, "secret-1234", keys);
+                guessed.toServer.fill(7);
+                guessed.toClient.fill(7);
+                check("what the server sends can't be opened without the connection's keys", other.say(hello, &guessed) != -1 && !other.welcomeSealed);
             }
             std::this_thread::sleep_for(std::chrono::seconds(1));
             Raw second;

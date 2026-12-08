@@ -229,6 +229,9 @@ namespace Tomulo {
         while (!renderer->shouldClose()) {
             glfwPollEvents();
             renderer->setTimeOfDay(dayFraction());
+            // A newer Hiili out (Net::UpdateCheck, started with the game): said under the form, the hint's line its link.
+            Tomulo::Net::UpdateInfo update;
+            const bool updateOut = updateCheck.newer(update);
             const double now = glfwGetTime();
             const float deltaTime = static_cast<float>(std::min(now - lastTime, 0.1));
             lastTime = now;
@@ -291,6 +294,9 @@ namespace Tomulo {
                     Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
                 } else if (needTerms && over(termsLink)) {
                     Tomulo::openUrl(Tomulo::Net::LegalUrl);
+                    Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
+                } else if (updateOut && over(termsLink)) {
+                    Tomulo::openUrl(Tomulo::Net::DownloadUrl);
                     Tomulo::Audio::playUi(Tomulo::Sfx::Ui, 0.3f);
                 } else if (over(loginButton)) {
                     connectNow = true;
@@ -535,7 +541,11 @@ namespace Tomulo {
                 text(linkText, 0.61f - 0.0315f * static_cast<float>(linkText.size()), boxes[2].y + 0.092f, 0.042f, false);
             }
             // The message (what went wrong), in lines that fit; the hint makes room for a second line.
-            std::vector<std::string> lines = wrap(status, 36);
+            // (With nothing else to say: a newer Hiili, if one is out.)
+            const std::string said = status.empty() && newerServer.empty() && updateOut
+                                         ? "Hiili " + update.version + " is out" + (update.security ? ", with a security fix" : std::string())
+                                         : status;
+            std::vector<std::string> lines = wrap(said, 36);
             for (size_t line = 0; line < lines.size() && line < 2; line++) {
                 text(lines[line], 0.0f, -0.635f - 0.05f * static_cast<float>(line), 0.045f, true);
             }
@@ -543,7 +553,11 @@ namespace Tomulo {
                 // (In the Terms link's place: they can't be accepted on this server before the update.)
                 text("CLICK HERE TO DOWNLOAD HIILI " + newerServer, 0.0f, -0.735f, 0.032f, true);
             } else if (lines.size() < 2) {
-                text(needTerms ? "CLICK HERE TO READ THE TERMS AND PRIVACY POLICY" : "TAB: NEXT FIELD     ENTER: GO", 0.0f, -0.735f, 0.032f, true);
+                // (The Terms first: the game says the update again in the chat.)
+                text(needTerms ? "CLICK HERE TO READ THE TERMS AND PRIVACY POLICY"
+                     : updateOut ? "CLICK HERE TO DOWNLOAD HIILI " + update.version
+                                 : "TAB: NEXT FIELD     ENTER: GO",
+                     0.0f, -0.735f, 0.032f, true);
             }
 
             if (connectNow) {

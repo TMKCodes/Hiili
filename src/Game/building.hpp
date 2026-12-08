@@ -744,6 +744,17 @@ namespace Tomulo {
                 std::vector<uint32_t> piecesOn(uint64_t ship) const;
                 // Everyone the world keeps anything of.
                 std::vector<std::string> playerNames() const;
+                // A deleted account (Server::deleteAccount): everything kept of the player goes (as applyPlayerRecord with an
+                // empty record: the bag, gear, look, sculptures carried, goods bought, place, bed, xp, quests, hints, coin
+                // deliveries), the pieces they put up stay but are nobody's (owner empty: anyone's, like the world's own), the
+                // notices they pinned on boards come down, their name goes off the notices they filled (the poster still
+                // collects) and off the stall lots they were paying for. All of it goes in the journal (the other servers of a
+                // cluster). What was changed:
+                struct Forgotten {
+                    size_t pieces = 0;
+                    size_t notices = 0;
+                };
+                Forgotten forgetPlayer(const std::string& name);
                 // New objects get uids in [first, end) only (each server of a cluster has its own range); uids outside it
                 // are kept as they are.
                 void setUidRange(uint64_t first, uint64_t end);

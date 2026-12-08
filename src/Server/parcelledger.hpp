@@ -278,6 +278,11 @@ namespace Tomulo {
             std::vector<Net::ParcelTierInfo> tiers(int64_t now, std::string& error) const;
             // The owner's shirt changed: the walls change colour. True if any parcel changed.
             bool setShirt(const std::string& owner, uint8_t shirt);
+            // A deleted account (Server::deleteAccount): its linked addresses, open invoices and claims being checked go, its
+            // parcels go (the land is free again), and so do the coins it bought and the lots it paid for. What stays: every
+            // payment's id (spent: none counts twice), the lots it sold (the buyer paid for those and still gets them), and
+            // "<ledger file>.purchases.csv" (bookkeeping, which the law asks to keep). True if anything changed.
+            bool forget(const std::string& owner);
             const std::vector<Record>& records() const { return parcels; }
         private:
             struct Invoice {

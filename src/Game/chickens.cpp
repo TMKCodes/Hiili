@@ -653,6 +653,28 @@ namespace Tomulo {
             return count;
         }
 
+        void Flock::setWild(Chicken& chicken) {
+            const uint64_t number = chicken.tag.pet;
+            // Only when it was born, its make-up (head, tail, wings, shine) stay with it.
+            Tomulo::Breeding::Tag wild;
+            wild.born = chicken.tag.born;
+            wild.head = chicken.tag.head;
+            wild.tail = chicken.tag.tail;
+            wild.wings = chicken.tag.wings;
+            wild.shiny = chicken.tag.shiny;
+            chicken.tag = wild;
+            chicken.leader = 0;
+            chicken.follow = 0;
+            chicken.walking = false;
+            chicken.rest = uniform(1.0f, 4.0f);
+            // (Its young no longer find their mother by her number: they wander where they are.)
+            for (Chicken& other : chickens) {
+                if (tagged(other) && other.tag.mother == number) {
+                    other.tag.mother = 0;
+                    other.follow = 0;
+                }
+            }
+        }
         bool Flock::release(const std::string& owner, const glm::dvec3& at, const std::string& name, Tomulo::Breeding::Pet& released) {
             auto lower = [](std::string text) {
                 std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -665,28 +687,23 @@ namespace Tomulo {
                     continue;
                 }
                 released = petOf(chicken);
-                // Only when it was born, its make-up (head, tail, wings, shine) stay with it.
-                Tomulo::Breeding::Tag wild;
-                wild.born = chicken.tag.born;
-                wild.head = chicken.tag.head;
-                wild.tail = chicken.tag.tail;
-                wild.wings = chicken.tag.wings;
-                wild.shiny = chicken.tag.shiny;
-                chicken.tag = wild;
-                chicken.leader = 0;
-                chicken.follow = 0;
-                chicken.walking = false;
-                chicken.rest = uniform(1.0f, 4.0f);
-                // (Its young no longer find their mother by her number: they wander where they are.)
-                for (Chicken& other : chickens) {
-                    if (tagged(other) && other.tag.mother == released.tag.pet) {
-                        other.tag.mother = 0;
-                        other.follow = 0;
-                    }
-                }
+                setWild(chicken);
                 return true;
             }
             return false;
+        }
+        int Flock::releaseAll(const std::string& owner) {
+            int count = 0;
+            if (owner.empty()) {
+                return count;
+            }
+            for (Chicken& chicken : chickens) {
+                if (tagged(chicken) && chicken.tag.owner == owner) {
+                    setWild(chicken);
+                    count++;
+                }
+            }
+            return count;
         }
 
         int Flock::stay(uint32_t player) {

@@ -846,6 +846,8 @@ namespace Tomulo {
                 // other (it may be left behind and dropped, hurt and killed), but a young one keeps growing and a hybrid stays
                 // one. False if the player has none of that name near it; released is the animal as it was.
                 bool release(const std::string& owner, const glm::dvec3& at, const std::string& name, Tomulo::Breeding::Pet& released);
+                // Every tagged animal of owner's goes wild so, wherever it is (a deleted account, Server::deleteAccount). How many.
+                int releaseAll(const std::string& owner);
                 // The solid boxes of the placed objects (the ones players bump into, World::collectColliders): the animals
                 // walk round them and fly over them. Looked up by grid square; rebuilt only when revision changes.
                 void setObstacles(const std::vector<Tomulo::World::Box>& boxes, uint64_t revision);
@@ -1081,6 +1083,8 @@ namespace Tomulo {
                 // A kind that hunts other animals (Flock::huntAnimals): stepped on its own, not with the rest at once.
                 static bool huntsAnimals(uint8_t species);
                 float uniform(float low, float high);
+                // Takes a tagged animal's tag off (release, releaseAll).
+                void setWild(Chicken& chicken);
                 bool spawnNear(const glm::dvec3& player, uint8_t species);
                 // Ground an animal can stand on at x, z (reached from height y): false for water, a cliff and so on.
                 bool standable(double x, double z, float fromY, float& ground) const;

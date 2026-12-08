@@ -83,6 +83,11 @@ if [ -n "$dev" ] && command -v ethtool > /dev/null; then
 fi
 
 mkdir -p "$data"
+# The data directory holds personal data (accounts, IP addresses and chat in the logs, wallet addresses), so it is kept
+# readable by its owner only: umask for everything the server and the logs make from now on, chmod for what an older
+# version left readable by others (the Cyber Resilience Act's confidentiality requirement, docs/cra/ G4).
+umask 077
+chmod -R go-rwx "$data" 2>/dev/null || echo "== Could not make $data readable by its owner only: check its permissions" >&2
 cd "$data"
 # Everything the server prints goes to a log per day in logs/ too (IP addresses and chat: old ones are deleted).
 log_days="${HIILI_LOG_DAYS:-90}"

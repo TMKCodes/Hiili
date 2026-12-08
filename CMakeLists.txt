@@ -32,6 +32,46 @@ endif()
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
     add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-ffp-contract=off> $<$<COMPILE_LANGUAGE:CXX>:-fno-math-errno>)
 endif()
+# Exploit mitigations, in every program and library built here (Cyber Resilience Act, Annex I Part I (2)(k); docs/cra/
+# risk-assessment.md, T17 and A7): a stack protector, _FORTIFY_SOURCE's checked copies, ASLR (with high entropy) and a
+# stack and heap that do not run; on Linux the program is position independent with full RELRO too. tools/hardening.cmake
+# checks a built program for them, and the packaging scripts run it before they pack one.
+option(HIILI_HARDENING "Compiler and linker hardening (stack protector, _FORTIFY_SOURCE, ASLR, DEP, PIE, RELRO): off only to measure what it costs" ON)
+if (HIILI_HARDENING)
+  if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    include(CheckCXXCompilerFlag)
+    add_compile_options(-fstack-protector-strong)
+    # (_FORTIFY_SOURCE needs the optimizer, so not in a Debug build. -U first: some distributions' compilers define it
+    # themselves, at another level.)
+    add_compile_options($<$<NOT:$<CONFIG:Debug>>:-U_FORTIFY_SOURCE> $<$<NOT:$<CONFIG:Debug>>:-D_FORTIFY_SOURCE=2>)
+    if (WIN32)
+      # MinGW: the checks' failure handlers are in libssp. The static one, at the end of every link, so a program needs no
+      # libssp DLL (-fstack-protector is left off the link: GCC would add -lssp, the DLL's import library).
+      string(APPEND CMAKE_C_STANDARD_LIBRARIES " -l:libssp.a")
+      string(APPEND CMAKE_CXX_STANDARD_LIBRARIES " -l:libssp.a")
+      add_link_options(-Wl,--dynamicbase,--high-entropy-va,--nxcompat)
+    else()
+      add_compile_options(-fPIE)
+      add_link_options(-pie -Wl,-z,relro,-z,now,-z,noexecstack)
+      check_cxx_compiler_flag(-fstack-clash-protection HIILI_HAS_STACK_CLASH_PROTECTION)
+      if (HIILI_HAS_STACK_CLASH_PROTECTION)
+        add_compile_options(-fstack-clash-protection)
+      endif()
+      if (CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64|i.86")
+        # Control-flow protection (Intel CET's indirect branch tracking and shadow stack), where the processor and the
+        # kernel enforce it.
+        check_cxx_compiler_flag(-fcf-protection=full HIILI_HAS_CF_PROTECTION)
+        if (HIILI_HAS_CF_PROTECTION)
+          add_compile_options(-fcf-protection=full)
+        endif()
+      endif()
+    endif()
+  elseif (MSVC)
+    add_compile_options(/GS /guard:cf)
+    add_link_options(/guard:cf /DYNAMICBASE /HIGHENTROPYVA /NXCOMPAT)
+  endif()
+endif()
+message(STATUS "Hardening: ${HIILI_HARDENING}")
 # For a build that runs only where it is built (the server hiili-server-linux.sh builds and starts in place): the
 # processor's own instructions, and link-time optimisation, which inlines across the files (the terrain's reads into the
 # movement, say). Not for a client package: a native build does not run on another processor.
@@ -322,6 +362,15 @@ else()
   target_link_libraries(hiili_friendprobe Threads::Threads)
 endif()
 
+# Account deletion probe: /deleteaccount on a real cluster of two servers. See tools/deleteprobe.cpp.
+add_executable(hiili_deleteprobe tools/deleteprobe.cpp)
+target_link_libraries(hiili_deleteprobe HiiliShared)
+if(WIN32)
+  target_link_libraries(hiili_deleteprobe winmm)
+else()
+  target_link_libraries(hiili_deleteprobe Threads::Threads)
+endif()
+
 # Moderation probe: the chat filter, /mute, /report and /reports on a real server. See tools/modprobe.cpp.
 add_executable(hiili_modprobe tools/modprobe.cpp)
 target_link_libraries(hiili_modprobe HiiliShared)
@@ -413,6 +462,11 @@ endif()
 add_executable(hiili_continuumprobe tools/continuumprobe.cpp)
 target_link_libraries(hiili_continuumprobe HiiliShared)
 
+# Update probe: the update check's version order and manifest reading (Net/updatecheck.hpp); --live fetches the published
+# manifest. See tools/updateprobe.cpp and docs/cra/update-manifest.md.
+add_executable(hiili_updateprobe tools/updateprobe.cpp)
+target_link_libraries(hiili_updateprobe HiiliShared)
+
 # The chisel away from a sculpting table (Sculpt::FreeChiselLevel) on a real server. See tools/chiselprobe.cpp.
 add_executable(hiili_chiselprobe tools/chiselprobe.cpp)
 target_link_libraries(hiili_chiselprobe HiiliShared)
@@ -436,6 +490,44 @@ if(WIN32)
   target_link_libraries(hiili_clustertest winmm)
 else()
   target_link_libraries(hiili_clustertest Threads::Threads)
+endif()
+
+# Fuzzing the network message decoders (tools/fuzz/protocolfuzz.cpp; docs/cra/risk-assessment.md, A1). Its own build
+# directory, as the decoders are compiled again here with coverage and the sanitizers:
+#   cmake -S . -B build-fuzz -DHIILI_FUZZ=ON -DHIILI_BUILD_CLIENT=OFF && cmake --build build-fuzz --target hiili_protocolfuzz
+# With clang it is a libFuzzer target under AddressSanitizer and UBSan; with GCC (MinGW) it has a small coverage guided
+# fuzzer of its own (tools/fuzz/fuzzdriver.cpp) and UBSan that traps, and the standard library's checked containers.
+option(HIILI_FUZZ "Build hiili_protocolfuzz, the network message decoders' fuzzer" OFF)
+if (HIILI_FUZZ)
+  set(FUZZ_SOURCES
+    tools/fuzz/protocolfuzz.cpp
+    src/Net/protocol.cpp
+    src/Net/mapprotocol.cpp
+    src/Net/parcelprotocol.cpp
+    src/Net/faredits.cpp
+    src/Net/sealed.cpp
+    src/Server/cluster.cpp)
+  # (The instrumented copies in a library of their own: HiiliShared's are left as they are. The program's come first in
+  # the link, so HiiliShared's protocol objects are not taken.)
+  add_library(hiili_fuzz_objects OBJECT ${FUZZ_SOURCES})
+  target_link_libraries(hiili_fuzz_objects PUBLIC HiiliShared)
+  target_compile_definitions(hiili_fuzz_objects PRIVATE _GLIBCXX_ASSERTIONS)
+  if (CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    target_compile_options(hiili_fuzz_objects PRIVATE -fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=undefined)
+    add_executable(hiili_protocolfuzz $<TARGET_OBJECTS:hiili_fuzz_objects> src/Wallet/hash.cpp)
+    target_link_options(hiili_protocolfuzz PRIVATE -fsanitize=fuzzer,address,undefined)
+  else()
+    target_compile_options(hiili_fuzz_objects PRIVATE
+      -fsanitize-coverage=trace-pc -fsanitize-coverage=trace-cmp -fsanitize=undefined -fsanitize-undefined-trap-on-error)
+    add_executable(hiili_protocolfuzz $<TARGET_OBJECTS:hiili_fuzz_objects> tools/fuzz/fuzzdriver.cpp src/Wallet/hash.cpp)
+  endif()
+  target_include_directories(hiili_protocolfuzz PRIVATE ${PROJECT_SOURCE_DIR}/external/blake3)
+  target_link_libraries(hiili_protocolfuzz HiiliShared kas_vendor)
+  if (WIN32)
+    target_link_libraries(hiili_protocolfuzz bcrypt)
+  else()
+    target_link_libraries(hiili_protocolfuzz Threads::Threads)
+  endif()
 endif()
 
 if (HIILI_BUILD_CLIENT)

@@ -14,8 +14,12 @@
 #endif
 #include <windows.h>
 #endif
+#ifndef _WIN32
+#include <sys/stat.h>
+#endif
 
 #include "server.hpp"
+#include "Net/updatecheck.hpp"
 
 // HiiliServer: headless game server.
 // Options: --bind ADDRESS (default all interfaces), --port N (default 7777), --tick-rate N (Hz, default 20),
@@ -33,7 +37,8 @@
 //          --terrain-save-minutes N (how often the terrain's changed regions are saved, default 2; the placed objects and
 //          the players every 30 s),
 //          --cluster HOST:PORT,HOST:PORT,... --node N --cluster-key KEY (several servers playing one world: every server's
-//          address in the same order on each, this one's place in it, and a key they share; see Server/cluster.hpp)
+//          address in the same order on each, this one's place in it, and a key they share; see Server/cluster.hpp),
+//          --no-update-check (do not look for a newer Hiili server, see Net/updatecheck.hpp), --version (print it and quit)
 static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
     Tomulo::ServerConfig config;
     for (int i = 1; i < argc; i++) {
@@ -138,13 +143,15 @@ static Tomulo::ServerConfig parseArguments(int argc, char* argv[]) {
             config.clusterKey = argv[++i];
         } else if (arg == "--fixed-spawn") {
             config.randomSpawn = false;
+        } else if (arg == "--no-update-check") {
+            config.updateCheck = false;
         } else if (arg == "--seed" && hasValue) {
             long long seed = std::stoll(argv[++i]);
             if (seed < 1 || seed > 2147483647LL) throw std::invalid_argument("--seed must be 1-2147483647");
             // New worlds use the hotspot generator (Terrain::HotspotSeedBit).
             config.terrainSeed = static_cast<uint32_t>(seed) | Tomulo::Terrain::HotspotSeedBit;
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --area-rate KB, --network-threads N, --water-step CM, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --chat-filter PATH, --reports PATH, --mail-webhook URL, --continuum-publisher URL|off, --continuum-update-minutes N, --idle-minutes N, --parcel-config PATH, --follow-price 0|1, --map-fog 0|1, --terrain-save-minutes N, --cluster HOST:PORT,..., --node N, --cluster-key KEY)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --bind ADDRESS, --port N, --tick-rate N, --snapshot-interval N, --max-clients N, --area-rate KB, --network-threads N, --water-step CM, --threads N, --bots N, --duration SECONDS, --stats, --world PATH, --max-objects N, --seed N, --fixed-spawn, --accounts PATH, --no-accounts, --chat-filter PATH, --reports PATH, --mail-webhook URL, --continuum-publisher URL|off, --continuum-update-minutes N, --idle-minutes N, --parcel-config PATH, --follow-price 0|1, --map-fog 0|1, --terrain-save-minutes N, --cluster HOST:PORT,..., --node N, --cluster-key KEY, --no-update-check, --version)");
         }
     }
     if (!config.clusterAddresses.empty() && config.clusterNode < 0) {
@@ -184,6 +191,20 @@ static BOOL WINAPI onConsoleEvent(DWORD event) {
 
 int main(int argc, char* argv[]) {
     int status = EXIT_SUCCESS;
+#ifndef _WIN32
+    // Everything the server makes (accounts, reports, the parcel ledger, keys, logs) is readable by its owner only: they hold
+    // personal data and secrets (the Cyber Resilience Act's confidentiality requirement, docs/cra/ G4). A file written whole to
+    // a temporary name and renamed (accounts.txt) is closed up at its next save; one only added to (reports.txt, the purchase
+    // log) keeps the permissions an older version gave it, which is why the Linux scripts also chmod the data folder. On
+    // Windows the data folder's permissions apply (a folder in the user's profile is the user's alone).
+    umask(077);
+#endif
+    for (int i = 1; i < argc; i++) {
+        if (std::string(argv[i]) == "--version") {
+            std::cout << Tomulo::Net::productText("Hiili server") << std::endl;
+            return status;
+        }
+    }
     try {
         Tomulo::ServerConfig config = parseArguments(argc, argv);
         std::signal(SIGINT, onSignal);
@@ -197,6 +218,15 @@ int main(int argc, char* argv[]) {
         // The sky islands' cells each thread remembers: the flock asks the 9 round every player each second (the owls'
         // roosts, the griffins' nests), tens of thousands with players all over the world (Terrain::setSkyCacheSlots).
         Tomulo::Terrain::setSkyCacheSlots(32768);
+        // A newer server out (security fixes above all): said in the log now and then, as the server runs for weeks.
+        Tomulo::Net::UpdateCheck updates;
+        if (config.updateCheck) {
+            updates.start("server", Tomulo::Net::gameVersion(), 24, [](const Tomulo::Net::UpdateInfo& update) {
+                std::cout << "[server] Hiili server " << update.version << " is out (this is " << Tomulo::Net::gameVersion() << ")"
+                          << (update.security ? ", with a SECURITY FIX: update soon" : "") << ". Download: " << Tomulo::Net::DownloadUrl
+                          << (update.notes.empty() ? std::string() : " (" + update.notes + ")") << std::endl;
+            });
+        }
         // (An exception out of run saves in ~Server.)
         Tomulo::Server server(config);
         server.run();

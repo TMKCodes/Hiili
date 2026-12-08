@@ -21,6 +21,8 @@
 #include <random>
 #include <sstream>
 
+#include "argon2.h"
+
 namespace Tomulo {
     namespace {
         const uint32_t K[64] = {
@@ -156,12 +158,73 @@ namespace Tomulo {
         return out;
     }
 
-    std::string Accounts::stretch(const std::string& salt, const std::string& password) {
-        std::string h = sha256(salt + password);
-        for (int i = 0; i < 20000; i++) {
-            h = sha256(h + salt + password);
+    // A password's hash is in one of two forms (a file can hold both):
+    //   argon2id$m=KIB$t=PASSES$<64 hex>  Argon2id (one lane) with that much memory and that many passes, the account's salt (its
+    //                                     32 hex characters) as the salt. Every new password, and an old one at its next login.
+    //   <64 hex>                          SHA-256 run 20000 times, from before. Still checked, so old accounts log in, and remade
+    //                                     as Argon2id when they do (login).
+    namespace {
+        // The cost of a new hash: 19 MiB and 2 passes (OWASP's choice for Argon2id). It can be raised: a hash names the cost it
+        // was made with, and one made with another is remade at its account's next login.
+        constexpr uint32_t Argon2MemoryKiB = 19 * 1024;
+        constexpr uint32_t Argon2Passes = 2;
+        const char Argon2Prefix[] = "argon2id$";
+        std::string argon2Hash(const std::string& salt, const std::string& password, uint32_t memoryKiB, uint32_t passes) {
+            uint8_t digest[32];
+            if (argon2id_hash_raw(passes, memoryKiB, 1, password.data(), password.size(), salt.data(), salt.size(), digest, sizeof(digest)) != ARGON2_OK) {
+                return std::string();
+            }
+            return Argon2Prefix + std::string("m=") + std::to_string(memoryKiB) + "$t=" + std::to_string(passes) + "$"
+                   + Accounts::toHex(std::string(reinterpret_cast<const char*>(digest), sizeof(digest)));
         }
-        return toHex(h);
+        // The cost an Argon2id hash names. False: not that form, or a cost out of range (at most 1 GiB, so a line from the
+        // file or another server cannot make a login ask for more).
+        bool readArgon2(const std::string& hash, uint32_t& memoryKiB, uint32_t& passes) {
+            const size_t start = sizeof(Argon2Prefix) - 1;
+            if (hash.compare(0, start, Argon2Prefix) != 0 || hash.compare(start, 2, "m=") != 0) {
+                return false;
+            }
+            const size_t passesAt = hash.find("$t=", start);
+            const size_t digestAt = passesAt == std::string::npos ? std::string::npos : hash.find('$', passesAt + 3);
+            if (digestAt == std::string::npos) {
+                return false;
+            }
+            const std::string memory = hash.substr(start + 2, passesAt - start - 2);
+            const std::string rounds = hash.substr(passesAt + 3, digestAt - passesAt - 3);
+            const std::string digest = hash.substr(digestAt + 1);
+            if (memory.empty() || memory.size() > 7 || memory.find_first_not_of("0123456789") != std::string::npos || rounds.empty() || rounds.size() > 2
+                || rounds.find_first_not_of("0123456789") != std::string::npos || digest.size() != 64 || digest.find_first_not_of("0123456789abcdef") != std::string::npos) {
+                return false;
+            }
+            memoryKiB = static_cast<uint32_t>(std::stoul(memory));
+            passes = static_cast<uint32_t>(std::stoul(rounds));
+            return memoryKiB >= 8 && memoryKiB <= 1024 * 1024 && passes >= 1;
+        }
+        bool validHash(const std::string& hash) {
+            uint32_t memoryKiB = 0, passes = 0;
+            return hash.size() == 64 || readArgon2(hash, memoryKiB, passes);
+        }
+        std::string sha256Stretch(const std::string& salt, const std::string& password) {
+            std::string h = Accounts::sha256(salt + password);
+            for (int i = 0; i < 20000; i++) {
+                h = Accounts::sha256(h + salt + password);
+            }
+            return Accounts::toHex(h);
+        }
+        // Was hash made from this password? upgrade: it was, but not as Argon2id at today's cost, so it should be remade.
+        bool checkPassword(const std::string& salt, const std::string& hash, const std::string& password, bool& upgrade) {
+            uint32_t memoryKiB = 0, passes = 0;
+            if (readArgon2(hash, memoryKiB, passes)) {
+                upgrade = memoryKiB != Argon2MemoryKiB || passes != Argon2Passes;
+                return sameText(argon2Hash(salt, password, memoryKiB, passes), hash);
+            }
+            upgrade = true;
+            return sameText(sha256Stretch(salt, password), hash);
+        }
+    }
+
+    std::string Accounts::stretch(const std::string& salt, const std::string& password) {
+        return argon2Hash(salt, password, Argon2MemoryKiB, Argon2Passes);
     }
 
     std::string Accounts::key(const std::string& name) {
@@ -317,6 +380,10 @@ namespace Tomulo {
         const std::string salt = toHex(bytes);
         // (Hashed before taking the lock, as a login does.)
         const std::string hash = stretch(salt, password);
+        if (hash.empty()) {
+            error = "no memory to hash the password";
+            return false;
+        }
         std::lock_guard<std::mutex> lock(mutex);
         auto found = accounts.find(key(name));
         if (found == accounts.end()) {
@@ -328,6 +395,28 @@ namespace Tomulo {
         found->second.lockedUntil = 0.0;
         save(found->second, error);
         return true;
+    }
+    bool Accounts::remove(const std::string& name, std::string& error) {
+        std::lock_guard<std::mutex> lock(mutex);
+        const std::string gone = key(name);
+        auto found = accounts.find(gone);
+        if (found == accounts.end()) {
+            return false;
+        }
+        accounts.erase(found);
+        for (auto& entry : accounts) {
+            Account& other = entry.second;
+            bool changed = false;
+            for (std::vector<std::string>* names : {&other.friends, &other.blocked}) {
+                const size_t before = names->size();
+                names->erase(std::remove_if(names->begin(), names->end(), [&](const std::string& listed) { return key(listed) == gone; }), names->end());
+                changed = changed || names->size() != before;
+            }
+            if (changed) {
+                other.lineUntil = -1;
+            }
+        }
+        return requestWrite(error);
     }
     std::vector<std::string> Accounts::admins() const {
         std::lock_guard<std::mutex> lock(mutex);
@@ -474,7 +563,7 @@ namespace Tomulo {
     }
 
     // File format (text): '#' starts a comment line, then one account per line:
-    //   account <name> <salt, 32 hex digits> <hash, 64 hex digits> <created, seconds since 1970> [admin] [banned] [born=YYYYMMDD]
+    //   account <name> <salt, 32 hex digits> <hash: argon2id$m=KIB$t=PASSES$64 hex digits, or 64 hex digits from before> <created, seconds since 1970> [admin] [banned] [born=YYYYMMDD]
     bool Accounts::load(std::string& error) {
         std::lock_guard<std::mutex> lock(mutex);
         accounts.clear();
@@ -516,7 +605,7 @@ namespace Tomulo {
         std::string keyword;
         std::string salt, hash;
         in >> keyword >> account.name >> salt >> hash >> account.created;
-        if (in.fail() || keyword != "account" || !validName(account.name) || salt.size() != 32 || hash.size() != 64) {
+        if (in.fail() || keyword != "account" || !validName(account.name) || salt.size() != 32 || !validHash(hash)) {
             error = " is not an account";
             return false;
         }
@@ -606,6 +695,9 @@ namespace Tomulo {
 
     bool Accounts::save(const Account& changed, std::string& error) const {
         changed.lineUntil = -1;
+        return requestWrite(error);
+    }
+    bool Accounts::requestWrite(std::string& error) const {
         if (path.empty()) {
             return true;
         }
@@ -634,7 +726,8 @@ namespace Tomulo {
             const std::string target = path;
             text.assign(
                 "# Hiili accounts. One per line: account <name> <salt> <password hash> <created> [admin] [banned] [born=YYYYMMDD]\n"
-                "# Passwords are not stored. Delete a line to let that name be registered again.\n"
+                "# Passwords are not stored. /deleteaccount in the game deletes an account and everything kept of it; deleting a line here\n"
+                "# frees the name but leaves the player's things in the world.\n"
                 "# admin: runs the server (/help in the game's chat). banned: cannot log in. muted=SECONDS (or forever): cannot chat until then,\n"
                 "# mutewhy=TEXT says why (%20 for a space). Edit only while the server is stopped.\n"
                 "# friend=NAME and blocked=NAME (one flag for each name): the player's friends and the players they blocked.\n");
@@ -711,9 +804,9 @@ namespace Tomulo {
         if (!validName(name)) {
             return Result::BadFormat;
         }
-        // What the hash is checked against, under the lock; the hashing (20000 rounds) without it.
+        // What the hash is checked against, under the lock; the hashing (slow on purpose) without it.
         bool known = false;
-        std::string salt;
+        std::string salt, hash;
         {
             std::lock_guard<std::mutex> lock(mutex);
             auto found = accounts.find(key(name));
@@ -723,6 +816,7 @@ namespace Tomulo {
                 }
                 known = true;
                 salt = found->second.salt;
+                hash = found->second.hash;
             }
         }
         if (!known) {
@@ -748,6 +842,10 @@ namespace Tomulo {
             }
             account.salt = toHex(bytes);
             account.hash = stretch(account.salt, password);
+            if (account.hash.empty()) {
+                error = "no memory to hash the password";
+                return Result::BadFormat;
+            }
             account.created = static_cast<int64_t>(std::time(nullptr));
             std::lock_guard<std::mutex> lock(mutex);
             if (accounts.count(key(name)) != 0) {
@@ -761,14 +859,19 @@ namespace Tomulo {
             canonical = name;
             return Result::Registered;
         }
-        const std::string attempt = stretch(salt, password);
+        // A right password whose hash is old (SHA-256, or Argon2id at another cost) gets a new one at today's cost, also made
+        // before taking the lock.
+        bool upgrade = false;
+        const bool right = checkPassword(salt, hash, password, upgrade);
+        const std::string remade = right && upgrade ? stretch(salt, password) : std::string();
         std::lock_guard<std::mutex> lock(mutex);
         auto found = accounts.find(key(name));
         if (found == accounts.end()) {
             return Result::UnknownAccount;
         }
         Account& account = found->second;
-        if (!sameText(attempt, account.hash)) {
+        // (A hash changed meanwhile, by /passwd or another server, is not the one checked.)
+        if (!right || account.hash != hash) {
             // Three wrong passwords in a row start a wait that doubles, up to a minute.
             account.failures++;
             if (account.failures >= 3) {
@@ -779,6 +882,10 @@ namespace Tomulo {
         account.failures = 0;
         account.lockedUntil = 0.0;
         canonical = account.name;
+        if (!remade.empty()) {
+            account.hash = remade;
+            save(account, error);
+        }
         // (No date yet, an account from before it was asked: ageOn says -1, and the date is asked for at the wallet.)
         if (account.birth != 0 && ageOn(account.birth, static_cast<int64_t>(std::time(nullptr))) < MinAge) {
             return Result::TooYoung;

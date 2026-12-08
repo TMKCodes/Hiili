@@ -1,0 +1,102 @@
+HIILI - SECURITY INFORMATION
+
+This file comes with every Hiili download (the game and the server). The EU Cyber Resilience Act, Annex II, requires it.
+
+
+MANUFACTURER
+  Toni Lukkaroinen
+  28330
+  E-mail: toni.lukkaroinen@hoosat.fi
+  Web: https://hiili.hoosat.fi/
+
+THE PRODUCT
+  Hiili, a multiplayer sandbox game: the Hiili client (Hiili.exe / Hiili) and the Hiili server (HiiliServer).
+  The version is in the name of the download, in README.txt, on the CREDITS page of the game's Esc menu, and from
+  "Hiili --version" or "HiiliServer --version".
+  Intended use: playing Hiili on a Hiili server over the internet, by players aged 13 and up. Players aged 18 and up
+  can also use the KAS (Kaspa) wallet built into the game, to buy land parcels and trade at market stalls.
+  Security features: a password protects each account. The password and date of birth are sealed (encrypted) to the
+  server's own key before they are sent, and the game will not send them if that key ever changes. The wallet file is
+  encrypted with your wallet password (Argon2id, XChaCha20-Poly1305), and its keys never leave your computer.
+
+REPORTING A VULNERABILITY
+  E-mail toni.lukkaroinen@hoosat.fi. The policy (what to include, how fast we answer, safe harbour) is at
+  https://hiili.hoosat.fi/security/ and in SECURITY.md in the source.
+
+SECURITY SUPPORT
+  Every release gets security fixes for 5 years after it comes out. Fixes come as a new release, free, from
+  https://tomulo.itch.io/hiili . The release dates are in the changelog, and every release stays downloadable for at
+  least 10 years.
+
+UPDATES
+  The game checks for a newer release when it starts. The server checks when it starts and once a day after that.
+  Both read https://hiili.hoosat.fi/latest.json, and send nothing about you. A newer release is shown on the login
+  screen and in the chat, or in the server's log, marked when it fixes a security problem.
+  To install it: download it from https://tomulo.itch.io/hiili and unpack it over the old folder. Your settings and
+  wallet stay. On a server, the data in server-data/ stays. You can check the download first (CHECKING A DOWNLOAD).
+  The game does not install updates by itself. To turn the check off: Esc, CREDITS, CHECK FOR UPDATES: OFF, or start
+  the game with --no-update-check. On a server: --no-update-check.
+
+CHECKING A DOWNLOAD
+  Each download comes with a .sha256 file (its checksum) and a .sha256.sig file (that checksum signed with Hiili's
+  release key). The public key is the file allowed_signers at https://hiili.hoosat.fi/legal/security.html and in the
+  source code (packaging/signing/). Put the download, its .sha256, its .sha256.sig and allowed_signers in one folder,
+  and there (on Windows in a Command Prompt; ssh-keygen comes with Windows 10 and 11, Linux and macOS):
+      ssh-keygen -Y verify -f allowed_signers -I hiili-release -n hiili-release -s FILE.sha256.sig < FILE.sha256
+  must say: Good "hiili-release" signature. Then the checksum must match the download:
+      Windows:  certutil -hashfile FILE SHA256         (compare it with the number in FILE.sha256)
+      Linux:    sha256sum -c FILE.sha256
+  Hiili.exe is signed too (right-click, Properties, Digital Signatures). The certificate is Hiili's own, not one from a
+  certificate authority, so Windows still calls the publisher unknown; compare its thumbprint with the one on the
+  security page.
+
+USING IT SAFELY
+  - Use a password for Hiili that you use nowhere else.
+  - Only connect to servers you trust. The server address you type decides who you play with and who sees your chat.
+    If the game says "Server key changed", do not delete the server from hiili-known-servers.txt unless the
+    server's owner tells you they changed it.
+  - Chat and the game itself are encrypted between you and the server, but the server and its owner can read everything
+    you say there. Do not write anything secret in the chat.
+  - Choose a strong wallet password, and write down the wallet's recovery phrase somewhere offline. Without the phrase,
+    nobody can recover lost KAS.
+  - Keep your graphics driver and your operating system up to date.
+  - Server owners: run the server as an ordinary user, not as root or Administrator. Open only its UDP port (7777 by
+    default). Keep accounts.txt and the server's key file (readable only by you) private, and back up server-data/.
+    Do not use --no-accounts on a server others can reach.
+
+WHAT CAN MAKE IT LESS SAFE
+  - Changing the game's files, or running a copy from anywhere but https://tomulo.itch.io/hiili .
+  - Playing on a server you do not trust: its owner sees what you do there, including your chat.
+  - Someone with access to your computer can copy the wallet file. It is encrypted, so a strong wallet password is
+    what protects it.
+  - Running an old release after a security fix has come out.
+
+REMOVING YOUR DATA
+  On your computer, the game keeps its files in its own folder (on Linux, if it cannot write there, in
+  ~/.local/share/Hiili):
+    hiili-wallet.json        your encrypted KAS wallet. Move any KAS out of it first, or keep the recovery phrase:
+                             deleting this file without the phrase loses the KAS for good.
+    hiili-login.txt          the last server and name (never the password)
+    hiili-options.txt, hiili-keys.txt, hiili-inventory-*.txt   settings, key bindings, inventory layouts
+    hiili-known-servers.txt  the servers' keys you have seen
+    hiili-sales-*.csv        your market stall sales records
+    hiili-crash.txt          crash reports
+    recordings/              videos you recorded
+  Delete the folder (and ~/.local/share/Hiili) to remove everything. Nothing else is kept elsewhere on the computer.
+  On a server, your account (name, a salted hash of your password, date of birth, e-mail address if you gave one),
+  your character, what you own and built, and the server's logs (90 days) are kept by the server's owner.
+  To delete your account there, type /deleteaccount in the game's chat: it says what goes, and /deleteaccount followed
+  by your own name deletes it for good, on every server of that world. Your account, friends and blocked lists, bag,
+  skills, quests, look, place, tagged animals, explored map, land parcels, linked wallet addresses and payments being
+  checked go, and your name is taken off the reports you made. What you built stays in the world but is nobody's.
+  What stays: the server's logs until their 90 days are up, the record of parcels and coins bought (kept for
+  bookkeeping, as the law asks), reports other players made about you (the admins' record), and copies of the world
+  already published to Walrus (Continuum). If you cannot log in, ask the owner of that server. For the official
+  servers, e-mail toni.lukkaroinen@hoosat.fi.
+
+SOFTWARE BILL OF MATERIALS
+  sbom.cdx.json in this folder (CycloneDX) lists the software Hiili is built from, with versions, and the SHA-256 of
+  the program and of the libraries shipped with it.
+
+EU DECLARATION OF CONFORMITY
+  https://hiili.hoosat.fi/security/

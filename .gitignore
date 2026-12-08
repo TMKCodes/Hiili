@@ -16,6 +16,7 @@ build-hints/
 build-hints-client/
 build-protect/
 build-dist-server-linux/
+build-fuzz/
 graphify-out/
 *.exe
 *.a

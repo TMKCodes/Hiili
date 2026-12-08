@@ -1514,4 +1514,33 @@ bool ParcelLedger::setShirt(const std::string& owner, uint8_t shirt) {
     return any;
 }
 
+bool ParcelLedger::forget(const std::string& owner) {
+    if (owner.empty()) {
+        return false;
+    }
+    size_t removed = 0;
+    auto drop = [&](auto& list, auto&& whose) {
+        const size_t before = list.size();
+        list.erase(std::remove_if(list.begin(), list.end(), whose), list.end());
+        removed += before - list.size();
+    };
+    drop(links, [&](const Link& link) { return link.owner == owner; });
+    drop(invoices, [&](const Invoice& invoice) { return invoice.owner == owner; });
+    drop(claims, [&](const Claim& claim) { return claim.owner == owner; });
+    // (Their payments stay spent, as a parcel's or a coin pack's always is.)
+    for (const Record& record : parcels) {
+        if (record.owner == owner) spentIds.insert(record.txid);
+    }
+    drop(parcels, [&](const Record& record) { return record.owner == owner; });
+    drop(coins, [&](const CoinGrant& grant) { return grant.owner == owner; });
+    for (const SaleGrant& grant : sales) {
+        if (grant.buyer == owner) saleInvoices.erase(grant.invoice);
+    }
+    drop(sales, [&](const SaleGrant& grant) { return grant.buyer == owner; });
+    if (removed > 0) {
+        changed = true;
+    }
+    return removed > 0;
+}
+
 } // namespace Tomulo

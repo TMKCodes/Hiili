@@ -19,7 +19,7 @@
 #                       libraries first and says what to install, then starts bin/Hiili; --install-desktop puts it in the menu
 #     bin/Hiili         the game, built with libstdc++ and libgcc inside it, and looking for libraries in lib/ first
 #     lib/              the libraries it needs that a desktop Linux may not have (libglfw.so.3)
-#     shaders/*.spv, textures/, models/, hiili.png, THIRD-PARTY-NOTICES.txt, README.txt
+#     shaders/*.spv, textures/, models/, hiili.png, THIRD-PARTY-NOTICES.txt, SECURITY.txt, sbom.cdx.json, README.txt
 # then packs that folder to dist/Hiili-<version>-linux-x86_64.tar.gz. The game needs from the system only glibc (the version
 # goes in the README), the Vulkan loader (libvulkan.so.1) with a driver, X11 or Wayland, and ALSA for sound (without it the game
 # is silent).
@@ -145,6 +145,9 @@ fi
 rm -rf "$package" "$stage/Hiili.AppDir"
 mkdir -p "$package/bin" "$package/lib" "$package/shaders" "$package/textures" "$package/models"
 
+# The exploit mitigations (stack protector, PIE, full RELRO...), checked on the unstripped program: none may be missing.
+# See docs/cra/.
+run cmake "-DEXE=$build/Hiili" -P "$root/tools/hardening.cmake"
 game="$package/bin/Hiili"
 cp "$build/Hiili" "$game"
 # Smaller without the symbols (the unstripped one stays in build-dist-linux/, for addr2line on a crash address).
@@ -207,6 +210,12 @@ if [ -n "$server" ]; then
 fi
 
 cp "$root/THIRD-PARTY-NOTICES.txt" "$package/"
+# The Cyber Resilience Act's user information (support period, reporting a vulnerability, updates, removing your data) and the
+# Software Bill of Materials: what the game is built of, with versions, and the hashes of the program and lib/ as shipped. See docs/cra/.
+cp "$root/docs/cra/SECURITY.txt" "$package/"
+compiler="$(command -v c++ || command -v g++ || true)"
+run cmake -DPRODUCT=client "-DVERSION=$version" "-DOUT=$package/sbom.cdx.json" "-DEXE=$game" "-DPACKAGE_DIR=$package" \
+    "-DCOMPILER=$compiler" -P "$root/tools/sbom.cmake"
 
 cat > "$package/README.txt" << EOF
 Hiili $version
@@ -214,6 +223,8 @@ Hiili $version
 For ages 13 and up. Creating an account means accepting the Terms of Service; the login screen links to them and to the Privacy Policy.
 Health warning: the game has flashing lights (lightning, fire, spells), which can cause seizures in a few people. If you feel unwell, stop playing.
 Use a password you use nowhere else.
+Security: SECURITY.txt says how long this version gets security updates, how the game tells you of a new one, where to report
+a vulnerability and how to remove your data. sbom.cdx.json lists the software the game is built of.
 
 Requirements: 64-bit Linux (x86_64) with glibc $min_glibc or newer (Ubuntu, Debian, Fedora, Arch, openSUSE... of the
 last few years), X11 or Wayland, and a graphics card with a Vulkan driver: Mesa's for AMD and Intel (on Debian and Ubuntu
@@ -244,8 +255,11 @@ EOF
 archive="$dist/Hiili-$version-linux-x86_64.tar.gz"
 rm -f "$archive"
 tar -C "$stage" --owner=0 --group=0 --numeric-owner -czf "$archive" Hiili
+# Its SHA-256, to publish next to the download (docs/cra/: players can check what they got).
+(cd "$(dirname "$archive")" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
+sums=("$archive.sha256")
 say "Done: $archive ($(du -h "$archive" | cut -f1))"
-echo "   Share it; players unpack it and run Hiili/Hiili."
+echo "   Share it with its .sha256 and .sha256.sig; players unpack it and run Hiili/Hiili."
 
 # ---- AppImage
 if [ -n "$appimagetool" ]; then
@@ -269,6 +283,8 @@ EOF
     # (appimagetool is an AppImage itself: without FUSE, APPIMAGE_EXTRACT_AND_RUN=1 runs it anyway.)
     export ARCH=x86_64
     if run "$appimagetool" --no-appstream "$appdir" "$image"; then
+        (cd "$(dirname "$image")" && sha256sum "$(basename "$image")" > "$(basename "$image").sha256")
+        sums+=("$image.sha256")
         say "Done: $image ($(du -h "$image" | cut -f1))"
     else
         warn "appimagetool failed (no FUSE? try APPIMAGE_EXTRACT_AND_RUN=1 ./package-linux-client.sh): only the .tar.gz was made"
@@ -277,3 +293,7 @@ EOF
 elif [ "$appimage" = auto ]; then
     echo "   (No AppImage: appimagetool not found. See --help.)"
 fi
+
+# ---- The checksums signed with the release key (.sha256.sig; tools/sign-release.sh, docs/cra/). Without the key
+# (HIILI_SIGNING_KEY, or ~/.hiili-signing/hiili-release) they stay unsigned: sign them later, here or on Windows.
+bash "$root/tools/sign-release.sh" --if-key "${sums[@]}"

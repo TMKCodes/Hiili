@@ -1068,6 +1068,15 @@ namespace Tomulo {
                 if (!worldFrom || !config.requireAccounts || !Cluster::decode(data, size, record, Cluster::Type::Account)) {
                     break;
                 }
+                // No line: the account was deleted there (sendAccountDeleted), and everything kept of it goes here too.
+                if (record.text.empty()) {
+                    if (!record.name.empty()) {
+                        std::cout << "[cluster] server " << link.node << " deleted the account " << record.name << std::endl;
+                        deleteAccount(record.name, false);
+                    }
+                    relay(std::vector<uint8_t>(data, data + size));
+                    break;
+                }
                 std::string error;
                 if (!accounts.applyLine(record.text, error) && !error.empty()) {
                     std::cout << "[cluster] account " << record.name << " from server " << link.node << ": " << error << std::endl;
@@ -1313,6 +1322,19 @@ namespace Tomulo {
         if (record.text.empty()) {
             return;
         }
+        const std::vector<uint8_t> bytes = Cluster::encode(record, Cluster::Type::Account);
+        if (sendsToAll(config.clusterNode)) {
+            clusterBroadcast(bytes);
+        } else {
+            clusterSend(0, bytes);
+        }
+    }
+    void Server::sendAccountDeleted(const std::string& name) {
+        if (!clustered() || !config.requireAccounts || name.empty()) {
+            return;
+        }
+        Cluster::RecordMessage record;
+        record.name = name;
         const std::vector<uint8_t> bytes = Cluster::encode(record, Cluster::Type::Account);
         if (sendsToAll(config.clusterNode)) {
             clusterBroadcast(bytes);

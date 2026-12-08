@@ -4194,6 +4194,71 @@ namespace Tomulo {
             dirty = true;
             journaling = wasJournaling;
         }
+        PlacedObjects::Forgotten PlacedObjects::forgetPlayer(const std::string& name) {
+            Forgotten forgotten;
+            if (name.empty()) {
+                return forgotten;
+            }
+            inventories.erase(name);
+            geared.erase(name);
+            shortfalls.erase(name);
+            coinDeliveries.erase(name);
+            mail.erase(name);
+            looks.erase(name);
+            carried.erase(name);
+            positions.erase(name);
+            spawnBeds.erase(name);
+            experience.erase(name);
+            quests.erase(name);
+            questLogs.erase(name);
+            firstStepped.erase(name);
+            hintsShown.erase(name);
+            santaYears.erase(name);
+            // (The empty record goes to the other servers.)
+            touchPlayer(name);
+            for (auto& entry : objects) {
+                if (entry.second.owner == name) {
+                    entry.second.owner.clear();
+                    touchObject(entry.second.uid);
+                    forgotten.pieces++;
+                }
+            }
+            for (auto& entry : notices) {
+                std::vector<Tomulo::Notices::Notice>& list = entry.second;
+                bool changed = false;
+                for (auto it = list.begin(); it != list.end();) {
+                    if (it->poster == name) {
+                        it = list.erase(it);
+                        forgotten.notices++;
+                        changed = true;
+                        continue;
+                    }
+                    if (it->filler == name) {
+                        it->filler.clear();
+                        changed = true;
+                    }
+                    ++it;
+                }
+                if (changed) {
+                    touchObject(entry.first);
+                }
+            }
+            for (auto& entry : stalls) {
+                bool changed = false;
+                for (Tomulo::Market::Lot& lot : entry.second) {
+                    if (lot.buyer == name) {
+                        lot.buyer.clear();
+                        lot.held = 0;
+                        changed = true;
+                    }
+                }
+                if (changed) {
+                    touchObject(entry.first);
+                }
+            }
+            dirty = true;
+            return forgotten;
+        }
         const PlacedObject* PlacedObjects::findByUid(uint64_t uid) const {
             auto found = uidIndex.find(uid);
             return found != uidIndex.end() ? find(found->second) : nullptr;

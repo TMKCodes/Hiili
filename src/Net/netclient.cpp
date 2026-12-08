@@ -45,11 +45,53 @@ namespace Tomulo {
         Net::shutdown();
     }
     void NetClient::destroyHost() {
+        session.stop();
+        sessionBroken = false;
         if (host != nullptr) {
             enet_host_destroy(host);
             host = nullptr;
             peer = nullptr;
         }
+    }
+    void NetClient::sendNow(const uint8_t* data, size_t size, uint8_t channel, bool reliable) {
+        // (Unreliable ones too big for a datagram go in unreliable pieces: ENet would send them reliably, and the server would
+        // open them as reliable ones.)
+        const uint32_t flags = reliable ? ENET_PACKET_FLAG_RELIABLE : ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT;
+        ENetPacket* packet;
+        if (session.active()) {
+            packet = enet_packet_create(nullptr, Net::Session::sealedSize(size, reliable), flags);
+            if (packet == nullptr) {
+                return;
+            }
+            if (!session.seal(data, size, channel, reliable, packet->data)) {
+                enet_packet_destroy(packet);
+                return;
+            }
+        } else {
+            packet = enet_packet_create(data, size, flags);
+        }
+        if (enet_peer_send(peer, channel, packet) != 0) {
+            enet_packet_destroy(packet);
+        }
+    }
+    bool NetClient::openPacket(const uint8_t* data, size_t size, uint8_t channel, bool reliable, std::vector<uint8_t>& out) {
+        if (session.active()) {
+            if (session.open(data, size, channel, reliable, out)) {
+                return true;
+            }
+            sessionBroken = sessionBroken || reliable;
+            return false;
+        }
+        out.assign(data, data + size);
+        return true;
+    }
+    void NetClient::breakOff() {
+        disconnectReason = "a message from the server was changed on the way";
+        if (verbose) std::cout << "Disconnected from server: " << disconnectReason << std::endl;
+        entities.clear();
+        incoming.clear();
+        outgoing.clear();
+        leaveNow();
     }
     bool NetClient::checkServerKey(const std::string& server) const {
         if (knownServers.empty()) {
@@ -159,6 +201,7 @@ namespace Tomulo {
                     enet_packet_destroy(event.packet);
                     std::copy(key.publicKey.begin(), key.publicKey.end(), serverKey.begin());
                     std::copy(key.challenge.begin(), key.challenge.end(), serverChallenge.begin());
+                    std::copy(key.ephemeral.begin(), key.ephemeral.end(), serverEphemeral.begin());
                     if (!checkServerKey(hostName + ":" + std::to_string(port))) {
                         enet_peer_reset(peer);
                         destroyHost();
@@ -167,7 +210,8 @@ namespace Tomulo {
                     }
                     Net::HelloMessage hello;
                     hello.name = name;
-                    hello.sealed = Net::sealCredentials(serverKey, serverChallenge, password, registerAccount ? birth : 0);
+                    Net::SessionKeys keys;
+                    hello.sealed = Net::sealHello(serverKey, serverEphemeral, serverChallenge, password, registerAccount ? birth : 0, keys);
                     hello.registerAccount = registerAccount;
                     hello.terms = Net::TermsVersion;
                     if (hello.sealed.empty()) {
@@ -176,12 +220,22 @@ namespace Tomulo {
                         connected = false;
                         throw std::runtime_error("Could not protect the password on this computer");
                     }
+                    // The Hello itself goes as it is (the server makes the keys from it), all after it sealed.
                     send(Net::encode(hello), Net::ReliableChannel, true);
+                    session.start(keys, false);
+                    keys = Net::SessionKeys();
                     helloSent = true;
                     continue;
                 }
-                handlePacket(event.packet->data, event.packet->dataLength);
+                const bool good = openPacket(event.packet->data, event.packet->dataLength, event.channelID, (event.packet->flags & ENET_PACKET_FLAG_RELIABLE) != 0, opened);
                 enet_packet_destroy(event.packet);
+                if (sessionBroken) {
+                    breakOff();
+                    throw std::runtime_error("Could not connect: " + disconnectReason);
+                }
+                if (good) {
+                    handlePacket(opened.data(), opened.size());
+                }
             } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
                 connected = false;
                 std::string reason = Net::disconnectReasonText(event.data);
@@ -323,20 +377,28 @@ namespace Tomulo {
         ENetEvent event;
         while (host != nullptr && enet_host_service(host, &event, 0) > 0) {
             if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                const bool reliable = (event.packet->flags & ENET_PACKET_FLAG_RELIABLE) != 0;
+                const bool good = openPacket(event.packet->data, event.packet->dataLength, event.channelID, reliable, opened);
+                enet_packet_destroy(event.packet);
+                if (sessionBroken) {
+                    breakOff();
+                    break;
+                }
+                if (!good) {
+                    continue;
+                }
                 lastHeard = now();
                 if (simulating()) {
-                    bool reliable = (event.packet->flags & ENET_PACKET_FLAG_RELIABLE) != 0;
                     std::uniform_real_distribution<double> percent(0.0, 100.0);
                     if (reliable || percent(random) >= simulatedLoss) {
                         DelayedPacket packet;
                         packet.due = delay(lastIncomingDue);
-                        packet.data.assign(event.packet->data, event.packet->data + event.packet->dataLength);
+                        packet.data = opened;
                         incoming.push_back(std::move(packet));
                     }
                 } else {
-                    handlePacket(event.packet->data, event.packet->dataLength);
+                    handlePacket(opened.data(), opened.size());
                 }
-                enet_packet_destroy(event.packet);
             } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
                 connected = false;
                 disconnectReason = Net::disconnectReasonText(event.data);
@@ -368,10 +430,7 @@ namespace Tomulo {
         bool sent = false;
         while (!outgoing.empty() && outgoing.front().due <= time && peer != nullptr) {
             DelayedPacket& packet = outgoing.front();
-            ENetPacket* enetPacket = enet_packet_create(packet.data.data(), packet.data.size(), packet.reliable ? ENET_PACKET_FLAG_RELIABLE : 0);
-            if (enet_peer_send(peer, packet.channel, enetPacket) != 0) {
-                enet_packet_destroy(enetPacket);
-            }
+            sendNow(packet.data.data(), packet.data.size(), packet.channel, packet.reliable);
             outgoing.pop_front();
             sent = true;
         }
@@ -1089,10 +1148,7 @@ namespace Tomulo {
             outgoing.push_back(std::move(delayed));
             return;
         }
-        ENetPacket* packet = enet_packet_create(bytes.data(), bytes.size(), reliable ? ENET_PACKET_FLAG_RELIABLE : 0);
-        if (enet_peer_send(peer, channel, packet) != 0) {
-            enet_packet_destroy(packet);
-        }
+        sendNow(bytes.data(), bytes.size(), channel, reliable);
     }
     uint32_t NetClient::sendInput(const Tomulo::PlayerInput& input, const Net::MoveClaim* claim) {
         uint32_t sequence = ++inputSequence;

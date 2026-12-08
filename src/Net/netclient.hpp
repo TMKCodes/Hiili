@@ -384,6 +384,18 @@ namespace Tomulo {
             // What the server gave on connecting, for sealing (Net/sealed.hpp).
             Net::PublicKey serverKey{};
             Net::Challenge serverChallenge{};
+            Net::PublicKey serverEphemeral{};
+            // Everything after the Hello, both ways (Net::Session); started once the Hello is out.
+            Net::Session session;
+            // A reliable packet from the server did not open: nothing after it can be read, the connection is let go.
+            bool sessionBroken = false;
+            std::vector<uint8_t> opened;
+            // Sends at once, sealed once the session has started.
+            void sendNow(const uint8_t* data, size_t size, uint8_t channel, bool reliable);
+            // A packet as it came, opened into out: false if it is not to be read (sessionBroken if it was a reliable one).
+            bool openPacket(const uint8_t* data, size_t size, uint8_t channel, bool reliable, std::vector<uint8_t>& out);
+            // After sessionBroken: the connection ends as a disconnect would.
+            void breakOff();
             // False: the key is not the one remembered for this server.
             bool checkServerKey(const std::string& server) const;
             std::string serverVersion;

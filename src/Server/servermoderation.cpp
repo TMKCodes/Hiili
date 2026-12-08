@@ -559,4 +559,168 @@ namespace Tomulo {
             tellPlayer(player, "Done for now, but saving the filter failed (see the server log)");
         }
     }
+
+    // ---- Deleting an account (Server::deleteAccount). ----
+
+    void Server::handleDeleteAccount(Player& player, const std::vector<std::string>& args) {
+        if (!config.requireAccounts) {
+            tellPlayer(player, "This server has no accounts to delete");
+            return;
+        }
+        if (args.empty()) {
+            // What it does, and the line that does it: the player types their own name, so it is never done by a slip.
+            tellPlayer(player, "/deleteaccount " + player.name + " deletes your account for good: your bag, skills, quests, look, tagged animals, explored map, "
+                               "e-mail address, friends, land parcels and linked wallet go. What you built stays but becomes anyone's. It cannot be undone");
+            if (player.admin) {
+                tellPlayer(player, "/deleteaccount <player> deletes another player's account the same way");
+            }
+            return;
+        }
+        if (args.size() != 1) {
+            tellPlayer(player, "Usage: /deleteaccount " + player.name + (player.admin ? " (or another player's name)" : ""));
+            return;
+        }
+        if (lower(args[0]) == lower(player.name)) {
+            std::cout << "[server] " << player.name << " deleted their account" << std::endl;
+            deleteAccount(player.name, true);
+            return;
+        }
+        if (!player.admin) {
+            tellPlayer(player, "To delete your account, type your own name after it: /deleteaccount " + player.name);
+            return;
+        }
+        std::string name;
+        if (!accounts.find(args[0], name)) {
+            tellPlayer(player, "There is no account called " + args[0]);
+            return;
+        }
+        if (accounts.isAdmin(name)) {
+            tellPlayer(player, name + " is an admin: take the admin flag off in the accounts file first");
+            return;
+        }
+        std::cout << "[server] admin " << player.name << " deleted the account " << name << std::endl;
+        deleteAccount(name, true);
+        tellPlayer(player, "Deleted the account " + name + " and everything kept of it");
+    }
+
+    void Server::deleteAccount(const std::string& name, bool tellCluster) {
+        // (As registered. One another server deleted may not have reached this one's file yet: what is kept of it goes anyway.)
+        std::string canonical = name;
+        accounts.find(name, canonical);
+        const std::string key = lower(canonical);
+        std::string error;
+        const bool had = accounts.remove(canonical, error);
+        if (!error.empty()) {
+            std::cout << "[server] saving the accounts failed: " << error << std::endl;
+        }
+        if (tellCluster) {
+            sendAccountDeleted(canonical);
+        }
+        // Sent away if playing here; removePlayer then keeps nothing of them.
+        for (auto& entry : players) {
+            Player& target = entry.second;
+            if (target.bot || target.remote() || lower(target.name) != key) {
+                continue;
+            }
+            target.forgotten = true;
+            kick(target, Net::ReasonAccountDeleted, "Your account was deleted, and everything kept of it");
+        }
+        const Building::PlacedObjects::Forgotten freed = world.forgetPlayer(canonical);
+        const int pets = flock.releaseAll(canonical);
+        if (maps) {
+            maps->forgetExplored(canonical);
+        }
+        // The parcels, wallet links and payments (only the server that sells them keeps them).
+        bool parcels = false;
+        if (ledger && ledger->forget(canonical)) {
+            parcels = true;
+            std::string parcelError;
+            if (!ledger->save(parcelError)) {
+                std::cout << "[server] saving the parcels failed: " << parcelError << std::endl;
+            }
+            parcelMap.set(ledger->active());
+            broadcastParcels(parcelMap.all(), true);
+        }
+        forgetReporter(canonical);
+        // What is held while the server runs.
+        leftHealth.erase(canonical);
+        leftChat.erase(key);
+        reportTimes.erase(key);
+        for (auto it = reportedPairs.begin(); it != reportedPairs.end();) {
+            it = it->first.first == key || it->first.second == key ? reportedPairs.erase(it) : std::next(it);
+        }
+        resetCodes.erase(key);
+        resetAsked.erase(key);
+        piecesTakenDown.erase(canonical);
+        for (auto it = raidRewards.begin(); it != raidRewards.end();) {
+            it = it->first.second == canonical ? raidRewards.erase(it) : std::next(it);
+        }
+        for (auto it = friendNotices.begin(); it != friendNotices.end();) {
+            // (Keyed "from to", both lower case.)
+            const size_t space = it->first.find(' ');
+            const bool theirs = space != std::string::npos && (it->first.substr(0, space) == key || it->first.substr(space + 1) == key);
+            it = theirs ? friendNotices.erase(it) : std::next(it);
+        }
+        // Off the friends and blocked lists of those playing here (Accounts::remove took it off the accounts).
+        for (auto& entry : players) {
+            Player& other = entry.second;
+            if (other.bot || other.remote() || other.forgotten) {
+                continue;
+            }
+            if (lower(other.replyTo) == key) {
+                other.replyTo.clear();
+            }
+            if (other.friends.has(key) || other.blocked.has(key)) {
+                other.friends.assign(accounts.listed(other.name, Accounts::List::Friends));
+                other.blocked.assign(accounts.listed(other.name, Accounts::List::Blocked));
+                sendFriends(other);
+            }
+        }
+        std::cout << "[server] deleted " << (had ? "the account " : "what was kept of ") << canonical << ": " << freed.pieces << " piece(s) now anyone's, "
+                  << freed.notices << " notice(s) taken down, " << pets << " tagged animal(s) let go" << (parcels ? ", their parcels and wallet links" : "") << std::endl;
+    }
+
+    void Server::forgetReporter(const std::string& name) {
+        std::ifstream in(reportsPath, std::ios::binary);
+        if (!in) {
+            return;
+        }
+        // "#12 2026-11-06 14:03:22 UTC Bob reported Alice for chat: ..." and "  Bob (reporting): at x .. y .. z ..": the name in
+        // the header and that line of each report Bob made.
+        // (No space in it: the header is still read as one, reportNames.)
+        const std::string replacement = "(deleted-account)";
+        const std::string reporting = "  " + name + " (reporting):";
+        std::string text, line;
+        bool theirs = false, changed = false;
+        while (std::getline(in, line)) {
+            const bool carriageReturn = !line.empty() && line.back() == '\r';
+            if (carriageReturn) {
+                line.pop_back();
+            }
+            if (line.size() > 1 && line[0] == '#' && std::isdigit(static_cast<unsigned char>(line[1]))) {
+                std::string reporter, reported, reason;
+                theirs = reportNames(line, reporter, reported, reason) && reporter == name;
+                if (theirs) {
+                    const size_t at = line.find(" UTC " + name + " reported ");
+                    if (at != std::string::npos) {
+                        line.replace(at + 5, name.size(), replacement);
+                        changed = true;
+                    }
+                }
+            } else if (theirs && line.compare(0, reporting.size(), reporting) == 0) {
+                line = "  " + replacement + " (reporting)";
+                changed = true;
+            }
+            text += line;
+            text += carriageReturn ? "\r\n" : "\n";
+        }
+        in.close();
+        if (!changed) {
+            return;
+        }
+        std::string error;
+        if (!writeAtomic(reportsPath, text, error)) {
+            std::cout << "[server] could not take a deleted account's name out of " << reportsPath << ": " << error << std::endl;
+        }
+    }
 }

@@ -7,7 +7,9 @@
     Builds in build-dist\ (not build\, so a game running from build\ is left alone), compiles the shaders, and
     puts the game with everything it loads into dist\Hiili\:
         Hiili.exe, shaders\*.spv, textures\, models\, README.txt
-    then zips that folder to dist\Hiili-<version>-windows.zip.
+    then zips that folder to dist\Hiili-<version>-windows.zip, with its .sha256 and .sha256.sig.
+    Hiili.exe is signed (Authenticode) with the "Hiili code signing" certificate and the .sha256 with the release key,
+    both made once by tools\make-signing-keys.ps1. Without them the package is made unsigned, with a warning.
     The game needs only Windows' own DLLs and vulkan-1.dll, which every graphics driver installs; any other DLL
     the exe turns out to need (a MinGW runtime) is copied in too.
 
@@ -99,10 +101,44 @@ New-Item -ItemType Directory -Force (Join-Path $packageDir 'shaders') | Out-Null
 New-Item -ItemType Directory -Force (Join-Path $packageDir 'textures') | Out-Null
 New-Item -ItemType Directory -Force (Join-Path $packageDir 'models') | Out-Null
 
+# The exploit mitigations (stack protector, ASLR, DEP...), checked on the unstripped exe: none may be missing. See docs/cra/.
+Invoke-Checked 'cmake' @("-DEXE=$(Join-Path $buildDir 'Hiili.exe')", '-P', (Join-Path $root 'tools\hardening.cmake'))
 $exe = Join-Path $packageDir 'Hiili.exe'
 Copy-Item (Join-Path $buildDir 'Hiili.exe') $exe
 # Smaller without the symbols.
 if (Get-Command strip -ErrorAction SilentlyContinue) { & strip $exe }
+
+# Authenticode signature with the self-signed "Hiili code signing" certificate (tools\make-signing-keys.ps1), or the one
+# whose thumbprint is in HIILI_CODESIGN_CERT. Signed before the SBOM below takes the exe's hash. Windows still calls the
+# publisher unknown (no certificate authority vouches for it), but a changed exe no longer passes as signed, and its
+# signer can be compared with the thumbprint on hiili.hoosat.fi. Timestamped, so the signature outlives the certificate.
+$codeCert = $null
+if ($env:HIILI_CODESIGN_CERT) {
+    $codeCert = Get-Item "Cert:\CurrentUser\My\$($env:HIILI_CODESIGN_CERT)" -ErrorAction SilentlyContinue
+} else {
+    $codeCert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert |
+        Where-Object { $_.FriendlyName -eq 'Hiili code signing' -and $_.HasPrivateKey -and $_.NotAfter -gt (Get-Date) } |
+        Sort-Object NotAfter -Descending | Select-Object -First 1
+}
+if ($codeCert) {
+    Write-Host "== Signing Hiili.exe as $($codeCert.Subject) ($($codeCert.Thumbprint))" -ForegroundColor Cyan
+    $signature = $null
+    try {
+        $signature = Set-AuthenticodeSignature -FilePath $exe -Certificate $codeCert -HashAlgorithm SHA256 `
+            -TimestampServer 'http://timestamp.digicert.com'
+    } catch {
+        Write-Warning "Timestamping failed ($($_.Exception.Message)): signing without a timestamp"
+    }
+    if (-not $signature -or -not $signature.SignerCertificate) {
+        $signature = Set-AuthenticodeSignature -FilePath $exe -Certificate $codeCert -HashAlgorithm SHA256
+    }
+    # A self-signed certificate is not trusted by Windows (status UnknownError), but the signature is in the exe all the same.
+    if (-not $signature.SignerCertificate -or $signature.SignerCertificate.Thumbprint -ne $codeCert.Thumbprint) {
+        throw "Signing Hiili.exe failed: $($signature.StatusMessage)"
+    }
+} else {
+    Write-Warning 'No "Hiili code signing" certificate (tools\make-signing-keys.ps1): Hiili.exe is NOT signed. Do not publish this package.'
+}
 
 Invoke-Checked $glslc @((Join-Path $root 'shaders\shader.vert'), '-o', (Join-Path $packageDir 'shaders\vert.spv'))
 Invoke-Checked $glslc @((Join-Path $root 'shaders\shader.frag'), '-o', (Join-Path $packageDir 'shaders\frag.spv'))
@@ -149,6 +185,16 @@ if ($Server) {
 }
 
 Copy-Item (Join-Path $root 'THIRD-PARTY-NOTICES.txt') $packageDir
+# The Cyber Resilience Act's user information (support period, reporting a vulnerability, updates, removing your data) and the
+# Software Bill of Materials: what the game is built of, with versions, and the hashes of the exe and DLLs as shipped. See docs/cra/.
+Copy-Item (Join-Path $root 'docs\cra\SECURITY.txt') $packageDir
+$sbomArgs = @('-DPRODUCT=client', "-DVERSION=$version", "-DOUT=$(Join-Path $packageDir 'sbom.cdx.json')", "-DEXE=$exe", "-DPACKAGE_DIR=$packageDir")
+$glfwPath = Read-EnvCmake 'GLFW_PATH'
+if ($glfwPath) { $sbomArgs += "-DGLFW_HEADER=$(Join-Path $glfwPath 'include\GLFW\glfw3.h')" }
+$glmPath = Read-EnvCmake 'GLM_PATH'
+if ($glmPath) { $sbomArgs += "-DGLM_HEADER=$(Join-Path $glmPath 'glm\detail\setup.hpp')" }
+if (Get-Command g++ -ErrorAction SilentlyContinue) { $sbomArgs += "-DCOMPILER=$((Get-Command g++).Source)" }
+Invoke-Checked 'cmake' ($sbomArgs + @('-P', (Join-Path $root 'tools\sbom.cmake')))
 
 $readme = @"
 Hiili $version
@@ -156,6 +202,8 @@ Hiili $version
 For ages 13 and up. Creating an account means accepting the Terms of Service; the login screen links to them and to the Privacy Policy.
 Health warning: the game has flashing lights (lightning, fire, spells), which can cause seizures in a few people. If you feel unwell, stop playing.
 Use a password you use nowhere else.
+Security: SECURITY.txt says how long this version gets security updates, how the game tells you of a new one, where to report
+a vulnerability and how to remove your data. sbom.cdx.json lists the software the game is built of.
 
 Requirements: Windows 10 or 11 (64-bit) and a graphics card with Vulkan support (keep its driver up to date).
 
@@ -181,6 +229,11 @@ Set-Content -Path (Join-Path $packageDir 'README.txt') -Value $readme -Encoding 
 $zip = Join-Path $distDir "Hiili-$version-windows.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
 Compress-Archive -Path $packageDir -DestinationPath $zip
+# Its SHA-256, to publish next to the download (docs/cra/: players can check what they got).
+$hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
+Set-Content -Path "$zip.sha256" -Value "$hash  $(Split-Path -Leaf $zip)" -Encoding ascii
+# And that checksum signed with the release key (.sha256.sig), so the checksum itself can be trusted.
+& (Join-Path $root 'tools\sign-release.ps1') -Path "$zip.sha256" -IfKey
 $size = [math]::Round((Get-Item $zip).Length / 1MB, 1)
 Write-Host "== Done: $zip ($size MB)" -ForegroundColor Green
-Write-Host '   Share the zip; players unzip it and run Hiili\Hiili.exe.'
+Write-Host '   Share the zip with its .sha256 and .sha256.sig; players unzip it and run Hiili\Hiili.exe.'

@@ -362,6 +362,7 @@ namespace {
             net->host = made;
             net->mutex = i == 0 ? &enetMutex : &net->ownMutex;
             net->backlog = std::make_unique<std::atomic<uint8_t>[]>(made->peerCount);
+            net->crypto.resize(made->peerCount);
             // Every client's snapshot goes out in one burst at the end of a tick: with hundreds of players that is
             // megabytes, and what does not fit the socket's buffer ENet drops without a word (snapshots lost, reliable
             // messages sent again and again). ENet's own 256 KB is for a handful of clients.
@@ -476,11 +477,22 @@ namespace {
                         queued.type = event.type;
                         queued.peer = event.peer;
                         queued.connectID = event.peer != nullptr ? event.peer->connectID : 0;
+                        bool forTick = true;
                         if (event.type == ENET_EVENT_TYPE_RECEIVE) {
-                            queued.data.assign(event.packet->data, event.packet->data + event.packet->dataLength);
+                            forTick = openIncoming(net, event.peer, event.channelID, event.packet->data, event.packet->dataLength,
+                                                   (event.packet->flags & ENET_PACKET_FLAG_RELIABLE) != 0, queued.data);
                             enet_packet_destroy(event.packet);
+                        } else if (event.type == ENET_EVENT_TYPE_CONNECT) {
+                            startCrypto(net, event.peer, queued);
+                        } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
+                            PeerCrypto& crypto = net.crypto[static_cast<size_t>(event.peer - net.host->peers)];
+                            crypto.session.stop();
+                            std::fill(crypto.ephemeralSecret.begin(), crypto.ephemeralSecret.end(), 0);
+                            crypto.ready = false;
                         }
-                        batch.push_back(std::move(queued));
+                        if (forTick) {
+                            batch.push_back(std::move(queued));
+                        }
                         result = enet_host_check_events(net.host, &event);
                     }
                     more = net.host->totalReceivedPackets - before >= 256;
@@ -597,6 +609,12 @@ namespace {
                     switch (queued.type) {
                         case ENET_EVENT_TYPE_CONNECT:
                             peerConnections[queued.peer] = queued.connectID;
+                            peerChallenges.erase(queued.peer);
+                            if (queued.ready) {
+                                peerKeys[queued.peer] = PeerKey{queued.challenge, queued.ephemeral};
+                            } else {
+                                peerKeys.erase(queued.peer);
+                            }
                             handleConnect(queued.peer);
                             break;
                         case ENET_EVENT_TYPE_RECEIVE:
@@ -606,6 +624,7 @@ namespace {
                             handleDisconnect(queued.peer);
                             peerConnections.erase(queued.peer);
                             peerChallenges.erase(queued.peer);
+                            peerKeys.erase(queued.peer);
                             resetAsks.erase(queued.peer);
                             break;
                         default:
@@ -695,7 +714,8 @@ namespace {
                         // (Busy: each thread's share of its time, on average.)
                         std::cout << "; network: " << netHosts.size() << (netHosts.size() == 1 ? " thread" : " threads") << ", busy "
                                   << 100.0 * networkBusyMicros.exchange(0) * 1e-6 / statsSeconds / static_cast<double>(netHosts.size()) << "%, behind "
-                                  << networkBehind.exchange(0) << ", peers throttled " << throttled << " silent " << silent << " unacked " << unacked;
+                                  << networkBehind.exchange(0) << ", peers throttled " << throttled << " silent " << silent << " unacked " << unacked
+                                  << ", refused " << refusedPackets.exchange(0);
                     }
                     uint64_t queued = 0, drops = 0;
                     if (udpQueue(config.port, queued, drops)) {
@@ -1148,16 +1168,15 @@ namespace {
     void Server::handleKeyRequest(ENetPeer* peer) {
         // The key to seal a login to, and a challenge that holds for this connection only. (Asked for, not offered on
         // connecting: a server of the cluster connects here too, and expects its own first word.)
-        auto found = peerChallenges.find(peer);
-        if (found == peerChallenges.end()) {
-            Net::Challenge challenge{};
-            if (!Net::randomBytes(challenge.data(), challenge.size())) {
-                std::cout << "[server] the system's random source failed: " << peerAddress(peer) << " can't log in" << std::endl;
-                disconnectLater(peer, Net::ReasonServerShutdown);
-                return;
-            }
-            found = peerChallenges.emplace(peer, challenge).first;
+        // (Both made on connecting, by the network thread: it keeps the ephemeral key's secret half and starts the
+        // encryption when the Hello comes.)
+        auto given = peerKeys.find(peer);
+        if (given == peerKeys.end()) {
+            std::cout << "[server] the system's random source failed: " << peerAddress(peer) << " can't log in" << std::endl;
+            disconnectLater(peer, Net::ReasonServerShutdown);
+            return;
         }
+        auto found = peerChallenges.insert_or_assign(peer, given->second.challenge).first;
         // First what this server is, so a client of another protocol says who has to update, and sends no password.
         Net::ServerVersionMessage version;
         version.version = Net::gameVersion();
@@ -1165,6 +1184,7 @@ namespace {
         Net::ServerKeyMessage key;
         key.publicKey.assign(loginPublic.begin(), loginPublic.end());
         key.challenge.assign(found->second.begin(), found->second.end());
+        key.ephemeral.assign(given->second.ephemeral.begin(), given->second.ephemeral.end());
         send(peer, Net::encode(key), Net::ReliableChannel, true);
     }
     void Server::handleResetPassword(ENetPeer* peer, const Net::ResetPasswordMessage& message) {
@@ -1369,17 +1389,42 @@ namespace {
                 }
                 continue;
             }
-            // (An unreliable one bigger than a datagram is split into unreliable pieces too: ENet would send them reliably.)
-            ENetPacket* packet = enet_packet_create(out.bytes.data(), out.bytes.size(), out.reliable ? ENET_PACKET_FLAG_RELIABLE : ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT);
+            // (An unreliable one bigger than a datagram is split into unreliable pieces too: ENet would send them reliably, and
+            // the client would open it as a reliable one: Net::Session.)
+            const uint32_t flags = out.reliable ? ENET_PACKET_FLAG_RELIABLE : ENET_PACKET_FLAG_UNRELIABLE_FRAGMENT;
+            // One packet shared by the connections not encrypted yet (before their Hello; the cluster's links); each other one
+            // its own, sealed for it.
+            ENetPacket* plain = nullptr;
             for (const auto& [peer, connection] : out.peers) {
                 // (Not to another connection that took the slot meanwhile.)
-                if (peer->state == ENET_PEER_STATE_CONNECTED && (connection == 0 || peer->connectID == connection)) {
-                    enet_peer_send(peer, out.channel, packet);
-                    sends++;
+                if (peer->state != ENET_PEER_STATE_CONNECTED || (connection != 0 && peer->connectID != connection)) {
+                    continue;
                 }
+                Net::Session& session = net.crypto[static_cast<size_t>(peer - net.host->peers)].session;
+                if (!session.active()) {
+                    if (plain == nullptr) {
+                        plain = enet_packet_create(out.bytes.data(), out.bytes.size(), flags);
+                    }
+                    enet_peer_send(peer, out.channel, plain);
+                    sends++;
+                    continue;
+                }
+                ENetPacket* sealed = enet_packet_create(nullptr, Net::Session::sealedSize(out.bytes.size(), out.reliable), flags);
+                if (sealed == nullptr) {
+                    continue;
+                }
+                if (!session.seal(out.bytes.data(), out.bytes.size(), out.channel, out.reliable, sealed->data) || enet_peer_send(peer, out.channel, sealed) != 0) {
+                    enet_packet_destroy(sealed);
+                    // (A reliable one's number is spent: nothing after it could be opened.)
+                    if (out.reliable) {
+                        enet_peer_disconnect_later(peer, Net::ReasonBadMessage);
+                    }
+                    continue;
+                }
+                sends++;
             }
-            if (packet->referenceCount == 0) {
-                enet_packet_destroy(packet);
+            if (plain != nullptr && plain->referenceCount == 0) {
+                enet_packet_destroy(plain);
             }
             any = true;
         }
@@ -1391,6 +1436,45 @@ namespace {
         networkSends += sends;
         networkPartMicros[NetQueue] += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(flushStart - queueStart).count());
         networkPartMicros[NetFlush] += static_cast<uint64_t>(std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - flushStart).count());
+    }
+    void Server::startCrypto(NetHost& net, ENetPeer* peer, QueuedNetEvent& queued) {
+        PeerCrypto& crypto = net.crypto[static_cast<size_t>(peer - net.host->peers)];
+        crypto.session.stop();
+        crypto.ready = Net::randomBytes(crypto.challenge.data(), crypto.challenge.size()) && Net::makeKeyPair(crypto.ephemeralSecret, crypto.ephemeral);
+        queued.ready = crypto.ready;
+        queued.challenge = crypto.challenge;
+        queued.ephemeral = crypto.ephemeral;
+    }
+    bool Server::openIncoming(NetHost& net, ENetPeer* peer, uint8_t channel, const uint8_t* data, size_t size, bool reliable, std::vector<uint8_t>& out) {
+        PeerCrypto& crypto = net.crypto[static_cast<size_t>(peer - net.host->peers)];
+        if (crypto.session.active()) {
+            if (crypto.session.open(data, size, channel, reliable, out)) {
+                return true;
+            }
+            // Made up, changed, sent again, or not sealed at all: never for the tick. (A reliable one lost: what follows it on
+            // its channel can't be opened either.)
+            refusedPackets++;
+            if (reliable) {
+                enet_peer_disconnect_later(peer, Net::ReasonBadMessage);
+            }
+            return false;
+        }
+        out.assign(data, data + size);
+        // The Hello starts it (once a connection): all that comes after it, both ways, is sealed. The tick checks the Hello
+        // itself as before; one it refuses ends the connection anyway.
+        if (crypto.ready && Net::peekType(data, size) == static_cast<uint8_t>(Net::MessageType::Hello)) {
+            Net::HelloMessage hello;
+            Net::SessionKeys keys;
+            if (Net::decode(data, size, hello) && hello.version == Net::ProtocolVersion &&
+                Net::helloSessionKeys(loginSecret, loginPublic, crypto.ephemeralSecret, crypto.ephemeral, crypto.challenge, hello.sealed, keys)) {
+                crypto.session.start(keys, true);
+            }
+            std::fill(keys.toServer.begin(), keys.toServer.end(), 0);
+            std::fill(keys.toClient.begin(), keys.toClient.end(), 0);
+            std::fill(crypto.ephemeralSecret.begin(), crypto.ephemeralSecret.end(), 0);
+            crypto.ready = false;
+        }
+        return true;
     }
     void Server::handleReceive(ENetPeer* peer, const uint8_t* data, size_t size) {
         if (handleClusterReceive(peer, data, size)) {
@@ -2273,8 +2357,11 @@ namespace {
             return;
         }
         std::cout << "[server] " << it->second.name << " left" << std::endl;
-        // What they said stays a while, for a report on them.
-        keepLeftChat(it->second);
+        const bool forgotten = it->second.forgotten;
+        // What they said stays a while, for a report on them (not of a deleted account).
+        if (!forgotten) {
+            keepLeftChat(it->second);
+        }
         for (uint32_t area : it->second.knownAreas) {
             unwatchArea(area);
         }
@@ -2289,8 +2376,10 @@ namespace {
         if (it->second.cookFire != 0) {
             endCooking(it->second, Net::CookMessage::Cancelled);
         }
-        rememberPosition(it->second, true);
-        if (!it->second.bot && it->second.health < it->second.maxHealth()) {
+        if (!forgotten) {
+            rememberPosition(it->second, true);
+        }
+        if (!forgotten && !it->second.bot && it->second.health < it->second.maxHealth()) {
             leftHealth[it->second.name] = it->second.health / it->second.maxHealth();
         } else {
             leftHealth.erase(it->second.name);
@@ -2299,7 +2388,17 @@ namespace {
             maps->forget(id);
         }
         friendLeft(it->second);
+        const std::string name = it->second.name;
         players.erase(it);
+        // A deleted account: what it did between the deletion and going (its bag, a pet it got off, the squares it walked
+        // into) goes too.
+        if (forgotten) {
+            world.forgetPlayer(name);
+            flock.releaseAll(name);
+            if (maps) {
+                maps->forgetExplored(name);
+            }
+        }
         // The last player out is written at once (the server may be closed right after); with others still on, the next
         // save takes it (every SaveIntervalSeconds), so a crowd leaving does not write the world once each.
         if (std::none_of(players.begin(), players.end(), [](const auto& entry) { return entry.second.peer != nullptr; })) {
@@ -11714,6 +11813,11 @@ namespace {
             sendAccount(player.name);
             return;
         }
+        // Everyone's: deleting their own account and everything kept of it; an admin's: anyone's (servermoderation.cpp).
+        if (command == "deleteaccount") {
+            handleDeleteAccount(player, args);
+            return;
+        }
         // Everyone's /report, and the admins' /mute, /unmute, /mutes, /reports and /filter (servermoderation.cpp).
         if (handleModerationCommand(player, command, args)) {
             return;
@@ -11728,7 +11832,7 @@ namespace {
             return;
         }
         if (!player.admin) {
-            tellPlayer(player, "Unknown command /" + command + " (commands are for admins; /msg <player> <message> and /r <message> message anyone, /friend add|remove <player>, /block <player>, /email <address> keeps your address for a lost password, /follow [name] and /stay lead your tagged animals, /release <name> lets one go, /report <player> <reason> tells the admins, /continuum world tells where other games load this world)");
+            tellPlayer(player, "Unknown command /" + command + " (commands are for admins; /msg <player> <message> and /r <message> message anyone, /friend add|remove <player>, /block <player>, /email <address> keeps your address for a lost password, /deleteaccount deletes your account and everything kept of it, /follow [name] and /stay lead your tagged animals, /release <name> lets one go, /report <player> <reason> tells the admins, /continuum world tells where other games load this world)");
             return;
         }
         if (command == "help") {
@@ -11746,6 +11850,7 @@ namespace {
             tellPlayer(player, "/mute <player> [minutes] [reason] (no minutes: until /unmute), /unmute <player>, /mutes");
             tellPlayer(player, "/reports [count | player | #number] reads the players' reports, /filter the chat filter's words and mode");
             tellPlayer(player, "/passwd <player> [new password] resets a lost password (a random one if none is given)");
+            tellPlayer(player, "/deleteaccount <player> deletes an account and everything kept of it, for good (a player's own: /deleteaccount)");
             tellPlayer(player, "/birth <player> <YYYY-MM-DD> corrects an account's date of birth (the KAS wallet is from age 18)");
             tellPlayer(player, "/give <item> [count] puts items in your bag: /give iron pickaxe, /give lava 20");
             tellPlayer(player, "/give <part of a name> lists the items it matches");

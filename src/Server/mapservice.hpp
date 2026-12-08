@@ -40,6 +40,8 @@ namespace Tomulo {
             void forget(uint32_t player);
             // A player stands at (x, z): with fog of war on, the squares around are explored.
             void explore(const std::string& name, double x, double z);
+            // A deleted account (Server::deleteAccount): the squares it explored go (written at the next save).
+            void forgetExplored(const std::string& name);
             // Whether the player has explored the square (x, z) is in (always true with fog of war off).
             bool isExplored(const std::string& name, double x, double z) const;
             // Takes the drawn tiles and sends every waiting player theirs (at most budget tiles a call).

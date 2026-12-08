@@ -18,7 +18,7 @@
 #                         keeps a log per day for 90 days, starts the mail relay when server-data/mail.env exists
 #     bin/HiiliServer     the server, with libstdc++ and libgcc inside it (it needs only glibc from the system)
 #     tools/mailrelay.py  the mail relay for password reset mails (needs python3)
-#     VERSION, THIRD-PARTY-NOTICES.txt, README.txt
+#     VERSION, THIRD-PARTY-NOTICES.txt, SECURITY.txt, sbom.cdx.json, README.txt
 # then packs that folder to dist/Hiili-Server-<version>-linux-x86_64.tar.gz. Build on the oldest distribution it should run on:
 # the server needs the glibc it was built against or newer. Unpacking a newer version over an old one keeps server-data/.
 set -euo pipefail
@@ -102,6 +102,9 @@ fi
 say "Collecting the server into dist/linux-server/Hiili-Server"
 rm -rf "$package"
 mkdir -p "$package/bin" "$package/tools"
+# The exploit mitigations (stack protector, PIE, full RELRO...), checked on the unstripped program: none may be missing.
+# See docs/cra/.
+run cmake "-DEXE=$build/HiiliServer" -P "$root/tools/hardening.cmake"
 exe="$package/bin/HiiliServer"
 cp "$build/HiiliServer" "$exe"
 # Smaller without the symbols (the unstripped one stays in build-dist-server-linux/, for addr2line on a crash address).
@@ -109,6 +112,10 @@ command -v strip > /dev/null && strip "$exe"
 cp "$root/packaging/linux/server-run.sh" "$package/hiili-server"
 cp "$root/tools/mailrelay.py" "$package/tools/"
 cp "$root/THIRD-PARTY-NOTICES.txt" "$package/"
+# The Cyber Resilience Act's user information and the Software Bill of Materials (with the program's hash). See docs/cra/.
+cp "$root/docs/cra/SECURITY.txt" "$package/"
+compiler="$(command -v c++ || command -v g++ || true)"
+run cmake -DPRODUCT=server "-DVERSION=$version" "-DOUT=$package/sbom.cdx.json" "-DEXE=$exe" "-DCOMPILER=$compiler" -P "$root/tools/sbom.cmake"
 printf '%s\n' "$version" > "$package/VERSION"
 chmod 755 "$package/hiili-server" "$exe"
 
@@ -137,6 +144,9 @@ Stop with Ctrl+C (or kill): the server saves the world on the way out.
 The world (world.txt, world.terrain), the accounts (accounts.txt) and the logs (logs/, one file per day, deleted after 90 days
 -- they hold IP addresses and chat) live in server-data/ here, or in \$HIILI_DATA, or the directory of --data DIR.
 To update, unpack a newer package over this folder (or elsewhere, and move server-data/): the data is not touched.
+The server says in its log when a newer server is out, and louder when it fixes a security problem (it reads
+https://hiili.hoosat.fi/latest.json at the start and once a day; --no-update-check turns that off). SECURITY.txt has the
+support period and where to report a vulnerability; sbom.cdx.json lists the software the server is built of.
 Back up server-data/ while the server is stopped (or at least copy it to somewhere safe often).
 
 Options go to the server after the script's own: ./hiili-server --port 7800 --stats .
@@ -169,5 +179,10 @@ EOF
 archive="$dist/Hiili-Server-$version-linux-x86_64.tar.gz"
 rm -f "$archive"
 tar -C "$stage" --owner=0 --group=0 --numeric-owner -czf "$archive" Hiili-Server
+# Its SHA-256, to publish next to the download (docs/cra/: players can check what they got).
+(cd "$(dirname "$archive")" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
+# And that checksum signed with the release key (.sha256.sig; tools/sign-release.sh). Without the key (HIILI_SIGNING_KEY, or
+# ~/.hiili-signing/hiili-release) it stays unsigned: sign it later, here or on Windows.
+bash "$root/tools/sign-release.sh" --if-key "$archive.sha256"
 say "Done: $archive ($(du -h "$archive" | cut -f1))"
 echo "   Copy it to the server, unpack it and run Hiili-Server/hiili-server."

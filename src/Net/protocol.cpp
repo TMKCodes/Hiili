@@ -27,6 +27,10 @@ namespace Tomulo {
         const char* gameVersion() {
             return HIILI_VERSION;
         }
+        std::string productText(const char* name) {
+            return std::string(name) + " " + HIILI_VERSION + " (network protocol " + std::to_string(ProtocolVersion) + ")\n" +
+                   "Security updates for " + std::to_string(SupportYears) + " years after each release. Report vulnerabilities: " + SecurityUrl;
+        }
         const char* disconnectReasonText(uint32_t reason) {
             switch (reason) {
                 case ReasonNone: return "disconnected";
@@ -44,6 +48,7 @@ namespace Tomulo {
                 case ReasonTooYoung: return "you must be 13 or older to play";
                 case ReasonIdle: return "you were away from the keyboard too long";
                 case ReasonBadName: return "that name is not allowed on this server: choose another";
+                case ReasonAccountDeleted: return "your account was deleted, and everything kept of it";
                 case ReasonTerms: return "you have to accept the Terms of Service (is the game up to date?)";
                 default: return "unknown reason";
             }
@@ -212,6 +217,9 @@ namespace Tomulo {
             return value;
         }
         bool Reader::raw(uint8_t* bytes, size_t count) {
+            // (Nothing to copy: an empty vector's data() may be null, and memcpy or memset with a null pointer is undefined
+            // even for no bytes. Found by tools/fuzz.)
+            if (count == 0) return take(0);
             if (!take(count)) {
                 std::memset(bytes, 0, count);
                 return false;
@@ -365,6 +373,7 @@ namespace Tomulo {
             Writer w = begin(MessageType::ServerKey);
             w.str(message.publicKey);
             w.str(message.challenge);
+            w.str(message.ephemeral);
             return w.take();
         }
         bool decode(const uint8_t* data, size_t size, ServerKeyMessage& message) {
@@ -372,7 +381,8 @@ namespace Tomulo {
             if (!expect(r, MessageType::ServerKey)) return false;
             message.publicKey = r.str();
             message.challenge = r.str();
-            return finish(r) && message.publicKey.size() == 32 && message.challenge.size() == 16;
+            message.ephemeral = r.str();
+            return finish(r) && message.publicKey.size() == 32 && message.challenge.size() == 16 && message.ephemeral.size() == 32;
         }
         std::vector<uint8_t> encode(const WelcomeMessage& message) {
             Writer w = begin(MessageType::Welcome);
@@ -792,12 +802,12 @@ namespace Tomulo {
             constexpr uint8_t Small = 1;
             constexpr uint8_t NearOwn = 2;
             constexpr uint8_t Whole = 3;
-            bool fitsByte(int32_t value) {
+            bool fitsByte(int64_t value) {
                 return value >= -127 && value <= 127;
             }
             uint8_t positionForm(const int32_t at[3], const int32_t* from, const int32_t own[3]) {
                 if (from != nullptr) {
-                    const int32_t dx = at[0] - from[0], dy = at[1] - from[1], dz = at[2] - from[2];
+                    const int64_t dx = static_cast<int64_t>(at[0]) - from[0], dy = static_cast<int64_t>(at[1]) - from[1], dz = static_cast<int64_t>(at[2]) - from[2];
                     if (dy == 0 && fitsByte(dx) && fitsByte(dz)) return SmallFlat;
                     if (fitsByte(dx) && fitsByte(dy) && fitsByte(dz)) return Small;
                 }
@@ -827,26 +837,31 @@ namespace Tomulo {
                     }
                 }
             }
+            // a + b wrapping around (a signed overflow is undefined): a position near the ends of the range, with an offset that
+            // takes it past them, from a malformed snapshot. Found by tools/fuzz.
+            int32_t wrapAdd(int32_t a, int32_t b) {
+                return static_cast<int32_t>(static_cast<uint32_t>(a) + static_cast<uint32_t>(b));
+            }
             // (from may be null when what it was told from is missing: the bytes are read all the same.)
             void readPosition(Reader& r, uint8_t form, int32_t at[3], const int32_t* from, const int32_t own[3]) {
                 static const int32_t zero[3] = {0, 0, 0};
                 const int32_t* f = from != nullptr ? from : zero;
                 if (form == SmallFlat) {
-                    at[0] = f[0] + static_cast<int8_t>(r.u8());
+                    at[0] = wrapAdd(f[0], static_cast<int8_t>(r.u8()));
                     at[1] = f[1];
-                    at[2] = f[2] + static_cast<int8_t>(r.u8());
+                    at[2] = wrapAdd(f[2], static_cast<int8_t>(r.u8()));
                 } else if (form == Small) {
                     for (int axis = 0; axis < 3; axis++) {
-                        at[axis] = f[axis] + static_cast<int8_t>(r.u8());
+                        at[axis] = wrapAdd(f[axis], static_cast<int8_t>(r.u8()));
                     }
                 } else if (form == NearOwn) {
                     uint64_t packed = 0;
                     for (int i = 0; i < 5; i++) {
                         packed = (packed << 8) | r.u8();
                     }
-                    at[0] = own[0] + static_cast<int32_t>((packed >> 27) & 0x1FFFu) - 4096;
-                    at[1] = own[1] + static_cast<int32_t>(packed & 0x3FFFu) - 8192;
-                    at[2] = own[2] + static_cast<int32_t>((packed >> 14) & 0x1FFFu) - 4096;
+                    at[0] = wrapAdd(own[0], static_cast<int32_t>((packed >> 27) & 0x1FFFu) - 4096);
+                    at[1] = wrapAdd(own[1], static_cast<int32_t>(packed & 0x3FFFu) - 8192);
+                    at[2] = wrapAdd(own[2], static_cast<int32_t>((packed >> 14) & 0x1FFFu) - 4096);
                 } else {
                     for (int axis = 0; axis < 3; axis++) {
                         at[axis] = static_cast<int32_t>(r.u32());

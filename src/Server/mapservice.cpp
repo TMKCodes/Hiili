@@ -182,6 +182,11 @@ namespace Tomulo {
         ready.erase(std::remove_if(ready.begin(), ready.end(), [&](const std::pair<uint64_t, Waiter>& r) { return r.second.player == player; }), ready.end());
     }
 
+    void MapService::forgetExplored(const std::string& name) {
+        if (explored.erase(name) != 0) {
+            exploreDirty = true;
+        }
+    }
     void MapService::explore(const std::string& name, double x, double z) {
         if (!fogOn || name.empty()) return;
         std::unordered_set<uint32_t>& cells = explored[name];

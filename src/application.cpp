@@ -812,6 +812,8 @@ namespace Tomulo {
             // Render distance can't apply yet (createScene hasn't made the terrain view); everything
             // else the options menu controls lives on the renderer, already built above.
             loadOptions();
+            // (In the background: the login screen and the game say so when a newer Hiili is out.)
+            startUpdateCheck();
             if (!Tomulo::Audio::start()) {
                 std::cout << "No audio device: the game will be silent." << std::endl;
             }
@@ -11948,6 +11950,17 @@ void Application::reconcile() {
                 label(0.0f, creditY - 0.055f, 0.036f, credit.work, true);
                 creditY -= creditStep;
             }
+            // About this build: the support period and where to report a vulnerability (the Cyber Resilience Act's user
+            // information, docs/cra/), and the update check's switch.
+            label(0.0f, -0.25f, 0.026f, std::string("HIILI ") + Tomulo::Net::gameVersion() + "  -  SECURITY UPDATES FOR " +
+                                            std::to_string(Tomulo::Net::SupportYears) + " YEARS AFTER EACH RELEASE", true);
+            label(0.0f, -0.30f, 0.026f, std::string("REPORT SECURITY PROBLEMS: ") + Tomulo::Net::SecurityUrl, true);
+            if (button(0.0f, -0.40f, 0.9f, 0.085f, updateCheckOn ? "CHECK FOR UPDATES: ON" : "CHECK FOR UPDATES: OFF", 0.04f)) {
+                updateCheckOn = !updateCheckOn;
+                // (Turned on: checks now, and says what it finds in the chat.)
+                startUpdateCheck();
+                saveOptions();
+            }
             if (button(0.0f, -0.52f, 0.4f, 0.1f, "BACK", 0.05f)) {
                 menuPage = 0;
             }
@@ -12404,6 +12417,7 @@ void Application::reconcile() {
             else if (key == "chiselShape") chiselBrush.shape = static_cast<uint8_t>(std::clamp(static_cast<int>(value), 0, Tomulo::Sculpt::ShapeCount - 1));
             else if (key == "chiselMirror") chiselBrush.mirror = static_cast<uint8_t>(static_cast<int>(value) & Tomulo::Sculpt::MirrorBoth);
             else if (key == "chiselTool") chiselTool = static_cast<uint8_t>(std::clamp(static_cast<int>(value), 0, Tomulo::Sculpt::ToolCount - 1));
+            else if (key == "updateCheck") updateCheckOn = value != 0.0;
         }
         renderer->setDisplayMode(fullscreen, resWidth, resHeight);
     }
@@ -12447,7 +12461,16 @@ void Application::reconcile() {
              << "chiselRadius " << chiselBrush.radius << "\n"
              << "chiselShape " << static_cast<int>(chiselBrush.shape) << "\n"
              << "chiselMirror " << static_cast<int>(chiselBrush.mirror) << "\n"
-             << "chiselTool " << static_cast<int>(chiselTool) << "\n";
+             << "chiselTool " << static_cast<int>(chiselTool) << "\n"
+             << "updateCheck " << (updateCheckOn ? 1 : 0) << "\n";
+    }
+
+    void Application::startUpdateCheck() {
+        updateCheck.stop();
+        updateTold = false;
+        if (updateCheckOn && config.updateCheck) {
+            updateCheck.start("client", Tomulo::Net::gameVersion());
+        }
     }
 
     void Application::createHud() {
@@ -12560,6 +12583,18 @@ void Application::reconcile() {
 
     void Application::updateHud(double frameSeconds) {
         hudTime += frameSeconds;
+        // A newer Hiili (Net::UpdateCheck): said once, in the chat where it stays to be read.
+        if (!updateTold) {
+            Tomulo::Net::UpdateInfo update;
+            if (updateCheck.newer(update)) {
+                updateTold = true;
+                const std::string what = "Hiili " + update.version + " is out" +
+                                         (update.security ? ", with a security fix: please update" : std::string()) + ". Download it from " +
+                                         Tomulo::Net::DownloadUrl + (update.notes.empty() ? std::string() : " (" + update.notes + ")");
+                addChatLine(what);
+                showMessage(update.security ? "A security update for Hiili is out: see the chat" : "A new Hiili is out: see the chat", 8.0);
+            }
+        }
         int width = 0, height = 0;
         glfwGetWindowSize(renderer->getWindow(), &width, &height);
         if (width <= 0 || height <= 0) {

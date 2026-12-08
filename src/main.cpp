@@ -27,7 +27,8 @@
 //          --password PASSWORD (else HIILI_PASSWORD, else the login screen asks), --register (create the account if
 //          the server has none for the name), --time HOUR (a fixed hour of the day),
 //          --demo-input (player walks in a circle by itself, for tests), --sim-latency MS, --sim-jitter MS,
-//          --sim-loss PERCENT (simulate a slower network on this client's connection).
+//          --sim-loss PERCENT (simulate a slower network on this client's connection),
+//          --no-update-check (do not look for a newer Hiili this time), --version (print the version and quit).
 //          The game always plays on a server: without --connect the login screen asks for one.
 static Tomulo::ApplicationConfig parseArguments(int argc, char* argv[]) {
     Tomulo::ApplicationConfig config;
@@ -70,8 +71,10 @@ static Tomulo::ApplicationConfig parseArguments(int argc, char* argv[]) {
         } else if (arg == "--sim-loss" && hasValue) {
             config.simLossPercent = std::stod(argv[++i]);
             if (config.simLossPercent < 0.0 || config.simLossPercent > 100.0) throw std::invalid_argument("--sim-loss must be 0-100 percent");
+        } else if (arg == "--no-update-check") {
+            config.updateCheck = false;
         } else {
-            throw std::invalid_argument("Unknown argument: " + arg + " (options: --stats, --connect HOST[:PORT], --name NAME, --password PASSWORD, --register, --time HOUR, --demo-input, --sim-latency MS, --sim-jitter MS, --sim-loss PERCENT)");
+            throw std::invalid_argument("Unknown argument: " + arg + " (options: --stats, --connect HOST[:PORT], --name NAME, --password PASSWORD, --register, --time HOUR, --demo-input, --sim-latency MS, --sim-jitter MS, --sim-loss PERCENT, --no-update-check, --version)");
         }
     }
     // The password from the environment if not given (else the login screen asks for it).
@@ -155,6 +158,12 @@ static void startAgainAtLogin(int argc, char* argv[]) {
 int main(int argc, char* argv[]) {
     // A crash or an uncaught exception, on any thread, leaves its stack in hiili-crash.txt.
     Tomulo::CrashLog::install();
+    for (int i = 1; i < argc; i++) {
+        if (std::strcmp(argv[i], "--version") == 0) {
+            std::cout << Tomulo::Net::productText("Hiili") << std::endl;
+            return 0;
+        }
+    }
     try {
         renameOldFiles();
         // No usable Vulkan driver: says so and offers the driver page, instead of a bare error later.
