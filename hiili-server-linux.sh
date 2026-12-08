@@ -56,7 +56,16 @@ if [ "$pull" -eq 1 ] && command -v git > /dev/null && git -C "$root" rev-parse -
         fi
     else
         echo "== git pull failed (local changes, or no network?): building what is checked out" >&2
+        if ! git -C "$root" symbolic-ref -q HEAD > /dev/null; then
+            # A checkout on no branch never pulls, so every start would build the same old code.
+            echo "   This checkout is on no branch (detached HEAD), so it can never pull. Put it back on main with:" >&2
+            echo "     git -C \"$root\" fetch origin && git -C \"$root\" checkout -B main origin/main" >&2
+        fi
     fi
+fi
+if command -v git > /dev/null && git -C "$root" rev-parse --is-inside-work-tree > /dev/null 2>&1; then
+    version="$(sed -n 's/^project([^ ]* VERSION \([0-9.]*\)).*/\1/p' "$root/CMakeLists.txt" | head -n 1)"
+    echo "== Code: Hiili $version at $(git -C "$root" log -1 --format='%h %cd' --date=short)"
 fi
 
 if [ "$skip_build" -eq 0 ]; then
