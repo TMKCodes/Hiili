@@ -1,6 +1,6 @@
 # Essential cybersecurity requirements
 
-How Hiili meets each requirement of CRA Annex I, as of version 1.7.1. **Met** means it is in place. **Partly** means it
+How Hiili meets each requirement of CRA Annex I, as of version 1.8.0. **Met** means it is in place. **Partly** means it
 is in place with an open gap (listed at the end). **N/A** means it does not apply, with the reason given. The risks
 behind each are in [risk-assessment.md](risk-assessment.md).
 

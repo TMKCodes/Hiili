@@ -320,7 +320,7 @@ namespace Tomulo {
         // years after it came out. And where vulnerabilities are reported (SECURITY.md, published at this address).
         constexpr int SupportYears = 5;
         constexpr const char* SecurityUrl = "https://hiili.hoosat.fi/security/";
-        // What --version prints: "<name> 1.7.1 (network protocol 193)", the support period and where to report.
+        // What --version prints: "<name> 1.8.0 (network protocol 194)", the support period and where to report.
         std::string productText(const char* name);
         constexpr uint16_t DefaultPort = 7777;
         constexpr uint8_t ReliableChannel = 0;

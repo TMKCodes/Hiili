@@ -37,8 +37,8 @@ through the EU single reporting platform, as Article 14 of the Cyber Resilience 
 
 ## Supported versions
 
-Each release gets security fixes for **5 years** after it comes out (the release dates are in `CHANGELOG.md`; 1.7.1, out on
-30.11.2026, is supported until 30.11.2031). The fix comes as a new release, free of charge: a client and a server must run
+Each release gets security fixes for **5 years** after it comes out (the release dates are in `CHANGELOG.md`; 1.8.0, out on
+8.12.2026, is supported until 8.12.2031). The fix comes as a new release, free of charge: a client and a server must run
 the same network protocol, so a vulnerability in any supported release is fixed in the newest one, and you update to that.
 Every release stays available for download for at least 10 years.
 

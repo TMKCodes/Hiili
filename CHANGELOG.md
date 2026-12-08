@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.8.0 (8.12.2026)
+
+Network protocol 194 (1.7.x is on 193): clients and servers must both be 1.8.0, and every server of a cluster too (cluster version 8). A server's first start on a world copies its files to `*.before-protocol-194`, to roll back with.
+
+### Safer accounts
+- Everything after the login, chat and the game included, is now encrypted both ways, and a packet changed on the way is refused.
+- Passwords are kept as Argon2id hashes. An old one is remade the next time its player logs in, so nobody needs a new password.
+- `/deleteaccount <your name>` deletes your account and everything the world keeps of you (bag, gear, look, xp, quests, explored map, parcels, linked wallet addresses; tagged animals go wild again), on every server of a cluster. `/deleteaccount` alone says what goes. What you built stays, nobody's.
+- The login screen says when a newer Hiili is out, louder when it fixes a security hole. It is one plain download of a small file, the same for everyone, when the game starts; Esc, CREDITS, CHECK FOR UPDATES turns it off.
+- Each release gets security fixes for 5 years: `--version` and the CREDITS page say until when. Every download carries SECURITY.txt (how to report a vulnerability, and what the game keeps of you) and a software bill of materials, `sbom.cdx.json`.
+
+### Continuum
+- Hiili speaks Continuum (github.com/codecustard/continuum), an open standard for games that load each other's worlds. For now on Walrus testnet only: nothing to sign, nothing to pay.
+- Every item and every statue in the world can be published as one Continuum world that other games load and draw: each sculpture as a glTF model and MagicaVoxel voxels, credited to whoever made it, all under CC0-1.0. `/continuum world` says where it is.
+- Admins: `/continuum publish` stores it (the server publishes nothing on its own unless `--continuum-update-minutes` is given). `/continuum pond` and `/continuum load` build another game's world here, its places, doors and things, their models carved or voxelized, signs written and ponds deep enough to fish. `/continuum run` fights another game's encounter wave by wave, each creature matched to an animal here, the boss last. `/continuum clear` takes it all down again.
+
+### Pets
+- A led pet that fights (a chimera, a griffin, a wolf, a hybrid) goes for an animal or a monster as soon as it comes after you, before its first blow: it went only for one that had struck you, or that you struck. A foe dead, gone or out of reach is let go of, and the next one is fought instead.
+
+### Chat
+- Text can be pasted into the chat line with Ctrl+V (Cmd+V) or Shift+Insert. Line breaks and tabs become spaces.
+
+### Server owners
+- A new server on a world file starts again: the `parcels.cfg` it wrote on its first start said `binding-change 0.1`, which the server itself refuses (Kaspa refuses outputs under 0.2 KAS), so it stopped at once. It now writes 0.5. A `parcels.cfg` that says 0.1 needs it changed by hand.
+- The server says in its log when a newer one is out, at the start and once a day (`--no-update-check` turns it off).
+- On Linux the server's files are owner-only. Every program is built with the compiler's and linker's exploit mitigations, and the network message decoders are fuzzed.
+
 ## 1.7.1 (30.11.2026)
 
 Network protocol 193, as in 1.7.0: 1.7.0 clients and servers play with 1.7.1 ones. The fix is in the client; the server needs no update.

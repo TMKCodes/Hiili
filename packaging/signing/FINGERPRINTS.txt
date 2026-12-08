@@ -1,0 +1,10 @@
+Hiili release signing keys. Compare these with https://hiili.hoosat.fi/legal/security.html.
+
+Checksums (each download's .sha256.sig): Ed25519 SSH key
+  256 SHA256:c/mcbD6HGiaAhpH7EMJ4wzpI+npomLqxkLCan5KOScA Hiili release signing (ED25519)
+  ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEGaVoxnFNr3iaRRqk6nXiydCgFtRdHGdT74ldiHdwMf
+
+Hiili.exe (Authenticode, self-signed): certificate "CN=Toni Lukkaroinen, OU=Hiili, C=FI"
+  SHA-1 thumbprint  F04A3CDD3DC12AF3D030553AC80ADDD3C27F013F
+  SHA-256           1CE400F31BD0A35C1856A73A70E20F5CD11F65850FE96476214FD50B7872059C
+  valid             2026-12-08 to 2036-12-08

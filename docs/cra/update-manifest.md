@@ -52,7 +52,7 @@ says what a client and a server of this build would be told.
 
 ```json
 {
-  "client": {"version": "1.7.1", "security": false, "notes": "Boats and ships can be crafted again"},
-  "server": {"version": "1.7.0", "security": false, "notes": "Christmas: snow, elves and Santa's grottoes all December"}
+  "client": {"version": "1.8.0", "security": false, "notes": "Everything after the login, chat and the game included, is now encrypted both ways, and a packet changed on the way is refused."},
+  "server": {"version": "1.8.0", "security": false, "notes": "Everything after the login, chat and the game included, is now encrypted both ways, and a packet changed on the way is refused."}
 }
 ```
