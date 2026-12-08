@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds, signs and publishes Hiili's Linux client and server on itch.io, from a Linux machine such as a Fedora server
-# (headless is fine). The Linux match of the Windows release (package-windows-client.ps1, then butler push).
+# (headless is fine). The Linux match of publish-windows.ps1.
 #
 #   1. Checks out the release commit in a clean clone of its own (~/.cache/hiili-release/src), so the work tree here and
 #      its uncommitted changes never reach a package, and the package names carry the commit (Hiili-1.8.0-b4766a4-...).

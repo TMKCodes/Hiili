@@ -147,6 +147,11 @@ Builds with CMake on Linux and on Windows (MinGW).
       there is no terminal; `--install-desktop` puts it in the application menu. The game is linked with libstdc++
       inside and brings `libglfw.so.3` in `lib/`; build on the oldest distribution it should run on (the README in
       the package names the glibc it needs). `--server host:port` as above, `--no-appimage`, `--clean`.
+    - `publish-windows.ps1` and `publish-linux.sh`: the release. Each checks out the release commit in a clean clone of
+      its own, builds the packages there (the Linux ones in a Debian 12 container, for glibc 2.36), signs them, checks
+      the checksums and signatures, and pushes them to itch.io with butler: the Windows client to `windows`, the Linux
+      client and server to `linux` and `linux-server`. `-NoPush` / `--no-push` builds, signs and checks only; the
+      archives end up in `dist/`.
 
 Always run the engine from `build/`. Shaders, textures and models are loaded relative to the working
 directory, and the build copies `textures/` and `models/` there. Re-run `cmake` after adding new

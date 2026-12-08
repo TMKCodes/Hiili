@@ -72,7 +72,9 @@ These are open, and only the manufacturer can close them:
 2. If the release fixes a vulnerability, give the CHANGELOG a **Security** section, publish an advisory
    ([vulnerability-handling.md](vulnerability-handling.md)). The `### Security` heading is what marks the release
    `"security": true` in `latest.json`.
-3. Package it (`package-windows-client.ps1`, `package-linux-client.sh`, `package-linux-server.sh`). Each package gets
+3. Package and publish it with `publish-windows.ps1` (on Windows) and `publish-linux.sh` (on Linux): each builds
+   from a clean clone of the release commit with the packaging scripts below, signs, checks and pushes to itch.io.
+   The packaging scripts (`package-windows-client.ps1`, `package-linux-client.sh`, `package-linux-server.sh`): each package gets
    SECURITY.txt and sbom.cdx.json once the program passes `tools/hardening.cmake` (the exploit mitigations; a script
    stops if one is missing), and each archive gets a `.sha256` and a `.sha256.sig` (the checksum signed with the
    release key; ssh-keygen asks for its passphrase). On Windows `Hiili.exe` is Authenticode-signed before the SBOM takes
