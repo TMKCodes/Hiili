@@ -228,10 +228,23 @@ Set-Content -Path (Join-Path $packageDir 'README.txt') -Value $readme -Encoding 
 # ---- Zip
 $zip = Join-Path $distDir "Hiili-$version-windows.zip"
 if (Test-Path $zip) { Remove-Item -Force $zip }
-Compress-Archive -Path $packageDir -DestinationPath $zip
-# Its SHA-256, to publish next to the download (docs/cra/: players can check what they got).
+# Not Compress-Archive: in Windows PowerShell 5.1 it stores the paths with backslashes (Hiili\Hiili.exe), which unzip warns
+# about and other tools extract as files named "Hiili\Hiili.exe". The zip format wants forward slashes.
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+$archive = [IO.Compression.ZipFile]::Open($zip, [IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($file in (Get-ChildItem -Path $packageDir -Recurse -File)) {
+        $entry = 'Hiili/' + $file.FullName.Substring($packageDir.Length).TrimStart('\').Replace('\', '/')
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $file.FullName, $entry,
+            [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+    }
+} finally {
+    $archive.Dispose()
+}
+# Its SHA-256, to publish next to the download (docs/cra/: players can check what they got). One line ending in LF, no BOM,
+# so `sha256sum -c` reads it on Linux too (with CRLF it looks for a file whose name ends in \r).
 $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLower()
-Set-Content -Path "$zip.sha256" -Value "$hash  $(Split-Path -Leaf $zip)" -Encoding ascii
+[IO.File]::WriteAllText("$zip.sha256", "$hash  $(Split-Path -Leaf $zip)`n", (New-Object Text.ASCIIEncoding))
 # And that checksum signed with the release key (.sha256.sig), so the checksum itself can be trusted.
 & (Join-Path $root 'tools\sign-release.ps1') -Path "$zip.sha256" -IfKey
 $size = [math]::Round((Get-Item $zip).Length / 1MB, 1)
