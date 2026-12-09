@@ -45,7 +45,7 @@ rigidly, a node with a skin gets re-skinned, and `Rig::update` decides per node 
 
 One thing glTF does *not* give you here: **materials and textures are not read from the file.** A glTF
 material/image is ignored completely, the same way an OBJ's `.mtl` is ignored today -- a part's texture is
-still assigned the usual way, through `GameObject::materialName` (see `# Scene` in `README.md`). This
+still assigned the usual way, through `GameObject::materialName` (see [Engine and architecture](engine/architecture.md#scene)). This
 keeps one texture naming scheme for every asset in the game, hand-coded or imported.
 
 ## 1. Modeling and animating the asset
@@ -70,7 +70,7 @@ the engine to read the file correctly and for it to look right:
   read.
 
 Put the finished file in `models/`. Re-run CMake afterwards (`cmake -S . -B build`/`build-debug`/etc.) so
-it gets copied next to the built executable -- see `# Building` in `README.md`.
+it gets copied next to the built executable -- see [Building from source](build-from-source.md).
 
 ## 2. A static model, no animation
 
@@ -151,7 +151,7 @@ rotating axis per node, which is also simply easier to read as an animator.
   ```
 - **In the running game**: the game places no demo rigs. To check your own asset, follow the snippet
   above: load it, assign a material, place it, play a clip, tick it every frame, then build and run the
-  client as usual (`# Building` in `README.md`) and look at it.
+  client as usual ([Building from source](build-from-source.md)) and look at it.
 
 ## Where everything lives
 

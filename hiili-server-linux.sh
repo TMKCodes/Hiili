@@ -5,7 +5,7 @@
 #
 # Usage: ./hiili-server-linux.sh [--skip-build] [--no-pull] [--data DIR] [server options...]
 #   ./hiili-server-linux.sh                      git pull, build, then serve on port 7777 (all interfaces)
-#   ./hiili-server-linux.sh --port 7800 --stats  anything else goes to the server (options: README)
+#   ./hiili-server-linux.sh --port 7800 --stats  anything else goes to the server (options: docs/server/running-a-server.md)
 #   ./hiili-server-linux.sh --skip-build         run the last build (no pull either)
 #   ./hiili-server-linux.sh --no-pull            build what is checked out now
 #

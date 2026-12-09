@@ -3,7 +3,7 @@
     Builds Hiili (client) and HiiliServer, then starts a local server and one client.
 
 .DESCRIPTION
-    Windows / MinGW. Reads MINGW_PATH and VULKAN_SDK_PATH from .env.cmake (see README) so that
+    Windows / MinGW. Reads MINGW_PATH and VULKAN_SDK_PATH from .env.cmake (see docs/build-from-source.md) so that
     mingw32-make, g++ and glslc are found without changing PATH. Compiles the shaders into
     build\shaders, configures and builds build\ with "MinGW Makefiles", then launches everything
     from build\ (shaders, textures and models are loaded relative to the working directory).

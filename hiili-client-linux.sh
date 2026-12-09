@@ -7,7 +7,7 @@
 #
 # Usage: ./hiili-client-linux.sh [--skip-build] [--no-pull] [--clean] [client options...]
 #   ./hiili-client-linux.sh                                git pull, build, then start at the login screen
-#   ./hiili-client-linux.sh --connect host:7777 --stats    anything else goes to the client (options: README)
+#   ./hiili-client-linux.sh --connect host:7777 --stats    anything else goes to the client (options: docs/server/running-a-server.md)
 #   ./hiili-client-linux.sh --skip-build                   start the last build (no pull either)
 #   ./hiili-client-linux.sh --no-pull                      build what is checked out now
 #   ./hiili-client-linux.sh --clean                        delete build-client/ first and configure from scratch
