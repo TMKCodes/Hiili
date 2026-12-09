@@ -1,0 +1,51 @@
+# Builds the Linux client and server packages on every push and pull request, the same way a release does
+# (publish-linux.sh): in Debian 12 (glibc 2.36) with package-linux-client.sh and package-linux-server.sh, which also check
+# the exploit mitigations (tools/hardening.cmake) and write the SBOM. The packages are unsigned and kept as artifacts.
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Linux client and server
+    runs-on: ubuntu-latest
+    container: debian:bookworm
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git cmake make g++ binutils file procps \
+            libvulkan-dev glslc libglfw3-dev libglm-dev
+          git config --system --add safe.directory '*'
+
+      - uses: actions/checkout@v4
+
+      - name: Build the client package
+        env:
+          HIILI_SIGNING_KEY: /nonexistent
+        run: ./package-linux-client.sh --no-appimage
+
+      - name: Build the server package
+        env:
+          HIILI_SIGNING_KEY: /nonexistent
+        run: ./package-linux-server.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hiili-linux-unsigned
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          retention-days: 14

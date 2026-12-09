@@ -1,0 +1,23 @@
+name: Idea or feature request
+description: Suggest something new for the game or the server
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What would you like to see, and how would it play?
+    validations:
+      required: true
+
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: What would it add, or what problem would it solve?
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Sketches, references, how it might fit with what's already in the game.

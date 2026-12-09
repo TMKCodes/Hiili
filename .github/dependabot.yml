@@ -1,0 +1,8 @@
+# Keeps the GitHub Actions in .github/workflows up to date. The C/C++ libraries are vendored under external/ and updated
+# by hand (their versions are in THIRD-PARTY-NOTICES.txt and each package's SBOM).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

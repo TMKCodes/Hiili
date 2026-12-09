@@ -1,4 +1,23 @@
+<div align="center">
+
+<img src="packaging/linux/hiili.png" alt="Hiili logo: a dark stone cracked open with glowing embers" width="128">
+
 # Hiili
+
+**A multiplayer voxel sandbox: dig, build, craft, sail and explore together.**
+
+[![Build](https://github.com/TMKCodes/Hiili/actions/workflows/build.yml/badge.svg)](https://github.com/TMKCodes/Hiili/actions/workflows/build.yml)
+[![Version](https://img.shields.io/badge/version-1.9.0-orange)](CHANGELOG.md)
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-lightgrey)](#getting-started)
+[![C++](https://img.shields.io/badge/C%2B%2B-Vulkan-red?logo=vulkan)](docs/engine/architecture.md)
+[![itch.io](https://img.shields.io/badge/play%20on-itch.io-fa5c5c?logo=itchdotio&logoColor=white)](https://tomulo.itch.io/hiili)
+
+[Download](https://tomulo.itch.io/hiili) · [Docs](docs/README.md) · [Changelog](CHANGELOG.md) · [Report a bug](https://github.com/TMKCodes/Hiili/issues/new/choose) · [Contribute](CONTRIBUTING.md)
+
+</div>
+
+---
 
 **Hiili is a multiplayer sandbox game.** Dig into a voxel world, build houses, craft tools and ships, hunt and fish, sculpt statues and sail the seas, together with other players on a shared server.
 

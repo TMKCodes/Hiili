@@ -1,0 +1,73 @@
+name: Bug report
+description: Something in the game or the server doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this!
+        **Found a security hole?** Please don't report it here: follow [SECURITY.md](https://github.com/TMKCodes/Hiili/blob/main/SECURITY.md) instead.
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+      placeholder: |
+        1. Took out a sloop on the lake near the spawn
+        2. Sailed into the wind
+        3. The boat went through the shore
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Shown on the CREDITS page (Esc), in the download's name, or by `Hiili --version`.
+      placeholder: "1.9.0"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: part
+    attributes:
+      label: Where
+      options:
+        - Game client
+        - Server
+        - Both / not sure
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - Linux
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: gpu
+    attributes:
+      label: Graphics card and driver
+      description: For graphics problems and crashes.
+      placeholder: "NVIDIA RTX 3060, driver 565.90"
+
+  - type: textarea
+    id: crash
+    attributes:
+      label: Crash report or log
+      description: |
+        If the game crashed, paste `hiili-crash.txt` from next to the game. For server problems, paste the relevant part of the server's log.
+      render: text
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Screenshots, a video, where in the world it happened (`/where`), how often it happens...

@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/TMKCodes/Hiili/blob/main/SECURITY.md
+    about: Please report security holes privately, as SECURITY.md describes, not as a public issue.
+  - name: Documentation
+    url: https://github.com/TMKCodes/Hiili/blob/main/docs/README.md
+    about: How to play, host a server and build the game.
+  - name: Download the game
+    url: https://tomulo.itch.io/hiili
+    about: The latest Windows and Linux builds.
