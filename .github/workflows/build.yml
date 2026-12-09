@@ -30,7 +30,7 @@ jobs:
             libvulkan-dev glslc libglfw3-dev libglm-dev
           git config --system --add safe.directory '*'
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Build the client package
         env:
