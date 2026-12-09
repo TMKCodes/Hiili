@@ -462,6 +462,12 @@ endif()
 add_executable(hiili_continuumprobe tools/continuumprobe.cpp)
 target_link_libraries(hiili_continuumprobe HiiliShared)
 
+# Continuum mob export (draft, export only): every beast as a "thing" record and a glTF of the boxes the client draws it
+# with, no window and no GPU. See tools/continuummobs.cpp.
+add_executable(hiili_continuummobs tools/continuummobs.cpp)
+target_include_directories(hiili_continuummobs PRIVATE ${PROJECT_SOURCE_DIR}/src/Client ${PROJECT_SOURCE_DIR}/external)
+target_link_libraries(hiili_continuummobs HiiliShared)
+
 # Update probe: the update check's version order and manifest reading (Net/updatecheck.hpp); --live fetches the published
 # manifest. See tools/updateprobe.cpp and docs/cra/update-manifest.md.
 add_executable(hiili_updateprobe tools/updateprobe.cpp)
