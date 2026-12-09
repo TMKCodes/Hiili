@@ -6,8 +6,10 @@ documentation (Annex VII). It is kept with the code, so it changes along with th
 ## Hiili under the CRA
 
 - **Product with digital elements:** the Hiili client and the Hiili server, software made available on the EU market
-  (downloads from https://tomulo.itch.io/hiili). Hiili is monetised (land parcels and market stalls paid in KAS), so it is
-  supplied in the course of a commercial activity, and the open-source exemption does not apply.
+  (downloads from https://tomulo.itch.io/hiili). The project requests no money from players: since 1.9.0 the game sells
+  nothing, for KAS or otherwise (land parcels and coin packs were sold for KAS until 1.8.0). Players can only trade KAS
+  with each other for game objects at market stalls, straight from the buyer's wallet to the seller's; the project takes
+  no cut and never holds the funds or the keys.
 - **Manufacturer:** Toni Lukkaroinen, a natural person. Hoosat Oy hosts hiili.hoosat.fi but does not manufacture Hiili.
 - **Category:** default. A game is not listed in Annex III (important) or Annex IV (critical). The built-in KAS wallet is
   not one of the listed categories either: it is not a password manager, an identity management system or a hardware

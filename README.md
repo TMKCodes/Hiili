@@ -76,7 +76,7 @@ Found a vulnerability? Please report it as described in [SECURITY.md](SECURITY.m
 - Every package includes `SECURITY.txt` and a software bill of materials (`sbom.cdx.json`). Every archive has a signed `.sha256`, and `Hiili.exe` is Authenticode-signed. The public keys are in `packaging/signing/`.
 - Programs are built with exploit mitigations (stack protector, `_FORTIFY_SOURCE`, ASLR, DEP, and PIE and full RELRO on Linux).
 
-Hiili is a product under the EU Cyber Resilience Act; its manufacturer is Toni Lukkaroinen. The technical documentation is in [docs/cra/](docs/cra/README.md).
+Hiili is a product under the EU Cyber Resilience Act; its manufacturer is Toni Lukkaroinen. The project does not request money from players: the game sells nothing. Players can only trade KAS with each other for game objects at [market stalls](docs/playing/market-stalls.md), wallet to wallet, and the project takes no cut. The technical documentation is in [docs/cra/](docs/cra/README.md).
 
 ## License
 
