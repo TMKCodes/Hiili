@@ -22,6 +22,7 @@
 - [Running a server](server/running-a-server.md): starting up, options, saved data and load testing
 - [Accounts and moderation](server/accounts-and-moderation.md): logins, admins, reports, the chat filter, friends
 - [Clusters](server/clusters.md): several servers running one world
+- [Continuum](continuum.md): what `/continuum` publishes, loads and fights, in what form, and where it goes
 
 ## Developing
 
