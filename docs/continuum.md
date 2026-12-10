@@ -103,9 +103,9 @@ An item kind in the world record, as one line:
 
 Each update stores only what changed. A new version of a record names the one before in `origin.supersedes`. `--continuum-publisher off` writes the files and stores nothing. The server publishes nothing by itself unless `--continuum-update-minutes N` is given.
 
-**How to look at it:** `/continuum world` gives the world's `walrus:<blob id>` and a direct link to the raw JSON. To see it drawn, open Continuum's record page with that reference, for example a world Hiili stored on Dec 2:
+**How to look at it:** `/continuum world` gives the world's `walrus:<blob id>` and a direct link to the raw JSON. To see it drawn, put that reference in Continuum's record page:
 
-<https://codecustard.github.io/continuum/hub/record.html?ref=walrus:AIUl9j6c3uR5I5lI2tB3RPrqlGninNPLCtBm3K4JGFk>
+`https://codecustard.github.io/continuum/hub/record.html?ref=walrus:<blob id>`
 
 The page checks the record, shows its places and things, draws a statue's 3D model, and lists the license and versions. A file you haven't stored yet can be dropped on the same page.
 
