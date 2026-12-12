@@ -11,14 +11,14 @@ This page says, for each `/continuum` command, what data goes where and in what 
 | Command | Who | Reads | Makes | Goes to |
 | --- | --- | --- | --- | --- |
 | `/continuum world` | anyone | nothing | nothing | tells you where Hiili's world record is |
-| `/continuum publish` | admin | every item kind, every statue standing in the world, the beasts exported to `continuum/mobs/` | a **world** record, **gallery** records, a **thing** record per statue, a `.glb` and `.vox` per statue, a **thing** record and a `.glb` per beast | `continuum/world/` on the server, and Walrus testnet |
+| `/continuum publish` | admin | every item kind, every statue standing in the world, the beasts your game makes and sends | a **world** record, **gallery** records, a **thing** record per statue, a `.glb` and `.vox` per statue, a **thing** record and a `.glb` per beast | `continuum/world/` on the server, and Walrus testnet |
 | `/continuum pond` | admin | the test pond built into the game | Hiili pieces, statues, a dug pond with koi | the world, north of you |
 | `/continuum load <source>` | admin | another game's world record (and its chunks and models) | Hiili pieces and statues | the world, north of you |
 | `/continuum run <source>` | admin | another game's **encounter** (or **run**) record | waves of Hiili animals | around you, for the fight |
 | `/continuum roll [table] [seed]` | admin | the world last built | a roll, told in chat | nowhere (practice) |
 | `/continuum ponds` | admin | the ponds built | a line on their water | chat |
 | `/continuum clear` | admin | what the commands above built | nothing | takes it all down, puts the ground back |
-| `hiili_continuummobs <folder>` | anyone with the code | the beasts' stats and looks | a **thing** record and a `.glb` per beast | files in that folder (`continuum/mobs/` for `/continuum publish`) |
+| `hiili_continuummobs <folder>` | anyone with the code | the beasts' stats and looks | a **thing** record and a `.glb` per beast | files in that folder (`continuum/mobs/` for a server whose beasts no game sends) |
 
 ## What a record looks like
 
@@ -45,7 +45,11 @@ Writes Hiili's whole world as records, and stores them on Walrus testnet.
 
 **Reads from the game:** every item kind a bag can hold (875 of them), and every statue standing in the world: its cells, name, behaviours and owner. Nothing about players beyond a statue's owner (as a handle).
 
-**Reads from the server's folder:** the beasts [the mobs tool](#the-mobs-tool) exported to `continuum/mobs/` (each `mob-<name>/record.json` and `mob.glb`). The server has no textures and doesn't draw, so it can't make them itself: export them once, and again after an update changes the beasts. From the repository's root, with the server's folder (`server-data/` by default) as the target:
+**Reads from your game:** the beasts. The server has no textures and doesn't draw, so typed in the game, `/continuum publish` makes every beast's record and model there (as [the mobs tool](#the-mobs-tool) does) and sends them to the server with the command, about 4.5 MB. Nothing to export or copy: any admin on any server updates everything with one `/continuum publish`.
+
+The server checks each beast before it keeps any: its id must be one of its beasts, its record exactly the one it makes itself from the height and palette the record names (so every number is the server's: a game of another version, or a changed one, is refused), and its model a glTF binary of at most 256 KB. If one fails, the admin is told why and nothing is published. If they pass, they replace what was in the server's `continuum/mobs/` (a beast that is gone is published no more), and the update starts. A player who isn't an admin is told where the world is, as `/continuum world` does.
+
+**Reads from the server's folder:** the beasts kept in `continuum/mobs/` (each `mob-<name>/record.json` and `mob.glb`): the ones an admin's game sent last. A `/continuum publish` that brings none (the server's own updates with `--continuum-update-minutes`, a probe's chat) publishes those. Without a game, [the mobs tool](#the-mobs-tool) writes the same folder, from the repository's root, with the server's folder (`server-data/` by default) as the target:
 
 ```
 build-server/hiili_continuummobs server-data/continuum/mobs
@@ -61,7 +65,7 @@ Without that folder, no beasts are published (and ones published before are take
 | A gallery | `world` chunk, id `hiili#gallery-1`, ... | Up to 32 statues each, as things with their models | `continuum/world/chunks/gallery-1.json` |
 | A statue | `thing`, id `statue-<uid>` | One statue on its own, credited to its owner | `continuum/world/things/statue-3.json` |
 | A statue's shape | files | `statue-<uid>.glb` (a 3D model, metres) and `statue-<uid>.vox` (the 32 × 32 × 32 cells, MagicaVoxel) | `continuum/world/sculptures/` |
-| A beast | `thing`, id `mob-<name>` | One beast, as [the mobs tool](#the-mobs-tool) exported it, checked again; `published` and `origin.supersedes` set as for a statue | `continuum/world/mobs/mob-dire-wolf/record.json` and `mob.glb` |
+| A beast | `thing`, id `mob-<name>` | One beast, as the admin's game (or [the mobs tool](#the-mobs-tool)) made it, checked again; `published` and `origin.supersedes` set as for a statue | `continuum/world/mobs/mob-dire-wolf/record.json` and `mob.glb` |
 
 The beasts are records of their own: the world record doesn't name them. A feed over `continuum/world/` (Continuum's `write-feed`) lists them with the world, its galleries and the statues.
 
@@ -190,7 +194,7 @@ Takes down everything `/continuum pond`, `load` and `run` built (pieces, statues
 
 ## The mobs tool
 
-`hiili_continuummobs <folder> [beast name]` (built with the server; run from the repository's root or the build folder) writes each beast as a record that another game can show or use as an enemy. It doesn't touch a server and stores nothing.
+`hiili_continuummobs <folder> [beast name]` (built with the server; run from the repository's root or the build folder) writes each beast as a record that another game can show or use as an enemy. It doesn't touch a server and stores nothing. The game makes exactly the same files (`src/Client/continuummobs.cpp`) for `/continuum publish`, so a server needs the tool only when no admin publishes from the game.
 
 **Reads:** each beast's stats (`src/Game/beasts.hpp`) and the boxes the client draws it with (`src/Client/animallooks.hpp`), each box in its texture's average colour.
 
@@ -221,7 +225,7 @@ Takes down everything `/continuum pond`, `load` and `run` built (pieces, statues
 }
 ```
 
-**Goes to:** the folder you give, only. Exported to the server's `continuum/mobs/`, `/continuum publish` stores them on Walrus with the world (see [/continuum publish](#continuum-publish)).
+**Goes to:** the folder you give, only. Exported to the server's `continuum/mobs/`, a `/continuum publish` that brings no beasts of its own stores them on Walrus with the world (see [/continuum publish](#continuum-publish)).
 
 **How to look at it:** drop `record.json` on the record page. The `.glb` opens in any glTF viewer.
 

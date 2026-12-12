@@ -2,8 +2,11 @@
 
 ## Unreleased
 
+Network protocol 195 (1.9.0 is on 194): clients and servers must both be updated. A server's first start on a world copies its files to `*.before-protocol-195`, to roll back with.
+
 ### Server owners
-- `/continuum publish` also publishes the beasts, as Continuum records of their own (`continuum/world/mobs/`): export them first with `hiili_continuummobs server-data/continuum/mobs` from the repository's root. Like the statues, only what changed is stored again. See [Continuum](docs/continuum.md#continuum-publish).
+- `/continuum publish` also publishes the beasts, as Continuum records of their own (`continuum/world/mobs/`). Like the statues, only what changed is stored again. See [Continuum](docs/continuum.md#continuum-publish).
+- Typed in the game, `/continuum publish` makes the beasts' records and models there (the server has no textures) and sends them along; the server checks each (admins only, every number must be its own, each model a glTF of at most 256 KB), keeps them in `continuum/mobs/` and publishes them with the world. Nothing to export first: any admin updates everything with one `/continuum publish`. `hiili_continuummobs server-data/continuum/mobs` still fills that folder for a server where no admin publishes from the game.
 - On Linux, `/continuum publish` could not store the world record on Walrus (too long for curl's command line); it goes through a file now.
 
 ## 1.9.0 (8.12.2026)

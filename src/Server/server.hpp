@@ -2024,6 +2024,9 @@ namespace Tomulo {
             std::string continuumSecret;
             const std::string& continuumKey();
             void startContinuumUpdate(const std::string& askedBy);
+            // An admin's /continuum publish with the beasts their game made (Net::ContinuumBeastsMessage): each checked, kept
+            // in continuum/mobs/ in place of what was there, then published with the world.
+            void handleContinuumBeasts(Player& player, const Net::ContinuumBeastsMessage& message);
             void handleContinuumWorld(Player& player, const std::vector<std::string>& args);
             void stepContinuum();
             // A player came to this server, or one of another server's is shown here (proxy); one left. Their friends here are

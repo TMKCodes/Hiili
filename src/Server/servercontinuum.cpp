@@ -1,10 +1,10 @@
 // Continuum (Game/continuum.hpp) on the server. Hiili as one Continuum world (Game/continuumworld.hpp: every item kind and
 // every statue standing in the world), stored on Walrus testnet by Server/continuumpublisher.hpp when an admin asks
 // (/continuum publish; on a schedule only with --continuum-update-minutes): everyone's /continuum world tells where it
-// is. And the admins' /continuum pond|load,
-// which builds a world made by another game here: read (built in, from the server's continuum folder, or from Walrus with
-// its chunks and sculptures) by Server/continuumloader.hpp, laid out round the admin, its ground dug and filled (ponds,
-// boulders), its pieces and statues put down. Everything is the "continuum" owner's (only admins take it down), so
+// is; an admin's game sends the beasts along (handleContinuumBeasts), made where the textures are. And the admins'
+// /continuum pond|load, which builds a world made by another game here: read (built in, from the server's continuum
+// folder, or from Walrus with its chunks and sculptures) by Server/continuumloader.hpp, laid out round the admin, its
+// ground dug and filled (ponds, boulders), its pieces and statues put down. Everything is the "continuum" owner's (only admins take it down), so
 // /continuum clear takes it all down again and puts the ground back. Nothing anywhere here is signed.
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -25,10 +25,12 @@
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
 #include <map>
+#include <set>
 #include <sstream>
 
 namespace Tomulo {
@@ -624,6 +626,61 @@ namespace Tomulo {
         }
         std::cout << "[server] Continuum: updating Hiili's world (" << snapshot.statues.size() << " statues)" << (askedBy.empty() ? "" : " for " + askedBy) << std::endl;
         continuumPublisher.update(std::move(snapshot));
+    }
+
+    void Server::handleContinuumBeasts(Player& player, const Net::ContinuumBeastsMessage& message) {
+        // (Anyone else is told what /continuum publish tells them in chat.)
+        if (!player.admin) {
+            handleContinuumWorld(player, {"publish"});
+            return;
+        }
+        if (continuumPublisher.busy()) {
+            tellPlayer(player, "An update of Hiili's Continuum world is already on its way");
+            return;
+        }
+        // Every one checked before anything is kept: the publisher's thread reads the folder only while an update runs, and
+        // none does now.
+        std::vector<std::pair<std::string, std::string>> beasts;
+        std::set<std::string> ids;
+        std::string error;
+        if (message.beasts.empty()) error = "no beasts came";
+        for (const Net::ContinuumBeastsMessage::Beast& beast : message.beasts) {
+            std::string record;
+            if (!ids.insert(beast.id).second) error = beast.id + " came twice";
+            else if (Continuum::checkMob(beast.id, beast.record, beast.glb, record, error)) beasts.emplace_back(beast.id, std::move(record));
+            if (!error.empty()) break;
+        }
+        if (!error.empty()) {
+            std::cout << "[server] Continuum: the beasts from " << player.name << " were refused: " << error << std::endl;
+            tellPlayer(player, "The beasts your game made were refused (" + error + "): nothing was published");
+            return;
+        }
+        // In place of what was in continuum/mobs/ (as hiili_continuummobs writes it): a beast that is gone is published no more.
+        const std::filesystem::path folder = std::filesystem::path(ContinuumFolder) / "mobs";
+        std::error_code failed;
+        std::filesystem::create_directories(folder, failed);
+        for (const auto& entry : std::filesystem::directory_iterator(folder, failed)) {
+            const std::string name = entry.path().filename().string();
+            if (name.compare(0, 4, "mob-") == 0 && ids.count(name) == 0) std::filesystem::remove_all(entry.path(), failed);
+        }
+        bool kept = !failed;
+        for (size_t i = 0; i < beasts.size() && kept; i++) {
+            std::filesystem::create_directories(folder / beasts[i].first, failed);
+            std::ofstream record(folder / beasts[i].first / "record.json", std::ios::binary | std::ios::trunc);
+            record << beasts[i].second;
+            std::ofstream glb(folder / beasts[i].first / "mob.glb", std::ios::binary | std::ios::trunc);
+            glb << message.beasts[i].glb;
+            kept = !failed && record.good() && glb.good();
+        }
+        if (!kept) {
+            std::cout << "[server] Continuum: could not write the beasts to " << folder.string() << std::endl;
+            tellPlayer(player, "The beasts could not be kept in the server's " + folder.generic_string() + ": nothing was published");
+            return;
+        }
+        std::cout << "[server] Continuum: " << player.name << "'s game made " << beasts.size() << " beasts" << std::endl;
+        startContinuumUpdate(player.name);
+        tellPlayer(player, "Updating Hiili's Continuum world with the " + std::to_string(beasts.size()) + " beasts your game made"
+                               + (continuumPublisher.storing() ? " on Walrus testnet..." : " (written to continuum/world only: storing is off)..."));
     }
 
     void Server::handleContinuumWorld(Player& player, const std::vector<std::string>& args) {

@@ -286,6 +286,11 @@ namespace Tomulo {
     //                                                when nothing is left of it), or Rejected
     //   PetName        server -> client  reliable    animal u32, name str, owner str: what a tagged animal in our snapshots is called and
     //                                                whose it is (once per animal, again when it is renamed)
+    //   ContinuumBeasts client -> server reliable    count var, count x (id str, record text, glb text): an admin's /continuum publish
+    //                                                with the beasts as Continuum records and models, made by the client, which has
+    //                                                the textures (Client/continuummobs.hpp); the server checks each
+    //                                                (Continuum::checkMob), keeps them in continuum/mobs/ and publishes them with
+    //                                                the world. text = length var, the bytes
     //
     // transform = position 3 x f64, rotation (degrees) 3 x f32, scale 3 x f32; vec3 = 3 x f32. A place in the world (the own
     // player's position, an object's, a point aimed at, an arrow's) is 3 x f64 where these say vec3: far from the middle of the
@@ -306,7 +311,7 @@ namespace Tomulo {
     // changed voxels with their new absolute values; requestId tells the digging client which of
     // its predicted edits the server confirmed (0 for slumping and sync).
     namespace Net {
-        constexpr uint16_t ProtocolVersion = 194;
+        constexpr uint16_t ProtocolVersion = 195;
         // The Terms of Service a new login has to accept: raise this when they change enough to ask again. The server keeps which
         // one each account accepted, and when.
         constexpr uint16_t TermsVersion = 1;
@@ -506,7 +511,9 @@ namespace Tomulo {
             Hull = 113,
             ShipPlace = 114,
             ShipPieces = 115,
-            Season = 116
+            Season = 116,
+            // An admin's /continuum publish with the beasts (Client/continuummobs.hpp).
+            ContinuumBeasts = 117
         };
 
         // Sent as ENet disconnect data.
@@ -1590,6 +1597,17 @@ namespace Tomulo {
             uint8_t place = 0;
             std::string name;
         };
+        // An admin's /continuum publish, with every beast as a Continuum record and its model (Client/continuummobs.hpp).
+        struct ContinuumBeastsMessage {
+            // At most this many (there are 126 beasts), each at most Continuum::MaxMobRecord and MaxMobGlb when checked.
+            static constexpr size_t MaxBeasts = 255;
+            struct Beast {
+                std::string id;
+                std::string record;
+                std::string glb;
+            };
+            std::vector<Beast> beasts;
+        };
         struct FishMessage {
             // Client: cast the float onto the water at point (Game/fishing.hpp) with the rod of tier kind (Fishing::rodTier),
             // or reel in. Server: the float is out and a
@@ -2044,6 +2062,7 @@ namespace Tomulo {
         std::vector<uint8_t> encode(const ShipPiecesMessage& message);
         std::vector<uint8_t> encode(const StatueInfoMessage& message);
         std::vector<uint8_t> encode(const StatueNameMessage& message);
+        std::vector<uint8_t> encode(const ContinuumBeastsMessage& message);
         std::vector<uint8_t> encode(const StatuePackMessage& message);
         std::vector<uint8_t> encode(const CloneMessage& message);
         std::vector<uint8_t> encode(const DismantleMessage& message);
@@ -2143,6 +2162,7 @@ namespace Tomulo {
         bool decode(const uint8_t* data, size_t size, ShipPiecesMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueInfoMessage& message);
         bool decode(const uint8_t* data, size_t size, StatueNameMessage& message);
+        bool decode(const uint8_t* data, size_t size, ContinuumBeastsMessage& message);
         bool decode(const uint8_t* data, size_t size, StatuePackMessage& message);
         bool decode(const uint8_t* data, size_t size, CloneMessage& message);
         bool decode(const uint8_t* data, size_t size, DismantleMessage& message);

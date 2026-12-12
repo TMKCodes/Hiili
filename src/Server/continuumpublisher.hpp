@@ -18,9 +18,10 @@ namespace Tomulo {
     // /continuum world); its chunks and every statue's own record are reached from it. Walrus testnet's
     // public publisher pays for the storage itself: no wallet, no key, nothing signed. Without a publisher the files are only
     // written to the folder. What was stored is remembered in <folder>/state.json.
-    // The beasts go along the same way: each one hiili_continuummobs exported (tools/continuummobs.cpp: <id>/record.json and
-    // mob.glb, made from the client's looks and textures, which the server does not have) is checked, its model stored once,
-    // and its record stored again only when what it says changed, into <folder>/mobs/<id>/ next to the statues' records.
+    // The beasts go along the same way: each one in the mobs folder (<id>/record.json and mob.glb, made from the client's
+    // looks and textures, which the server does not have: sent by an admin's game, Server::handleContinuumBeasts, or
+    // exported by hiili_continuummobs) is checked, its model stored once, and its record stored again only when what it
+    // says changed, into <folder>/mobs/<id>/ next to the statues' records.
     // They are records of their own: the world record does not name them (a feed over the folder lists them).
     class ContinuumPublisher {
         public:

@@ -420,5 +420,130 @@ namespace Tomulo {
             if (json.contains("origin") && json["origin"].is_object()) json["origin"].erase("supersedes");
             return json.dump();
         }
+
+        namespace {
+            // (A beast's record has its keys in sorted order, as hiili_continuummobs has always written it.)
+            using Sorted = nlohmann::json;
+            // A tuning number as written (3 decimals: 0.164, not 0.164000004529953).
+            double tidy(float value) { return std::round(static_cast<double>(value) * 1000.0) / 1000.0; }
+            const char* temperWord(uint8_t temper) { return temper == Beasts::Temper::Skittish ? "skittish" : temper == Beasts::Temper::Neutral ? "neutral" : "aggressive"; }
+            const char* landWord(uint8_t land) {
+                static const char* words[] = {"grass", "forest", "mountain", "snow", "hot", "lowland", "cave", "desert", "dungeon", "any"};
+                return land < 10 ? words[land] : "any";
+            }
+        }
+
+        std::string mobId(const Beasts::Beast& beast) {
+            return "mob-" + slugOf(beast.name);
+        }
+
+        std::string mobRecord(const Beasts::Beast& beast, int heightCm, const std::vector<std::string>& palette, const std::string& published) {
+            // What only Hiili knows (level, health, blow, temper, where it lives, what it drops) is in its own component
+            // "hiili/mob": systems don't travel, another game reads numbers.
+            std::string name = beast.name;
+            if (!name.empty() && name[0] >= 'a' && name[0] <= 'z') name[0] = static_cast<char>(name[0] - 'a' + 'A');
+            Sorted drops = Sorted::array();
+            for (const Beasts::Drop& drop : beast.drops) {
+                if (drop.percent == 0) continue;
+                drops.push_back({{"item", Terrain::lootName(drop.loot)}, {"low", drop.low}, {"high", drop.high}, {"percent", drop.percent}});
+            }
+            Sorted mob;
+            mob["v"] = 1;
+            mob["species"] = static_cast<int>(Beasts::FirstSpecies + (&beast - Beasts::List));
+            mob["chimera"] = beast.chimera;
+            mob["level"] = beast.level;
+            mob["health"] = tidy(beast.health);
+            mob["damage"] = tidy(beast.damage);
+            mob["temper"] = temperWord(beast.temper);
+            mob["walk_mps"] = tidy(beast.walk);
+            mob["run_mps"] = tidy(beast.run);
+            mob["herd"] = {beast.herdLow, beast.herdHigh};
+            mob["land"] = landWord(beast.land);
+            mob["drops"] = drops;
+            Sorted thing;
+            thing["id"] = "thing";
+            thing["is"] = "hiili/mob";
+            thing["like"] = "creature";
+            thing["name"] = name;
+            thing["description"] = std::string(beast.chimera ? "A chimera" : "A beast") + " of Hiili's land, level " + std::to_string(beast.level) + ", "
+                                   + temperWord(beast.temper) + ", " + std::to_string(heightCm) + " cm tall.";
+            thing["verbs"] = beast.temper == Beasts::Temper::Skittish ? Sorted::array({"look"}) : Sorted::array({"look", "fight"});
+            thing["hints"] = {{"palette", palette}, {"style", "low-poly boxes"}};
+            thing["components"] = {{"model", {{"glb", "mob.glb"}}}, {"size", {{"value", heightCm}, {"unit", "cm"}}}, {"hiili/mob", mob}};
+            Sorted record;
+            record["schema"] = "continuum.content/0";
+            record["game"] = Game;
+            record["kind"] = "thing";
+            record["id"] = mobId(beast);
+            record["name"] = name;
+            record["origin"] = {{"author", Game}, {"parent", nullptr}, {"game", Game}};
+            record["published"] = published;
+            record["license"] = License;
+            record["assets"] = {{"mob.glb", "mob.glb"}};
+            record["body"] = {{"vocab", "continuum.vocab/0"}, {"rating", "everyone"}, {"thing", thing}};
+            return record.dump() + "\n";
+        }
+
+        bool checkMob(const std::string& id, const std::string& record, const std::string& glb, std::string& checked, std::string& error) {
+            const Beasts::Beast* beast = nullptr;
+            for (int i = 0; i < Beasts::Count && beast == nullptr; i++) {
+                if (mobId(Beasts::List[i]) == id) beast = &Beasts::List[i];
+            }
+            if (beast == nullptr) {
+                // (Not the id itself in what is told and logged: it was written by the client.)
+                error = "one of them is no beast here";
+                return false;
+            }
+            // The model: a glTF binary (glb version 2, its length its own, a JSON chunk first that reads as glTF 2.0).
+            auto u32At = [&](size_t at) {
+                uint32_t v = 0;
+                for (int i = 0; i < 4; i++) v |= static_cast<uint32_t>(static_cast<unsigned char>(glb[at + i])) << (8 * i);
+                return v;
+            };
+            bool model = glb.size() >= 20 && glb.size() <= MaxMobGlb && u32At(0) == 0x46546C67u && u32At(4) == 2 && u32At(8) == glb.size() && u32At(16) == 0x4E4F534Au
+                         && u32At(12) <= glb.size() - 20;
+            if (model) {
+                const Sorted gltf = Sorted::parse(glb.substr(20, u32At(12)), nullptr, false);
+                model = gltf.is_object() && gltf.contains("asset") && gltf["asset"].is_object() && gltf["asset"].value("version", std::string()) == "2.0";
+            }
+            if (!model) {
+                error = id + "'s model is not a glTF binary (or over " + std::to_string(MaxMobGlb / 1024) + " KB)";
+                return false;
+            }
+            // The record: only its height and palette are the client's to say, and they must look like them; the rest must be
+            // this server's own, number for number.
+            const Sorted sent = record.size() <= MaxMobRecord ? Sorted::parse(record, nullptr, false) : Sorted();
+            int height = 0;
+            std::vector<std::string> palette;
+            bool sound = sent.is_object() && sent.contains("published") && sent["published"].is_string() && sent.contains("body") && sent["body"].is_object()
+                         && sent["body"].contains("thing") && sent["body"]["thing"].is_object();
+            if (sound) {
+                const Sorted& thing = sent["body"]["thing"];
+                const Sorted* size = thing.contains("components") && thing["components"].is_object() && thing["components"].contains("size") ? &thing["components"]["size"] : nullptr;
+                const Sorted* colours = thing.contains("hints") && thing["hints"].is_object() && thing["hints"].contains("palette") ? &thing["hints"]["palette"] : nullptr;
+                sound = size != nullptr && size->is_object() && size->contains("value") && (*size)["value"].is_number_integer() && colours != nullptr && colours->is_array()
+                        && colours->size() <= 16;
+                if (sound) {
+                    height = (*size)["value"].get<int>();
+                    sound = height > 0 && height <= 10000;
+                    for (const Sorted& colour : *colours) {
+                        const std::string text = colour.is_string() ? colour.get<std::string>() : std::string();
+                        bool hex = text.size() == 7 && text[0] == '#';
+                        for (size_t i = 1; hex && i < 7; i++) hex = (text[i] >= '0' && text[i] <= '9') || (text[i] >= 'a' && text[i] <= 'f');
+                        sound = sound && hex;
+                        palette.push_back(text);
+                    }
+                }
+            }
+            if (sound) {
+                checked = mobRecord(*beast, height, palette, sent["published"].get<std::string>());
+                sound = Sorted::parse(checked, nullptr, false) == sent;
+            }
+            if (!sound) {
+                error = id + "'s record is not this server's beast (another version of Hiili?)";
+                return false;
+            }
+            return true;
+        }
     }
 }

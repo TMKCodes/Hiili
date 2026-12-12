@@ -1,6 +1,7 @@
 #include "application.hpp"
 #include "Scene/frameprofile.hpp"
 #include "Client/ankle.hpp"
+#include "Client/continuummobs.hpp"
 #include "Client/strikes.hpp"
 #include "Client/tumble.hpp"
 #include "Terrain/clutter.hpp"
@@ -19,12 +20,14 @@
 #include "Game/herbplants.hpp"
 #include "Game/npc.hpp"
 #include "Game/town.hpp"
+#include "Game/continuumsculpt.hpp"
 #include "Audio/audio.hpp"
 #include "Renderer/primitives.hpp"
 
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <thread>
 #include <fstream>
 #include <sstream>
@@ -4919,6 +4922,22 @@ void Application::reconcile() {
                     }
                 } else {
                     showMessage("/autoraid [solo|raid] [record], or /autoraid stop");
+                }
+            } else if (send && net != nullptr && Tomulo::Net::sanitizeChat(chatInput) == "/continuum publish") {
+                // An admin's /continuum publish takes the beasts along, made here: the server has no textures to draw them
+                // with. It checks them (admins only) and publishes them with the world. Any that can't be made: the world
+                // alone, with the beasts the server already has.
+                Tomulo::Net::ContinuumBeastsMessage message;
+                bool made = true;
+                for (Tomulo::Continuum::Mob& mob : Tomulo::Continuum::makeMobs(Tomulo::Continuum::rfc3339(static_cast<int64_t>(std::time(nullptr))))) {
+                    made = made && mob.error.empty();
+                    message.beasts.push_back({std::move(mob.id), std::move(mob.record), std::move(mob.glb)});
+                }
+                if (made && !message.beasts.empty()) {
+                    net->sendContinuumBeasts(message);
+                } else {
+                    showMessage("The beasts could not be made here: the server publishes the ones it has");
+                    net->sendChat("/continuum publish");
                 }
             } else if (send && (chatInput == "/tag" || chatInput.rfind("/tag ", 0) == 0)) {
                 // "/tag <name>": the wooden tag on the animal E was pressed at (Game/breeding.hpp).
