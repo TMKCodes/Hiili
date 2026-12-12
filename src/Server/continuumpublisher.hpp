@@ -18,6 +18,10 @@ namespace Tomulo {
     // /continuum world); its chunks and every statue's own record are reached from it. Walrus testnet's
     // public publisher pays for the storage itself: no wallet, no key, nothing signed. Without a publisher the files are only
     // written to the folder. What was stored is remembered in <folder>/state.json.
+    // The beasts go along the same way: each one hiili_continuummobs exported (tools/continuummobs.cpp: <id>/record.json and
+    // mob.glb, made from the client's looks and textures, which the server does not have) is checked, its model stored once,
+    // and its record stored again only when what it says changed, into <folder>/mobs/<id>/ next to the statues' records.
+    // They are records of their own: the world record does not name them (a feed over the folder lists them).
     class ContinuumPublisher {
         public:
             // Walrus testnet's public publisher (the one Continuum's own tools use) and aggregator (where anyone reads blobs).
@@ -32,9 +36,10 @@ namespace Tomulo {
             ~ContinuumPublisher();
             ContinuumPublisher(const ContinuumPublisher&) = delete;
             ContinuumPublisher& operator=(const ContinuumPublisher&) = delete;
-            // The publisher's http(s) address (empty: nothing is stored, the files are only written) and the folder the
-            // world's files and state are kept in. Starts the thread.
-            void start(const std::string& publisherUrl, const std::string& folder);
+            // The publisher's http(s) address (empty: nothing is stored, the files are only written), the folder the
+            // world's files and state are kept in, and the folder hiili_continuummobs exported the beasts to (empty, or not
+            // there: no beasts). Starts the thread.
+            void start(const std::string& publisherUrl, const std::string& folder, const std::string& mobsFolder = std::string());
             bool storing() const { return !publisher.empty(); }
             const std::string& publisherUrl() const { return publisher; }
 
@@ -55,8 +60,10 @@ namespace Tomulo {
                 int filesStored = 0;
                 int recordsStored = 0;
                 int chunksStored = 0;
+                int beastsStored = 0;
                 size_t items = 0;
                 size_t statues = 0;
+                size_t beasts = 0;
                 std::string error;
             };
             // Queues an update of the world as it is in the snapshot (a newer one replaces one still waiting). False: none
@@ -74,6 +81,7 @@ namespace Tomulo {
         private:
             std::string publisher;
             std::string folder;
+            std::string mobs;
             std::thread thread;
             mutable std::mutex mutex;
             std::condition_variable wake;
