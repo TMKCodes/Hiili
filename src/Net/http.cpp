@@ -162,8 +162,9 @@ namespace Tomulo {
                 return false;
             }
             // JSON goes as an argument (--data-raw), as it always has; any other body (bytes, NULs too) in a temporary file
-            // curl reads (--data-binary @file), removed when done.
-            const bool json = contentType == "application/json";
+            // curl reads (--data-binary @file), removed when done. So does long JSON: Linux takes no argument over 128 KB
+            // (MAX_ARG_STRLEN), and Hiili's Continuum world record is about 300 KB.
+            const bool json = contentType == "application/json" && (body == nullptr || body->size() < 64 * 1024);
             const std::string* jsonBody = body != nullptr && json ? body : nullptr;
             std::string bodyFile;
             if (body != nullptr && !json) {

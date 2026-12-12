@@ -2,7 +2,7 @@
 
 [← Docs](README.md)
 
-Continuum is an open standard for games that load each other's worlds. A world, an object or a fight is written down as one **record**: a small JSON file every game can read, then draw its own way. Hiili writes records of its own world and its statues, and builds and fights records made by other games.
+Continuum is an open standard for games that load each other's worlds. A world, an object or a fight is written down as one **record**: a small JSON file every game can read, then draw its own way. Hiili writes records of its own world, its statues and its beasts, and builds and fights records made by other games.
 
 This page says, for each `/continuum` command, what data goes where and in what form. Nothing here involves a wallet, a key or a payment.
 
@@ -11,14 +11,14 @@ This page says, for each `/continuum` command, what data goes where and in what 
 | Command | Who | Reads | Makes | Goes to |
 | --- | --- | --- | --- | --- |
 | `/continuum world` | anyone | nothing | nothing | tells you where Hiili's world record is |
-| `/continuum publish` | admin | every item kind, every statue standing in the world | a **world** record, **gallery** records, a **thing** record per statue, a `.glb` and `.vox` per statue | `continuum/world/` on the server, and Walrus testnet |
+| `/continuum publish` | admin | every item kind, every statue standing in the world, the beasts exported to `continuum/mobs/` | a **world** record, **gallery** records, a **thing** record per statue, a `.glb` and `.vox` per statue, a **thing** record and a `.glb` per beast | `continuum/world/` on the server, and Walrus testnet |
 | `/continuum pond` | admin | the test pond built into the game | Hiili pieces, statues, a dug pond with koi | the world, north of you |
 | `/continuum load <source>` | admin | another game's world record (and its chunks and models) | Hiili pieces and statues | the world, north of you |
 | `/continuum run <source>` | admin | another game's **encounter** (or **run**) record | waves of Hiili animals | around you, for the fight |
 | `/continuum roll [table] [seed]` | admin | the world last built | a roll, told in chat | nowhere (practice) |
 | `/continuum ponds` | admin | the ponds built | a line on their water | chat |
 | `/continuum clear` | admin | what the commands above built | nothing | takes it all down, puts the ground back |
-| `hiili_continuummobs <folder>` | anyone with the code | the beasts' stats and looks | a **thing** record and a `.glb` per beast | files in that folder |
+| `hiili_continuummobs <folder>` | anyone with the code | the beasts' stats and looks | a **thing** record and a `.glb` per beast | files in that folder (`continuum/mobs/` for `/continuum publish`) |
 
 ## What a record looks like
 
@@ -45,6 +45,14 @@ Writes Hiili's whole world as records, and stores them on Walrus testnet.
 
 **Reads from the game:** every item kind a bag can hold (875 of them), and every statue standing in the world: its cells, name, behaviours and owner. Nothing about players beyond a statue's owner (as a handle).
 
+**Reads from the server's folder:** the beasts [the mobs tool](#the-mobs-tool) exported to `continuum/mobs/` (each `mob-<name>/record.json` and `mob.glb`). The server has no textures and doesn't draw, so it can't make them itself: export them once, and again after an update changes the beasts. From the repository's root, with the server's folder (`server-data/` by default) as the target:
+
+```
+build-server/hiili_continuummobs server-data/continuum/mobs
+```
+
+Without that folder, no beasts are published (and ones published before are taken out of `continuum/world/mobs/`).
+
 **Makes:**
 
 | Record | Kind | Holds | File |
@@ -53,6 +61,9 @@ Writes Hiili's whole world as records, and stores them on Walrus testnet.
 | A gallery | `world` chunk, id `hiili#gallery-1`, ... | Up to 32 statues each, as things with their models | `continuum/world/chunks/gallery-1.json` |
 | A statue | `thing`, id `statue-<uid>` | One statue on its own, credited to its owner | `continuum/world/things/statue-3.json` |
 | A statue's shape | files | `statue-<uid>.glb` (a 3D model, metres) and `statue-<uid>.vox` (the 32 × 32 × 32 cells, MagicaVoxel) | `continuum/world/sculptures/` |
+| A beast | `thing`, id `mob-<name>` | One beast, as [the mobs tool](#the-mobs-tool) exported it, checked again; `published` and `origin.supersedes` set as for a statue | `continuum/world/mobs/mob-dire-wolf/record.json` and `mob.glb` |
+
+The beasts are records of their own: the world record doesn't name them. A feed over `continuum/world/` (Continuum's `write-feed`) lists them with the world, its galleries and the statues.
 
 A statue's record, trimmed (a 1 m block of clay):
 
@@ -101,7 +112,7 @@ An item kind in the world record, as one line:
 | `continuum/world/` in the server's folder | every file above, plus `state.json` (what was stored, so the same file isn't stored twice) and `latest.txt` (the newest world's blob id) | until you delete it |
 | Walrus testnet, through its public publisher (`--continuum-publisher`, default `https://walrus-testnet-publisher.nodes.guru`) | the same files, each a blob with an id | 53 epochs, about 53 days. An update re-stores anything older than 40 days. Testnet may be reset, so treat it as a demo |
 
-Each update stores only what changed. A new version of a record names the one before in `origin.supersedes`. `--continuum-publisher off` writes the files and stores nothing. The server publishes nothing by itself unless `--continuum-update-minutes N` is given.
+Each update stores only what changed: a beast's model once, and its record again only when what it says changed. A new version of a record names the one before in `origin.supersedes`. `--continuum-publisher off` writes the files and stores nothing. The server publishes nothing by itself unless `--continuum-update-minutes N` is given.
 
 **How to look at it:** `/continuum world` gives the world's `walrus:<blob id>` and a direct link to the raw JSON. To see it drawn, put that reference in Continuum's record page:
 
@@ -210,7 +221,7 @@ Takes down everything `/continuum pond`, `load` and `run` built (pieces, statues
 }
 ```
 
-**Goes to:** the folder you give, only. To store one on Walrus, upload its files and put the blob ids in `assets`. Continuum's own tools do this.
+**Goes to:** the folder you give, only. Exported to the server's `continuum/mobs/`, `/continuum publish` stores them on Walrus with the world (see [/continuum publish](#continuum-publish)).
 
 **How to look at it:** drop `record.json` on the record page. The `.glb` opens in any glTF viewer.
 

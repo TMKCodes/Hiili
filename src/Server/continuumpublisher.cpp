@@ -55,10 +55,11 @@ namespace Tomulo {
             thread.join();
         }
     }
-    void ContinuumPublisher::start(const std::string& publisherUrl, const std::string& folderPath) {
+    void ContinuumPublisher::start(const std::string& publisherUrl, const std::string& folderPath, const std::string& mobsFolder) {
         publisher = publisherUrl;
         while (!publisher.empty() && publisher.back() == '/') publisher.pop_back();
         folder = folderPath;
+        mobs = mobsFolder;
         // What was stored before (for /continuum world before the first update).
         std::string text;
         if (readText(folder + "/state.json", text)) {
@@ -172,6 +173,7 @@ namespace Tomulo {
         std::filesystem::create_directories(folder + "/sculptures", failed);
         std::filesystem::create_directories(folder + "/chunks", failed);
         std::filesystem::create_directories(folder + "/things", failed);
+        if (!failed) std::filesystem::create_directories(folder + "/mobs", failed);
         if (failed) {
             result.error = "could not make " + folder;
             return result;
@@ -183,7 +185,7 @@ namespace Tomulo {
             std::string text;
             if (readText(folder + "/state.json", text)) state = Json::parse(text, nullptr, false);
             if (!state.is_object()) state = Json::object();
-            for (const char* key : {"files", "chunks", "local", "things"}) {
+            for (const char* key : {"files", "chunks", "local", "things", "beasts"}) {
                 if (!state.contains(key) || !state[key].is_object()) state[key] = Json::object();
             }
             if (!state.contains("world") || !state["world"].is_object()) state["world"] = Json::object();
@@ -279,6 +281,76 @@ namespace Tomulo {
             }
         }
 
+        // The beasts, as hiili_continuummobs exported them (in id order): each its own record and model, like a statue's.
+        std::set<std::string> beasts;
+        if (!mobs.empty() && std::filesystem::is_directory(mobs)) {
+            std::vector<std::string> ids;
+            for (const auto& entry : std::filesystem::directory_iterator(mobs, failed)) {
+                const std::string id = entry.path().filename().string();
+                // Only what the tool names its beasts ("mob-" and a-z, 0-9, -): the id is a folder name here and in the record.
+                bool sound = id.size() > 4 && id.size() <= 64 && id.compare(0, 4, "mob-") == 0;
+                for (char c : id) sound = sound && ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-');
+                if (sound && entry.is_directory()) ids.push_back(id);
+            }
+            std::sort(ids.begin(), ids.end());
+            for (const std::string& id : ids) {
+                std::string exported, glb;
+                if (!readText(mobs + "/" + id + "/record.json", exported) || !readText(mobs + "/" + id + "/mob.glb", glb)) continue;
+                const Json base = Json::parse(exported, nullptr, false);
+                if (!base.is_object() || base.value("id", std::string()) != id || base.value("game", std::string()) != "hiili") {
+                    result.error = "beast " + id + "'s exported record is not Hiili's " + id;
+                    saveState();
+                    return result;
+                }
+                beasts.insert(id);
+                const std::string dir = folder + "/mobs/" + id;
+                std::filesystem::create_directories(dir, failed);
+                std::string old;
+                if (!readText(dir + "/mob.glb", old) || old != glb) writeText(dir + "/mob.glb", glb);
+                std::string glbBlob;
+                if (store && !storeFile(glb, "model/gltf-binary", glbBlob)) {
+                    saveState();
+                    return result;
+                }
+                // The exported record, published now, its model where it was stored, naming the version before it.
+                auto make = [&](const std::string& supersedes) {
+                    Json record = base;
+                    record["published"] = published;
+                    if (!record.contains("origin") || !record["origin"].is_object()) record["origin"] = Json::object();
+                    record["origin"].erase("supersedes");
+                    if (!supersedes.empty()) record["origin"]["supersedes"] = supersedes;
+                    if (!glbBlob.empty()) record["assets"]["mob.glb"] = glbBlob;
+                    return record.dump() + "\n";
+                };
+                const Continuum::Validation check = Continuum::validateThingRecord(make(std::string()));
+                if (!check.ok) {
+                    result.error = "beast " + id + "'s record did not pass Continuum's checks ("
+                                   + (check.errors.empty() ? std::string() : check.errors.front().path + " " + check.errors.front().message) + ")";
+                    saveState();
+                    return result;
+                }
+                const std::string recordFile = dir + "/record.json";
+                if (!store) {
+                    writeText(recordFile, make(std::string()));
+                    continue;
+                }
+                std::string storedText;
+                if (!storeRecord(state["beasts"][id], make, result.beastsStored, storedText)) {
+                    saveState();
+                    return result;
+                }
+                if (!storedText.empty() || !std::filesystem::exists(recordFile)) writeText(recordFile, storedText.empty() ? make(std::string()) : storedText);
+            }
+        }
+        result.beasts = beasts.size();
+        for (const auto& entry : std::filesystem::directory_iterator(folder + "/mobs", failed)) {
+            if (beasts.count(entry.path().filename().string()) == 0) std::filesystem::remove_all(entry.path(), failed);
+        }
+        for (auto it = state["beasts"].begin(); it != state["beasts"].end();) {
+            if (beasts.count(it.key()) == 0) it = state["beasts"].erase(it);
+            else ++it;
+        }
+
         // The chunks, checked against the main record as it will be (its chunk refs are not known yet; a ref is not checked).
         static const std::vector<Continuum::ItemEntry> items = Continuum::hiiliItems();
         result.items = items.size();
@@ -329,6 +401,8 @@ namespace Tomulo {
         const std::string content = hashOf(Continuum::recordContent(Continuum::worldRecord(items, snapshot.statues.size(), refs, std::string(), published)));
         if (store && fresh(world) && world.value("content", std::string()) == content) {
             result.ok = true;
+            // (The beasts are not in the world record: one stored is still news.)
+            result.changed = result.beastsStored > 0;
             result.blob = previous;
             saveState();
             return result;

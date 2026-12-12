@@ -193,7 +193,8 @@ namespace {
                 throw std::runtime_error("Login key: the system's random source failed");
             }
         }
-        continuumPublisher.start(this->config.continuumPublisher, "continuum/world");
+        // (The beasts as hiili_continuummobs exported them into this folder's continuum/mobs: the server has no textures to draw them.)
+        continuumPublisher.start(this->config.continuumPublisher, "continuum/world", "continuum/mobs");
         if (this->config.requireAccounts) {
             accounts.setPath(this->config.accountsPath);
             mailer.setWebhook(this->config.mailWebhook);

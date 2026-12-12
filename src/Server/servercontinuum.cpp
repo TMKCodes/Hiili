@@ -677,12 +677,13 @@ namespace Tomulo {
             if (!done.ok) {
                 said = "Updating Hiili's Continuum world failed: " + done.error;
             } else if (!done.changed) {
-                said = "Hiili's Continuum world is up to date (" + std::to_string(done.items) + " item kinds, " + std::to_string(done.statues) + " statues): walrus:" + done.blob;
+                said = "Hiili's Continuum world is up to date (" + std::to_string(done.items) + " item kinds, " + std::to_string(done.statues) + " statues, " + std::to_string(done.beasts) + " beasts): walrus:" + done.blob;
             } else if (done.blob.empty()) {
-                said = "Hiili's Continuum world written to continuum/world (" + std::to_string(done.items) + " item kinds, " + std::to_string(done.statues) + " statues)";
+                said = "Hiili's Continuum world written to continuum/world (" + std::to_string(done.items) + " item kinds, " + std::to_string(done.statues) + " statues, " + std::to_string(done.beasts) + " beasts)";
             } else {
-                said = "Hiili's Continuum world updated (" + std::to_string(done.items) + " item kinds, " + std::to_string(done.statues) + " statues; stored "
-                       + std::to_string(done.filesStored) + " files, " + std::to_string(done.recordsStored) + " statue records, " + std::to_string(done.chunksStored) + " gallery chunks and the world; " + Continuum::License + "): walrus:" + done.blob;
+                said = "Hiili's Continuum world updated (" + std::to_string(done.items) + " item kinds, " + std::to_string(done.statues) + " statues, " + std::to_string(done.beasts) + " beasts; stored "
+                       + std::to_string(done.filesStored) + " files, " + std::to_string(done.recordsStored) + " statue records, " + std::to_string(done.chunksStored) + " gallery chunks, "
+                       + std::to_string(done.beastsStored) + " beast records and the world; " + Continuum::License + "): walrus:" + done.blob;
             }
             std::cout << "[server] Continuum: " << said << std::endl;
             if (!done.askedBy.empty()) {

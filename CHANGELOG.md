@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Server owners
+- `/continuum publish` also publishes the beasts, as Continuum records of their own (`continuum/world/mobs/`): export them first with `hiili_continuummobs server-data/continuum/mobs` from the repository's root. Like the statues, only what changed is stored again. See [Continuum](docs/continuum.md#continuum-publish).
+- On Linux, `/continuum publish` could not store the world record on Walrus (too long for curl's command line); it goes through a file now.
+
 ## 1.9.0 (8.12.2026)
 
 Network protocol 194, as in 1.8.0: 1.8.0 clients and servers play with 1.9.0 ones. Update the server to stop the sales; a 1.8.0 client shows no parcels or coins for sale on a 1.9.0 server.
