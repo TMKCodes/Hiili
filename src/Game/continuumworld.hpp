@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "Game/beasts.hpp"
 #include "Game/continuumsculpt.hpp"
 #include "Terrain/terrain.hpp"
 
@@ -85,5 +86,21 @@ namespace Tomulo {
         // A record without what changes every time it is published (published, origin.supersedes): two records the same this
         // way say the same.
         std::string recordContent(const std::string& record);
+
+        // The beasts (Game/beasts.hpp), each a record of kind "thing" (id mobId, "like": "creature") with its looks as a glTF
+        // model, mob.glb. The model is the boxes the client draws it with in its textures' colours, so only a client (or
+        // hiili_continuummobs) makes it: Client/continuummobs.hpp. The record's numbers are the beast's own; only its height
+        // and palette come from its looks.
+        // "mob-" and the beast's name, a-z0-9 and dashes: "mob-dire-wolf".
+        std::string mobId(const Beasts::Beast& beast);
+        // The beast's record: heightCm how tall its looks stand, palette their colours ("#rrggbb", at most 16).
+        std::string mobRecord(const Beasts::Beast& beast, int heightCm, const std::vector<std::string>& palette, const std::string& published);
+        // The most a beast's model and record may be, as sent to a server (the biggest model is about 45 KB).
+        constexpr size_t MaxMobGlb = 256 * 1024;
+        constexpr size_t MaxMobRecord = 16 * 1024;
+        // A beast as a client sent it, checked by the server: its id one of the beasts here, its record exactly what mobRecord
+        // makes of the height and palette it names (so every number is this server's), its model a glTF binary within
+        // MaxMobGlb. True with the record to publish (mobRecord's); false with why not.
+        bool checkMob(const std::string& id, const std::string& record, const std::string& glb, std::string& checked, std::string& error);
     }
 }

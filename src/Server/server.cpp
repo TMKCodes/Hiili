@@ -193,7 +193,8 @@ namespace {
                 throw std::runtime_error("Login key: the system's random source failed");
             }
         }
-        // (The beasts as hiili_continuummobs exported them into this folder's continuum/mobs: the server has no textures to draw them.)
+        // (The beasts in this folder's continuum/mobs, as an admin's game sent them last or hiili_continuummobs exported them:
+        // the server has no textures to draw them.)
         continuumPublisher.start(this->config.continuumPublisher, "continuum/world", "continuum/mobs");
         if (this->config.requireAccounts) {
             accounts.setPath(this->config.accountsPath);
@@ -1715,6 +1716,15 @@ namespace {
                     break;
                 }
                 handleChat(it->second, message.text);
+                break;
+            }
+            case Net::MessageType::ContinuumBeasts: {
+                Net::ContinuumBeastsMessage message;
+                auto it = players.find(id);
+                if (it == players.end() || it->second.bot || !Net::decode(data, size, message)) {
+                    break;
+                }
+                handleContinuumBeasts(it->second, message);
                 break;
             }
             case Net::MessageType::Held: {

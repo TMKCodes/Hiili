@@ -1278,6 +1278,9 @@ namespace Tomulo {
         message.name = name;
         send(Net::encode(message), Net::ReliableChannel, true);
     }
+    void NetClient::sendContinuumBeasts(const Net::ContinuumBeastsMessage& message) {
+        send(Net::encode(message), Net::ReliableChannel, true);
+    }
     void NetClient::sendPetTag(uint32_t animal, const std::string& name) {
         Net::PetTagMessage message;
         message.animal = animal;

@@ -4,7 +4,7 @@
 // credentials).
 //
 // One input is one packet. Its first byte picks the decoder, as it does in the server and the client (peekType):
-//   1 ... 116     client <-> server messages (Net::MessageType)
+//   1 ... 117     client <-> server messages (Net::MessageType)
 //   200 ... 255   server <-> server messages (Cluster::Type); the wrapped ones (TerrainEdit, Parcels, Fire ...) are
 //                 unwrapped and the client message in them is decoded too
 //   190           Session::open: byte 1 = channel (low 3 bits) and reliable (bit 7), the rest the packet as it came
@@ -364,6 +364,7 @@ namespace {
             HIILI_PLAIN(ShipPlace)
             HIILI_PLAIN(ShipPieces)
             HIILI_PLAIN(Season)
+            HIILI_PLAIN(ContinuumBeasts)
             case static_cast<uint8_t>(Net::MessageType::Input): input(data, size); break;
             case static_cast<uint8_t>(Net::MessageType::Snapshot): snapshot(data, size); break;
             case static_cast<uint8_t>(Net::MessageType::ChatRequest): typed<Net::ChatMessage>("ChatRequest", Net::MessageType::ChatRequest, data, size); break;
@@ -469,7 +470,7 @@ std::vector<std::vector<uint8_t>> hiiliFuzzSeeds() {
     HIILI_SEED(MarketRequest) HIILI_SEED(Market) HIILI_SEED(MarketSold) HIILI_SEED(ServerKey) HIILI_SEED(ResetPassword)
     HIILI_SEED(ResetResult) HIILI_SEED(Whisper) HIILI_SEED(Friends) HIILI_SEED(CombatLevel) HIILI_SEED(ServerVersion) HIILI_SEED(MapPets)
     HIILI_SEED(FarEditsRequest) HIILI_SEED(FarEdits) HIILI_SEED(CannonRequest) HIILI_SEED(Hull) HIILI_SEED(ShipPlace) HIILI_SEED(ShipPieces)
-    HIILI_SEED(Season)
+    HIILI_SEED(Season) HIILI_SEED(ContinuumBeasts)
     HIILI_CSEED(Hello) HIILI_CSEED(Welcome) HIILI_CSEED(Proof) HIILI_CSEED(Join) HIILI_CSEED(Leave) HIILI_CSEED(States) HIILI_CSEED(Look)
     HIILI_CSEED(Kills) HIILI_CSEED(CombatLevel) HIILI_CSEED(Near) HIILI_CSEED(Tell) HIILI_CSEED(Hit) HIILI_CSEED(Shove)
     HIILI_CSEED(KillCredit) HIILI_CSEED(Refund) HIILI_CSEED(Weather) HIILI_CSEED(Animals) HIILI_CSEED(AnimalHit) HIILI_CSEED(Loot)
@@ -478,6 +479,11 @@ std::vector<std::vector<uint8_t>> hiiliFuzzSeeds() {
 #undef HIILI_CSEED
 
     // The ones that need more than a default message to say anything.
+    {
+        Net::ContinuumBeastsMessage message;
+        message.beasts.push_back({"mob-rabbit", "{\"id\":\"mob-rabbit\"}\n", std::string("glTF\x02\0\0\0", 8)});
+        seeds.push_back(Net::encode(message));
+    }
     {
         Net::InputMessage message;
         message.firstSequence = 501;

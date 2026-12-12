@@ -2078,6 +2078,32 @@ namespace Tomulo {
             message.name = r.str();
             return finish(r) && message.place < Tomulo::Terrain::StatueSlots;
         }
+        std::vector<uint8_t> encode(const ContinuumBeastsMessage& message) {
+            Writer w = begin(MessageType::ContinuumBeasts);
+            const size_t count = std::min(message.beasts.size(), ContinuumBeastsMessage::MaxBeasts);
+            w.var(static_cast<uint32_t>(count));
+            for (size_t i = 0; i < count; i++) {
+                w.str(message.beasts[i].id);
+                w.text(message.beasts[i].record);
+                w.text(message.beasts[i].glb);
+            }
+            return w.take();
+        }
+        bool decode(const uint8_t* data, size_t size, ContinuumBeastsMessage& message) {
+            Reader r(data, size);
+            if (!expect(r, MessageType::ContinuumBeasts)) return false;
+            const uint32_t count = r.var();
+            if (count > ContinuumBeastsMessage::MaxBeasts) return false;
+            message.beasts.clear();
+            for (uint32_t i = 0; i < count && r.ok(); i++) {
+                ContinuumBeastsMessage::Beast beast;
+                beast.id = r.str();
+                beast.record = r.text();
+                beast.glb = r.text();
+                message.beasts.push_back(std::move(beast));
+            }
+            return finish(r);
+        }
         std::vector<uint8_t> encode(const DestroyMessage& message) {
             Writer w = begin(MessageType::Destroy);
             w.u16(message.kind);

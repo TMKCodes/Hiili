@@ -459,12 +459,14 @@ endif()
 
 # Continuum probe: the Continuum conformance kit (tools/continuum: hash, roll, world-validate) and the pond, a world from
 # another game, laid out and put down as Hiili pieces. No server, no network. See tools/continuumprobe.cpp.
-add_executable(hiili_continuumprobe tools/continuumprobe.cpp)
+# (--beasts makes the beasts as the game does: the client's own code, as hiili_continuummobs has it.)
+add_executable(hiili_continuumprobe tools/continuumprobe.cpp src/Client/continuummobs.cpp)
+target_include_directories(hiili_continuumprobe PRIVATE ${PROJECT_SOURCE_DIR}/src/Client ${PROJECT_SOURCE_DIR}/external)
 target_link_libraries(hiili_continuumprobe HiiliShared)
 
 # Continuum mob export (draft, export only): every beast as a "thing" record and a glTF of the boxes the client draws it
-# with, no window and no GPU. See tools/continuummobs.cpp.
-add_executable(hiili_continuummobs tools/continuummobs.cpp)
+# with, no window and no GPU, made by the client's own code for /continuum publish. See tools/continuummobs.cpp.
+add_executable(hiili_continuummobs tools/continuummobs.cpp src/Client/continuummobs.cpp)
 target_include_directories(hiili_continuummobs PRIVATE ${PROJECT_SOURCE_DIR}/src/Client ${PROJECT_SOURCE_DIR}/external)
 target_link_libraries(hiili_continuummobs HiiliShared)
 

@@ -284,6 +284,8 @@ namespace Tomulo {
             void sendDismantle(uint32_t machine, uint16_t kind);
             // Names the sculpture we carry in that place (Terrain::StatueItemBase + place).
             void sendStatueName(uint8_t place, const std::string& name);
+            // An admin's /continuum publish with the beasts we made (Client/continuummobs.hpp); answered in chat.
+            void sendContinuumBeasts(const Net::ContinuumBeastsMessage& message);
             // Puts a wooden tag from the bag on an animal and names it, or renames our own tagged one (Game/breeding.hpp).
             void sendPetTag(uint32_t animal, const std::string& name);
             // What a tagged animal we have seen is called and whose it is (PetName), null if we were not told.

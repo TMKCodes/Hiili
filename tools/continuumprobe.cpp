@@ -10,7 +10,7 @@
 //   hiili_continuumprobe [--kit DIR] [--out DIR]   (default tools/continuum, run from the repo's root; --out writes the
 //                                                   world.json, chunks/, a statue's own statue.thing.json and its
 //                                                   sculpture.glb and .vox there)
-//   hiili_continuumprobe --server HOST PORT ADMIN PASSWORD [--publish] [--refs GLB-BLOB]
+//   hiili_continuumprobe --server HOST PORT ADMIN PASSWORD [--publish] [--refs GLB-BLOB] [--beasts]
 //   hiili_continuumprobe --sample-line PLAYER [N]   (the world file lines that give PLAYER N sample sculptures to carry)
 //
 // --server: on a real server, as a real network client (ADMIN must be an admin of it, see tools/hintsprobe.cpp): goes to dry
@@ -20,6 +20,9 @@
 // starts) and runs /continuum publish, which STORES HIILI'S WORLD ON WALRUS TESTNET (public, about 53 days), then reads it
 // back from the testnet aggregator as another game would; one more statue, and the next version must store only what
 // changed and name the one before.
+// --beasts (from the repo's root) does only /continuum publish as the game sends it, with the beasts it makes: what the
+// server refuses, and what it keeps and publishes (best on a server run with --continuum-publisher off).
+#include "Client/continuummobs.hpp"
 #include "Net/netclient.hpp"
 #include "Terrain/terrain.hpp"
 #include "Game/building.hpp"
@@ -1251,6 +1254,77 @@ namespace {
     bool buildOnly = false;
     // --run <ref>: only an encounter fought (liveRun), no pond.
     std::string runRef;
+    // --beasts: only an admin's /continuum publish with the beasts the game makes (liveBeasts), no pond.
+    bool beastsOnly = false;
+    // /continuum publish as the game sends it: the beasts made here (Client/continuummobs.hpp, as the game makes them; run
+    // from the repo's root, textures/ is read) go along, and the server checks each. A record changed, a model that is no
+    // glTF, a beast it doesn't know and one sent twice are refused and nothing is published; a player who is no admin
+    // publishes nothing; the admin's are kept in the server's continuum/mobs/ and published with the world, and a plain
+    // /continuum publish after it (a probe's, the server's own) has them still.
+    void liveBeasts(Seen& admin, const std::string& host, int port, const std::function<void(const std::string&)>& say) {
+        std::printf("/continuum publish with the beasts the game makes\n");
+        Net::ContinuumBeastsMessage made;
+        for (Continuum::Mob& mob : Continuum::makeMobs("2026-12-12T00:00:00Z")) {
+            if (mob.error.empty()) made.beasts.push_back({mob.id, mob.record, mob.glb});
+        }
+        check(made.beasts.size() >= 100, "the beasts are made here (" + std::to_string(made.beasts.size()) + ")");
+        if (made.beasts.empty()) return;
+        auto refused = [&](const Net::ContinuumBeastsMessage& message, const std::string& what) {
+            admin.heard.clear();
+            admin.net.sendContinuumBeasts(message);
+            const bool told = until(admin, 20.0, [&] { return admin.heardWith("were refused") || admin.heardWith("Updating"); });
+            check(told && admin.heardWith("nothing was published") && !admin.heardWith("Updating"), what + " is refused, nothing published"
+                  + (admin.heard.empty() ? std::string() : " (" + admin.heard.front() + ")"));
+        };
+        Net::ContinuumBeastsMessage changed = made;
+        const size_t at = changed.beasts[0].record.find("\"v\":1");
+        if (at != std::string::npos) changed.beasts[0].record.replace(at, 5, "\"v\":2");
+        refused(changed, "a record changed (not the server's numbers)");
+        changed.beasts = {{Continuum::mobId(Beasts::List[0]), Continuum::mobRecord(Beasts::List[0], 30, {"#ff0000", "red"}, "2026-12-12T00:00:00Z"), made.beasts[0].glb}};
+        refused(changed, "a palette that is no colours");
+        changed = made;
+        changed.beasts[2].glb[0] = 'X';
+        refused(changed, "a model that is no glTF");
+        changed = made;
+        changed.beasts[3].glb.resize(Continuum::MaxMobGlb + 4, ' ');
+        refused(changed, "a model over " + std::to_string(Continuum::MaxMobGlb / 1024) + " KB");
+        changed = made;
+        changed.beasts[4].id = "mob-nothing-at-all";
+        refused(changed, "a beast the server doesn't know");
+        changed = made;
+        changed.beasts.push_back(made.beasts[5]);
+        refused(changed, "a beast sent twice");
+        refused(Net::ContinuumBeastsMessage(), "no beasts at all");
+
+        // A player who is no admin.
+        Seen player;
+        const std::string name = "beasts" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count() % 1000000);
+        try {
+            player.net.connect(host, static_cast<uint16_t>(port), name, "probe-password", true, 20000101, 15.0);
+            until(player, 1.0, [] { return false; });
+            player.net.sendContinuumBeasts(made);
+            until(player, 10.0, [&] { return player.heardWith("Continuum world"); });
+            check(player.heardWith("Continuum world") && !player.heardWith("Updating"),
+                  "a player who is no admin publishes nothing (" + (player.heard.empty() ? std::string() : player.heard.back()) + ")");
+            player.net.disconnect();
+        } catch (const std::exception& error) {
+            check(false, std::string("a player who is no admin logs in: ") + error.what());
+        }
+
+        const std::string count = std::to_string(made.beasts.size()) + " beasts";
+        admin.heard.clear();
+        admin.net.sendContinuumBeasts(made);
+        bool told = until(admin, 300.0, [&] { return admin.heardWith("world updated") || admin.heardWith("world written") || admin.heardWith("up to date") || admin.heardWith("failed")
+                                                     || admin.heardWith("refused"); });
+        for (const std::string& line : admin.heard) std::printf("    server: %s\n", line.c_str());
+        check(told && admin.heardWith("with the " + count + " your game made") && !admin.heardWith("failed") && !admin.heardWith("refused")
+                  && (admin.heardWith(count + "):") || admin.heardWith(count + ")") || admin.heardWith(count + ";")),
+              "the admin's are checked, kept and published with the world (" + count + ")");
+        admin.heard.clear();
+        say("/continuum publish");
+        told = until(admin, 300.0, [&] { return admin.heardWith("world updated") || admin.heardWith("world written") || admin.heardWith("up to date") || admin.heardWith("failed"); });
+        check(told && !admin.heardWith("failed") && admin.heardWith(count), "a plain /continuum publish after it has them still");
+    }
     // An encounter fought on the server (/continuum run <ref>): each wave's foes come out round the admin and at them, the
     // admin cuts them down with an axe, the next wave comes, the boss's last; and one stopped takes its foes away.
     void liveRun(Seen& admin, const std::function<void(const std::string&)>& say, const std::string& ref) {
@@ -1397,6 +1471,12 @@ namespace {
         check(until(admin, 6.0, [&] { const glm::dvec3 at = admin.net.ownServerTransform().position; return glm::distance(glm::dvec2(at.x, at.z), spot) < 2.0; }),
               "there");
         until(admin, 2.0, [] { return false; });
+        if (beastsOnly) {
+            liveBeasts(admin, host, port, say);
+            admin.net.disconnect();
+            std::printf("\n%s\n", failures == 0 ? "all ok" : (std::to_string(failures) + " FAILED").c_str());
+            return failures == 0 ? 0 : 1;
+        }
         if (!runRef.empty()) {
             // (--run: only the encounter.)
             liveRun(admin, say, runRef);
@@ -1670,6 +1750,7 @@ int main(int argc, char** argv) {
             if (std::string(argv[i]) == "--build-only") buildOnly = true;
             if (std::string(argv[i]) == "--refs" && i + 1 < argc) refs = argv[++i];
             if (std::string(argv[i]) == "--run" && i + 1 < argc) runRef = argv[++i];
+            if (std::string(argv[i]) == "--beasts") beastsOnly = true;
         }
         return live(argv[2], std::atoi(argv[3]), argv[4], argv[5], publish, refs);
     }
