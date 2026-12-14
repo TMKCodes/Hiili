@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.10.0 (14.12.2026)
 
 Network protocol 195 (1.9.0 is on 194): clients and servers must both be updated. A server's first start on a world copies its files to `*.before-protocol-195`, to roll back with.
 

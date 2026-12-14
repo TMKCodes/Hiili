@@ -25,7 +25,7 @@ body:
     attributes:
       label: Version
       description: Shown on the CREDITS page (Esc), in the download's name, or by `Hiili --version`.
-      placeholder: "1.9.0"
+      placeholder: "1.10.0"
     validations:
       required: true
 

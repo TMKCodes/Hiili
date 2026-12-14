@@ -7,7 +7,7 @@
 **A multiplayer voxel sandbox: dig, build, craft, sail and explore together.**
 
 [![Build](https://github.com/TMKCodes/Hiili/actions/workflows/build.yml/badge.svg)](https://github.com/TMKCodes/Hiili/actions/workflows/build.yml)
-[![Version](https://img.shields.io/badge/version-1.9.0-orange)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.10.0-orange)](CHANGELOG.md)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux-lightgrey)](#getting-started)
 [![C++](https://img.shields.io/badge/C%2B%2B-Vulkan-red?logo=vulkan)](docs/engine/architecture.md)
