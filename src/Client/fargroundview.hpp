@@ -20,7 +20,7 @@
 namespace Tomulo {
     // The land as seen from afar. TerrainView draws the voxels only a few hundred meters around the camera; past that the
     // ground used to end in fog. Here the land out to Reach is drawn from the seed alone (Terrain::buildFarGroundMesh: the
-    // ground as generated, so nothing dug or built, no villages; the near squares with their natural trees as plain crowns, none felled or planted), in squares of TileSize: those near the camera
+    // ground as generated, so nothing dug or built, no villages; with its natural trees out to MiddleReach, none felled or planted), in squares of TileSize: those near the camera
     // finely (FineCells a side), the rest coarsely. A square's mesh is made on a thread of its own and put on the GPU a few
     // a frame. The shaders (GameObject::farGround) leave it out where the voxels are drawn and dither the two into each
     // other at the edge of the view, haze it by its distance and fade it out at Reach. Client only.
@@ -35,6 +35,9 @@ namespace Tomulo {
             // Squares whose middle is nearer than this are meshed finely (a little further before one goes coarse again).
             static constexpr double FineReach = 1400.0;
             static constexpr int FineCells = 64;
+            // Past those, out to here, coarser and with plain trees; past that the woods are only a darker ground.
+            static constexpr double MiddleReach = 2600.0;
+            static constexpr int MiddleCells = 32;
             static constexpr int CoarseCells = 16;
             // How far the shaders draw it (Renderer::setFarGround): every square that near is made.
             static constexpr float ShownReach = static_cast<float>(Reach - TileSize);

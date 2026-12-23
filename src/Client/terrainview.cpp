@@ -753,6 +753,22 @@ namespace Tomulo {
             }
             return depths[at];
         };
+        // How deep the lake is over the generated bed at a corner of the grid, in meters (shoreDepth knows only the first half
+        // meter): shader.frag colours the water by it.
+        auto bedDepth = [&](int i, int j, float level) {
+            float bed = 0.0f;
+            int known = 0;
+            for (int dz = -1; dz <= 0; dz++) {
+                for (int dx = -1; dx <= 0; dx++) {
+                    int32_t surfaceMm = 0, rockMm = 0;
+                    if (field.columnAt(i + dx, j + dz, surfaceMm, rockMm)) {
+                        bed += static_cast<float>(surfaceMm) * 0.001f;
+                        known++;
+                    }
+                }
+            }
+            return known > 0 ? std::clamp(level - bed / static_cast<float>(known), 0.0f, 40.0f) : 0.0f;
+        };
         // (From the column's corner, columnCorner: small numbers.)
         const glm::dvec3 corner = columnCorner(column);
         for (const glm::dvec3& square : squares) {
@@ -773,12 +789,13 @@ namespace Tomulo {
                     // all. Green 2.2 + that depth (2.0 to 2.45, still water's mark): shader.frag fades the sheet out over
                     // its last 2.5 cm as poured water does, so it ends softly on a beach as flat as its level instead of
                     // in the teeth of where the ground's triangles cross it.
+                    // U: how deep it is, in meters.
                     // (Under the coarse ground: whole wherever that ground lets it be seen, see above; it still waves no more
                     // than the lake is deep there, so it does not stand out of that ground in stripes.)
                     const float depth = shoreDepth(cellX + a, cellZ + b, y);
                     const float waves = std::clamp(depth / 0.5f, 0.0f, 1.0f);
                     const glm::vec3 colour(0.2f * (1.0f - waves), marker.y + 0.2f + (coarse ? 0.25f : std::min(depth, 0.25f)), marker.z);
-                    waterVertices.push_back({{squareX - 1.0f + 2.0f * u, y, squareZ - 1.0f + 2.0f * v}, colour, {u, v}, up});
+                    waterVertices.push_back({{squareX - 1.0f + 2.0f * u, y, squareZ - 1.0f + 2.0f * v}, colour, {std::max(depth, bedDepth(cellX + a, cellZ + b, y)), v}, up});
                 }
             }
             for (int b = 0; b < Cells; b++) {

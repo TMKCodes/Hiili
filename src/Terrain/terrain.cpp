@@ -9892,6 +9892,127 @@ namespace Tomulo {
         }
 
         namespace {
+            // Marks a tree of the far meshes for shader.frag: its colours are the vertices' own, no texture over them.
+            const glm::vec2 FarTreeUv(-8.0f, 0.0f);
+            // A tree as seen from afar, some 300 m and on (Client/treemesh.hpp draws the ones near): the same outline, the same
+            // trunk and the same colours (that file's, times the mean of tree.png's cells), so the woods do not change where the
+            // near ones give way to these. A pine is three tiers, a broadleaf tree a crown of two rings, each on its trunk. plain:
+            // for kilometers off, where a trunk is thinner than a pixel: the crown alone, of 8 triangles.
+            // foot: where the trunk meets the ground, from the mesh's origin.
+            void appendFarTree(const Trees::Tree& tree, const glm::vec3& foot, bool snowy, bool autumn, bool plain, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
+                using namespace Trees;
+                const glm::vec3 barkCell(0.130f, 0.061f, 0.024f), leafCell(0.061f, 0.258f, 0.034f), needleCell(0.019f, 0.105f, 0.047f), birchCell(0.672f, 0.658f, 0.591f), paleCell(0.723f);
+                // (The numbers treemesh.hpp draws for this tree, in its order.)
+                uint32_t state = tree.variant | 1u;
+                auto random = [&state]() {
+                    state = state * 1664525u + 1013904223u;
+                    return static_cast<float>((state >> 8) & 0xFFFFu) / 65535.0f;
+                };
+                const float turn = random() * 6.2831853f;
+                random();
+                random();
+                const float barkShade = random();
+                const float s = tree.scale;
+                const float trunk = static_cast<float>(tree.trunkMm) * 0.001f;
+                auto add = [&](const glm::vec3& at, const glm::vec3& color, const glm::vec3& normal) {
+                    vertices.push_back({foot + at, color, FarTreeUv, glm::normalize(normal)});
+                    return static_cast<uint32_t>(vertices.size() - 1);
+                };
+                // The corners of a ring run from +x to +z: seen from outside, the next one is to the left.
+                auto ring = [&](int sides, float radius, float y, const glm::vec3& color, float up, float angle, float ragged) {
+                    const uint32_t first = static_cast<uint32_t>(vertices.size());
+                    for (int k = 0; k < sides; k++) {
+                        const float a = angle + 6.2831853f * static_cast<float>(k) / static_cast<float>(sides);
+                        const glm::vec3 out(std::cos(a), 0.0f, std::sin(a));
+                        const float bits = static_cast<float>((tree.variant >> (2 * k + 3)) & 3u) / 3.0f - 0.5f;
+                        add(out * (radius * (1.0f + ragged * bits)) + glm::vec3(0.0f, y, 0.0f), color * (1.0f + 0.22f * bits), out + glm::vec3(0.0f, up, 0.0f));
+                    }
+                    return first;
+                };
+                auto fan = [&](uint32_t first, int sides, uint32_t tip, bool over) {
+                    for (int k = 0; k < sides; k++) {
+                        const uint32_t p = first + static_cast<uint32_t>(k), q = first + static_cast<uint32_t>((k + 1) % sides);
+                        if (over) indices.insert(indices.end(), {q, p, tip});
+                        else indices.insert(indices.end(), {p, q, tip});
+                    }
+                };
+                auto band = [&](uint32_t low, uint32_t high, int sides) {
+                    for (int k = 0; k < sides; k++) {
+                        const uint32_t a = static_cast<uint32_t>(k), b = static_cast<uint32_t>((k + 1) % sides);
+                        indices.insert(indices.end(), {low + b, low + a, high + a, low + b, high + a, high + b});
+                    }
+                };
+                // Three sides, reaching into the ground (which is drawn coarse there, a little off where the tree stands).
+                auto stem = [&](float width, float top, const glm::vec3& color) {
+                    const uint32_t low = ring(3, width * 0.62f, -2.0f, color * 0.85f, 0.0f, turn, 0.0f);
+                    band(low, ring(3, width * 0.48f, top, color, 0.0f, turn, 0.0f), 3);
+                };
+                if (tree.kind == Pine || tree.kind == GiantCedar) {
+                    const bool cedar = tree.kind == GiantCedar;
+                    const float from = trunk * (cedar ? 0.55f : 0.35f) - 0.15f * s;
+                    const float high = cedar ? 8.9f * s : 5.7f * s;
+                    const float wide = cedar ? 2.9f * s : 2.0f * s;
+                    const glm::vec3 needles = needleCell * (snowy ? glm::vec3(0.85f, 0.9f, 0.95f) : cedar ? glm::vec3(0.8f, 0.95f, 0.85f) : glm::vec3(1.0f)) * (0.85f + 0.2f * random());
+                    // (Under snow of its own on a cold height, as the caps on the near one's tiers.)
+                    const glm::vec3 color = snowy ? glm::mix(needles, birchCell * 1.3f, 0.5f) : needles;
+                    if (plain) {
+                        const uint32_t rim = ring(4, wide * 0.92f, from, color, 0.6f, turn, 0.0f);
+                        fan(rim, 4, add(glm::vec3(0.0f, from + high, 0.0f), color * 1.1f, glm::vec3(0.0f, 1.0f, 0.0f)), true);
+                        fan(rim, 4, add(glm::vec3(0.0f, from + 0.3f, 0.0f), color * 0.6f, glm::vec3(0.0f, -1.0f, 0.0f)), false);
+                        return;
+                    }
+                    stem((cedar ? GiantCedarTrunkWidth : 0.5f) * std::max(s, 0.45f), from + 0.6f * s,
+                         barkCell * (cedar ? glm::vec3(1.25f, 0.68f, 0.52f) : glm::vec3(1.0f)) * (0.85f + 0.15f * barkShade));
+                    // Each tier: how far up it hangs, how wide it is, and where its tip is (of the crown's height and width).
+                    const float tiers[3][3] = {{0.0f, 1.0f, 0.52f}, {0.30f, 0.76f, 0.80f}, {0.58f, 0.48f, 1.0f}};
+                    for (int t = 0; t < 3; t++) {
+                        // (The low tiers lie flatter: the snow of Christmas stays on them, as on the near ones'.)
+                        const uint32_t rim = ring(5, wide * tiers[t][1], from + high * tiers[t][0], color * (0.92f + 0.08f * static_cast<float>(t)), t == 0 ? 1.0f : t == 1 ? 0.8f : 0.45f,
+                                                  turn + 0.7f * static_cast<float>(t), 0.25f);
+                        fan(rim, 5, add(glm::vec3(0.0f, from + high * tiers[t][2], 0.0f), color * 1.12f, glm::vec3(0.0f, 1.0f, 0.0f)), true);
+                        fan(rim, 5, add(glm::vec3(0.0f, from + high * (tiers[t][0] + 0.06f), 0.0f), color * 0.55f, glm::vec3(0.0f, -1.0f, 0.0f)), false);
+                    }
+                    return;
+                }
+                glm::vec3 cell = leafCell, tint(1.0f), bark = barkCell, shape(1.0f);
+                float size = 1.0f, width = 0.55f;
+                switch (tree.kind) {
+                    case Birch: tint = glm::vec3(1.15f, 1.2f, 0.8f); bark = birchCell; shape = glm::vec3(0.8f, 1.35f, 0.8f); size = 0.8f; width = 0.4f; break;
+                    case Maple: {
+                        cell = paleCell;
+                        const float gold = random() * 0.5f;
+                        tint = glm::mix(glm::mix(glm::vec3(0.85f, 0.2f, 0.1f), glm::vec3(0.95f, 0.5f, 0.1f), random()), glm::vec3(0.9f, 0.75f, 0.15f), gold);
+                        break;
+                    }
+                    case Cherry: cell = paleCell; tint = glm::vec3(1.0f, 0.62f, 0.74f); bark *= glm::vec3(1.1f, 0.75f, 0.7f); shape = glm::vec3(1.15f, 0.8f, 1.15f); size = 1.15f; width = 0.45f; break;
+                    case Willow: tint = glm::vec3(1.3f, 1.25f, 0.75f); bark *= glm::vec3(0.6f, 0.6f, 0.55f); shape = glm::vec3(1.1f, 0.85f, 1.1f); size = 1.2f; width = 0.65f; break;
+                    case Mahogany: tint = glm::vec3(0.7f, 0.95f, 0.55f); bark *= glm::vec3(0.85f, 0.52f, 0.42f); shape = glm::vec3(1.15f, 0.85f, 1.15f); size = 1.25f; width = 0.62f; break;
+                    case Yew: tint = glm::vec3(0.4f, 0.6f, 0.42f); bark *= glm::vec3(1.0f, 0.62f, 0.5f); size = 1.15f; width = 0.75f; break;
+                    case Aetherwood: cell = paleCell; tint = glm::vec3(0.5f, 1.2f, 1.35f); bark = birchCell * glm::vec3(0.72f, 0.84f, 1.05f); width = 0.5f; break;
+                    default: break;
+                }
+                if (autumn && tree.kind != Cherry && tree.kind != Yew && tree.kind != Aetherwood && tree.kind != Mahogany && (tree.variant >> 20) % 100u >= 8u) {
+                    const glm::vec3 colours[5] = {{0.98f, 0.5f, 0.12f}, {0.88f, 0.2f, 0.1f}, {1.05f, 0.85f, 0.2f}, {0.78f, 0.46f, 0.16f}, {0.95f, 0.66f, 0.14f}};
+                    cell = paleCell;
+                    tint = colours[(tree.variant >> 9) % 5u] * (0.9f + 0.2f * static_cast<float>((tree.variant >> 3) % 64u) / 63.0f);
+                }
+                const glm::vec3 color = cell * tint * (0.9f + 0.15f * random());
+                const float across = 2.75f * shape.x * size * s, up = shape.y * size * s;
+                const float middle = trunk + 0.8f * s;
+                if (plain) {
+                    const uint32_t rim = ring(4, across * 0.95f, middle, color, 0.35f, turn, 0.0f);
+                    fan(rim, 4, add(glm::vec3(0.0f, middle + 2.2f * up, 0.0f), color * 1.1f, glm::vec3(0.0f, 1.0f, 0.0f)), true);
+                    fan(rim, 4, add(glm::vec3(0.0f, middle - 1.2f * up, 0.0f), color * 0.7f, glm::vec3(0.0f, -1.0f, 0.0f)), false);
+                    return;
+                }
+                stem(width * std::max(s, 0.45f), middle, bark * (0.9f + 0.1f * barkShade));
+                const uint32_t low = ring(6, across, middle - 0.15f * up, color * 0.95f, 0.1f, turn, 0.3f);
+                const uint32_t high = ring(6, across * 0.68f, middle + 1.4f * up, color * 1.05f, 1.3f, turn + 0.5f, 0.3f);
+                band(low, high, 6);
+                fan(high, 6, add(glm::vec3(0.0f, middle + 2.25f * up, 0.0f), color * 1.1f, glm::vec3(0.0f, 1.0f, 0.0f)), true);
+                fan(low, 6, add(glm::vec3(0.0f, middle - 1.05f * up, 0.0f), color * 0.7f, glm::vec3(0.0f, -1.0f, 0.0f)), false);
+            }
+
             // Parallel to the vertices of the last mesh this thread built: which of the outermost rows of cells each is in
             // (SkirtLowX, SkirtHighX, SkirtLowZ, SkirtHighZ). Its skirts hang from those.
             thread_local std::vector<uint8_t> meshRims;
@@ -10394,48 +10515,12 @@ namespace Tomulo {
                 b.normal += face;
                 c.normal += face;
             }
-            // Its trees, as crowns only (a trunk is too thin to see from far off): a cone for a pine or a giant cedar, a
-            // double cone for the others, on the top less its inset.
-            const glm::vec3 leaves(0.20f, 0.34f, 0.15f);
-            const glm::vec3 needles(0.14f, 0.27f, 0.16f);
+            // Its trees, on the top less its inset.
             for (const Trees::Tree& tree : Trees::onIsland(island, seed)) {
-                const bool cone = tree.kind == Trees::Pine || tree.kind == Trees::GiantCedar;
-                const float trunk = static_cast<float>(tree.trunkMm) * 0.001f;
                 const glm::vec3 foot(static_cast<float>((tree.xMm - island.xMm) * 0.001), static_cast<float>((tree.baseMm + 250) * 0.001 - TopInset - base),
                                      static_cast<float>((tree.zMm - island.zMm) * 0.001));
-                const float width = (tree.kind == Trees::GiantCedar ? 3.4f : cone ? 2.0f : 2.6f) * (0.9f + static_cast<float>(tree.variant % 100u) * 0.003f);
-                const float low = cone ? trunk * 0.3f : trunk * 0.45f;
-                const float wide = cone ? trunk * 0.4f : trunk + 0.6f;
-                const float high = cone ? trunk + 5.5f : trunk + 3.6f;
-                glm::vec3 color = (cone ? needles : leaves) * (0.85f + static_cast<float>((tree.variant >> 8) % 100u) * 0.003f);
-                // (A snowy peak's under snow.)
-                if (snowy) {
-                    color = glm::mix(color, snow, 0.45f);
-                }
-                constexpr int Sides = 6;
-                glm::vec3 ring[Sides];
-                for (int k = 0; k < Sides; k++) {
-                    const float angle = 6.2831853f * (static_cast<float>(k) + static_cast<float>(tree.variant % 7u) * 0.1f) / Sides;
-                    ring[k] = foot + glm::vec3(std::cos(angle) * width, wide, std::sin(angle) * width);
-                }
-                const glm::vec3 apex = foot + glm::vec3(0.0f, high, 0.0f);
-                const glm::vec3 nadir = foot + glm::vec3(0.0f, low, 0.0f);
-                // (Flat faces: three vertices of their own each, the face's normal.)
-                auto face = [&](const glm::vec3& p0, const glm::vec3& p1, const glm::vec3& p2, const glm::vec3& want) {
-                    glm::vec3 n = glm::cross(p1 - p0, p2 - p0);
-                    const bool turn = glm::dot(n, want) < 0.0f;
-                    n = glm::normalize(turn ? -n : n);
-                    const uint32_t i0 = vertex(p0, color, GrassUv), i1 = vertex(turn ? p2 : p1, color, GrassUv), i2 = vertex(turn ? p1 : p2, color, GrassUv);
-                    vertices[i0].normal = vertices[i1].normal = vertices[i2].normal = n;
-                    indices.insert(indices.end(), {i0, i1, i2});
-                };
-                for (int k = 0; k < Sides; k++) {
-                    const glm::vec3& p = ring[k];
-                    const glm::vec3& q = ring[(k + 1) % Sides];
-                    const glm::vec3 outward = (p + q) * 0.5f - (foot + glm::vec3(0.0f, wide, 0.0f));
-                    face(p, q, apex, outward + glm::vec3(0.0f, 0.5f, 0.0f));
-                    face(p, q, nadir, outward - glm::vec3(0.0f, 0.5f, 0.0f));
-                }
+                // (Their trunks reach two meters down, into the island: it is thicker than that but at its very rim.)
+                appendFarTree(tree, foot, snowy, false, false, vertices, indices);
             }
             for (MeshVertex& v : vertices) {
                 const float length = glm::length(v.normal);
@@ -10443,14 +10528,13 @@ namespace Tomulo {
             }
         }
 
-        void buildFarGroundMesh(uint32_t seed, double x0, double z0, double size, int cells, bool trees, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices,
+        void buildFarGroundMesh(uint32_t seed, double x0, double z0, double size, int cells, FarTrees trees, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices,
                                 const FarOverlay* overlay) {
             vertices.clear();
             indices.clear();
             // The ground as generated (no village flats: a few meters, and a lookup each).
             TownDepthGuard natural;
             cells = std::max(cells, 1);
-            const bool hot = (seed & HotspotSeedBit) != 0;
             const double step = size / cells;
             const double half = static_cast<double>(HalfWidthMm) * 0.001 - 1.0;
             auto mm = [&](double meters) { return static_cast<int32_t>(std::floor(std::clamp(meters, -half, half) * 1000.0)); };
@@ -10465,7 +10549,6 @@ namespace Tomulo {
             // looks from where the camera is (the sky mirrored in it, the bed through it), so the far water is the near's.
             const glm::vec3 water = materialColor(Sand, false) * 0.8f;
             const glm::vec2 waterUv(1.0f, 4099.0f);
-            const glm::vec3 leaves(0.20f, 0.34f, 0.15f);
             // One more row of samples all round: the slope at the edge is the same as the square's beside it has there.
             const int n = cells + 1, wide = n + 2;
             struct Sample {
@@ -10528,9 +10611,9 @@ namespace Tomulo {
                         vertex.color = materialColor(Soil, true) * blend(corners[0].grass, corners[1].grass, corners[2].grass, corners[3].grass, u, v);
                         vertex.uv = GrassUv;
                         // A forest is its crowns' colour, as much as it is one (where its trees are not drawn).
-                        if (hot && !trees) {
-                            const float forest = static_cast<float>(forestHotspot(mm(x0 + i * step), mm(z0 + j * step), seed)) / 1024.0f;
-                            vertex.color = glm::mix(vertex.color, leaves, 0.6f * std::clamp(forest, 0.0f, 1.0f));
+                        if (trees == FarTrees::None) {
+                            const float woods = static_cast<float>(Trees::woodsChance(seed, mm(x0 + i * step), mm(z0 + j * step))) * 0.001f;
+                            vertex.color = glm::mix(vertex.color, glm::vec3(0.11f, 0.24f, 0.13f), 0.75f * std::clamp(woods, 0.0f, 1.0f));
                         }
                     }
                     vertices.push_back(vertex);
@@ -10588,55 +10671,19 @@ namespace Tomulo {
                     }
                 }
             }
-            if (!trees) {
+            if (trees == FarTrees::None) {
                 return;
             }
-            // Its trees, as crowns only (a trunk is too thin to see from this far): five sides, smooth, a cone for a pine or a
-            // giant cedar and a double cone for the others, in the colour of the kind's leaves. They stand where the ground
-            // really is there, which the mesh between its corners only nearly is.
+            // Its trees. They stand where the ground really is there, which the mesh between its corners only nearly is.
             std::vector<Trees::Tree> standing;
             Trees::generatedIn(seed, mm(x0), mm(z0), mm(x0 + size), mm(z0 + size), standing);
-            constexpr int Sides = 5;
             for (const Trees::Tree& tree : standing) {
                 // (Ground dug or piled where it stands: the tree is not there any more, or not as high.)
                 if (overlay != nullptr && std::fabs(overlay->deltaAt(tree.xMm * 0.001, tree.zMm * 0.001)) > 0.5f) {
                     continue;
                 }
-                const bool cone = tree.kind == Trees::Pine || tree.kind == Trees::GiantCedar;
-                glm::vec3 color;
-                switch (tree.kind) {
-                    case Trees::Pine: color = glm::vec3(0.14f, 0.27f, 0.16f); break;
-                    case Trees::GiantCedar: color = glm::vec3(0.13f, 0.25f, 0.17f); break;
-                    case Trees::Birch: color = glm::vec3(0.34f, 0.48f, 0.18f); break;
-                    case Trees::Maple: color = glm::vec3(0.70f, 0.36f, 0.14f); break;
-                    case Trees::Cherry: color = glm::vec3(0.86f, 0.56f, 0.66f); break;
-                    case Trees::Willow: color = glm::vec3(0.30f, 0.44f, 0.20f); break;
-                    case Trees::Mahogany: color = glm::vec3(0.16f, 0.32f, 0.14f); break;
-                    case Trees::Yew: color = glm::vec3(0.12f, 0.24f, 0.13f); break;
-                    case Trees::Aetherwood: color = glm::vec3(0.45f, 0.70f, 0.85f); break;
-                    default: color = leaves; break;
-                }
-                color *= 0.85f + static_cast<float>((tree.variant >> 8) % 100u) * 0.003f;
-                const float trunk = static_cast<float>(tree.trunkMm) * 0.001f;
                 const glm::vec3 foot(static_cast<float>(tree.xMm * 0.001 - x0), static_cast<float>(tree.baseMm + 250) * 0.001f, static_cast<float>(tree.zMm * 0.001 - z0));
-                const float width = (tree.kind == Trees::GiantCedar ? 3.4f : cone ? 2.0f : 2.6f) * (0.9f + static_cast<float>(tree.variant % 100u) * 0.003f);
-                const float low = cone ? trunk * 0.3f : trunk * 0.45f;
-                const float waist = cone ? trunk * 0.4f : trunk + 0.6f;
-                const float high = cone ? trunk + 5.5f : trunk + 3.6f;
-                const uint32_t first = static_cast<uint32_t>(vertices.size());
-                for (int k = 0; k < Sides; k++) {
-                    const float angle = 6.2831853f * (static_cast<float>(k) + static_cast<float>(tree.variant % 7u) * 0.1f) / Sides;
-                    const glm::vec3 out(std::cos(angle), 0.0f, std::sin(angle));
-                    vertices.push_back({foot + out * width + glm::vec3(0.0f, waist, 0.0f), color, GrassUv, glm::normalize(out + glm::vec3(0.0f, 0.35f, 0.0f))});
-                }
-                vertices.push_back({foot + glm::vec3(0.0f, high, 0.0f), color * 1.08f, GrassUv, glm::vec3(0.0f, 1.0f, 0.0f)});
-                vertices.push_back({foot + glm::vec3(0.0f, low, 0.0f), color * 0.8f, GrassUv, glm::vec3(0.0f, -1.0f, 0.0f)});
-                const uint32_t apex = first + Sides, nadir = apex + 1;
-                for (int k = 0; k < Sides; k++) {
-                    const uint32_t p = first + static_cast<uint32_t>(k), q = first + static_cast<uint32_t>((k + 1) % Sides);
-                    // (The ring runs from +x to +z: seen from outside the upper face is q, p, apex.)
-                    indices.insert(indices.end(), {q, p, apex, p, q, nadir});
-                }
+                appendFarTree(tree, foot, coldness(tree.xMm, tree.zMm, seed) > 600, biomeWeights(tree.xMm, tree.zMm, seed).main == BiomeAutumnForest, trees == FarTrees::Plain, vertices, indices);
             }
         }
 
@@ -10800,6 +10847,19 @@ namespace Tomulo {
                                 material = Rock;
                             }
                         }
+                        // On level ground the cap of the column, as buildChunkMesh takes it: the voxel the surface passes through is
+                        // often too little filled to count above, and the clay under the soil drew the hills of the far rings in
+                        // red contour lines.
+                        if (-inward.y >= 0.5f && material != Lava) {
+                            for (int up = 0; up < s + 1; up++) {
+                                const Voxel over = voxelAt(hitX, hitY + 1, hitZ);
+                                if (over.fill == 0 || over.material == Air || over.material == Water || over.material == Lava) {
+                                    break;
+                                }
+                                hitY++;
+                                material = over.material;
+                            }
+                        }
                         const bool untouched = Field::inside(hitX, hitY, hitZ) && field.at(Field::index(hitX, hitY, hitZ)) == field.base(Field::index(hitX, hitY, hitZ));
                         // As buildChunkMesh: a wall of generated ground with open sky beside it (over the ground of its column)
                         // is the face of a crack, bare rock; a cave's wall (under the generated surface) keeps its layers.
@@ -10930,6 +10990,10 @@ namespace Tomulo {
         }
 
         void buildWaterMesh(const Field& field, ChunkIndex chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
+            // How far the water of one column must stand over the next's to be drawn as a fall and not as one sheet sloping down:
+            // more than Terrain::FallDrop, which the flow and swimming go by. By that a stream down any hillside steeper than 27
+            // degrees was a fall at each step of the grid, a box of water standing out of it every half meter.
+            constexpr float FallDrop = 0.5f;
             vertices.clear();
             indices.clear();
             int cx, cy, cz;
@@ -11454,7 +11518,9 @@ namespace Tomulo {
                         if (level[k] < -1.0e8f) {
                             dryLowest = std::min(dryLowest, under[k]);
                         }
-                        edge = edge || (level[k] < -1.0e8f && under[k] < joined && under[k] > joined - FallDrop);
+                        // (Level with the water too, or a hair over it: the ground as drawn is smoother than the voxels and does not
+                        // hide the edge there, which showed as the teeth of the grid.)
+                        edge = edge || (level[k] < -1.0e8f && under[k] < joined + 0.06f && under[k] > joined - FallDrop);
                         continue;
                     }
                     // Touching the lake's sheet (a lake column it is drawn over) with water joined to it: the corner is the
@@ -11483,6 +11549,12 @@ namespace Tomulo {
                 constexpr float ShowDepth = 0.04f;
                 if (count > 0) {
                     height = std::max(height, wetGround / static_cast<float>(count) + ShowDepth);
+                }
+                // Shallow water with dry ground beside it no lower than a fall, and the ground as drawn under it at the corner:
+                // nothing hides its edge there (the upper side of a stream across a slope), so it fades out as well.
+                if (!edge && count > 0 && dryLowest < 1.0e8f && dryLowest > joined - FallDrop && height - wetGround / static_cast<float>(count) < 0.2f &&
+                    height > cornerGroundOf(i, j) - 0.02f) {
+                    edge = true;
                 }
                 depth = edge ? 0.0f : height - wetGround / static_cast<float>(std::max(count, 1));
                 if (lakeEdge) {

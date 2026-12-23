@@ -71,7 +71,8 @@ namespace Tomulo {
                     }
                 }
             }
-            Terrain::buildFarGroundMesh(job.seed, job.tx * TileSize, job.tz * TileSize, TileSize, job.cells, job.cells >= FineCells, mesh, result.indices,
+            Terrain::buildFarGroundMesh(job.seed, job.tx * TileSize, job.tz * TileSize, TileSize, job.cells,
+                                        job.cells >= FineCells ? Terrain::FarTrees::Full : job.cells >= MiddleCells ? Terrain::FarTrees::Plain : Terrain::FarTrees::None, mesh, result.indices,
                                         overlay.boxes.empty() && overlay.deltas.empty() ? nullptr : &overlay);
             result.vertices.resize(mesh.size());
             for (size_t i = 0; i < mesh.size(); i++) {
@@ -237,7 +238,11 @@ namespace Tomulo {
                 tile.tx = tx;
                 tile.tz = tz;
                 const int now = tile.wanted;
-                const int cells = distance < FineReach ? FineCells : distance > FineReach + 300.0 || now == 0 ? CoarseCells : now;
+                int cells = distance < FineReach ? FineCells : distance < MiddleReach ? MiddleCells : CoarseCells;
+                // (A little further before one goes coarser again.)
+                if (now > cells && distance < (now == FineCells ? FineReach : MiddleReach) + 300.0) {
+                    cells = now;
+                }
                 if (cells != now) {
                     tile.wanted = cells;
                 }

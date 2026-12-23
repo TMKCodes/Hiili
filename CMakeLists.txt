@@ -21,6 +21,16 @@ project(${NAME} VERSION 1.10.0)
 if (NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
+# A build folder's cache has been found with empty flags for every build type: a "Release" with no optimization at all, several
+# times slower, and it stays so on every later configure (CMake keeps what is in the cache).
+if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    foreach (LANGUAGE C CXX)
+        if (NOT CMAKE_${LANGUAGE}_FLAGS_RELEASE)
+            message(STATUS "${LANGUAGE}: the Release flags were empty, set back to -O3 -DNDEBUG")
+            set(CMAKE_${LANGUAGE}_FLAGS_RELEASE "-O3 -DNDEBUG" CACHE STRING "Flags used by the ${LANGUAGE} compiler during RELEASE builds." FORCE)
+        endif()
+    endforeach()
+endif()
 # Line tables in every build (no effect on the code made): a crash's address in hiili-crash.txt, or a profile, then
 # turns into a file and line (addr2line, perf).
 if (CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")

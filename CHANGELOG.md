@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+Only the client's looks: no protocol change.
+
+### Ground
+- The ground has deeper colours, and the grass blades the same as the meadow they stand on. Whole hillsides differ, one lush and the next dry.
+- Grass grows into rock, sand and soil in tufts instead of a blurred seam. Rock's cracks stand out, snow is white and lies in drifts, and glitters close by.
+- No more red contour lines on hills past the nearest ground: the far rings of detail drew the clay under the soil.
+- What faces the sky is lit by it, bluish, and what faces down by the ground, so slopes and shadows have a shape. The haze starts further off and is bluer.
+- The snow at Christmas has crisp edges, fills the hollows first and lies smooth over the stones.
+
+### Far view
+- The trees far off stand on trunks and have the shape and the colours of the ones near by, autumn woods and blossom included, instead of plain diamonds and cones. So do the sky islands' trees.
+- The far hills have their trees out to 2.6 km instead of 1.4, and past that the woods show as darker ground.
+- The Christmas snow on far hills lies in fields with clear edges instead of grey streaks.
+
+### Water
+- Lakes are coloured by how deep they are: clear over the shallows, dark blue over the deep. The wind's ripples break up the long waves, which showed as stripes, and a thin line of foam washes along the shore.
+- Running water is drawn out along the way it runs, round every bend, and gets whiter the faster it goes. Falls run down in strands and foam where they land.
+- A stream down a steep hillside is one sheet instead of a box of water at every step, and its edges fade out instead of ending in teeth.
+
 ## 1.10.0 (14.12.2026)
 
 Network protocol 195 (1.9.0 is on 194): clients and servers must both be updated. A server's first start on a world copies its files to `*.before-protocol-195`, to roll back with.

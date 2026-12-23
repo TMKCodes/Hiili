@@ -2074,18 +2074,19 @@ namespace Tomulo {
         // A sky island far off, from its shape alone (no voxels, so no edits): its top and its underside as one closed mesh
         // a little inside the voxels' surface (so the ground meshed near it covers it), around its middle at the rim's
         // height, in the colours and the uv of buildChunkMesh's ground (grass on top, rock under it), with its trees
-        // (Trees::onIsland) as plain cones and blobs. rings: the rings out from its middle on the top and on the underside.
+        // (Trees::onIsland) as the land's far off. rings: the rings out from its middle on the top and on the underside.
         void buildSkyIslandMesh(const SkyIsland& island, uint32_t seed, int rings, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices);
         // The land far off, from the seed alone (the ground as generated: no voxels, so no edits, no trees and no villages):
         // the square of size meters from (x0, z0) as cells x cells squares, in the colours and the uv of buildChunkMesh's
         // ground, lakes and the sea flat at their resting level, lava glowing. trees: its natural trees too
-        // (Trees::generatedIn), each a plain crown in its kind's colour (a cone for a pine, a double cone for the others);
-        // without them a forest is darker ground, as much as it is one.
+        // (Trees::generatedIn), in their kind's shape and colours on a trunk, or plain: a crown of a few triangles; without
+        // them the woods are darker ground, as thick as they are.
         // Positions are from (x0, 0, z0). A wall hangs from each edge, so no gap shows against the square beside it.
         // Any thread may call it (Client/fargroundview.hpp does from its own).
         // overlay (or none): what players changed (Net/faredits.hpp), the ground as it is now where it was and the boxes of what
         // was built, in the same mesh.
-        void buildFarGroundMesh(uint32_t seed, double x0, double z0, double size, int cells, bool trees, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices,
+        enum class FarTrees : uint8_t { None, Plain, Full };
+        void buildFarGroundMesh(uint32_t seed, double x0, double z0, double size, int cells, FarTrees trees, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices,
                                 const FarOverlay* overlay = nullptr);
         // The same surface, coarser, for a chunk far from the camera (TerrainView's levels of detail): a cell is step voxels
         // on a side (2 or 4: 1 or 2 m), the density averaged up and down over it, so a hill keeps its height and only small things (a

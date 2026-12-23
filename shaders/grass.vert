@@ -102,10 +102,24 @@ float fogAmount(vec3 world) {
     float floorY = min(ubo.camera.w, ubo.camera.y);
     float off = world.y - clamp(world.y, floorY, ubo.camera.y);
     float fogEnd = ubo.pointCount.w > 1.0 ? ubo.pointCount.w : 165.0;
-    float fog = smoothstep(fogEnd * 0.36, fogEnd, length(vec3(d.x, off, d.z)));
-    float haze = (1.0 - exp(-length(d) / 1800.0)) * (1.0 - ubo.sun.w);
+    // (As shader.frag's: with the land far off drawn only a cave's dark, which no grass grows in, is left of the fog.)
+    bool farLand = ubo.skyInfo.z > 0.5;
+    float fog = farLand ? 0.0 : smoothstep(fogEnd * 0.36, fogEnd, length(vec3(d.x, off, d.z)));
+    float haze = (1.0 - exp(-pow(length(d) * (farLand ? 1.0 : 1.5) / 2600.0, 1.35))) * (1.0 - ubo.sun.w);
     return 1.0 - (1.0 - fog) * (1.0 - haze);
 }
+
+// shader.frag's.
+vec3 hazeColor(float sunHeight, float amount) {
+    return horizonColor(sunHeight) * mix(vec3(0.60, 0.77, 1.0), vec3(1.0), amount);
+}
+vec3 skyLight(float up, float day) {
+    vec3 above = mix(vec3(0.10, 0.12, 0.21), vec3(0.31, 0.36, 0.45), day);
+    vec3 below = mix(vec3(0.07, 0.08, 0.13), vec3(0.23, 0.21, 0.17), day);
+    return mix(below, above, smoothstep(-1.0, 1.0, up));
+}
+// How deep the grass's colour is, of what the mesh and the blades have (shader.frag's depthOfColor).
+const vec3 grassDepth = vec3(0.58, 0.69, 0.45);
 
 const float cloudBase = 2200.0;
 const float cloudTop = 2500.0;
@@ -227,9 +241,11 @@ void main() {
     vec2 slanted = vec2(footWorld.x + 0.7 * footWorld.y, footWorld.z - 0.4 * footWorld.y);
     float patches = tiledNoise(slanted / 16.0, 5120.0, 5.3) * 0.62 + tiledNoise(slanted / 5.0, 16384.0, 6.7) * 0.38;
     patches = smoothstep(0.22, 0.78, patches);
+    float broadPatches = smoothstep(0.2, 0.8, tiledNoise(slanted / 64.0, 1280.0, 2.7));
     // Dark among the roots, light at the tips and a little yellower; far off, where the roots do not show, less of it.
     float roots = mix(0.5, 0.82, smoothstep(14.0, 50.0, reached));
     vec3 albedo = inColor.rgb * mix(vec3(0.86, 1.0, 0.9), vec3(1.1, 1.03, 0.84), patches);
+    albedo *= grassDepth * mix(vec3(0.78, 0.92, 0.86), vec3(1.24, 1.07, 0.84), broadPatches);
     albedo *= 0.69 * mix(roots, 1.22, pow(along, 1.25)) * mix(vec3(1.0), vec3(1.05, 1.03, 0.92), along);
     // A gust shows as a lighter wave going over the meadow.
     albedo *= 1.0 + 0.34 * (gusts - 0.3) * along;
@@ -249,8 +265,8 @@ void main() {
     vec3 lightDirection = sunHeight > -0.03 ? sunDirection : -sunDirection;
     vec3 sunLight = mix(vec3(1.0, 0.62, 0.38), vec3(1.0, 0.99, 0.95), smoothstep(0.0, 0.45, sunHeight));
     vec3 moonLight = vec3(0.30, 0.38, 0.62);
-    vec3 ambient = mix(vec3(0.10, 0.12, 0.21), vec3(0.35), day);
-    vec3 light = mix(moonLight * 0.45, sunLight * 0.65, day);
+    vec3 ambient = skyLight(n.y, day);
+    vec3 light = mix(moonLight * 0.45, sunLight * 0.76, day);
     float source = sunHeight > -0.03 ? 1.0 : smoothstep(0.03, 0.2, -sunHeight);
     float roofed = ubo.sun.w;
     float diffuse = max(dot(n, lightDirection), 0.0) * smoothstep(0.0, 0.1, lightDirection.y) * cloudShadow(world, lightDirection);
@@ -264,7 +280,7 @@ void main() {
     ambient += vec3(0.62, 0.68, 0.88) * ubo.storm.y * (0.4 + 0.6 * max(n.y, 0.0)) * (1.0 - roofed);
 
     float fog = fogAmount(world);
-    vec3 fogColor = horizonColor(sunHeight) * mix(1.0, 0.004, roofed);
+    vec3 fogColor = hazeColor(sunHeight, fog) * mix(1.0, 0.004, roofed);
     // Under water: as shader.frag.
     vec3 underwater = vec3(0.015, 0.11, 0.17) * (0.12 + 0.88 * day) * mix(1.0, 0.15, roofed);
     float murk = ubo.water.y * (0.2 + 0.8 * (1.0 - exp(-length(point) * 0.22)));
