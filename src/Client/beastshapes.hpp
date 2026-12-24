@@ -81,10 +81,48 @@ namespace Tomulo {
             FeatherRight,
             // A piece of a long tail, narrowing from the rump (+X) out.
             TailPieceShape,
+            // The monsters' own (animallooks.hpp's dressMonster). A hunter's body, high in the withers, deep in the chest, its waist
+            // drawn up; and a brute's, a barrel with a heavy neck.
+            BeastTorso,
+            BruteTorso,
+            // A row of spikes along the back, swept back, the tallest in front of the middle: all one part.
+            Ridge,
+            // A horn that rises, bends out and sweeps back to its point (left: out to +Z); a ram's, curled round; one on the nose.
+            HornLeft,
+            HornRight,
+            RamLeft,
+            RamRight,
+            NoseHorn,
+            // A foot's three hooked claws. A mane, rings of locks swept back. A lower jaw hanging a little open, a row of teeth down
+            // each side (the front ones long), and a frown over an eye.
+            Claws,
+            Mane,
+            Jaw,
+            Teeth,
+            BrowLeft,
+            BrowRight,
+            // A bat's wing half raised: an arm, and a skin stretched between its fingers. Its root at the inner edge.
+            BatLeft,
+            BatRight,
+            // A shell on the back: a dome of bands, each lying over the next.
+            Shell,
+            // A crab's arm and pincer, open, reaching forward; a spider's leg, up and out from the flank and down to the ground (left: to
+            // +Z); a snake rearing up, its head forward.
+            PincerLeft,
+            PincerRight,
+            SpiderLegLeft,
+            SpiderLegRight,
+            Serpent,
+            // A hydra's neck, a mammoth's trunk and tusk, a mantis's arm with its blade.
+            HydraNeck,
+            Trunk,
+            Tusk,
+            ScytheLeft,
+            ScytheRight,
             ShapeCount
         };
         inline const char* modelName(int shape) {
-            static const char* names[ShapeCount] = {"beastshape:box", "beastshape:rounded", "beastshape:limb", "beastshape:spindle_x", "beastshape:spindle_y",
+            static const char* names[] = {"beastshape:box", "beastshape:rounded", "beastshape:limb", "beastshape:spindle_x", "beastshape:spindle_y",
                                                     "beastshape:spindle_z", "beastshape:eye",
                                                     "beastshape:limb_upper", "beastshape:limb_lower", "beastshape:torso", "beastshape:skull",
                                                     "beastshape:neck_along", "beastshape:neck_up", "beastshape:torso_equine", "beastshape:torso_lean",
@@ -92,11 +130,22 @@ namespace Tomulo {
                                                     "beastshape:ear_out", "beastshape:hoof", "beastshape:limb_ham", "beastshape:limb_cannon", "beastshape:fang",
                                                     "beastshape:wing_folded", "beastshape:wing_left", "beastshape:wing_right", "beastshape:sting",
                                                     "beastshape:feather_folded", "beastshape:feather_left", "beastshape:feather_right",
-                                                    "beastshape:tail_piece"};
+                                                    "beastshape:tail_piece",
+                                                    "beastshape:beast_torso", "beastshape:brute_torso", "beastshape:ridge", "beastshape:horn_left", "beastshape:horn_right",
+                                                    "beastshape:ram_left", "beastshape:ram_right", "beastshape:nose_horn", "beastshape:claws", "beastshape:mane",
+                                                    "beastshape:jaw", "beastshape:teeth", "beastshape:brow_left", "beastshape:brow_right", "beastshape:bat_left",
+                                                    "beastshape:bat_right", "beastshape:shell", "beastshape:pincer_left", "beastshape:pincer_right", "beastshape:spider_left",
+                                                    "beastshape:spider_right", "beastshape:serpent",
+                                                    "beastshape:hydra_neck", "beastshape:trunk", "beastshape:tusk", "beastshape:scythe_left", "beastshape:scythe_right"};
+            static_assert(sizeof(names) / sizeof(names[0]) == ShapeCount, "a name for each shape");
             return names[std::clamp(shape, 0, ShapeCount - 1)];
         }
+        // The segment that asks for one of the monsters' shapes.
+        constexpr int MonsterSegment = 70;
+        constexpr unsigned char segmentOf(Shape shape) { return static_cast<unsigned char>(MonsterSegment + (shape - BeastTorso)); }
         // What shape a part of this size (meters), leg or not, with this texture is drawn with.
         inline int shapeFor(const glm::vec3& size, bool leg, const std::string& texture, int segment = 0) {
+            if (segment >= MonsterSegment && segment < MonsterSegment + (ShapeCount - BeastTorso)) return BeastTorso + (segment - MonsterSegment);
             if (segment == 1) return LimbUpper;
             if (segment == 2) return LimbLower;
             // (The neck rod, Gait::RodSegment; and what animallooks.hpp's shapeBody marks.)
@@ -228,12 +277,24 @@ namespace Tomulo {
                     }
                 }
                 const uint32_t stride = static_cast<uint32_t>(columns) + 1;
+                // Counter clockwise from outside, as polygon has them: every face the same way round, told by which way the tube as a
+                // whole faces. (Not face by face from its normals: they are smoothed over the rings, and at a steep step or a ring
+                // that folds back a little they point the other way from the face, which left a hole there.)
+                float outward = 0.0f;
+                const auto corner = [&](uint32_t row, uint32_t column) { return first + row * stride + column; };
                 for (uint32_t row = 0; row + 1 < rows; row++) {
                     for (uint32_t column = 0; column < columns; column++) {
-                        const uint32_t a = first + row * stride + column, b = a + 1, c = a + stride, d = c + 1;
-                        // (Counter clockwise from outside, as polygon has them.)
-                        const glm::vec3 faceNormal = glm::cross(mesh.positions[b] - mesh.positions[a], mesh.positions[c] - mesh.positions[a]);
-                        if (glm::dot(faceNormal, mesh.normals[a]) > 0.0f) {
+                        const glm::vec3 &pa = mesh.positions[corner(row, column)], &pb = mesh.positions[corner(row, column + 1)], &pc = mesh.positions[corner(row + 1, column)],
+                                        &pd = mesh.positions[corner(row + 1, column + 1)];
+                        glm::vec3 out = pa + pb + pc + pd;
+                        out[axis] = 0.0f;
+                        outward += glm::dot(glm::cross(pd - pa, pc - pb), out);
+                    }
+                }
+                for (uint32_t row = 0; row + 1 < rows; row++) {
+                    for (uint32_t column = 0; column < columns; column++) {
+                        const uint32_t a = corner(row, column), b = a + 1, c = a + stride, d = c + 1;
+                        if (outward > 0.0f) {
                             for (uint32_t index : {a, b, d, a, d, c}) mesh.indices.push_back(index);
                         } else {
                             for (uint32_t index : {a, d, b, a, c, d}) mesh.indices.push_back(index);
@@ -434,6 +495,94 @@ namespace Tomulo {
                     polygon(mesh, cap);
                 }
             }
+            // A tube along a curve, this thick at each of its points, shaded from `dark` at its root to 1 at its tip: horns, claws, locks.
+            inline void sweep(Mesh& mesh, const std::vector<glm::vec3>& along, const std::vector<float>& radius, int sides, float dark = 0.8f, float flat = 1.0f) {
+                const uint32_t first = static_cast<uint32_t>(mesh.positions.size());
+                const size_t rows = along.size();
+                glm::vec3 across(0.0f);
+                for (size_t row = 0; row < rows; row++) {
+                    const glm::vec3 way = glm::normalize(along[std::min(row + 1, rows - 1)] - along[row > 0 ? row - 1 : 0]);
+                    // (Carried on from the ring before, so the tube does not twist.)
+                    if (row == 0) across = std::fabs(way.z) < 0.9f ? glm::vec3(0.0f, 0.0f, 1.0f) : glm::vec3(0.0f, 1.0f, 0.0f);
+                    across = glm::normalize(across - way * glm::dot(across, way));
+                    const glm::vec3 other = glm::cross(way, across);
+                    const float u = static_cast<float>(row) / static_cast<float>(rows - 1);
+                    for (int k = 0; k <= sides; k++) {
+                        const float angle = 6.2831853f * static_cast<float>(k) / static_cast<float>(sides);
+                        const glm::vec3 out = across * (std::cos(angle) * flat) + other * std::sin(angle);
+                        mesh.positions.push_back(along[row] + out * radius[row]);
+                        mesh.normals.push_back(glm::normalize(across * std::cos(angle) + other * (std::sin(angle) * flat)));
+                        mesh.colors.push_back(glm::vec3(dark + (1.05f - dark) * u));
+                        mesh.uvs.push_back(glm::vec2(static_cast<float>(k) / static_cast<float>(sides), u));
+                    }
+                }
+                const uint32_t stride = static_cast<uint32_t>(sides) + 1;
+                for (uint32_t row = 0; row + 1 < rows; row++) {
+                    for (uint32_t k = 0; k < static_cast<uint32_t>(sides); k++) {
+                        const uint32_t a = first + row * stride + k, b = a + 1, c = a + stride, d = c + 1;
+                        const glm::vec3 face = glm::cross(mesh.positions[b] - mesh.positions[a], mesh.positions[d] - mesh.positions[a]);
+                        if (glm::dot(face, mesh.normals[a] + mesh.normals[b]) >= 0.0f) {
+                            for (const uint32_t index : {a, b, d, a, d, c}) mesh.indices.push_back(index);
+                        } else {
+                            for (const uint32_t index : {a, d, b, a, c, d}) mesh.indices.push_back(index);
+                        }
+                    }
+                }
+            }
+            // One flat triangle seen from both sides (a wing's skin).
+            inline void skin(Mesh& mesh, const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, float tintA, float tintB, float tintC) {
+                glm::vec3 normal = glm::cross(b - a, c - a);
+                if (glm::length(normal) < 1e-9f) return;
+                normal = glm::normalize(normal);
+                for (const float face : {1.0f, -1.0f}) {
+                    const uint32_t first = static_cast<uint32_t>(mesh.positions.size());
+                    for (const glm::vec3& p : {a, b, c}) {
+                        mesh.positions.push_back(p);
+                        mesh.normals.push_back(normal * face);
+                        mesh.uvs.push_back(glm::vec2(p.x + 0.5f, p.z + 0.5f));
+                    }
+                    for (const float tint : {tintA, tintB, tintC}) mesh.colors.push_back(glm::vec3(tint));
+                    for (const uint32_t index : {0u, face > 0.0f ? 1u : 2u, face > 0.0f ? 2u : 1u}) mesh.indices.push_back(first + index);
+                }
+            }
+            inline void batWing(Mesh& mesh, float side) {
+                const auto at = [&](float x, float y, float out) { return glm::vec3(x, y, side * out); };
+                const glm::vec3 root = at(0.22f, -0.24f, -0.5f), elbow = at(0.02f, 0.16f, -0.2f), wrist = at(0.32f, 0.44f, 0.12f), hip = at(-0.34f, -0.3f, -0.5f);
+                const glm::vec3 tips[4] = {at(0.06f, 0.42f, 0.5f), at(-0.3f, 0.12f, 0.44f), at(-0.48f, -0.18f, 0.12f), at(-0.46f, -0.34f, -0.22f)};
+                sweep(mesh, {root, elbow, wrist}, {0.055f, 0.042f, 0.03f}, 6, 0.75f);
+                // (The thumb's claw over the wrist.)
+                sweep(mesh, {wrist, at(0.4f, 0.49f, 0.13f), at(0.46f, 0.45f, 0.13f)}, {0.026f, 0.018f, 0.002f}, 4, 0.7f);
+                // The fingers bow back; the skin between two of them hangs in a scallop.
+                const auto finger = [&](int i, float u) {
+                    const glm::vec3 bow = i == 3 ? glm::vec3(0.0f) : glm::vec3(0.0f, 0.07f, 0.0f);
+                    return glm::mix(i == 3 ? elbow : wrist, tips[i], u) + bow * (4.0f * u * (1.0f - u));
+                };
+                for (int i = 0; i < 4; i++) {
+                    sweep(mesh, {finger(i, 0.0f), finger(i, 0.33f), finger(i, 0.66f), finger(i, 1.0f)}, {0.022f, 0.018f, 0.014f, 0.004f}, 4, 0.7f);
+                }
+                const auto web = [&](const std::vector<glm::vec3>& a, const std::vector<glm::vec3>& b) {
+                    const glm::vec3 low = 0.5f * (a.back() + b.back());
+                    const glm::vec3 valley = glm::mix(low, 0.5f * (a.front() + b.front()), 0.3f);
+                    for (size_t k = 0; k + 1 < a.size(); k++) {
+                        const bool last = k + 2 == a.size();
+                        const float near = 0.72f + 0.1f * static_cast<float>(k), far = near + 0.1f;
+                        if (!last) {
+                            skin(mesh, a[k], a[k + 1], b[k + 1], near, far, far);
+                            skin(mesh, a[k], b[k + 1], b[k], near, far, near);
+                        } else {
+                            skin(mesh, a[k], a[k + 1], valley, near, 1.05f, far);
+                            skin(mesh, a[k], valley, b[k], near, far, near);
+                            skin(mesh, b[k], valley, b[k + 1], near, far, 1.05f);
+                        }
+                    }
+                };
+                const auto line = [&](int i) { return std::vector<glm::vec3>{finger(i, 0.0f), finger(i, 0.33f), finger(i, 0.66f), finger(i, 1.0f)}; };
+                web(line(0), line(1));
+                web(line(1), line(2));
+                web(line(2), {elbow, glm::mix(elbow, tips[3], 0.33f), glm::mix(elbow, tips[3], 0.66f), tips[3]});
+                web(line(3), {root, glm::mix(root, hip, 0.33f), glm::mix(root, hip, 0.66f), hip});
+                skin(mesh, root, elbow, glm::mix(root, elbow, 0.5f) + glm::vec3(0.06f, 0.0f, 0.0f), 0.8f, 0.8f, 0.8f);
+            }
         }
 
         inline Mesh build(int shape) {
@@ -565,6 +714,185 @@ namespace Tomulo {
                 case NeckUp:
                     loft(mesh, 1, 10, 2.2f, {{-0.5f, 1.0f, 1.0f, 1.0f}, {-0.2f, 0.98f, 0.96f, 0.96f}, {0.2f, 0.82f, 0.8f, 0.86f}, {0.5f, 0.72f, 0.7f, 0.76f}});
                     break;
+                case BeastTorso:
+                    loft(mesh, 0, 18, 2.15f, {{-0.5f, 0.2f, 0.12f, 0.18f}, {-0.485f, 0.5f, 0.34f, 0.44f}, {-0.45f, 0.74f, 0.54f, 0.68f}, {-0.38f, 0.92f, 0.68f, 0.88f}, {-0.27f, 0.98f, 0.7f, 0.92f}, {-0.1f, 0.94f, 0.7f, 0.82f},
+                                              {0.06f, 0.95f, 0.82f, 0.86f}, {0.2f, 1.02f, 0.98f, 1.0f}, {0.32f, 1.06f, 1.02f, 1.04f}, {0.41f, 0.96f, 0.92f, 0.9f}, {0.465f, 0.74f, 0.72f, 0.66f}, {0.49f, 0.48f, 0.48f, 0.42f},
+                                              {0.5f, 0.2f, 0.2f, 0.18f}});
+                    break;
+                case BruteTorso:
+                    loft(mesh, 0, 18, 2.25f, {{-0.5f, 0.2f, 0.14f, 0.18f}, {-0.485f, 0.5f, 0.42f, 0.46f}, {-0.45f, 0.74f, 0.66f, 0.7f}, {-0.38f, 0.92f, 0.84f, 0.9f}, {-0.22f, 0.97f, 0.93f, 0.97f}, {-0.02f, 0.97f, 0.98f, 0.98f},
+                                              {0.18f, 1.03f, 1.02f, 1.04f}, {0.32f, 1.06f, 0.99f, 1.02f}, {0.41f, 0.95f, 0.86f, 0.88f}, {0.465f, 0.74f, 0.68f, 0.66f}, {0.49f, 0.48f, 0.46f, 0.42f}, {0.5f, 0.2f, 0.2f, 0.18f}});
+                    break;
+                case Ridge: {
+                    constexpr int Spikes = 8;
+                    for (int i = 0; i < Spikes; i++) {
+                        const float u = static_cast<float>(i) / static_cast<float>(Spikes - 1);
+                        const float x = 0.45f - 0.86f * u;
+                        const float tall = 0.5f + 0.5f * std::sin(3.14159265f * std::clamp(0.2f + 0.8f * std::pow(u, 0.8f), 0.0f, 1.0f));
+                        // (The part is much longer than it is tall and thick: thin along it, or the spikes come out as slabs.)
+                        const float thick = 0.038f * (0.6f + 0.4f * tall);
+                        const glm::vec3 tip(x - 0.075f * tall, -0.5f + tall, 0.0f), waist(x - 0.018f, -0.5f + 0.5f * tall, 0.0f), foot(x, -0.5f, 0.0f);
+                        const glm::vec3 lead(thick, 0.0f, 0.0f), wide(0.0f, 0.0f, 0.5f);
+                        for (const float z : {1.0f, -1.0f}) {
+                            // (Each spike a blade: a leading and a trailing edge, broad at the root.)
+                            const auto facet = [&](const glm::vec3& a, const glm::vec3& b, const glm::vec3& c, float ta, float tb, float tc) {
+                                const uint32_t first = static_cast<uint32_t>(mesh.positions.size());
+                                glm::vec3 n = glm::cross(b - a, c - a);
+                                const bool turned = n.z * z < 0.0f;
+                                n = glm::normalize(turned ? -n : n);
+                                for (const glm::vec3& v : {a, b, c}) {
+                                    mesh.positions.push_back(v);
+                                    mesh.normals.push_back(n);
+                                    mesh.uvs.push_back(glm::vec2(v.x + 0.5f, v.y + 0.5f));
+                                }
+                                for (const float t : {ta, tb, tc}) mesh.colors.push_back(glm::vec3(t));
+                                for (const uint32_t index : {0u, turned ? 2u : 1u, turned ? 1u : 2u}) mesh.indices.push_back(first + index);
+                            };
+                            const glm::vec3 side = foot + wide * z, mid = waist + wide * (0.55f * z);
+                            facet(foot + lead, waist + lead * 0.62f, mid, 0.55f, 0.72f, 0.72f);
+                            facet(foot + lead, mid, side, 0.55f, 0.72f, 0.55f);
+                            facet(side, mid, waist - lead * 0.62f, 0.55f, 0.72f, 0.72f);
+                            facet(side, waist - lead * 0.62f, foot - lead, 0.55f, 0.72f, 0.55f);
+                            facet(waist + lead * 0.62f, tip, mid, 0.72f, 1.1f, 0.72f);
+                            facet(mid, tip, waist - lead * 0.62f, 0.72f, 1.1f, 0.72f);
+                        }
+                    }
+                    break;
+                }
+                case HornLeft:
+                case HornRight: {
+                    const float z = shape == HornLeft ? 1.0f : -1.0f;
+                    sweep(mesh, {{0.26f, -0.5f, -0.3f * z}, {0.32f, -0.26f, -0.08f * z}, {0.28f, 0.02f, 0.16f * z}, {0.1f, 0.26f, 0.32f * z}, {-0.16f, 0.42f, 0.42f * z}, {-0.48f, 0.5f, 0.44f * z}},
+                          {0.17f, 0.15f, 0.125f, 0.095f, 0.06f, 0.006f}, 8, 0.62f);
+                    break;
+                }
+                case RamLeft:
+                case RamRight: {
+                    const float z = shape == RamLeft ? 1.0f : -1.0f;
+                    std::vector<glm::vec3> along;
+                    std::vector<float> radius;
+                    constexpr int Steps = 13;
+                    for (int i = 0; i < Steps; i++) {
+                        // (Up and back from the brow, down behind the ear and forward again under it, drawing in and out to the side.)
+                        const float u = static_cast<float>(i) / static_cast<float>(Steps - 1);
+                        const float angle = 0.9f + 5.6f * u, r = 0.36f - 0.2f * u;
+                        along.push_back({r * std::cos(angle), r * std::sin(angle), z * (-0.34f + 0.74f * u)});
+                        radius.push_back((0.135f * (1.0f - 0.9f * u) + 0.004f) * (i % 2 == 0 ? 1.06f : 0.94f));
+                    }
+                    sweep(mesh, along, radius, 8, 0.62f);
+                    break;
+                }
+                case NoseHorn:
+                    sweep(mesh, {{0.02f, -0.5f, 0.0f}, {0.1f, -0.22f, 0.0f}, {0.1f, 0.06f, 0.0f}, {0.02f, 0.3f, 0.0f}, {-0.14f, 0.5f, 0.0f}}, {0.4f, 0.31f, 0.21f, 0.11f, 0.006f}, 9, 0.62f);
+                    break;
+                case Claws:
+                    for (const float z : {-0.34f, 0.0f, 0.34f}) {
+                        const float on = z == 0.0f ? 0.08f : 0.0f;
+                        sweep(mesh, {{-0.5f + on, 0.02f, z}, {-0.12f + on, 0.3f, z}, {0.2f + on, 0.08f, z}, {0.42f + on, -0.48f, z * 1.05f}}, {0.2f, 0.17f, 0.12f, 0.006f}, 5, 0.75f, 0.72f);
+                    }
+                    break;
+                case Mane: {
+                    // (Three rings of locks, each from round the neck out and back, the front ring standing up most, the last the longest.)
+                    for (int ringAt = 0; ringAt < 3; ringAt++) {
+                        constexpr int Locks = 13;
+                        const float x = 0.42f - 0.3f * static_cast<float>(ringAt);
+                        const float reach = 0.4f + 0.05f * static_cast<float>(ringAt);
+                        for (int k = 0; k < Locks; k++) {
+                            const float angle = 6.2831853f * (static_cast<float>(k) + 0.5f * static_cast<float>(ringAt % 2)) / static_cast<float>(Locks);
+                            const float vary = 0.9f + 0.1f * std::sin(static_cast<float>(k * 5 + ringAt * 3));
+                            const glm::vec3 out(0.0f, std::sin(angle), std::cos(angle));
+                            const glm::vec3 foot = glm::vec3(x, 0.0f, 0.0f) + out * 0.24f;
+                            const glm::vec3 bend = glm::vec3(x - 0.02f, 0.0f, 0.0f) + out * (reach * vary);
+                            // (Down at the throat they hang, a beard.)
+                            const glm::vec3 tip = glm::vec3(x - 0.36f + 0.1f * static_cast<float>(ringAt), 0.0f, 0.0f) + out * (std::min(0.5f, reach + 0.06f) * vary) - glm::vec3(0.0f, out.y < -0.5f ? 0.02f : 0.0f, 0.0f);
+                            sweep(mesh, {foot, bend, tip}, {0.12f, 0.1f, 0.006f}, 5, 0.66f);
+                        }
+                    }
+                    loft(mesh, 0, 12, 2.0f, {{-0.46f, 0.5f, 0.5f, 0.5f}, {-0.2f, 0.78f, 0.78f, 0.78f}, {0.2f, 0.8f, 0.8f, 0.8f}, {0.46f, 0.52f, 0.52f, 0.52f}});
+                    break;
+                }
+                case Jaw:
+                    // (Hinged at the back, its front a little down: the mouth stands open.)
+                    sweep(mesh, {{-0.5f, 0.28f, 0.0f}, {-0.2f, 0.12f, 0.0f}, {0.16f, -0.06f, 0.0f}, {0.4f, -0.14f, 0.0f}, {0.5f, -0.1f, 0.0f}}, {0.24f, 0.28f, 0.27f, 0.2f, 0.04f}, 10, 0.72f, 1.75f);
+                    break;
+                case Teeth:
+                    for (const float z : {-1.0f, 1.0f}) {
+                        constexpr int Row = 5;
+                        for (int i = 0; i < Row; i++) {
+                            // (Long at the front, one in from the end: the fangs.)
+                            const float u = static_cast<float>(i) / static_cast<float>(Row - 1);
+                            const float x = -0.42f + 0.86f * u, tall = i == Row - 2 ? 1.0f : i == Row - 1 ? 0.5f : 0.45f + 0.08f * static_cast<float>(i % 2);
+                            const float in = i == Row - 1 ? 0.26f : 0.42f;
+                            sweep(mesh, {{x, 0.5f, z * in}, {x + 0.01f, 0.5f - 0.55f * tall, z * in}, {x - 0.02f, 0.5f - tall, z * in * 0.95f}}, {0.065f, 0.045f, 0.004f}, 4, 0.9f);
+                        }
+                    }
+                    break;
+                case BrowLeft:
+                case BrowRight: {
+                    // (Low at the nose, rising outward and back.)
+                    const float z = shape == BrowLeft ? 1.0f : -1.0f;
+                    sweep(mesh, {{0.5f, -0.3f, -0.36f * z}, {0.24f, -0.12f, 0.0f}, {-0.1f, 0.1f, 0.22f * z}, {-0.5f, 0.38f, 0.2f * z}}, {0.05f, 0.24f, 0.26f, 0.03f}, 6, 0.7f);
+                    break;
+                }
+                case BatLeft: batWing(mesh, 1.0f); break;
+                case BatRight: batWing(mesh, -1.0f); break;
+                case Shell: {
+                    // (Bands from the front to the back, the edge of each standing out over the one behind.)
+                    constexpr int Bands = 6;
+                    std::vector<Ring> rings;
+                    for (int i = 0; i < Bands; i++) {
+                        const float a = -0.5f + static_cast<float>(i) / Bands, b = -0.5f + static_cast<float>(i + 1) / Bands;
+                        const auto dome = [](float x) { return std::sqrt(std::max(0.05f, 1.0f - std::pow(std::fabs(x) * 1.98f, 2.4f))); };
+                        const float low = dome(a) * 0.9f, high = std::min(1.0f, dome(b - 0.02f) * 0.9f + 0.09f);
+                        rings.push_back({a + 0.002f, low, low, low});
+                        rings.push_back({b - 0.03f, high, high, high});
+                    }
+                    loft(mesh, 0, 16, 2.2f, rings);
+                    break;
+                }
+                case PincerLeft:
+                case PincerRight: {
+                    const float z = shape == PincerLeft ? 1.0f : -1.0f;
+                    // The arm out from the chest, the hand, and its two fingers closing on nothing.
+                    sweep(mesh, {{-0.5f, 0.0f, -0.3f * z}, {-0.34f, 0.12f, 0.12f * z}, {-0.16f, 0.04f, 0.28f * z}}, {0.13f, 0.11f, 0.09f}, 7, 0.72f);
+                    sweep(mesh, {{-0.2f, 0.02f, 0.28f * z}, {-0.06f, 0.02f, 0.26f * z}, {0.08f, 0.02f, 0.2f * z}, {0.18f, 0.02f, 0.16f * z}}, {0.08f, 0.22f, 0.25f, 0.14f}, 8, 0.8f, 0.7f);
+                    sweep(mesh, {{0.06f, 0.1f, 0.2f * z}, {0.24f, 0.32f, 0.18f * z}, {0.4f, 0.3f, 0.08f * z}, {0.5f, 0.12f, 0.0f}}, {0.13f, 0.12f, 0.08f, 0.006f}, 6, 0.8f, 0.7f);
+                    sweep(mesh, {{0.06f, -0.08f, 0.2f * z}, {0.24f, -0.24f, 0.18f * z}, {0.38f, -0.2f, 0.08f * z}, {0.46f, -0.02f, 0.0f}}, {0.1f, 0.09f, 0.06f, 0.006f}, 6, 0.75f, 0.7f);
+                    break;
+                }
+                case SpiderLegLeft:
+                case SpiderLegRight: {
+                    const float z = shape == SpiderLegLeft ? 1.0f : -1.0f;
+                    sweep(mesh, {{0.0f, 0.1f, -0.5f * z}, {0.0f, 0.34f, -0.24f * z}, {0.0f, 0.46f, 0.02f * z}, {0.0f, 0.36f, 0.16f * z}}, {0.06f, 0.055f, 0.045f, 0.05f}, 6, 0.7f);
+                    sweep(mesh, {{0.0f, 0.4f, 0.12f * z}, {0.0f, 0.24f, 0.26f * z}, {0.0f, -0.1f, 0.36f * z}, {0.0f, -0.5f, 0.47f * z}}, {0.045f, 0.042f, 0.03f, 0.006f}, 6, 0.8f);
+                    break;
+                }
+                case Serpent:
+                    sweep(mesh, {{-0.1f, -0.5f, 0.0f}, {-0.3f, -0.26f, 0.0f}, {-0.28f, 0.0f, 0.0f}, {-0.04f, 0.16f, 0.0f}, {-0.02f, 0.34f, 0.0f}, {0.14f, 0.42f, 0.0f}, {0.32f, 0.37f, 0.0f}, {0.5f, 0.3f, 0.0f}},
+                          {0.13f, 0.13f, 0.12f, 0.105f, 0.09f, 0.13f, 0.12f, 0.03f}, 8, 0.7f, 1.2f);
+                    break;
+                case HydraNeck:
+                    sweep(mesh, {{0.0f, -0.5f, 0.0f}, {-0.24f, -0.28f, 0.0f}, {-0.34f, -0.04f, 0.0f}, {-0.2f, 0.18f, 0.0f}, {-0.02f, 0.34f, 0.0f}, {0.2f, 0.42f, 0.0f}, {0.42f, 0.42f, 0.0f}},
+                          {0.2f, 0.16f, 0.135f, 0.12f, 0.11f, 0.11f, 0.09f}, 9, 0.7f, 1.9f);
+                    break;
+                case Trunk:
+                    sweep(mesh, {{-0.5f, 0.42f, 0.0f}, {-0.2f, 0.36f, 0.0f}, {0.04f, 0.18f, 0.0f}, {0.12f, -0.06f, 0.0f}, {0.08f, -0.28f, 0.0f}, {0.14f, -0.42f, 0.0f}, {0.32f, -0.43f, 0.0f}, {0.46f, -0.32f, 0.0f}},
+                          {0.17f, 0.17f, 0.145f, 0.12f, 0.1f, 0.085f, 0.07f, 0.05f}, 9, 0.78f, 2.0f);
+                    break;
+                case Tusk:
+                    sweep(mesh, {{-0.5f, 0.3f, 0.0f}, {-0.24f, 0.0f, 0.0f}, {0.06f, -0.22f, 0.0f}, {0.32f, -0.14f, 0.0f}, {0.46f, 0.14f, 0.0f}, {0.5f, 0.5f, 0.0f}}, {0.085f, 0.085f, 0.075f, 0.06f, 0.04f, 0.004f}, 7, 0.8f, 2.4f);
+                    break;
+                case ScytheLeft:
+                case ScytheRight: {
+                    const float z = shape == ScytheLeft ? 1.0f : -1.0f;
+                    // The arm up and out from the chest, then the blade down from its elbow, hooked back, with a barbed edge.
+                    sweep(mesh, {{-0.5f, -0.1f, -0.4f * z}, {-0.24f, 0.16f, 0.0f}, {0.1f, 0.42f, 0.24f * z}, {0.24f, 0.4f, 0.26f * z}}, {0.075f, 0.075f, 0.06f, 0.06f}, 7, 0.75f, 1.5f);
+                    sweep(mesh, {{0.18f, 0.44f, 0.26f * z}, {0.4f, 0.22f, 0.26f * z}, {0.42f, -0.08f, 0.24f * z}, {0.26f, -0.34f, 0.2f * z}, {0.04f, -0.5f, 0.16f * z}}, {0.05f, 0.085f, 0.075f, 0.05f, 0.004f}, 6, 0.85f, 0.8f);
+                    for (const float y : {0.12f, -0.04f, -0.2f}) {
+                        sweep(mesh, {{0.36f + 0.1f * std::min(y, 0.0f), y, 0.24f * z}, {0.27f + 0.1f * std::min(y, 0.0f), y - 0.02f, 0.24f * z}, {0.2f + 0.1f * std::min(y, 0.0f), y - 0.07f, 0.24f * z}}, {0.03f, 0.02f, 0.003f}, 4, 0.9f);
+                    }
+                    break;
+                }
                 case SpindleX: lathe(mesh, 0, 5, {-0.5f, -0.1f, 0.5f}, {0.6f, 1.0f, 0.3f}); break;
                 case SpindleY: lathe(mesh, 1, 5, {-0.5f, -0.1f, 0.5f}, {0.6f, 1.0f, 0.3f}); break;
                 case SpindleZ: lathe(mesh, 2, 5, {-0.5f, -0.1f, 0.5f}, {0.6f, 1.0f, 0.3f}); break;
@@ -605,7 +933,7 @@ namespace Tomulo {
 
         // The details added to an animal's own parts (appended after them, so the rig's parts keep their places): a foot on
         // every leg reaching the ground (a dark hoof, or on one that hunts two claws; none where it has hooves of its own), fangs under
-        // the snout (one that hunts), a ridge of three spines along the back (a monster only), a curved tip on each horn or antler and
+        // the snout (one that hunts; a monster gets its teeth and the rest from animallooks.hpp's dressMonster), a curved tip on each horn or antler and
         // a tuft at the end of a long tail. P is ChickenView's Part (offset, size, texture, head, leg).
         template <class P>
         std::vector<P> withDetails(const P* parts, size_t count, bool hunts, bool monster) {
@@ -662,6 +990,13 @@ namespace Tomulo {
                     part(leg, leg.offset + glm::vec3(0.08f * leg.size.x, -0.5f * leg.size.y + 0.5f * tall, 0.0f), glm::vec3(leg.size.x * 1.25f * footScale, tall, leg.size.z * 1.2f * footScale), nullptr);
                     all.back().segment = 16;
                     const glm::vec3 claw(0.3f * leg.size.x + 0.01f, 0.2f * leg.size.x + 0.005f, 0.2f * leg.size.z + 0.004f);
+                    if (monster) {
+                        // (Three hooked ones, all one part.)
+                        const glm::vec3 hooks(0.55f * leg.size.x + 0.015f, 0.38f * leg.size.x + 0.008f, 1.05f * footWidthZ);
+                        part(leg, leg.offset + glm::vec3(0.08f * leg.size.x + 0.55f * leg.size.x * footScale + 0.28f * hooks.x, -0.5f * leg.size.y + 0.5f * hooks.y, 0.0f), hooks, bone);
+                        all.back().segment = segmentOf(Claws);
+                        continue;
+                    }
                     for (float side : {-1.0f, 1.0f}) {
                         part(leg, leg.offset + glm::vec3(0.62f * leg.size.x, -0.5f * leg.size.y + 0.5f * claw.y, side * 0.26f * footWidthZ), claw, bone);
                     }
@@ -671,7 +1006,7 @@ namespace Tomulo {
                          "textures/beast_hoof.png");
                 }
             }
-            if (hunts) {
+            if (hunts && !monster) {
                 // The snout: the head part reaching farthest forward (not an eye, not a sliver).
                 int snout = -1;
                 float front = -1e9f;
@@ -692,19 +1027,11 @@ namespace Tomulo {
                     }
                 }
             }
-            if (monster) {
-                const float width = std::min(torso.size.z, torso.size.y);
-                const glm::vec3 spine(0.1f * width + 0.01f, 0.2f * width + 0.02f, 0.06f * width + 0.01f);
-                for (int i = 0; i < 3; i++) {
-                    const float along = -0.25f + 0.25f * static_cast<float>(i);
-                    part(torso, torso.offset + glm::vec3(along * torso.size.x, 0.5f * torso.size.y + 0.3f * spine.y, 0.0f), spine * (i == 1 ? 1.0f : 0.75f), nullptr);
-                }
-            }
             for (size_t i = 0; i < count; i++) {
                 const P& p = parts[i];
                 if (p.saddle) continue;
                 const int shape = shapeFor(p.size, p.leg != 0, p.texture != nullptr ? p.texture : "", p.segment);
-                if (p.head && shape == SpindleY && (has(p, "horn") || has(p, "antler"))) {
+                if (p.head && shape == SpindleY && (has(p, "antler") || (has(p, "horn") && !monster))) {
                     // A horn's tip, bent out and back.
                     const float out = p.offset.z >= 0.0f ? 1.0f : -1.0f;
                     part(p, p.offset + glm::vec3(-0.25f * p.size.y, 0.42f * p.size.y, out * 0.18f * p.size.y), glm::vec3(p.size.x * 0.65f, p.size.y * 0.5f, p.size.z * 0.65f), nullptr);

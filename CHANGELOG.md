@@ -22,6 +22,12 @@ Nearly all of it is the client's looks: no protocol change. Swimming up small st
 - A stream down a steep hillside is one sheet instead of a box of water at every step, and its edges fade out instead of ending in teeth.
 - Water can be swum up only where a fall is drawn: over a step of half a meter or more (it was a quarter).
 
+### Monsters
+- The chimera is a golden lion with a dark mane, a horned goat's head and neck rising from its back, a snake for a tail and wings held high. The manticore is a rust-red lion with a black mane, a bearded, horned face, wings and a stinging tail.
+- All the monsters are shaped anew: lean hunters and heavy brutes, eyes under a frown, open jaws with teeth, claws and a row of spikes down the back.
+- Horns, tusks and trunks curve, manes are made of locks and shells of bands. Bat wings are half raised and beat in flight. Pincers, spiders' legs, a mantis's blades and a hydra's necks look like what they are instead of sticks and blocks.
+- Hybrids get the new heads, tails and wings from them. Wings on a mount stay folded, out of the rider's way.
+
 ## 1.10.0 (14.12.2026)
 
 Network protocol 195 (1.9.0 is on 194): clients and servers must both be updated. A server's first start on a world copies its files to `*.before-protocol-195`, to roll back with.

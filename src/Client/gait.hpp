@@ -27,6 +27,9 @@ namespace Tomulo::Gait {
     // a curve and whips as it sways. A tail of hair is one too (60 on): it leaves the top of the rump going back, and falls clear of it.
     constexpr unsigned char TailPiece = 30, TailHair = 60;
     constexpr int MostTailPieces = 6;
+    // From here on a part is something a monster wears (BeastShapes' monster shapes past its two bodies: a mane, raised wings, horns):
+    // however big its box, it is not its body or its skull.
+    constexpr unsigned char FirstWorn = 72;
     // A scorpion's tail, the same but rising from the rump and curling forward over the back (50 on), its sting hanging from the end.
     constexpr unsigned char ArchPiece = 50;
 
@@ -132,7 +135,7 @@ namespace Tomulo::Gait {
             for (size_t i = 0; i < count; i++) {
                 const P& p = parts[i];
                 const float volume = p.size.x * p.size.y * p.size.z;
-                if (r.role[i] == Head && volume > most && (plates == 1 || p.size.x >= 0.5f * std::max(p.size.y, p.size.z))) {
+                if (r.role[i] == Head && p.segment < FirstWorn && volume > most && (plates == 1 || p.size.x >= 0.5f * std::max(p.size.y, p.size.z))) {
                     most = volume;
                     skull = static_cast<int>(i);
                 }
@@ -243,7 +246,7 @@ namespace Tomulo::Gait {
         float biggest = 0.0f;
         for (size_t i = 0; i < count; i++) {
             const float volume = parts[i].size.x * parts[i].size.y * parts[i].size.z;
-            if (!parts[i].head && parts[i].leg == 0 && volume > biggest) {
+            if (!parts[i].head && parts[i].leg == 0 && parts[i].segment < FirstWorn && volume > biggest) {
                 biggest = volume;
                 r.torso = static_cast<int>(i);
             }

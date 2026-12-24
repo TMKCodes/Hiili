@@ -129,7 +129,7 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
           "shaggy brown rhino, long front horn, shoulder hump")
     beast("basiliskunk", "Basiliskunk", True, 368, A, "Lowland", (1, 2), 0.6, 5.8, "Growl", basic(368),
           quad(L=1.6, H=.45, W=.55, leg=.25, legT=.15, coat=T("scales"), head=(.3, .26, .28), headTex=T("black"), snout=(.12, .1, .14, T("black")), eyes=G, ears=(.04, .05, .03, T("black")),
-               tail=(1.0, .7, .5, T("black"), .4), extra=[("body", (0, .24, 0), (1.6, .06, .2), T("white"), False), ("body", (-1.6, .65, 0), (.6, .1, .2), T("white"), False)]),
+               tail=(1.2, .36, .36, T("black"), .035), extra=[("body", (0, .24, 0), (1.6, .06, .2), T("white"), False), ("body", (-2.05, .125, 0), (.4, .3, .3), T("white"), False)]),
           "skunk head and plume tail + basilisk body")
     beast("antlerwyrm", "Antlerwyrm", True, 380, A, "Lowland", (1, 1), 0.6, 5.8, "Low", basic(380),
           quad(L=1.0, H=.7, W=.55, leg=1.0, legT=.14, coat=T("darkbrown"), legTex=T("tan"), head=(.5, .3, .26), neck=.2, neckUp=.15, headUp=0, snout=(.14, .2, .22, T("darkbrown")), eyes=G, hoof=T("hoof"),

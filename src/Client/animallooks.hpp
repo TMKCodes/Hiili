@@ -463,51 +463,64 @@ namespace Tomulo {
         }
         const SpeciesLook KoiLook = {KoiParts, sizeof(KoiParts) / sizeof(KoiParts[0]), 0.07f, 0.08f, 0.05f, 0.3f, 0.15f, 0.08f, 0.22f};
         const SpeciesLook OwlBirdLook = {OwlBirdParts, sizeof(OwlBirdParts) / sizeof(OwlBirdParts[0]), 0.2f, 0.11f, 0.05f, 0.22f, 0.25f, 0.28f, 0.3f};
-        // A chimera: a lion's body and mane, a goat's head with horns up on its back, a snake for a tail and a pair of small wings.
-        const char* ChimeraFur = "textures/horse_coat_2.png";
-        const char* ChimeraMane = "textures/boss_mane.png";
+        // A chimera: a lion's body and dark mane, a goat's neck and head with horns up on its back, a snake for a tail and a bat's
+        // wings. (The last number of a part: its shape, BeastShapes::shapeFor.)
+        const char* ChimeraFur = "textures/beast_golden.png";
+        const char* ChimeraMane = "textures/beast_shaggy.png";
+        const char* ChimeraGoat = "textures/beast_cream.png";
         const char* ChimeraHorn = "textures/cow_horn.png";
         const char* ChimeraEye = "textures/boss_eye.png";
         const char* ChimeraSnake = "textures/frog_skin.png";
         const char* ChimeraWing = "textures/boss_wing.png";
         const Part ChimeraParts[] = {
-            {{0.00f, 0.80f, 0.00f}, {1.10f, 0.50f, 0.46f}, ChimeraFur, false, 0},
-            {{0.40f, 0.86f, 0.00f}, {0.40f, 0.62f, 0.54f}, ChimeraMane, false, 0},
-            {{0.72f, 0.92f, 0.00f}, {0.34f, 0.32f, 0.32f}, ChimeraFur, true, 0},
-            {{0.92f, 0.86f, 0.00f}, {0.16f, 0.14f, 0.18f}, ChimeraFur, true, 0},
-            {{0.88f, 0.98f, 0.09f}, {0.04f, 0.04f, 0.05f}, ChimeraEye, true, 0},
-            {{0.88f, 0.98f, -0.09f}, {0.04f, 0.04f, 0.05f}, ChimeraEye, true, 0},
-            {{0.10f, 1.22f, 0.00f}, {0.26f, 0.30f, 0.22f}, ChimeraHorn, false, 0},
-            {{0.20f, 1.38f, 0.00f}, {0.20f, 0.18f, 0.18f}, ChimeraHorn, false, 0},
-            {{0.16f, 1.52f, 0.10f}, {0.05f, 0.22f, 0.05f}, ChimeraHorn, false, 0},
-            {{0.16f, 1.52f, -0.10f}, {0.05f, 0.22f, 0.05f}, ChimeraHorn, false, 0},
+            {{0.00f, 0.80f, 0.00f}, {1.20f, 0.54f, 0.48f}, ChimeraFur, false, 0},
+            {{0.46f, 0.90f, 0.00f}, {0.24f, 0.70f, 0.62f}, ChimeraMane, false, 0},
+            {{0.74f, 0.98f, 0.00f}, {0.36f, 0.34f, 0.34f}, ChimeraFur, true, 0},
+            {{0.96f, 0.92f, 0.00f}, {0.20f, 0.17f, 0.21f}, ChimeraFur, true, 0},
+            {{0.88f, 1.04f, 0.09f}, {0.04f, 0.04f, 0.05f}, ChimeraEye, true, 0},
+            {{0.88f, 1.04f, -0.09f}, {0.04f, 0.04f, 0.05f}, ChimeraEye, true, 0},
+            {{0.66f, 1.18f, 0.12f}, {0.05f, 0.12f, 0.09f}, ChimeraFur, true, 0},
+            {{0.66f, 1.18f, -0.12f}, {0.05f, 0.12f, 0.09f}, ChimeraFur, true, 0},
+            {{0.06f, 1.28f, 0.00f}, {0.24f, 0.52f, 0.20f}, ChimeraGoat, false, 0, false, 6},
+            {{0.16f, 1.58f, 0.00f}, {0.26f, 0.20f, 0.18f}, ChimeraGoat, false, 0, false, 5},
+            {{0.33f, 1.54f, 0.00f}, {0.16f, 0.12f, 0.12f}, ChimeraGoat, false, 0, false, 12},
+            {{0.29f, 1.44f, 0.00f}, {0.05f, 0.16f, 0.05f}, ChimeraMane, false, 0, false, 24},
+            {{0.23f, 1.62f, 0.085f}, {0.04f, 0.04f, 0.03f}, ChimeraEye, false, 0},
+            {{0.23f, 1.62f, -0.085f}, {0.04f, 0.04f, 0.03f}, ChimeraEye, false, 0},
+            {{0.09f, 1.60f, 0.14f}, {0.08f, 0.04f, 0.14f}, ChimeraGoat, false, 0, false, 13},
+            {{0.09f, 1.60f, -0.14f}, {0.08f, 0.04f, 0.14f}, ChimeraGoat, false, 0, false, 13},
+            {{0.02f, 1.78f, 0.09f}, {0.30f, 0.28f, 0.14f}, ChimeraHorn, false, 0, false, BeastShapes::segmentOf(BeastShapes::HornLeft)},
+            {{0.02f, 1.78f, -0.09f}, {0.30f, 0.28f, 0.14f}, ChimeraHorn, false, 0, false, BeastShapes::segmentOf(BeastShapes::HornRight)},
             {{-0.20f, 1.12f, 0.36f}, {0.40f, 0.04f, 0.34f}, ChimeraWing, false, 0},
             {{-0.20f, 1.12f, -0.36f}, {0.40f, 0.04f, 0.34f}, ChimeraWing, false, 0},
-            {{-1.00f, 0.84f, 0.00f}, {1.00f, 0.10f, 0.10f}, ChimeraSnake, false, 0},
-            {{-1.54f, 0.84f, 0.00f}, {0.16f, 0.09f, 0.12f}, ChimeraSnake, false, 0},
-            {{-1.60f, 0.87f, 0.04f}, {0.03f, 0.03f, 0.03f}, ChimeraEye, false, 0},
-            {{-1.60f, 0.87f, -0.04f}, {0.03f, 0.03f, 0.03f}, ChimeraEye, false, 0},
-            {{0.38f, 0.30f, 0.17f}, {0.16f, 0.60f, 0.16f}, ChimeraFur, false, 1},
-            {{0.38f, 0.30f, -0.17f}, {0.16f, 0.60f, 0.16f}, ChimeraFur, false, -1},
-            {{-0.38f, 0.30f, 0.17f}, {0.16f, 0.60f, 0.16f}, ChimeraFur, false, -1},
-            {{-0.38f, 0.30f, -0.17f}, {0.16f, 0.60f, 0.16f}, ChimeraFur, false, 1}
+            {{-1.05f, 0.84f, 0.00f}, {1.00f, 0.12f, 0.12f}, ChimeraSnake, false, 0},
+            {{-1.59f, 0.84f, 0.00f}, {0.18f, 0.11f, 0.14f}, ChimeraSnake, false, 0},
+            {{-1.64f, 0.88f, 0.05f}, {0.03f, 0.03f, 0.03f}, ChimeraEye, false, 0},
+            {{-1.64f, 0.88f, -0.05f}, {0.03f, 0.03f, 0.03f}, ChimeraEye, false, 0},
+            {{0.40f, 0.30f, 0.17f}, {0.17f, 0.60f, 0.17f}, ChimeraFur, false, 1},
+            {{0.40f, 0.30f, -0.17f}, {0.17f, 0.60f, 0.17f}, ChimeraFur, false, -1},
+            {{-0.40f, 0.30f, 0.17f}, {0.17f, 0.60f, 0.17f}, ChimeraFur, false, -1},
+            {{-0.40f, 0.30f, -0.17f}, {0.17f, 0.60f, 0.17f}, ChimeraFur, false, 1}
         };
-        // A manticore: a bull's dark red body, a bearded face, bat wings and a scorpion's tail with a sting.
-        const char* ManticoreHide = "textures/cow_dark.png";
-        const char* ManticoreFace = "textures/cow_pink.png";
-        const char* ManticoreBeard = "textures/boss_mane.png";
+        // A manticore: a lion's body, rust red, a bearded face in a black mane, horns, bat wings and a scorpion's tail with a sting.
+        const char* ManticoreHide = "textures/beast_rust.png";
+        const char* ManticoreFace = "textures/beast_tan.png";
+        const char* ManticoreBeard = "textures/beast_black.png";
         const char* ManticoreWing = "textures/boss_wing.png";
-        const char* ManticoreTail = "textures/croc_dark.png";
+        const char* ManticoreTail = "textures/beast_chitin.png";
         const char* ManticoreSting = "textures/boss_quill.png";
+        const char* ManticoreHorn = "textures/cow_horn.png";
         const char* ManticoreEye = "textures/boss_eye.png";
         const Part ManticoreParts[] = {
-            {{0.00f, 0.86f, 0.00f}, {1.20f, 0.56f, 0.52f}, ManticoreHide, false, 0},
-            {{0.62f, 1.02f, 0.00f}, {0.40f, 0.44f, 0.38f}, ManticoreFace, true, 0},
-            {{0.64f, 0.80f, 0.00f}, {0.30f, 0.20f, 0.30f}, ManticoreBeard, true, 0},
-            {{0.83f, 1.06f, 0.09f}, {0.04f, 0.04f, 0.05f}, ManticoreEye, true, 0},
-            {{0.83f, 1.06f, -0.09f}, {0.04f, 0.04f, 0.05f}, ManticoreEye, true, 0},
-            {{0.62f, 1.28f, 0.14f}, {0.06f, 0.20f, 0.06f}, ManticoreSting, true, 0},
-            {{0.62f, 1.28f, -0.14f}, {0.06f, 0.20f, 0.06f}, ManticoreSting, true, 0},
+            {{0.00f, 0.86f, 0.00f}, {1.24f, 0.58f, 0.54f}, ManticoreHide, false, 0},
+            {{0.48f, 0.98f, 0.00f}, {0.24f, 0.74f, 0.68f}, ManticoreBeard, false, 0},
+            {{0.76f, 1.06f, 0.00f}, {0.36f, 0.38f, 0.36f}, ManticoreFace, true, 0},
+            {{0.96f, 0.98f, 0.00f}, {0.14f, 0.18f, 0.22f}, ManticoreFace, true, 0},
+            {{0.92f, 0.78f, 0.00f}, {0.12f, 0.24f, 0.20f}, ManticoreBeard, true, 0, false, 24},
+            {{0.90f, 1.12f, 0.09f}, {0.04f, 0.04f, 0.05f}, ManticoreEye, true, 0},
+            {{0.90f, 1.12f, -0.09f}, {0.04f, 0.04f, 0.05f}, ManticoreEye, true, 0},
+            {{0.74f, 1.32f, 0.14f}, {0.07f, 0.26f, 0.07f}, ManticoreHorn, true, 0},
+            {{0.74f, 1.32f, -0.14f}, {0.07f, 0.26f, 0.07f}, ManticoreHorn, true, 0},
             {{-0.10f, 1.34f, 0.44f}, {0.50f, 0.04f, 0.46f}, ManticoreWing, false, 0},
             {{-0.10f, 1.34f, -0.44f}, {0.50f, 0.04f, 0.46f}, ManticoreWing, false, 0},
             {{-0.70f, 1.00f, 0.00f}, {0.34f, 0.12f, 0.12f}, ManticoreTail, false, 0},
@@ -1006,9 +1019,20 @@ namespace Tomulo {
                 }
             }
         }
+        // A bat's wing, up over the back of this body.
+        bool batWing(const Part& p) {
+            return p.segment == Tomulo::BeastShapes::segmentOf(Tomulo::BeastShapes::BatLeft) || p.segment == Tomulo::BeastShapes::segmentOf(Tomulo::BeastShapes::BatRight);
+        }
+        void raiseWing(Part& p, const Part& torso) {
+            const float side = p.offset.z < 0.0f ? -1.0f : 1.0f;
+            p.size = glm::vec3(0.82f * torso.size.x, std::max(1.7f * torso.size.y, 0.62f * torso.size.x), std::max(1.5f * torso.size.z, 0.6f * torso.size.x));
+            p.offset = glm::vec3(torso.offset.x - 0.08f * torso.size.x, torso.offset.y + 0.18f * torso.size.y + 0.2f * p.size.y, side * (0.2f * torso.size.z + 0.5f * p.size.z));
+            p.segment = Tomulo::BeastShapes::segmentOf(side > 0.0f ? Tomulo::BeastShapes::BatLeft : Tomulo::BeastShapes::BatRight);
+        }
         // Wings on a round body (its shape marked: after shapeBody). Folded ones lie against its flank where the flank is, measured on
         // the body's own mesh at their middle; spread ones go in through its back, their inner edge well inside, not over it.
-        void seatWings(std::vector<Part>& parts, bool blades) {
+        // A monster's bat wings, given to a hybrid, are raised over its back too, or folded on one that is ridden.
+        void seatWings(std::vector<Part>& parts, bool blades, bool ridden = false) {
             const Tomulo::Gait::Rig fit = Tomulo::Gait::rig(parts.data(), parts.size());
             if (fit.torso < 0) {
                 return;
@@ -1019,6 +1043,14 @@ namespace Tomulo {
                 Part& p = parts[i];
                 if (!Tomulo::Hybrid::wing(p, torso, fit.role[i])) continue;
                 const float side = p.offset.z < 0.0f ? -1.0f : 1.0f;
+                if (batWing(p)) {
+                    if (!ridden) {
+                        raiseWing(p, torso);
+                        continue;
+                    }
+                    p.size = glm::vec3(0.8f * torso.size.x, 0.7f * torso.size.y, std::max(0.08f * torso.size.z, 0.04f));
+                    p.offset = torso.offset + glm::vec3(-0.08f * torso.size.x, 0.18f * torso.size.y, side * 0.5f * torso.size.z);
+                }
                 // (Feathers, or a membrane.)
                 const bool feathers = p.texture != nullptr && std::string(p.texture).find("feather") != std::string::npos;
                 if (p.size.z <= p.size.y) {
@@ -1237,7 +1269,243 @@ namespace Tomulo {
             rod.segment = Tomulo::Gait::RodSegment;
             parts.push_back(rod);
         }
-        // Its look with the details added (BeastShapes::withDetails: feet, fangs, spines, horn tips, tail tufts) and,
+        // A monster is dressed last, over its finished shape: a hunter's or a brute's body, a ridge of spikes down the back (where nothing
+        // else sits on it), a mane of locks for a ruff, horns that curve, a shell in bands, glaring eyes under a frown, a jaw that hangs
+        // open, teeth, and bat's wings half raised. Most of it one part each: every part is an object of the scene.
+        void dressMonster(std::vector<Part>& parts, uint8_t species) {
+            using namespace Tomulo::BeastShapes;
+            const auto has = [](const Part& q, const char* word) { return q.texture != nullptr && std::string(q.texture).find(word) != std::string::npos; };
+            // Arms of its own first, each made of two sticks or lumps and now one part (what is left over goes): a crab's pincers, from
+            // the chest (they were stuck to its face), and a spider's legs.
+            {
+                const Tomulo::Gait::Rig fit = Tomulo::Gait::rig(parts.data(), parts.size());
+                if (fit.torso < 0 || !fit.neck.has) {
+                    return;
+                }
+                const Part torso = parts[fit.torso];
+                const float front = torso.offset.x + 0.5f * torso.size.x;
+                const auto hard = [&](const Part& p) { return has(p, "chitin") || has(p, "beast_red") || has(p, "beast_black"); };
+                std::vector<char> gone(parts.size(), 0);
+                for (size_t i = 0; i < gone.size(); i++) {
+                    Part& p = parts[i];
+                    if (p.saddle || p.leg != 0 || std::fabs(p.offset.z) < 0.05f || !hard(p) || p.segment >= MonsterSegment) continue;
+                    const float side = p.offset.z < 0.0f ? -1.0f : 1.0f;
+                    // (A mantis's: a bar with a green blade hanging from the end of it.)
+                    int blade = -1;
+                    for (size_t j = 0; j < gone.size() && p.offset.x > front && p.size.x >= 4.0f * p.size.y; j++) {
+                        const Part& q = parts[j];
+                        if (q.leg == 0 && has(q, "green") && q.offset.z * side > 0.0f && q.offset.x > p.offset.x && q.offset.y < p.offset.y && q.size.y >= 3.0f * q.size.x) blade = static_cast<int>(j);
+                    }
+                    if (blade >= 0) {
+                        gone[static_cast<size_t>(blade)] = 1;
+                        const float reach = 0.62f * torso.size.x;
+                        p.size = glm::vec3(reach, 0.9f * reach, 0.6f * reach);
+                        p.offset = glm::vec3(front - 0.12f * torso.size.x + 0.5f * reach, torso.offset.y + 0.04f * torso.size.y, side * (0.24f * torso.size.z + 0.24f * reach));
+                        p.head = false;
+                        p.segment = segmentOf(side > 0.0f ? ScytheLeft : ScytheRight);
+                    } else if (p.offset.x > front && p.size.x >= 0.3f && p.size.y >= 0.1f && p.size.x >= 2.0f * p.size.y) {
+                        for (size_t j = 0; j < gone.size(); j++) {
+                            const Part& q = parts[j];
+                            if (j != i && q.leg == 0 && q.offset.z * side > 0.0f && std::fabs(q.offset.z - p.offset.z) < 0.1f && q.offset.x > p.offset.x && (has(q, "chitin") || (has(q, "ivory") && q.segment == 24))) gone[j] = 1;
+                        }
+                        const float reach = std::max(1.5f * p.size.x, 0.42f * torso.size.x);
+                        p.size = glm::vec3(reach, 0.62f * reach, 0.62f * reach);
+                        p.offset = glm::vec3(front - 0.08f * torso.size.x + 0.4f * reach, torso.offset.y - 0.06f * torso.size.y, side * (0.26f * torso.size.z + 0.2f * p.size.z));
+                        p.head = false;
+                        p.segment = segmentOf(side > 0.0f ? PincerLeft : PincerRight);
+                    } else if (!p.head && std::fabs(p.offset.x - torso.offset.x) < 0.4f * torso.size.x && p.size.z >= 3.0f * std::max(p.size.x, p.size.y) && p.size.z >= 0.5f) {
+                        for (size_t j = 0; j < gone.size(); j++) {
+                            const Part& q = parts[j];
+                            if (j != i && q.leg == 0 && !q.head && q.offset.z * side > 0.0f && std::fabs(q.offset.x - p.offset.x) < 0.02f && q.texture == p.texture && q.size.y >= 3.0f * q.size.x) gone[j] = 1;
+                        }
+                        const float tall = 1.18f * torso.offset.y, out = 1.15f * torso.size.z;
+                        p.size = glm::vec3(0.75f * out, tall, out);
+                        p.offset = glm::vec3(p.offset.x, 0.5f * tall, side * (0.3f * torso.size.z + 0.5f * out));
+                        p.segment = segmentOf(side > 0.0f ? SpiderLegLeft : SpiderLegRight);
+                    }
+                }
+                for (size_t i = gone.size(); i-- > 0;) {
+                    if (gone[i]) parts.erase(parts.begin() + static_cast<std::ptrdiff_t>(i));
+                }
+            }
+            const Tomulo::Gait::Rig fit = Tomulo::Gait::rig(parts.data(), parts.size());
+            if (fit.torso < 0 || !fit.neck.has) {
+                return;
+            }
+            const bool ridden = Tomulo::Chickens::rideable(species);
+            const unsigned char build = parts[fit.torso].segment;
+            const Part torso = parts[fit.torso], skull = parts[fit.neck.skull];
+            const float back = torso.offset.y + 0.5f * torso.size.y;
+            const auto add = [&](const Part& like, const glm::vec3& offset, const glm::vec3& size, const char* texture, Shape shape) {
+                Part made = like;
+                made.offset = offset;
+                made.size = size;
+                made.texture = texture;
+                made.leg = 0;
+                made.saddle = false;
+                made.bare = false;
+                made.segment = segmentOf(shape);
+                parts.push_back(made);
+            };
+            if (build == 9) parts[fit.torso].segment = segmentOf(BeastTorso);
+            else if (build == 8 || build == 10) parts[fit.torso].segment = segmentOf(BruteTorso);
+            // (Its foot well inside the back, which falls away toward the waist.)
+            const auto ridge = [&](Part& p) {
+                const float thick = std::min(torso.size.y, torso.size.z), foot = 0.33f * torso.size.y, tip = 0.44f * torso.size.y + 0.34f * thick;
+                p.size = glm::vec3(0.74f * torso.size.x, tip - foot, 0.12f * thick);
+                p.offset = torso.offset + glm::vec3(-0.02f * torso.size.x, 0.5f * (tip + foot), 0.0f);
+                p.segment = segmentOf(Ridge);
+                p.bare = ridden;
+            };
+            const size_t count = parts.size();
+            bool covered = false;
+            int muzzle = -1;
+            std::vector<size_t> eyes;
+            // (An owl's: two discs of pale feathers round eyes that look straight on. They stay in front.)
+            bool discs = false;
+            for (size_t i = 0; i < count; i++) {
+                Part& p = parts[i];
+                if (p.saddle || p.leg != 0 || static_cast<int>(i) == fit.torso || static_cast<int>(i) == fit.neck.skull) continue;
+                const bool head = fit.role[i] == Tomulo::Gait::Head, body = fit.role[i] == Tomulo::Gait::Body, middle = std::fabs(p.offset.z) < 0.01f;
+                const float side = p.offset.z < 0.0f ? -1.0f : 1.0f;
+                if (head && p.segment == 12 && !has(p, "ivory")) muzzle = static_cast<int>(i);
+                if (head && has(p, "eye") && std::fabs(p.offset.z) <= 0.5f * skull.size.z + 0.02f && std::fabs(p.offset.y - skull.offset.y) < 0.6f * skull.size.y) eyes.push_back(i);
+                // A thin bar laid along the back: that is its ridge.
+                if (body && middle && !covered && p.size.x >= 0.5f * torso.size.x && p.size.z <= 0.3f * torso.size.z && p.size.y <= 0.3f * torso.size.y && p.offset.y > back) {
+                    ridge(p);
+                    covered = true;
+                    continue;
+                }
+                // A slab on the back: hard ones are shells, the rest (a hump, a saddle of fur) stay as they are.
+                if (body && middle && p.offset.y + 0.5f * p.size.y > back + 0.02f * torso.size.y && p.size.x > 0.2f * torso.size.x) {
+                    covered = covered || p.offset.x - 0.5f * p.size.x < torso.offset.x + 0.3f * torso.size.x;
+                    if (p.size.x >= 0.6f * torso.size.x && p.size.z >= 0.5f * torso.size.z
+                        && (has(p, "scales") || has(p, "chitin") || has(p, "moss") || has(p, "bark") || has(p, "grey") || has(p, "ivory") || has(p, "red") || has(p, "blue"))) {
+                        p.segment = segmentOf(Shell);
+                        p.size.z = std::max(p.size.z, 0.96f * torso.size.z);
+                    }
+                }
+                discs = discs || (head && !middle && has(p, "ivory") && p.size.x <= 0.05f && p.size.y >= 2.0f * p.size.x && p.size.z >= 2.0f * p.size.x);
+                // Plates of bone standing on its back.
+                if (body && middle && has(p, "ivory") && p.size.y > p.size.x && p.offset.y > back) {
+                    const float root = p.offset.y - 0.5f * p.size.y;
+                    p.size = glm::vec3(1.5f * p.size.x, 1.35f * p.size.y, 1.6f * p.size.z);
+                    p.offset.y = root + 0.5f * p.size.y;
+                    p.segment = segmentOf(NoseHorn);
+                    continue;
+                }
+                // Snakes: a gorgon's on its head, a hydra's necks.
+                if ((has(p, "green") || (head && has(p, "scales"))) && (head || body) && p.size.y >= 2.5f * std::max(p.size.x, p.size.z) && p.offset.y > skull.offset.y) {
+                    if (head) {
+                        const float tall = 1.35f * p.size.y, root = p.offset.y - 0.4f * p.size.y;
+                        p.size = glm::vec3(0.8f * tall, tall, 0.5f * tall);
+                        p.offset.y = root + 0.42f * tall;
+                        p.segment = segmentOf(Serpent);
+                    } else {
+                        // (From inside the shoulders to the back of the head it carries.)
+                        const float top = p.offset.y + 0.55f * p.size.y, root = p.offset.y - 0.8f * p.size.y, tall = top - root;
+                        p.size = glm::vec3(0.7f * tall, tall, 0.3f * tall);
+                        p.offset = glm::vec3(p.offset.x - 0.12f * tall, 0.5f * (top + root), side * std::min(std::fabs(p.offset.z), 0.3f * torso.size.z));
+                        p.segment = segmentOf(HydraNeck);
+                    }
+                    continue;
+                }
+                // A ruff.
+                if (middle && p.segment == 11 && !has(p, "green") && (head || (body && p.offset.x > torso.offset.x + 0.2f * torso.size.x)) && std::max(p.size.y, p.size.z) >= 1.1f * p.size.x && p.size.x >= 0.12f
+                    && std::min(p.size.y, p.size.z) >= 0.3f && !has(p, "ivory") && !has(p, "hippo")) {
+                    p.segment = segmentOf(Mane);
+                    p.size *= glm::vec3(1.15f, 1.12f, 1.16f);
+                    continue;
+                }
+                if (head && (has(p, "horn") || has(p, "ivory") || (has(p, "quill") && !middle))) {
+                    const bool above = p.offset.y > skull.offset.y + 0.2f * skull.size.y;
+                    if (!middle && has(p, "ivory") && p.offset.y < skull.offset.y && p.size.x >= 4.0f * p.size.y && p.size.x <= 10.0f * p.size.y && p.size.x >= 0.3f) {
+                        // A tusk, from the corner of the mouth down and up again.
+                        const float tall = 0.6f * p.size.x, from = p.offset.x - 0.5f * p.size.x;
+                        p.size = glm::vec3(1.1f * p.size.x, tall, 0.28f * p.size.x);
+                        p.offset = glm::vec3(std::min(from, skull.offset.x + 0.3f * skull.size.x) + 0.5f * p.size.x, std::max(p.offset.y, skull.offset.y - 0.35f * skull.size.y) - 0.3f * tall, p.offset.z);
+                        p.segment = segmentOf(Tusk);
+                        continue;
+                    }
+                    if (middle && above && p.size.y >= 1.3f * p.size.x) {
+                        // On the nose, or the brow.
+                        const float root = p.offset.y - 0.5f * p.size.y;
+                        p.size = glm::vec3(std::max(0.42f * p.size.y, p.size.x), 1.15f * p.size.y, std::max(0.3f * p.size.y, p.size.z));
+                        p.offset.y = root + 0.44f * p.size.y;
+                        p.segment = segmentOf(NoseHorn);
+                    } else if (!middle && above && p.size.x >= 0.8f * p.size.y && p.size.z < p.size.x) {
+                        // A block at the side of the head: a ram's horn.
+                        const float across = 1.7f * std::max(p.size.x, p.size.y);
+                        p.size = glm::vec3(across, across, 0.75f * across);
+                        p.offset = glm::vec3(skull.offset.x - 0.12f * skull.size.x, skull.offset.y + 0.22f * skull.size.y, side * (0.42f * skull.size.z + 0.3f * p.size.z));
+                        p.segment = segmentOf(side > 0.0f ? RamLeft : RamRight);
+                    } else if (!middle && above && p.size.y >= 1.4f * p.size.x) {
+                        const float tall = 1.15f * p.size.y, root = std::min(p.offset.y - 0.5f * p.size.y, skull.offset.y + 0.4f * skull.size.y);
+                        p.size = glm::vec3(1.1f * tall, tall, 0.6f * tall);
+                        p.offset = glm::vec3(skull.offset.x - 0.32f * p.size.x, root + 0.5f * tall, side * (0.26f * skull.size.z + 0.3f * p.size.z));
+                        p.segment = segmentOf(side > 0.0f ? HornLeft : HornRight);
+                    }
+                }
+                // More heads beside its own, on necks.
+                if (head && !middle && p.segment == 0 && p.texture == skull.texture && p.size.x >= 0.7f * skull.size.x && p.size.y >= 0.6f * skull.size.y) {
+                    p.segment = 5;
+                    for (const float z : {-1.0f, 1.0f}) {
+                        parts.push_back({p.offset + glm::vec3(0.3f * p.size.x, 0.18f * p.size.y, z * 0.42f * p.size.z), glm::vec3(0.2f * p.size.y), "textures/boss_eye.png", true, 0});
+                    }
+                } else if (body && !middle && p.segment == 0 && has(p, "scales") && p.offset.y > back && p.size.x >= 1.3f * p.size.y) {
+                    p.segment = 5;
+                    for (const float z : {-1.0f, 1.0f}) {
+                        parts.push_back({p.offset + glm::vec3(0.3f * p.size.x, 0.2f * p.size.y, z * 0.42f * p.size.z), glm::vec3(0.24f * p.size.y), "textures/boss_eye.png", false, 0});
+                    }
+                }
+            }
+            // The wings: a bat's, up over the back. (One that is ridden keeps its own folded, out of the rider's way.)
+            for (size_t i = 0; i < count && !ridden; i++) {
+                Part& p = parts[i];
+                if (!has(p, "boss_wing") || !Tomulo::Hybrid::wing(p, torso, fit.role[i])) continue;
+                raiseWing(p, torso);
+            }
+            // The eyes, out on the sides of the skull and looking forward, each under a frown.
+            if (eyes.size() == 2 && !discs) {
+                const float across = std::clamp(0.2f * skull.size.y, 0.035f, 0.16f);
+                for (const size_t i : eyes) {
+                    const float side = parts[i].offset.z < 0.0f ? -1.0f : 1.0f;
+                    parts[i].size = glm::vec3(across);
+                    parts[i].offset = skull.offset + glm::vec3(0.31f * skull.size.x, 0.14f * skull.size.y, side * 0.41f * skull.size.z);
+                    parts[i].texture = "textures/boss_eye.png";
+                    parts[i].segment = 0;
+                    add(skull, parts[i].offset + glm::vec3(-0.04f * skull.size.x, 0.75f * across, -side * 0.02f * skull.size.z), glm::vec3(0.52f * skull.size.x, 1.5f * across, 1.7f * across), skull.texture,
+                        side > 0.0f ? BrowLeft : BrowRight);
+                }
+            }
+            // The mouth. (A beak has neither jaw nor teeth; a trunk hangs in front of its own.)
+            if (muzzle >= 0) {
+                const Part m = parts[static_cast<size_t>(muzzle)];
+                const bool trunk = m.size.y > 2.2f * m.size.x && m.size.y > 0.8f * skull.size.y;
+                if (trunk) {
+                    // (Out of the middle of the face and down, its end curled.)
+                    Part& p = parts[static_cast<size_t>(muzzle)];
+                    const float top = skull.offset.y + 0.12f * skull.size.y, end = m.offset.y - 0.5f * m.size.y, tall = top - end;
+                    p.size = glm::vec3(0.62f * tall, tall, 0.32f * tall);
+                    p.offset = glm::vec3(skull.offset.x + 0.26f * skull.size.x + 0.5f * p.size.x, 0.5f * (top + end), 0.0f);
+                    p.segment = segmentOf(Trunk);
+                }
+                if (!has(m, "beak") && !trunk) {
+                    const float from = skull.offset.x + 0.1f * skull.size.x, front = m.offset.x + 0.5f * m.size.x, under = m.offset.y - 0.5f * m.size.y;
+                    const float length = std::max(front - from, 0.08f), tall = 0.34f * std::max(m.size.y, 0.4f * skull.size.y), wide = std::min(m.size.z, skull.size.z);
+                    // (No lower than it was clear of the ground before.)
+                    add(skull, glm::vec3(from + 0.47f * length, std::max(under - 0.1f * tall, 0.7f * tall), 0.0f), glm::vec3(0.96f * length, 1.3f * tall, 0.84f * wide), skull.texture, Jaw);
+                    const float inMouth = std::min(length, 1.25f * m.size.x);
+                    add(skull, glm::vec3(front - 0.52f * inMouth, under + 0.1f * tall - 0.35f * tall, 0.0f), glm::vec3(0.92f * inMouth, 0.95f * tall, 0.9f * m.size.z), "textures/beast_ivory.png", Teeth);
+                }
+            }
+            if (!covered) {
+                Part made = torso;
+                ridge(made);
+                parts.push_back(made);
+            }
+        }
+        // Its look with the details added (BeastShapes::withDetails: feet, fangs, horn tips, tail tufts; a monster's dressMonster) and,
         // on a mount, its saddle (saddleUp), made once a species. Birds (placed part by part) and the boss
         // (bossview.cpp) keep their own.
         const SpeciesLook& lookOf(uint8_t species) {
@@ -1263,6 +1531,9 @@ namespace Tomulo {
                 shapeTail(parts);
                 if (!Tomulo::Chickens::bird(species) && !Tomulo::Chickens::seaAnimal(species) && species != Net::Species::Frog && !Tomulo::Chickens::koi(species)) {
                     addNeckRod(parts);
+                }
+                if (monsterKind(species)) {
+                    dressMonster(parts, species);
                 }
                 found = detailed.emplace(species, std::make_pair(std::move(parts), base)).first;
                 found->second.second.parts = found->second.first.data();
@@ -1310,6 +1581,10 @@ namespace Tomulo {
             const glm::vec3 X(1.0f, 0.0f, 0.0f), Y(0.0f, 1.0f, 0.0f);
             const float side = part.offset.z < 0.0f ? -1.0f : 1.0f;
             const float stroke = std::sin(clock);
+            if (batWing(part)) {
+                // (Half raised as it is: it comes down level and beats about that, from its root.)
+                return about(glm::vec3(part.offset.x, part.offset.y - 0.26f * part.size.y, side * (std::fabs(part.offset.z) - 0.5f * part.size.z)), turn(-side * open * (-22.0f + 38.0f * stroke), X));
+            }
             if (part.size.z <= part.size.y) {
                 const glm::vec3 shoulder(part.offset.x + 0.42f * part.size.x, part.offset.y + 0.3f * part.size.y, part.offset.z);
                 return about(shoulder, turn(-side * open * (14.0f + 30.0f * stroke), X) * turn(side * open * 86.0f, Y) * turn(side * open * 90.0f, X));
@@ -1347,7 +1622,7 @@ namespace Tomulo {
                                                                 donorRigOf(wings));
                 // (Its wings against its own flank, not where another kind's body had them.)
                 if (wings != body) {
-                    seatWings(parts, true);
+                    seatWings(parts, true, Tomulo::Chickens::rideable(body));
                 }
                 found = made.emplace(key, std::make_pair(std::move(parts), b)).first;
                 if (!found->second.first.empty()) {

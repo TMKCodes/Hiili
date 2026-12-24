@@ -63,7 +63,7 @@ namespace Tomulo {
                 return text;
             }
 
-            // The boxes as one glTF: a material per texture, a primitive per material. Height (m) of its top comes back in top.
+            // The boxes (and a monster's own shapes) as one glTF: a material per texture, a primitive per material. Height (m) of its top comes back in top.
             std::string mobGlb(const SpeciesLook& look, const std::string& name, float& top, std::vector<std::string>& palette) {
                 struct Mesh {
                     std::vector<float> positions, normals;
@@ -76,6 +76,22 @@ namespace Tomulo {
                     const Part& part = look.parts[p];
                     if (part.saddle) continue;  // only on a ridden horse
                     Mesh& mesh = meshes[part.texture];
+                    // (A monster's own shapes as they are: the box round a raised wing or a ridge of spikes is mostly air.)
+                    if (part.segment >= BeastShapes::MonsterSegment) {
+                        const BeastShapes::Mesh shape = BeastShapes::build(BeastShapes::shapeFor(part.size, part.leg != 0, part.texture, part.segment));
+                        const uint32_t first = static_cast<uint32_t>(mesh.positions.size() / 3);
+                        for (size_t k = 0; k < shape.positions.size(); k++) {
+                            const glm::vec3 at = part.offset + shape.positions[k] * part.size, normal = glm::normalize(shape.normals[k] / part.size);
+                            for (int a = 0; a < 3; a++) {
+                                mesh.positions.push_back(at[a]);
+                                mesh.normals.push_back(normal[a]);
+                                lo[a] = std::min(lo[a], at[a]);
+                                hi[a] = std::max(hi[a], at[a]);
+                            }
+                        }
+                        for (const uint32_t k : shape.indices) mesh.indices.push_back(first + k);
+                        continue;
+                    }
                     for (const auto& f : faces) {
                         const int d = f[0] ? 0 : f[1] ? 1 : 2, sign = f[0] + f[1] + f[2];
                         int u = (d + 1) % 3, v = (d + 2) % 3;

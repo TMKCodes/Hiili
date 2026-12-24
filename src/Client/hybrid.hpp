@@ -14,9 +14,11 @@
 #include <vector>
 #include <glm/glm.hpp>
 
+#include "beastshapes.hpp"
 #include "gait.hpp"
 
 namespace Tomulo::Hybrid {
+    static_assert(BeastShapes::segmentOf(BeastShapes::Ridge) == Gait::FirstWorn, "what a monster wears starts after its bodies");
     constexpr float ScaleShare = 0.9f;
 
     // The bounds of the parts with a role in the rig (false if it has none).
@@ -42,7 +44,7 @@ namespace Tomulo::Hybrid {
         float most = -1.0f;
         for (size_t i = 0; i < count && i < rig.role.size(); i++) {
             const float volume = parts[i].size.x * parts[i].size.y * parts[i].size.z;
-            if (rig.role[i] == role && volume > most) {
+            if (rig.role[i] == role && parts[i].segment < Gait::FirstWorn && volume > most) {
                 most = volume;
                 found = static_cast<int>(i);
             }
@@ -64,7 +66,8 @@ namespace Tomulo::Hybrid {
             return false;
         }
         // (Shaped as one already, BeastShapes' wings and feathered wings: it is one, whatever size a hybrid's scale made it.)
-        if ((p.segment >= 40 && p.segment <= 42) || (p.segment >= 44 && p.segment <= 46)) {
+        if ((p.segment >= 40 && p.segment <= 42) || (p.segment >= 44 && p.segment <= 46) || p.segment == BeastShapes::segmentOf(BeastShapes::BatLeft)
+            || p.segment == BeastShapes::segmentOf(BeastShapes::BatRight)) {
             return true;
         }
         const float thin = std::min({p.size.x, p.size.y, p.size.z});
