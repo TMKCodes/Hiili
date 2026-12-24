@@ -200,7 +200,7 @@ namespace Tomulo {
     }
 
     bool FarGroundView::waitsForEdits(uint64_t key, double distance) {
-        if (!ask || distance >= FineReach) {
+        if (!ask || distance >= MiddleReach) {
             return false;
         }
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -243,14 +243,18 @@ namespace Tomulo {
                 if (now > cells && distance < (now == FineCells ? FineReach : MiddleReach) + 300.0) {
                     cells = now;
                 }
-                if (cells != now) {
-                    tile.wanted = cells;
-                }
                 // A near tile is not drawn at first until the server has told what players changed there (or a few seconds
                 // have gone): else the land as the seed makes it, untouched grass and trees, shows over what was dug or built.
-                if (tile.cells == 0 && waitsForEdits(keyOf(tx, tz), distance)) {
-                    continue;
+                // One further off is drawn coarse meanwhile, which has no trees: there are hundreds of them, asked for a few a
+                // second, and the land would be missing until then.
+                if (tile.cells < MiddleCells && cells > CoarseCells && waitsForEdits(keyOf(tx, tz), distance)) {
+                    if (tile.cells == 0 && distance < FineReach) {
+                        tile.wanted = cells;
+                        continue;
+                    }
+                    cells = CoarseCells;
                 }
+                tile.wanted = cells;
                 if (tile.wanted != tile.cells || tile.shownRevision != revisionOf(keyOf(tx, tz))) {
                     wanted.push_back(Job{keyOf(tx, tz), seed, tx, tz, tile.wanted, distance, 0});
                 }

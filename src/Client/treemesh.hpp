@@ -153,10 +153,7 @@ namespace Tomulo::TreeMesh {
         Detail::Builder<V> b{vertices, indices, 0.08f};
         // Random numbers for the shape, from its variant bits.
         uint32_t state = tree.variant | 1u;
-        auto random = [&state]() {
-            state = state * 1664525u + 1013904223u;
-            return static_cast<float>((state >> 8) & 0xFFFFu) / 65535.0f;
-        };
+        auto random = [&state]() { return Trees::nextRandom(state); };
         const float s = tree.scale;
         // Young trunks are thin, but not as thin as they are small.
         const float thick = std::max(s, 0.45f);
@@ -169,12 +166,16 @@ namespace Tomulo::TreeMesh {
         const float leanAngle = random() * 6.2831853f, leanBy = 0.04f * random();
         const glm::vec3 lean(std::cos(leanAngle) * leanBy, 0.0f, std::sin(leanAngle) * leanBy);
         auto up = [&](float height) { return foot + glm::vec3(0.0f, height, 0.0f) + lean * height; };
+        // Its colours and proportions, the same as the far trees' (Terrain's appendFarTree).
+        const Trees::Look look = Trees::lookOf(tree, snowy, autumn, state);
+        const glm::vec2 cells[5] = {bark, greenLeaves, needles, birchBark, paleLeaves};
+        const glm::vec2 barkCell = cells[look.bark], leafCell = cells[look.leaves];
+        const glm::vec3 barkTint = look.barkTint, tint = look.leafTint;
+        const float width = look.width * thick;
 
         if (tree.kind == Trees::Pine || tree.kind == Trees::GiantCedar) {
             // A giant cedar is a pine grown huge: a thick red trunk, bare most of the way up, under more and wider tiers.
             const bool giantCedar = tree.kind == Trees::GiantCedar;
-            const float width = (giantCedar ? Trees::GiantCedarTrunkWidth : 0.5f) * thick;
-            const glm::vec3 barkTint = (giantCedar ? glm::vec3(1.25f, 0.68f, 0.52f) : glm::vec3(1.0f)) * (0.85f + 0.15f * random());
             const float pineWidths[7] = {3.6f, 3.0f, 2.4f, 1.8f, 1.2f, 0.7f, 0.0f};
             const float giantCedarWidths[7] = {5.2f, 4.6f, 4.0f, 3.3f, 2.6f, 1.8f, 1.0f};
             const int tiers = giantCedar ? 7 : 6;
@@ -183,16 +184,15 @@ namespace Tomulo::TreeMesh {
             const float crownTop = tiersFrom + static_cast<float>(tiers) * step + 0.6f * s;
             // The trunk: flared at the foot, narrowing up through the tiers to a point near the top.
             const int sides = plain ? 5 : giantCedar ? 8 : 6;
-            b.limb({{up(-sunk), width * 0.75f}, {up(0.3f * s), width * 0.55f}, {up(trunk), width * 0.45f}, {up(crownTop - 0.8f * s), width * 0.12f}}, sides, turn, bark, barkTint, 0.85f);
-            const glm::vec3 needleTint = snowy ? glm::vec3(0.85f, 0.9f, 0.95f) : giantCedar ? glm::vec3(0.8f, 0.95f, 0.85f) : glm::vec3(1.0f);
+            b.limb({{up(-sunk), width * 0.75f}, {up(0.3f * s), width * 0.55f}, {up(trunk), width * 0.45f}, {up(crownTop - 0.8f * s), width * 0.12f}}, sides, turn, barkCell, barkTint, 0.85f);
             for (int t = 0; t < tiers; t++) {
                 const float radius = 0.5f * std::max((giantCedar ? giantCedarWidths[t] : pineWidths[t]) * s * (0.9f + 0.2f * random()), 0.5f * s) * 1.12f;
-                const glm::vec3 tint = needleTint * (0.8f + 0.3f * random());
+                const glm::vec3 tierTint = tint * (0.8f + 0.3f * random());
                 const float tierTurn = random() * 6.2831853f;
                 if (plain && t % 2 == 1) continue;
                 const float height = (giantCedar ? 1.25f : 0.95f) * s * 1.5f + (plain && t + 1 < tiers ? step : 0.0f);
                 const glm::vec3 at = up(tiersFrom + static_cast<float>(t) * step - 0.15f * s);
-                b.tier(at, radius, height, plain ? 6 : giantCedar ? 9 : 8, tierTurn, needles, tint, random);
+                b.tier(at, radius, height, plain ? 6 : giantCedar ? 9 : 8, tierTurn, leafCell, tierTint, random);
                 if (snowy) {
                     // Snow on the tier: a pale cap over its upper part (the birch bark cell, tinted white).
                     b.tier(at + glm::vec3(0.0f, height * 0.42f, 0.0f), radius * 0.62f, height * 0.6f, plain ? 5 : 7, tierTurn + 0.3f, birchBark, glm::vec3(1.3f, 1.35f, 1.4f), random);
@@ -202,53 +202,11 @@ namespace Tomulo::TreeMesh {
         }
 
         const bool birch = tree.kind == Trees::Birch;
-        const bool maple = tree.kind == Trees::Maple;
-        const bool cherry = tree.kind == Trees::Cherry;
         const bool willow = tree.kind == Trees::Willow;
         const bool mahogany = tree.kind == Trees::Mahogany;
-        const bool yew = tree.kind == Trees::Yew;
         const bool aetherwood = tree.kind == Trees::Aetherwood;
-        const glm::vec2 leaves = maple || cherry || aetherwood ? paleLeaves : greenLeaves;
-        const float width = (birch ? 0.4f : cherry ? 0.45f : aetherwood ? 0.5f : willow ? 0.65f : mahogany ? 0.62f : yew ? 0.75f : 0.55f) * thick;
-        // Bark: birch is pale, cherry reddish, willow dark and thick, mahogany a deep red brown, yew red and flaky, an aetherwood
-        // tree's pale and silvery blue, the others brown.
-        const glm::vec3 barkTint = (cherry ? glm::vec3(1.1f, 0.75f, 0.7f) : willow ? glm::vec3(0.6f, 0.6f, 0.55f) : mahogany ? glm::vec3(0.85f, 0.52f, 0.42f)
-                                    : yew ? glm::vec3(1.0f, 0.62f, 0.5f) : aetherwood ? glm::vec3(0.72f, 0.84f, 1.05f) : glm::vec3(1.0f)) * (0.9f + 0.1f * random());
-        const glm::vec2 barkCell = birch || aetherwood ? birchBark : bark;
-        // Leaves: maple turns red, orange or gold (each tree its own), cherry blossoms pink, willow is a pale yellow green,
-        // mahogany a rich deep green, yew nearly black green, and an aetherwood tree glows turquoise.
-        glm::vec3 tint(1.0f);
-        if (birch) {
-            tint = glm::vec3(1.15f, 1.2f, 0.8f);
-        } else if (maple) {
-            tint = glm::mix(glm::mix(glm::vec3(0.85f, 0.2f, 0.1f), glm::vec3(0.95f, 0.5f, 0.1f), random()), glm::vec3(0.9f, 0.75f, 0.15f), random() * 0.5f);
-        } else if (cherry) {
-            tint = glm::vec3(1.0f, 0.62f, 0.74f) * (0.92f + 0.16f * random());
-        } else if (willow) {
-            tint = glm::vec3(1.3f, 1.25f, 0.75f);
-        } else if (mahogany) {
-            tint = glm::vec3(0.7f, 0.95f, 0.55f);
-        } else if (yew) {
-            tint = glm::vec3(0.4f, 0.6f, 0.42f);
-        } else if (aetherwood) {
-            tint = glm::vec3(0.5f, 1.2f, 1.35f) * (0.92f + 0.16f * random());
-        }
-        // In the autumn forest the broadleaf trees turn, each its own colour (from its variant bits, not the shape's
-        // numbers): orange, red, yellow, gold-brown, a few still green. The rare kinds keep theirs.
-        glm::vec2 leafCell = leaves;
-        if (autumn && !cherry && !yew && !aetherwood && !mahogany) {
-            const glm::vec3 colours[5] = {{0.98f, 0.5f, 0.12f}, {0.88f, 0.2f, 0.1f}, {1.05f, 0.85f, 0.2f}, {0.78f, 0.46f, 0.16f}, {0.95f, 0.66f, 0.14f}};
-            const uint32_t pick = (tree.variant >> 20) % 100u;
-            if (pick >= 8u) {
-                leafCell = paleLeaves;
-                tint = colours[(tree.variant >> 9) % 5u] * (0.9f + 0.2f * static_cast<float>((tree.variant >> 3) % 64u) / 63.0f);
-            }
-        }
-        // The crown's size and shape: a birch slim and tall, a cherry broad and low, a mahogany broad and high, a yew dense
-        // and round, a willow a wide dome.
-        const float size = (birch ? 0.8f : cherry ? 1.15f : willow ? 1.2f : mahogany ? 1.25f : yew ? 1.15f : 1.0f) * s;
-        const glm::vec3 shape = birch ? glm::vec3(0.8f, 1.35f, 0.8f) : cherry ? glm::vec3(1.15f, 0.8f, 1.15f) : willow ? glm::vec3(1.1f, 0.85f, 1.1f)
-                                : mahogany ? glm::vec3(1.15f, 0.85f, 1.15f) : yew ? glm::vec3(1.0f, 1.05f, 1.0f) : glm::vec3(1.0f);
+        const float size = look.size * s;
+        const glm::vec3 shape = look.shape;
         const float top = trunk;
         // The trunk: a flared foot (roots), tapering up into the crown, with a kink part way.
         const int sides = plain ? 5 : 7;

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Only the client's looks: no protocol change.
+Nearly all of it is the client's looks: no protocol change. Swimming up small steps in running water changed on both sides (see Water), so update the server along with the clients.
 
 ### Ground
 - The ground has deeper colours, and the grass blades the same as the meadow they stand on. Whole hillsides differ, one lush and the next dry.
@@ -20,6 +20,7 @@ Only the client's looks: no protocol change.
 - Lakes are coloured by how deep they are: clear over the shallows, dark blue over the deep. The wind's ripples break up the long waves, which showed as stripes, and a thin line of foam washes along the shore.
 - Running water is drawn out along the way it runs, round every bend, and gets whiter the faster it goes. Falls run down in strands and foam where they land.
 - A stream down a steep hillside is one sheet instead of a box of water at every step, and its edges fade out instead of ending in teeth.
+- Water can be swum up only where a fall is drawn: over a step of half a meter or more (it was a quarter).
 
 ## 1.10.0 (14.12.2026)
 

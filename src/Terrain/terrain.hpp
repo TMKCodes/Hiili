@@ -204,9 +204,13 @@ namespace Tomulo {
         // it every PourSeconds, the pace water runs at, so what it pours runs off as fast as it comes.
         constexpr double PourSeconds = FlowInterval;
         // Where the water's surface stands at least this far (meters) over the next column's (or its dry ground), the
-        // water falls: buildWaterMesh hangs a sheet down from the edge. Less than that (a step dug in a trench) is one
-        // sloping sheet of water over it.
+        // two are no longer one puddle to the flow.
         constexpr float FallDrop = 0.25f;
+        // And from this far it is a fall: buildWaterMesh hangs a sheet down from the edge, and it can be swum up
+        // (Field::waterTopAt). Less than that is one sloping sheet of water over the edge: by FallDrop a stream down any
+        // hillside steeper than 27 degrees was a fall at each step of the grid, a box of water standing out of it every half
+        // meter. Drawing and swimming both go by this one, or there is water to swim in where none is seen.
+        constexpr float FallDrawn = 0.5f;
         // A fall is a slab of water this thick (meters) out from the edge it pours over: drawn so, and swum in (and up, like
         // in Minecraft) as water up to the surface it pours from (Field::waterTopAt).
         constexpr float FallThick = 0.30f;
@@ -1312,6 +1316,9 @@ namespace Tomulo {
                 // lake's sheet waves by it, fully from 0.5 m, and fades out where it thins to nothing
                 // (TerrainView::buildWaterColumn); poured water meeting the sheet waves as it does there.
                 float lakeShoreDepth(int i, int j, float level, bool drawn = true) const;
+                // The bed of the lake (its surface at level) in a column, meters: the generated ground, or where that was dug or
+                // filled up the ground under the level as it is now (looked at voxel by voxel only there).
+                float lakeBed(int x, int z, float level) const;
                 // Has the 32 x 32 column tile any poured water?
                 bool tileHasWater(int tileX, int tileZ) const;
                 // Sets the water (a client applying what the server sent).
@@ -2103,7 +2110,7 @@ namespace Tomulo {
                                   std::vector<uint32_t>& indices);
         // The poured water of the columns whose ground is in a chunk: a quad over each wet column, each corner at the water
         // of the columns around it (so a pool is one sheet and a stream one sloping sheet), and a slab of falling water
-        // (FallThick) wherever the water pours over an edge more than FallDrop. Their vertex colour marks them as water for
+        // (FallThick) wherever the water pours over an edge more than FallDrawn. Their vertex colour marks them as water for
         // shader.frag. Empty when the chunk has none.
         void buildWaterMesh(const Field& field, ChunkIndex chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices);
         // Chunks whose mesh depends on a voxel (its own and neighbors across a chunk border).

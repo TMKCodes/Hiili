@@ -753,21 +753,27 @@ namespace Tomulo {
             }
             return depths[at];
         };
-        // How deep the lake is over the generated bed at a corner of the grid, in meters (shoreDepth knows only the first half
-        // meter): shader.frag colours the water by it.
-        auto bedDepth = [&](int i, int j, float level) {
-            float bed = 0.0f;
-            int known = 0;
-            for (int dz = -1; dz <= 0; dz++) {
-                for (int dx = -1; dx <= 0; dx++) {
-                    int32_t surfaceMm = 0, rockMm = 0;
-                    if (field.columnAt(i + dx, j + dz, surfaceMm, rockMm)) {
-                        bed += static_cast<float>(surfaceMm) * 0.001f;
-                        known++;
-                    }
-                }
+        // How deep the lake is over its bed at a corner of the grid, in meters (shoreDepth knows only the first half meter):
+        // shader.frag colours the water by it. Each column's bed looked up once.
+        constexpr int BedSpan = Span + 1;
+        std::array<float, BedSpan * BedSpan> beds;
+        std::array<float, BedSpan * BedSpan> bedLevels;
+        bedLevels.fill(-1.0e9f);
+        auto bedOf = [&](int x, int z, float level) {
+            const int bx = x - spanX + 1, bz = z - spanZ + 1;
+            if (bx < 0 || bz < 0 || bx >= BedSpan || bz >= BedSpan) {
+                return field.lakeBed(x, z, level);
             }
-            return known > 0 ? std::clamp(level - bed / static_cast<float>(known), 0.0f, 40.0f) : 0.0f;
+            const size_t at = static_cast<size_t>(bz * BedSpan + bx);
+            if (bedLevels[at] != level) {
+                bedLevels[at] = level;
+                beds[at] = field.lakeBed(x, z, level);
+            }
+            return beds[at];
+        };
+        auto bedDepth = [&](int i, int j, float level) {
+            const float bed = 0.25f * (bedOf(i - 1, j - 1, level) + bedOf(i, j - 1, level) + bedOf(i - 1, j, level) + bedOf(i, j, level));
+            return std::clamp(level - bed, 0.0f, 40.0f);
         };
         // (From the column's corner, columnCorner: small numbers.)
         const glm::dvec3 corner = columnCorner(column);

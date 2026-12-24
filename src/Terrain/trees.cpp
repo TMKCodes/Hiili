@@ -551,6 +551,77 @@ namespace Tomulo {
                 }
                 return std::clamp(static_cast<int>(std::lround(static_cast<float>(grown) * tree.scale)), 1, grown);
             }
+            Look lookOf(const Tree& tree, bool snowy, bool autumn, uint32_t& state) {
+                Look look;
+                const float barkShade = nextRandom(state);
+                if (tree.kind == Pine || tree.kind == GiantCedar) {
+                    const bool cedar = tree.kind == GiantCedar;
+                    look.leaves = Look::Needles;
+                    look.width = cedar ? GiantCedarTrunkWidth : 0.5f;
+                    look.barkTint = (cedar ? glm::vec3(1.25f, 0.68f, 0.52f) : glm::vec3(1.0f)) * (0.85f + 0.15f * barkShade);
+                    look.leafTint = snowy ? glm::vec3(0.85f, 0.9f, 0.95f) : cedar ? glm::vec3(0.8f, 0.95f, 0.85f) : glm::vec3(1.0f);
+                    return look;
+                }
+                // Bark: birch is pale, cherry reddish, willow dark and thick, mahogany a deep red brown, yew red and flaky, an
+                // aetherwood tree's pale and silvery blue, the others brown.
+                // Leaves: maple turns red, orange or gold (each tree its own), cherry blossoms pink, willow is a pale yellow green,
+                // mahogany a rich deep green, yew nearly black green, and an aetherwood tree glows turquoise.
+                // The crown: a birch slim and tall, a cherry broad and low, a mahogany broad and high, a yew dense and round, a
+                // willow a wide dome.
+                switch (tree.kind) {
+                    case Birch:
+                        look.bark = Look::BirchBark;
+                        look.leafTint = glm::vec3(1.15f, 1.2f, 0.8f);
+                        look.width = 0.4f; look.size = 0.8f; look.shape = glm::vec3(0.8f, 1.35f, 0.8f);
+                        break;
+                    case Maple: {
+                        look.leaves = Look::PaleLeaves;
+                        const float gold = nextRandom(state) * 0.5f;
+                        const float orange = nextRandom(state);
+                        look.leafTint = glm::mix(glm::mix(glm::vec3(0.85f, 0.2f, 0.1f), glm::vec3(0.95f, 0.5f, 0.1f), orange), glm::vec3(0.9f, 0.75f, 0.15f), gold);
+                        break;
+                    }
+                    case Cherry:
+                        look.leaves = Look::PaleLeaves;
+                        look.barkTint = glm::vec3(1.1f, 0.75f, 0.7f);
+                        look.leafTint = glm::vec3(1.0f, 0.62f, 0.74f) * (0.92f + 0.16f * nextRandom(state));
+                        look.width = 0.45f; look.size = 1.15f; look.shape = glm::vec3(1.15f, 0.8f, 1.15f);
+                        break;
+                    case Willow:
+                        look.barkTint = glm::vec3(0.6f, 0.6f, 0.55f);
+                        look.leafTint = glm::vec3(1.3f, 1.25f, 0.75f);
+                        look.width = 0.65f; look.size = 1.2f; look.shape = glm::vec3(1.1f, 0.85f, 1.1f);
+                        break;
+                    case Mahogany:
+                        look.barkTint = glm::vec3(0.85f, 0.52f, 0.42f);
+                        look.leafTint = glm::vec3(0.7f, 0.95f, 0.55f);
+                        look.width = 0.62f; look.size = 1.25f; look.shape = glm::vec3(1.15f, 0.85f, 1.15f);
+                        break;
+                    case Yew:
+                        look.barkTint = glm::vec3(1.0f, 0.62f, 0.5f);
+                        look.leafTint = glm::vec3(0.4f, 0.6f, 0.42f);
+                        look.width = 0.75f; look.size = 1.15f; look.shape = glm::vec3(1.0f, 1.05f, 1.0f);
+                        break;
+                    case Aetherwood:
+                        look.bark = Look::BirchBark;
+                        look.leaves = Look::PaleLeaves;
+                        look.barkTint = glm::vec3(0.72f, 0.84f, 1.05f);
+                        look.leafTint = glm::vec3(0.5f, 1.2f, 1.35f) * (0.92f + 0.16f * nextRandom(state));
+                        look.width = 0.5f;
+                        break;
+                    default:
+                        break;
+                }
+                look.barkTint *= 0.9f + 0.1f * barkShade;
+                // In the autumn forest the broadleaf trees turn, each its own colour (from its variant bits, not the shape's
+                // numbers): orange, red, yellow, gold-brown, a few still green. The rare kinds keep theirs.
+                if (autumn && tree.kind != Cherry && tree.kind != Yew && tree.kind != Aetherwood && tree.kind != Mahogany && (tree.variant >> 20) % 100u >= 8u) {
+                    const glm::vec3 colours[5] = {{0.98f, 0.5f, 0.12f}, {0.88f, 0.2f, 0.1f}, {1.05f, 0.85f, 0.2f}, {0.78f, 0.46f, 0.16f}, {0.95f, 0.66f, 0.14f}};
+                    look.leaves = Look::PaleLeaves;
+                    look.leafTint = colours[(tree.variant >> 9) % 5u] * (0.9f + 0.2f * static_cast<float>((tree.variant >> 3) % 64u) / 63.0f);
+                }
+                return look;
+            }
             int levelNeeded(uint8_t kind) {
                 switch (kind) {
                     case Oak: return 15;

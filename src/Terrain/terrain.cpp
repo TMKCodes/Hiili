@@ -6768,6 +6768,24 @@ namespace Tomulo {
             return std::clamp(depth, -0.2f, Deep);
         }
 
+        float Field::lakeBed(int x, int z, float level) const {
+            int32_t surfaceMm = 0, rockMm = 0;
+            if (!columnAt(x, z, surfaceMm, rockMm)) {
+                return level;
+            }
+            const float surface = static_cast<float>(surfaceMm) * 0.001f;
+            // Changed anywhere from the generated ground (dug down from there) up to the level (filled up to there)?
+            auto voxelAt = [](float y) { return std::clamp(static_cast<int>(std::floor((y - OriginY) / VoxelSize)), 0, SizeY - 1); };
+            const int low = std::max(0, voxelAt(std::min(surface, level)) - 1) / ChunkVoxels;
+            const int high = voxelAt(level) / ChunkVoxels;
+            for (int cy = low; cy <= high; cy++) {
+                if (isEdited(chunkOf(x, cy * ChunkVoxels, z))) {
+                    return groundUnder(x, z, level);
+                }
+            }
+            return surface;
+        }
+
         // One step of running water: "virtual pipes" (FlowPull, FlowDamping). Every moving column has a flow out toward
         // each neighbour that keeps its speed from step to step, gets faster by the difference of the two surfaces and
         // slows a little by friction; a column never gives away more than it holds. A surface only pulls down to the
@@ -7735,7 +7753,7 @@ namespace Tomulo {
                     }
                     const float pouring = lakeLevelAt(nx, nz);
                     const float lip = columnSupport(nx, nz);
-                    if (pouring > below + FallDrop && y < pouring && y > below - 0.5f && openUpTo(std::min(pouring, lip + 0.05f))) {
+                    if (pouring > below + FallDrawn && y < pouring && y > below - 0.5f && openUpTo(std::min(pouring, lip + 0.05f))) {
                         top = std::max(top, pouring);
                     }
                     continue;
@@ -7751,7 +7769,7 @@ namespace Tomulo {
                     // The water leaves the lip at the bottom of its stream (the lip's floor): open from the point up to there
                     // is enough. Over a cave the fall drops in under the roof, which is in the way higher up.
                     const float lip = surfaceMeters(next.layers[i].floor);
-                    if (pouring > below + FallDrop && y < pouring && y > below - 0.5f && openUpTo(std::min(pouring, lip + 0.05f))) {
+                    if (pouring > below + FallDrawn && y < pouring && y > below - 0.5f && openUpTo(std::min(pouring, lip + 0.05f))) {
                         top = std::max(top, pouring);
                     }
                 }
@@ -9895,23 +9913,22 @@ namespace Tomulo {
             // Marks a tree of the far meshes for shader.frag: its colours are the vertices' own, no texture over them.
             const glm::vec2 FarTreeUv(-8.0f, 0.0f);
             // A tree as seen from afar, some 300 m and on (Client/treemesh.hpp draws the ones near): the same outline, the same
-            // trunk and the same colours (that file's, times the mean of tree.png's cells), so the woods do not change where the
+            // trunk and the same colours (Trees::lookOf, times the mean of tree.png's cells), so the woods do not change where the
             // near ones give way to these. A pine is three tiers, a broadleaf tree a crown of two rings, each on its trunk. plain:
             // for kilometers off, where a trunk is thinner than a pixel: the crown alone, of 8 triangles.
             // foot: where the trunk meets the ground, from the mesh's origin.
             void appendFarTree(const Trees::Tree& tree, const glm::vec3& foot, bool snowy, bool autumn, bool plain, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
                 using namespace Trees;
-                const glm::vec3 barkCell(0.130f, 0.061f, 0.024f), leafCell(0.061f, 0.258f, 0.034f), needleCell(0.019f, 0.105f, 0.047f), birchCell(0.672f, 0.658f, 0.591f), paleCell(0.723f);
+                // (By Trees::Look::Cell.)
+                const glm::vec3 cells[5] = {{0.130f, 0.061f, 0.024f}, {0.061f, 0.258f, 0.034f}, {0.019f, 0.105f, 0.047f}, {0.672f, 0.658f, 0.591f}, glm::vec3(0.723f)};
                 // (The numbers treemesh.hpp draws for this tree, in its order.)
                 uint32_t state = tree.variant | 1u;
-                auto random = [&state]() {
-                    state = state * 1664525u + 1013904223u;
-                    return static_cast<float>((state >> 8) & 0xFFFFu) / 65535.0f;
-                };
+                auto random = [&state]() { return nextRandom(state); };
                 const float turn = random() * 6.2831853f;
                 random();
                 random();
-                const float barkShade = random();
+                const Look look = lookOf(tree, snowy, autumn, state);
+                const glm::vec3 bark = cells[look.bark] * look.barkTint, leaves = cells[look.leaves] * look.leafTint;
                 const float s = tree.scale;
                 const float trunk = static_cast<float>(tree.trunkMm) * 0.001f;
                 auto add = [&](const glm::vec3& at, const glm::vec3& color, const glm::vec3& normal) {
@@ -9952,17 +9969,16 @@ namespace Tomulo {
                     const float from = trunk * (cedar ? 0.55f : 0.35f) - 0.15f * s;
                     const float high = cedar ? 8.9f * s : 5.7f * s;
                     const float wide = cedar ? 2.9f * s : 2.0f * s;
-                    const glm::vec3 needles = needleCell * (snowy ? glm::vec3(0.85f, 0.9f, 0.95f) : cedar ? glm::vec3(0.8f, 0.95f, 0.85f) : glm::vec3(1.0f)) * (0.85f + 0.2f * random());
+                    const glm::vec3 needles = leaves * (0.85f + 0.2f * random());
                     // (Under snow of its own on a cold height, as the caps on the near one's tiers.)
-                    const glm::vec3 color = snowy ? glm::mix(needles, birchCell * 1.3f, 0.5f) : needles;
+                    const glm::vec3 color = snowy ? glm::mix(needles, cells[Look::BirchBark] * 1.3f, 0.5f) : needles;
                     if (plain) {
                         const uint32_t rim = ring(4, wide * 0.92f, from, color, 0.6f, turn, 0.0f);
                         fan(rim, 4, add(glm::vec3(0.0f, from + high, 0.0f), color * 1.1f, glm::vec3(0.0f, 1.0f, 0.0f)), true);
                         fan(rim, 4, add(glm::vec3(0.0f, from + 0.3f, 0.0f), color * 0.6f, glm::vec3(0.0f, -1.0f, 0.0f)), false);
                         return;
                     }
-                    stem((cedar ? GiantCedarTrunkWidth : 0.5f) * std::max(s, 0.45f), from + 0.6f * s,
-                         barkCell * (cedar ? glm::vec3(1.25f, 0.68f, 0.52f) : glm::vec3(1.0f)) * (0.85f + 0.15f * barkShade));
+                    stem(look.width * std::max(s, 0.45f), from + 0.6f * s, bark);
                     // Each tier: how far up it hangs, how wide it is, and where its tip is (of the crown's height and width).
                     const float tiers[3][3] = {{0.0f, 1.0f, 0.52f}, {0.30f, 0.76f, 0.80f}, {0.58f, 0.48f, 1.0f}};
                     for (int t = 0; t < 3; t++) {
@@ -9974,30 +9990,8 @@ namespace Tomulo {
                     }
                     return;
                 }
-                glm::vec3 cell = leafCell, tint(1.0f), bark = barkCell, shape(1.0f);
-                float size = 1.0f, width = 0.55f;
-                switch (tree.kind) {
-                    case Birch: tint = glm::vec3(1.15f, 1.2f, 0.8f); bark = birchCell; shape = glm::vec3(0.8f, 1.35f, 0.8f); size = 0.8f; width = 0.4f; break;
-                    case Maple: {
-                        cell = paleCell;
-                        const float gold = random() * 0.5f;
-                        tint = glm::mix(glm::mix(glm::vec3(0.85f, 0.2f, 0.1f), glm::vec3(0.95f, 0.5f, 0.1f), random()), glm::vec3(0.9f, 0.75f, 0.15f), gold);
-                        break;
-                    }
-                    case Cherry: cell = paleCell; tint = glm::vec3(1.0f, 0.62f, 0.74f); bark *= glm::vec3(1.1f, 0.75f, 0.7f); shape = glm::vec3(1.15f, 0.8f, 1.15f); size = 1.15f; width = 0.45f; break;
-                    case Willow: tint = glm::vec3(1.3f, 1.25f, 0.75f); bark *= glm::vec3(0.6f, 0.6f, 0.55f); shape = glm::vec3(1.1f, 0.85f, 1.1f); size = 1.2f; width = 0.65f; break;
-                    case Mahogany: tint = glm::vec3(0.7f, 0.95f, 0.55f); bark *= glm::vec3(0.85f, 0.52f, 0.42f); shape = glm::vec3(1.15f, 0.85f, 1.15f); size = 1.25f; width = 0.62f; break;
-                    case Yew: tint = glm::vec3(0.4f, 0.6f, 0.42f); bark *= glm::vec3(1.0f, 0.62f, 0.5f); size = 1.15f; width = 0.75f; break;
-                    case Aetherwood: cell = paleCell; tint = glm::vec3(0.5f, 1.2f, 1.35f); bark = birchCell * glm::vec3(0.72f, 0.84f, 1.05f); width = 0.5f; break;
-                    default: break;
-                }
-                if (autumn && tree.kind != Cherry && tree.kind != Yew && tree.kind != Aetherwood && tree.kind != Mahogany && (tree.variant >> 20) % 100u >= 8u) {
-                    const glm::vec3 colours[5] = {{0.98f, 0.5f, 0.12f}, {0.88f, 0.2f, 0.1f}, {1.05f, 0.85f, 0.2f}, {0.78f, 0.46f, 0.16f}, {0.95f, 0.66f, 0.14f}};
-                    cell = paleCell;
-                    tint = colours[(tree.variant >> 9) % 5u] * (0.9f + 0.2f * static_cast<float>((tree.variant >> 3) % 64u) / 63.0f);
-                }
-                const glm::vec3 color = cell * tint * (0.9f + 0.15f * random());
-                const float across = 2.75f * shape.x * size * s, up = shape.y * size * s;
+                const glm::vec3 color = leaves * (0.9f + 0.15f * random());
+                const float across = 2.75f * look.shape.x * look.size * s, up = look.shape.y * look.size * s;
                 const float middle = trunk + 0.8f * s;
                 if (plain) {
                     const uint32_t rim = ring(4, across * 0.95f, middle, color, 0.35f, turn, 0.0f);
@@ -10005,7 +9999,7 @@ namespace Tomulo {
                     fan(rim, 4, add(glm::vec3(0.0f, middle - 1.2f * up, 0.0f), color * 0.7f, glm::vec3(0.0f, -1.0f, 0.0f)), false);
                     return;
                 }
-                stem(width * std::max(s, 0.45f), middle, bark * (0.9f + 0.1f * barkShade));
+                stem(look.width * std::max(s, 0.45f), middle, bark);
                 const uint32_t low = ring(6, across, middle - 0.15f * up, color * 0.95f, 0.1f, turn, 0.3f);
                 const uint32_t high = ring(6, across * 0.68f, middle + 1.4f * up, color * 1.05f, 1.3f, turn + 0.5f, 0.3f);
                 band(low, high, 6);
@@ -10520,7 +10514,8 @@ namespace Tomulo {
                 const glm::vec3 foot(static_cast<float>((tree.xMm - island.xMm) * 0.001), static_cast<float>((tree.baseMm + 250) * 0.001 - TopInset - base),
                                      static_cast<float>((tree.zMm - island.zMm) * 0.001));
                 // (Their trunks reach two meters down, into the island: it is thicker than that but at its very rim.)
-                appendFarTree(tree, foot, snowy, false, false, vertices, indices);
+                // (Snow and autumn by the land under each, as TerrainView draws the ones near.)
+                appendFarTree(tree, foot, coldness(tree.xMm, tree.zMm, seed) > 600, biomeWeights(tree.xMm, tree.zMm, seed).main == BiomeAutumnForest, false, vertices, indices);
             }
             for (MeshVertex& v : vertices) {
                 const float length = glm::length(v.normal);
@@ -10990,10 +10985,6 @@ namespace Tomulo {
         }
 
         void buildWaterMesh(const Field& field, ChunkIndex chunk, std::vector<MeshVertex>& vertices, std::vector<uint32_t>& indices) {
-            // How far the water of one column must stand over the next's to be drawn as a fall and not as one sheet sloping down:
-            // more than Terrain::FallDrop, which the flow and swimming go by. By that a stream down any hillside steeper than 27
-            // degrees was a fall at each step of the grid, a box of water standing out of it every half meter.
-            constexpr float FallDrop = 0.5f;
             vertices.clear();
             indices.clear();
             int cx, cy, cz;
@@ -11142,7 +11133,7 @@ namespace Tomulo {
                     // (A column's bodies of water one over another are each drawn in a sheet of their own: none is roofed.)
                     if ((false) && wet && !info.lake) {
                         const float top = supports[at];
-                        if (top > levels[at] + FallDrop) {
+                        if (top > levels[at] + FallDrawn) {
                             roofed[at] = true;
                             tops[at] = top;
                         }
@@ -11306,7 +11297,7 @@ namespace Tomulo {
                     for (int i = 0; i < stacks[at].count; i++) {
                         const WaterLayer& layer = stacks[at].layers[static_cast<size_t>(i)];
                         // (Its own surface a little under that level counts: the cover would hide it.)
-                        constexpr uint32_t Under = static_cast<uint32_t>(FallDrop * static_cast<float>(FullFill * WaterFine) / VoxelSize);
+                        constexpr uint32_t Under = static_cast<uint32_t>(FallDrawn * static_cast<float>(FullFill * WaterFine) / VoxelSize);
                         if (i != pick[at] && layer.floor <= level + Near && layer.surface + Under >= level) {
                             covered[at] = levels[at];
                             drawFrom[at] = grounds[at];
@@ -11360,11 +11351,11 @@ namespace Tomulo {
                 // (Not over a column with more than one body of water: what comes over may go past the one at about this
                 // height, down into the one under it.)
                 const bool layered = inSpan(x + dx, z + dz) && stacks[static_cast<size_t>((z + dz - z0) * Span + (x + dx - x0))].count > 1;
-                if (!layered && infoAt(x + dx, z + dz).under >= from - FallDrop) {
+                if (!layered && infoAt(x + dx, z + dz).under >= from - FallDrawn) {
                     return false;
                 }
                 if (!inSpan(x, z)) {
-                    return pickSpills(x, z, x + dx, z + dz, below) && below < from - FallDrop;
+                    return pickSpills(x, z, x + dx, z + dz, below) && below < from - FallDrawn;
                 }
                 const size_t at = static_cast<size_t>((z - z0) * Span + (x - x0)) * 4 + static_cast<size_t>(dx > 0 ? 0 : dx < 0 ? 1 : dz > 0 ? 2 : 3);
                 if (spills[at] == 0) {
@@ -11373,7 +11364,7 @@ namespace Tomulo {
                     spillBelow[at] = landed;
                 }
                 below = spillBelow[at];
-                return spills[at] == 2 && below < from - FallDrop;
+                return spills[at] == 2 && below < from - FallDrawn;
             };
             // The lips: poured water that falls over a side (well over the water or ground beside it). Their water is drawn
             // higher (FallLipRise), the flow heaping up as it goes over the brink.
@@ -11450,7 +11441,7 @@ namespace Tomulo {
                 return 0.25f * (groundAt(i - 1, j - 1) + groundAt(i, j - 1) + groundAt(i - 1, j) + groundAt(i, j));
             };
             // Height of the water at the corner (i, j) of the grid for the column whose water is at `own` on ground at
-            // `ownGround`: the average of the water around the corner that is within FallDrop of it (the same for every
+            // `ownGround`: the average of the water around the corner that is within FallDrawn of it (the same for every
             // column of one pool, so a pool is one flat sheet and a stream one sloping one). Where a column around it is dry
             // the edge comes down to the ground there if that is lower, but never under the column's own ground: the
             // water ends at its edge (a bigger drop has a fall hanging from there), it does not bend down into the hole.
@@ -11461,7 +11452,7 @@ namespace Tomulo {
             auto corner = [&](int i, int j, float own, float ownGround, float& depth, bool& lakeEdge) {
                 (void)ownGround;
                 // The water around the corner that joins this column's: the levels around it, in order of height, split
-                // where two next to each other are FallDrop or more apart; its group is the one it is in. Every column of
+                // where two next to each other are FallDrawn or more apart; its group is the one it is in. Every column of
                 // a group gets the same corner from this (the same height, the same ground under it), so their quads meet
                 // there without a crack, however steeply the water runs down through them.
                 float level[4];
@@ -11483,10 +11474,10 @@ namespace Tomulo {
                 // (own is one of them: its place in the order; then out both ways while the next is near.)
                 first = std::min(first, wet - 1);
                 int last = first;
-                while (first > 0 && level[order[first]] - level[order[first - 1]] < FallDrop) {
+                while (first > 0 && level[order[first]] - level[order[first - 1]] < FallDrawn) {
                     first--;
                 }
-                while (last + 1 < wet && level[order[last + 1]] - level[order[last]] < FallDrop) {
+                while (last + 1 < wet && level[order[last + 1]] - level[order[last]] < FallDrawn) {
                     last++;
                 }
                 bool member[4] = {false, false, false, false};
@@ -11520,7 +11511,7 @@ namespace Tomulo {
                         }
                         // (Level with the water too, or a hair over it: the ground as drawn is smoother than the voxels and does not
                         // hide the edge there, which showed as the teeth of the grid.)
-                        edge = edge || (level[k] < -1.0e8f && under[k] < joined + 0.06f && under[k] > joined - FallDrop);
+                        edge = edge || (level[k] < -1.0e8f && under[k] < joined + 0.06f && under[k] > joined - FallDrawn);
                         continue;
                     }
                     // Touching the lake's sheet (a lake column it is drawn over) with water joined to it: the corner is the
@@ -11552,7 +11543,7 @@ namespace Tomulo {
                 }
                 // Shallow water with dry ground beside it no lower than a fall, and the ground as drawn under it at the corner:
                 // nothing hides its edge there (the upper side of a stream across a slope), so it fades out as well.
-                if (!edge && count > 0 && dryLowest < 1.0e8f && dryLowest > joined - FallDrop && height - wetGround / static_cast<float>(count) < 0.2f &&
+                if (!edge && count > 0 && dryLowest < 1.0e8f && dryLowest > joined - FallDrawn && height - wetGround / static_cast<float>(count) < 0.2f &&
                     height > cornerGroundOf(i, j) - 0.02f) {
                     edge = true;
                 }
@@ -11850,8 +11841,8 @@ namespace Tomulo {
             }
             };
             // The sheets, each from a body of water not drawn yet, out over the bodies of water beside it whose water reaches
-            // within FallDrop of its own (each column once).
-            constexpr uint32_t Join = static_cast<uint32_t>(FallDrop * static_cast<float>(FullFill * WaterFine) / VoxelSize);
+            // within FallDrawn of its own (each column once).
+            constexpr uint32_t Join = static_cast<uint32_t>(FallDrawn * static_cast<float>(FullFill * WaterFine) / VoxelSize);
             auto interval = [&](size_t at, int which, uint32_t& bottom, uint32_t& top) {
                 if (which == LakePick) {
                     bottom = static_cast<uint32_t>(std::max(0.0f, (supports[at] - OriginY) / VoxelSize * static_cast<float>(FullFill * WaterFine)));

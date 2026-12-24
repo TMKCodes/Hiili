@@ -96,7 +96,7 @@ namespace Tomulo {
             }
             void drop(Tile& tile);
             uint64_t revisionOf(uint64_t key);
-            // How long a near tile waits for the server's answer before it is drawn without, seconds.
+            // How long a tile within MiddleReach waits for the server's answer before it is drawn without (its trees too), seconds.
             static constexpr double EditsWait = 3.0;
             double lastWaitScan = 0.0;
             bool waitsForEdits(uint64_t key, double distance);

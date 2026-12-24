@@ -38,6 +38,29 @@ namespace Tomulo {
                 // 1 for a grown tree, less for one that is still growing (trunkMm is the size it has now).
                 float scale = 1.0f;
             };
+            // How a tree looks, the same near (Client/treemesh.hpp) and far off (Terrain's appendFarTree): the two draw it from
+            // here, so the woods do not change where the one gives way to the other.
+            struct Look {
+                // The cells of tree.png.
+                enum Cell : uint8_t { Bark, GreenLeaves, Needles, BirchBark, PaleLeaves };
+                Cell bark = Bark;
+                Cell leaves = GreenLeaves;
+                // The colours over those cells.
+                glm::vec3 barkTint{1.0f};
+                glm::vec3 leafTint{1.0f};
+                // The trunk's width (meters, a grown tree's), and a broadleaf crown's size and shape.
+                float width = 0.55f;
+                float size = 1.0f;
+                glm::vec3 shape{1.0f};
+            };
+            // The next of a tree's random numbers, 0 to 1 (state starts as its variant | 1).
+            inline float nextRandom(uint32_t& state) {
+                state = state * 1664525u + 1013904223u;
+                return static_cast<float>((state >> 8) & 0xFFFFu) / 65535.0f;
+            }
+            // snowy: on a cold height. autumn: in the autumn forest. Takes its numbers from state (the bark's, then the leaves'),
+            // which stands after the tree's first three (its turn and its lean).
+            Look lookOf(const Tree& tree, bool snowy, bool autumn, uint32_t& state);
             constexpr float TrunkWidth = 0.55f;
             // The trunk a player bumps into and aims the axe at: TrunkWidth, and a giant cedar's is nearly twice as wide.
             constexpr float GiantCedarTrunkWidth = 1.0f;
