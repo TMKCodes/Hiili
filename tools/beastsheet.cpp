@@ -10,8 +10,11 @@
 //   hiili_beastsheet OUT.png --hybrid BODY HEAD TAIL WINGS   a hybrid's head poses (- for the body's own)
 //   hiili_beastsheet OUT.png --parts NAME   every part of it, as text
 //   hiili_beastsheet OUT.png --owl [FROM COUNT]  the Majestic Owl (Client/owllook.hpp) in its moves, from the side and from the front
+//   hiili_beastsheet OUT.png --boss [FROM COUNT]  Krikkenkakkelkookel (Client/bosslook.hpp) the same way
 //   hiili_beastsheet OUT.png --birds        the crow, the eagle and the owl sitting (their parts as they are folded), three ways
+//   hiili_beastsheet OUT.png --look NAME... any animals just as their parts are, a swimmer too, the same three ways
 #include "Client/animallooks.hpp"
+#include "Client/bosslook.hpp"
 #include "Client/owllook.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -242,14 +245,26 @@ int main(int argc, char** argv) {
     }
     const int total = Beasts::FirstSpecies + Beasts::Count;
     // --birds: the birds as they sit, each its own size, from the front, the side and behind.
-    if (argc > 2 && !std::strcmp(argv[2], "--birds")) {
-        const uint8_t birds[] = {Net::Species::Crow, Net::Species::Eagle, Net::Species::Owl};
+    // --look: the named ones the same way.
+    if (argc > 2 && (!std::strcmp(argv[2], "--birds") || !std::strcmp(argv[2], "--look"))) {
+        std::vector<uint8_t> birds = {Net::Species::Crow, Net::Species::Eagle, Net::Species::Owl};
+        if (!std::strcmp(argv[2], "--look")) {
+            birds.clear();
+            for (int a = 3; a < argc; a++) {
+                for (int s = 0; s < total; s++) {
+                    if (nameOf(static_cast<uint8_t>(s)) == argv[a] && lookOf(static_cast<uint8_t>(s)).parts != nullptr) birds.push_back(static_cast<uint8_t>(s));
+                }
+            }
+        }
+        const int shownBirds = static_cast<int>(birds.size());
         constexpr int SS = 2, Cell = 360;
-        Image image(3 * Cell * SS, 3 * Cell * SS, glm::vec3(0.55f, 0.7f, 0.85f));
+        Image image(shownBirds * Cell * SS, 3 * Cell * SS, glm::vec3(0.55f, 0.7f, 0.85f));
         const Texture grass;
-        for (int column = 0; column < 3; column++) {
-            const SpeciesLook& look = lookOf(birds[column]);
-            const float tall = look.pivot * 2.6f;
+        for (int column = 0; column < shownBirds; column++) {
+            const SpeciesLook& look = lookOf(birds[static_cast<size_t>(column)]);
+            float tall = look.pivot * 2.6f;
+            // (A long one, a swimmer: far enough off for all of it.)
+            for (size_t i = 0; i < look.count; i++) tall = std::max(tall, 1.15f * (std::fabs(look.parts[i].offset.x) + 0.5f * look.parts[i].size.x));
             for (int row = 0; row < 3; row++) {
                 const glm::vec3 target(0.0f, tall * 0.5f, 0.0f);
                 const glm::vec3 way = row == 0 ? glm::vec3(1.0f, 0.15f, 0.3f) : row == 1 ? glm::vec3(0.1f, 0.15f, 1.0f) : glm::vec3(-0.8f, 0.4f, -0.6f);
@@ -310,6 +325,58 @@ int main(int argc, char** argv) {
                     draw(image, camera, textureOf(part.texture), meshOf(part.shape), model);
                 }
                 const glm::mat4 plate = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -0.02f, 0.0f)) * glm::scale(glm::mat4(1.0f), glm::vec3(16.0f, 0.04f, 16.0f));
+                draw(image, camera, grass, meshOf(BeastShapes::Box), plate);
+            }
+            std::printf("%d: %s\n", from + column, move.name);
+        }
+        writePng(argv[1], image, SS);
+        return 0;
+    }
+    // --boss: the solo dungeon's boss in its moves (columns), from the front, the side and behind (rows).
+    if (argc > 2 && !std::strcmp(argv[2], "--boss")) {
+        struct Shown {
+            uint8_t state;
+            float t, moving;
+            const char* name;
+        };
+        const Shown moves[] = {{Net::BossState::Walking, 0.4f, 0.0f, "standing"}, {Net::BossState::Walking, 0.4f, 1.0f, "walking"}, {Net::BossState::Roar, 0.5f, 0.0f, "roar"},
+                               {Net::BossState::Spread, 0.6f, 0.0f, "wings up"},  {Net::BossState::Charge, 0.5f, 1.0f, "charge"},   {Net::BossState::Asleep, 1.0f, 0.0f, "asleep"},
+                               {Net::BossState::Rear, 0.8f, 0.0f, "rearing"},     {Net::BossState::Leap, 0.2f, 0.0f, "leap"},       {Net::BossState::Coil, 0.5f, 0.0f, "coil"},
+                               {Net::BossState::Dazed, 0.5f, 0.0f, "dazed"}};
+        const int all = static_cast<int>(sizeof(moves) / sizeof(moves[0])), rows = 3;
+        const int from = argc > 3 ? std::clamp(std::atoi(argv[3]), 0, all - 1) : 0;
+        const int columns = argc > 4 ? std::clamp(std::atoi(argv[4]), 1, all - from) : all - from;
+        constexpr int SS = 2, Cell = 420;
+        Image image(columns * Cell * SS, rows * Cell * SS, glm::vec3(0.55f, 0.7f, 0.85f));
+        const Texture grass;
+        const std::vector<BossLook::BossPart>& body = BossLook::bossBody().parts;
+        for (int column = 0; column < columns; column++) {
+            const Shown& move = moves[from + column];
+            BossLook::Doing doing;
+            doing.state = move.state;
+            doing.t = move.t;
+            doing.time = 1.2f;
+            doing.phase = 0.6f;
+            doing.moving = move.moving;
+            float pose[BossLook::PoseCount];
+            float rate = 0.0f, wingRate = 0.0f;
+            BossLook::wantPose(doing, pose, rate, wingRate);
+            for (int row = 0; row < rows; row++) {
+                const glm::vec3 target(0.3f, 1.9f, 0.0f);
+                const glm::vec3 way = row == 0 ? glm::vec3(1.0f, 0.2f, 0.6f) : row == 1 ? glm::vec3(0.1f, 0.12f, 1.0f) : glm::vec3(-0.8f, 0.5f, -0.6f);
+                const glm::vec3 eye = target + glm::normalize(way) * 11.0f;
+                const Camera camera{glm::perspective(glm::radians(30.0f), 1.0f, 0.05f, 400.0f) * glm::lookAt(eye, target, glm::vec3(0.0f, 1.0f, 0.0f)), column * Cell * SS, row * Cell * SS,
+                                    Cell * SS, Cell * SS};
+                size_t at = 0;
+                BossLook::frames(doing, pose, [&](const glm::mat4& frame, const glm::vec3& size, bool visible) {
+                    const size_t i = at++;
+                    if (!visible) return;
+                    const size_t tail = body.size() + BossLook::Tentacles * BossLook::TentacleSegments, stars = tail + BossLook::TailStrands * BossLook::TailSegments;
+                    const char* texture = i < body.size() ? body[i].texture : i < tail ? BossLook::Tentacle : i < stars ? BossLook::Mane : BossLook::Star;
+                    const int shape = i < body.size() ? BossLook::shapeOf(body[i]) : i < stars ? static_cast<int>(BeastShapes::TentaclePiece) : static_cast<int>(BeastShapes::Box);
+                    draw(image, camera, textureOf(texture), meshOf(shape), frame * glm::scale(glm::mat4(1.0f), size));
+                });
+                const glm::mat4 plate = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, -0.02f, 0.0f)) * glm::scale(glm::mat4(1.0f), glm::vec3(10.0f, 0.04f, 10.0f));
                 draw(image, camera, grass, meshOf(BeastShapes::Box), plate);
             }
             std::printf("%d: %s\n", from + column, move.name);

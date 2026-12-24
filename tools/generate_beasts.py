@@ -142,7 +142,7 @@ beast("muskox", "musk ox", False, 58, N, "Snow", (3, 6), 0.55, 5.0, "Low", [(MEA
 beast("moose", "moose", False, 62, N, "Lowland", (1, 2), 0.7, 6.0, "Low", [(MEAT, 4, 6, 100), (LE, 2, 3, 100), (BONE, 2, 2, 100)],
       quad(L=1.6, H=.75, W=.55, leg=1.05, legT=.14, coat=T("darkbrown"), legTex=T("tan"), head=(.5, .3, .26), neck=.2, neckUp=.15, headUp=0, snout=(.14, .2, .22, T("darkbrown")),
            hump=(.4, .2, .6, T("darkbrown")), ears=(.06, .12, .05, T("darkbrown")), tail=(.06, .1, .1, T("darkbrown"), .05), hoof=T("hoof"),
-           extra=[("head", (-.1, .2, .2), (.05, .12, .05), T("cream"), True), ("head", (-.1, .28, .42), (.35, .05, .4), T("cream"), True), ("front", (-.1, -.25, 0), (.06, .18, .06), T("darkbrown"), False)]),
+           extra=[("head", (-.1, .2, .2), (.05, .12, .05), T("cream"), True), ("head", (-.1, .28, .42), (.35, .05, .4), T("cream"), True), ("front", (-.1, -.15, 0), (.08, .2, .06), T("darkbrown"), False)]),
       "tall dark moose, pale legs, palmate antlers, bell")
 beast("bison", "bison", False, 66, N, "Grass", (4, 8), 0.65, 5.5, "Low", [(MEAT, 4, 6, 100), (LE, 2, 3, 100), (BONE, 2, 2, 100), (WOOL, 1, 2, 100)],
       quad(L=1.7, H=.8, W=.7, leg=.65, legT=.17, coat=T("darkbrown"), head=(.42, .4, .38), headUp=-.15, snout=(.1, .2, .22, T("black")), hump=(.35, .35, .8, T("shaggy")), mane=T("shaggy"),

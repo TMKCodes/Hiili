@@ -119,6 +119,14 @@ namespace Tomulo {
             Tusk,
             ScytheLeft,
             ScytheRight,
+            // An antler: a beam that rises, bends out and forward, with its tines (left: out to +Z). A piece of a tentacle or a strand of
+            // hair, along y, narrowing upward, its ends round so the next bends from it.
+            AntlerLeft,
+            AntlerRight,
+            TentaclePiece,
+            // A moose's antler: a broad palm held out and up, points along its edge.
+            PalmLeft,
+            PalmRight,
             ShapeCount
         };
         inline const char* modelName(int shape) {
@@ -136,7 +144,7 @@ namespace Tomulo {
                                                     "beastshape:jaw", "beastshape:teeth", "beastshape:brow_left", "beastshape:brow_right", "beastshape:bat_left",
                                                     "beastshape:bat_right", "beastshape:shell", "beastshape:pincer_left", "beastshape:pincer_right", "beastshape:spider_left",
                                                     "beastshape:spider_right", "beastshape:serpent",
-                                                    "beastshape:hydra_neck", "beastshape:trunk", "beastshape:tusk", "beastshape:scythe_left", "beastshape:scythe_right"};
+                                                    "beastshape:hydra_neck", "beastshape:trunk", "beastshape:tusk", "beastshape:scythe_left", "beastshape:scythe_right", "beastshape:antler_left", "beastshape:antler_right", "beastshape:tentacle_piece", "beastshape:palm_left", "beastshape:palm_right"};
             static_assert(sizeof(names) / sizeof(names[0]) == ShapeCount, "a name for each shape");
             return names[std::clamp(shape, 0, ShapeCount - 1)];
         }
@@ -893,6 +901,41 @@ namespace Tomulo {
                     }
                     break;
                 }
+                case AntlerLeft:
+                case AntlerRight: {
+                    const float z = shape == AntlerLeft ? 1.0f : -1.0f;
+                    sweep(mesh, {{0.02f, -0.5f, -0.46f * z}, {-0.14f, -0.28f, -0.3f * z}, {-0.26f, -0.04f, -0.04f * z}, {-0.24f, 0.18f, 0.2f * z}, {-0.12f, 0.36f, 0.34f * z}, {0.06f, 0.5f, 0.4f * z}}, {0.06f, 0.052f, 0.046f, 0.038f, 0.027f, 0.004f}, 7, 0.72f);
+                    sweep(mesh, {{-0.04f, -0.42f, -0.4f * z}, {0.16f, -0.34f, -0.36f * z}, {0.36f, -0.2f, -0.34f * z}, {0.46f, -0.02f, -0.32f * z}}, {0.036f, 0.034f, 0.024f, 0.003f}, 6, 0.75f);
+                    sweep(mesh, {{-0.2f, -0.18f, -0.2f * z}, {0.02f, -0.1f, -0.14f * z}, {0.2f, 0.04f, -0.1f * z}, {0.28f, 0.22f, -0.06f * z}}, {0.034f, 0.032f, 0.022f, 0.003f}, 6, 0.75f);
+                    sweep(mesh, {{-0.26f, 0.08f, 0.1f * z}, {-0.4f, 0.22f, 0.14f * z}, {-0.46f, 0.44f, 0.12f * z}}, {0.032f, 0.026f, 0.003f}, 6, 0.75f);
+                    sweep(mesh, {{-0.2f, 0.26f, 0.27f * z}, {-0.04f, 0.3f, 0.4f * z}, {0.12f, 0.28f, 0.5f * z}}, {0.028f, 0.022f, 0.003f}, 6, 0.75f);
+                    break;
+                }
+                case PalmLeft:
+                case PalmRight: {
+                    const float z = shape == PalmLeft ? 1.0f : -1.0f;
+                    sweep(mesh, {{0.0f, -0.5f, -0.5f * z}, {0.0f, -0.42f, -0.3f * z}, {-0.02f, -0.28f, -0.1f * z}}, {0.07f, 0.065f, 0.07f}, 7, 0.75f);
+                    // (Flat: wide along x, thin the other way.)
+                    const std::vector<glm::vec3> palm = {{0.0f, -0.34f, -0.16f * z}, {-0.02f, -0.2f, 0.04f * z}, {-0.04f, -0.02f, 0.2f * z}, {-0.06f, 0.14f, 0.28f * z}};
+                    const std::vector<float> wide = {0.07f, 0.24f, 0.33f, 0.24f};
+                    const uint32_t first = static_cast<uint32_t>(mesh.positions.size());
+                    sweep(mesh, palm, {0.05f, 0.05f, 0.045f, 0.03f}, 8, 0.8f);
+                    for (size_t i = first; i < mesh.positions.size(); i++) {
+                        const size_t row = std::min<size_t>((i - first) / 9, 3);
+                        const float r = row == 0 || row == 1 ? 0.05f : row == 2 ? 0.045f : 0.03f;
+                        mesh.positions[i].x = palm[row].x + (mesh.positions[i].x - palm[row].x) * wide[row] / r;
+                    }
+                    const float at[5][3] = {{0.27f, -0.06f, 0.12f}, {0.2f, 0.1f, 0.24f}, {0.02f, 0.14f, 0.28f}, {-0.16f, 0.12f, 0.26f}, {-0.3f, 0.0f, 0.18f}};
+                    const float to[5][3] = {{0.48f, 0.14f, 0.14f}, {0.32f, 0.36f, 0.34f}, {0.05f, 0.48f, 0.42f}, {-0.24f, 0.42f, 0.44f}, {-0.48f, 0.24f, 0.4f}};
+                    for (int i = 0; i < 5; i++) {
+                        const glm::vec3 a(at[i][0], at[i][1], at[i][2] * z), b(to[i][0], to[i][1], to[i][2] * z);
+                        sweep(mesh, {a - 0.25f * (b - a), 0.5f * (a + b) + glm::vec3(0.0f, -0.03f, 0.0f), b}, {0.05f, 0.036f, 0.003f}, 6, 0.9f);
+                    }
+                    break;
+                }
+                case TentaclePiece:
+                    sweep(mesh, {{0.0f, -0.5f, 0.0f}, {0.0f, -0.46f, 0.0f}, {0.0f, -0.38f, 0.0f}, {0.0f, 0.38f, 0.0f}, {0.0f, 0.46f, 0.0f}, {0.0f, 0.5f, 0.0f}}, {0.16f, 0.38f, 0.5f, 0.39f, 0.3f, 0.1f}, 9, 0.86f);
+                    break;
                 case SpindleX: lathe(mesh, 0, 5, {-0.5f, -0.1f, 0.5f}, {0.6f, 1.0f, 0.3f}); break;
                 case SpindleY: lathe(mesh, 1, 5, {-0.5f, -0.1f, 0.5f}, {0.6f, 1.0f, 0.3f}); break;
                 case SpindleZ: lathe(mesh, 2, 5, {-0.5f, -0.1f, 0.5f}, {0.6f, 1.0f, 0.3f}); break;

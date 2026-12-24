@@ -26,7 +26,13 @@ Nearly all of it is the client's looks: no protocol change. Swimming up small st
 - The chimera is a golden lion with a dark mane, a horned goat's head and neck rising from its back, a snake for a tail and wings held high. The manticore is a rust-red lion with a black mane, a bearded, horned face, wings and a stinging tail.
 - All the monsters are shaped anew: lean hunters and heavy brutes, eyes under a frown, open jaws with teeth, claws and a row of spikes down the back.
 - Horns, tusks and trunks curve, manes are made of locks and shells of bands. Bat wings are half raised and beat in flight. Pincers, spiders' legs, a mantis's blades and a hydra's necks look like what they are instead of sticks and blocks.
+- Krikkenkakkelkookel is sculpted anew: a deep-chested, scaly body, a mouth full of fangs, branching antlers, spikes down its back, feathered wings and thicker tentacles. It fights as before.
+- Scylla's three heads rear up on bent necks, snarling, over a spiked back.
 - Hybrids get the new heads, tails and wings from them. Wings on a mount stay folded, out of the rider's way.
+
+### Animals
+- Deer, elk, reindeer and the monsters made from them have branching antlers, moose broad palms with points, and ibex, oryx and addax long horns swept back, instead of sticks.
+- The elephant's trunk curls and its tusks curve. The moose's beard hangs from its chin instead of below it.
 
 ## 1.10.0 (14.12.2026)
 

@@ -532,38 +532,60 @@ namespace Tomulo {
             {{-0.40f, 0.32f, 0.19f}, {0.18f, 0.64f, 0.18f}, ManticoreHide, false, -1},
             {{-0.40f, 0.32f, -0.19f}, {0.18f, 0.64f, 0.18f}, ManticoreHide, false, 1}
         };
-        // Scylla: a long dark green sea body with three dogs' heads on necks at the front, tentacles round them and a finned tail.
+        // Scylla: a long dark green sea body with three dogs' heads rearing on bent necks, snarling, tentacles curling round them, a spiked back
+        // and a finned tail.
         // (A sea animal's parts stand on the bottom of its body in the water: the back breaks the surface.)
         const char* ScyllaSkin = "textures/croc_skin.png";
         const char* ScyllaBelly = "textures/croc_belly.png";
         const char* ScyllaTentacle = "textures/boss_tentacle.png";
         const char* ScyllaEye = "textures/boss_eye.png";
         const char* ScyllaFin = "textures/boss_scales.png";
+        const char* ScyllaTooth = "textures/beast_ivory.png";
         const Part ScyllaParts[] = {
-            {{0.00f, 0.30f, 0.00f}, {1.50f, 0.56f, 0.60f}, ScyllaSkin, false, 0},
-            {{0.00f, 0.06f, 0.00f}, {1.30f, 0.08f, 0.46f}, ScyllaBelly, false, 0},
-            {{0.85f, 0.46f, 0.00f}, {0.30f, 0.24f, 0.24f}, ScyllaSkin, true, 0},
-            {{1.18f, 0.66f, 0.00f}, {0.44f, 0.24f, 0.26f}, ScyllaSkin, true, 0},
-            {{1.44f, 0.68f, 0.00f}, {0.22f, 0.14f, 0.16f}, ScyllaBelly, true, 0},
-            {{0.85f, 0.52f, 0.30f}, {0.30f, 0.20f, 0.20f}, ScyllaSkin, true, 0},
-            {{1.12f, 0.66f, 0.40f}, {0.38f, 0.22f, 0.24f}, ScyllaSkin, true, 0},
-            {{1.36f, 0.68f, 0.40f}, {0.20f, 0.12f, 0.14f}, ScyllaBelly, true, 0},
-            {{0.85f, 0.52f, -0.30f}, {0.30f, 0.20f, 0.20f}, ScyllaSkin, true, 0},
-            {{1.12f, 0.66f, -0.40f}, {0.38f, 0.22f, 0.24f}, ScyllaSkin, true, 0},
-            {{1.36f, 0.68f, -0.40f}, {0.20f, 0.12f, 0.14f}, ScyllaBelly, true, 0},
-            {{1.50f, 0.74f, 0.07f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
-            {{1.50f, 0.74f, -0.07f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
-            {{1.42f, 0.74f, 0.47f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
-            {{1.42f, 0.74f, 0.33f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
-            {{1.42f, 0.74f, -0.47f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
-            {{1.42f, 0.74f, -0.33f}, {0.03f, 0.04f, 0.04f}, ScyllaEye, true, 0},
-            {{0.30f, 0.76f, 0.00f}, {0.40f, 0.34f, 0.05f}, ScyllaFin, false, 0},
-            {{0.50f, 0.12f, 0.50f}, {0.50f, 0.07f, 0.12f}, ScyllaTentacle, false, 1},
-            {{0.50f, 0.12f, -0.50f}, {0.50f, 0.07f, 0.12f}, ScyllaTentacle, false, -1},
-            {{0.10f, 0.12f, 0.55f}, {0.50f, 0.07f, 0.12f}, ScyllaTentacle, false, -1},
-            {{0.10f, 0.12f, -0.55f}, {0.50f, 0.07f, 0.12f}, ScyllaTentacle, false, 1},
-            {{-1.10f, 0.32f, 0.00f}, {0.70f, 0.30f, 0.26f}, ScyllaSkin, false, 0},
-            {{-1.55f, 0.50f, 0.00f}, {0.16f, 0.56f, 0.05f}, ScyllaFin, false, 1}
+            {{0.00f, 0.32f, 0.00f}, {1.70f, 0.66f, 0.68f}, ScyllaSkin, false, 0, false, BeastShapes::segmentOf(BeastShapes::BeastTorso)},
+            {{0.00f, 0.05f, 0.00f}, {1.30f, 0.14f, 0.46f}, ScyllaBelly, false, 0, false, 11},
+            {{-0.10f, 0.76f, 0.00f}, {1.30f, 0.42f, 0.08f}, ScyllaFin, false, 0, false, BeastShapes::segmentOf(BeastShapes::Ridge)},
+            {{0.72f, 0.64f, 0.00f}, {0.62f, 0.86f, 0.34f}, ScyllaSkin, true, 0, false, BeastShapes::segmentOf(BeastShapes::HydraNeck)},
+            {{1.10f, 1.02f, 0.00f}, {0.42f, 0.30f, 0.32f}, ScyllaSkin, true, 0, false, 5},
+            {{1.36f, 0.97f, 0.00f}, {0.34f, 0.18f, 0.22f}, ScyllaSkin, true, 0, false, 12},
+            {{1.31f, 0.86f, 0.00f}, {0.42f, 0.12f, 0.20f}, ScyllaBelly, true, 0, false, BeastShapes::segmentOf(BeastShapes::Jaw)},
+            {{1.38f, 0.88f, 0.00f}, {0.30f, 0.11f, 0.20f}, ScyllaTooth, true, 0, false, BeastShapes::segmentOf(BeastShapes::Teeth)},
+            {{1.20f, 1.07f, 0.13f}, {0.07f, 0.07f, 0.07f}, ScyllaEye, true, 0, false, 0},
+            {{1.20f, 1.07f, -0.13f}, {0.07f, 0.07f, 0.07f}, ScyllaEye, true, 0, false, 0},
+            {{1.18f, 1.13f, 0.12f}, {0.24f, 0.11f, 0.12f}, ScyllaSkin, true, 0, false, BeastShapes::segmentOf(BeastShapes::BrowLeft)},
+            {{1.18f, 1.13f, -0.12f}, {0.24f, 0.11f, 0.12f}, ScyllaSkin, true, 0, false, BeastShapes::segmentOf(BeastShapes::BrowRight)},
+            {{0.96f, 1.20f, 0.11f}, {0.05f, 0.18f, 0.09f}, ScyllaFin, true, 0, false, 13},
+            {{0.96f, 1.20f, -0.11f}, {0.05f, 0.18f, 0.09f}, ScyllaFin, true, 0, false, 13},
+            {{0.64f, 0.59f, 0.36f}, {0.53f, 0.74f, 0.29f}, ScyllaSkin, true, 0, false, BeastShapes::segmentOf(BeastShapes::HydraNeck)},
+            {{0.97f, 0.91f, 0.36f}, {0.36f, 0.26f, 0.28f}, ScyllaSkin, true, 0, false, 5},
+            {{1.19f, 0.87f, 0.36f}, {0.29f, 0.15f, 0.19f}, ScyllaSkin, true, 0, false, 12},
+            {{1.15f, 0.78f, 0.36f}, {0.36f, 0.10f, 0.17f}, ScyllaBelly, true, 0, false, BeastShapes::segmentOf(BeastShapes::Jaw)},
+            {{1.21f, 0.79f, 0.36f}, {0.26f, 0.09f, 0.17f}, ScyllaTooth, true, 0, false, BeastShapes::segmentOf(BeastShapes::Teeth)},
+            {{1.05f, 0.96f, 0.47f}, {0.06f, 0.06f, 0.06f}, ScyllaEye, true, 0, false, 0},
+            {{1.05f, 0.96f, 0.25f}, {0.06f, 0.06f, 0.06f}, ScyllaEye, true, 0, false, 0},
+            {{1.04f, 1.01f, 0.46f}, {0.21f, 0.09f, 0.10f}, ScyllaSkin, true, 0, false, BeastShapes::segmentOf(BeastShapes::BrowLeft)},
+            {{1.04f, 1.01f, 0.26f}, {0.21f, 0.09f, 0.10f}, ScyllaSkin, true, 0, false, BeastShapes::segmentOf(BeastShapes::BrowRight)},
+            {{0.85f, 1.07f, 0.45f}, {0.04f, 0.15f, 0.08f}, ScyllaFin, true, 0, false, 13},
+            {{0.85f, 1.07f, 0.27f}, {0.04f, 0.15f, 0.08f}, ScyllaFin, true, 0, false, 13},
+            {{0.64f, 0.59f, -0.36f}, {0.53f, 0.74f, 0.29f}, ScyllaSkin, true, 0, false, BeastShapes::segmentOf(BeastShapes::HydraNeck)},
+            {{0.97f, 0.91f, -0.36f}, {0.36f, 0.26f, 0.28f}, ScyllaSkin, true, 0, false, 5},
+            {{1.19f, 0.87f, -0.36f}, {0.29f, 0.15f, 0.19f}, ScyllaSkin, true, 0, false, 12},
+            {{1.15f, 0.78f, -0.36f}, {0.36f, 0.10f, 0.17f}, ScyllaBelly, true, 0, false, BeastShapes::segmentOf(BeastShapes::Jaw)},
+            {{1.21f, 0.79f, -0.36f}, {0.26f, 0.09f, 0.17f}, ScyllaTooth, true, 0, false, BeastShapes::segmentOf(BeastShapes::Teeth)},
+            {{1.05f, 0.96f, -0.25f}, {0.06f, 0.06f, 0.06f}, ScyllaEye, true, 0, false, 0},
+            {{1.05f, 0.96f, -0.47f}, {0.06f, 0.06f, 0.06f}, ScyllaEye, true, 0, false, 0},
+            {{1.04f, 1.01f, -0.26f}, {0.21f, 0.09f, 0.10f}, ScyllaSkin, true, 0, false, BeastShapes::segmentOf(BeastShapes::BrowLeft)},
+            {{1.04f, 1.01f, -0.46f}, {0.21f, 0.09f, 0.10f}, ScyllaSkin, true, 0, false, BeastShapes::segmentOf(BeastShapes::BrowRight)},
+            {{0.85f, 1.07f, -0.27f}, {0.04f, 0.15f, 0.08f}, ScyllaFin, true, 0, false, 13},
+            {{0.85f, 1.07f, -0.45f}, {0.04f, 0.15f, 0.08f}, ScyllaFin, true, 0, false, 13},
+            {{0.62f, 0.02f, 0.34f}, {0.80f, 0.50f, 0.34f}, ScyllaTentacle, false, 1, false, BeastShapes::segmentOf(BeastShapes::Trunk)},
+            {{0.62f, 0.02f, -0.34f}, {0.80f, 0.50f, 0.34f}, ScyllaTentacle, false, -1, false, BeastShapes::segmentOf(BeastShapes::Trunk)},
+            {{0.20f, 0.02f, 0.40f}, {0.80f, 0.50f, 0.34f}, ScyllaTentacle, false, -1, false, BeastShapes::segmentOf(BeastShapes::Trunk)},
+            {{0.20f, 0.02f, -0.40f}, {0.80f, 0.50f, 0.34f}, ScyllaTentacle, false, 1, false, BeastShapes::segmentOf(BeastShapes::Trunk)},
+            {{-0.25f, 0.02f, 0.37f}, {0.80f, 0.50f, 0.34f}, ScyllaTentacle, false, 1, false, BeastShapes::segmentOf(BeastShapes::Trunk)},
+            {{-0.25f, 0.02f, -0.37f}, {0.80f, 0.50f, 0.34f}, ScyllaTentacle, false, -1, false, BeastShapes::segmentOf(BeastShapes::Trunk)},
+            {{-1.10f, 0.34f, 0.00f}, {0.90f, 0.34f, 0.30f}, ScyllaSkin, false, 0},
+            {{-1.62f, 0.46f, 0.00f}, {0.34f, 0.72f, 0.06f}, ScyllaFin, false, 1}
         };
         // A griffin: an eagle's head, wings and forelegs on a lion's body.
         const char* GriffinFur = "textures/horse_coat_1.png";
@@ -1269,6 +1291,103 @@ namespace Tomulo {
             rod.segment = Tomulo::Gait::RodSegment;
             parts.push_back(rod);
         }
+        // An elephant's trunk and tusks, drawn as straight bars, curved.
+        bool textured(const Part& p, const char* word) { return p.texture != nullptr && std::string(p.texture).find(word) != std::string::npos; }
+        bool straightTrunk(const Part& p, const Part& skull) {
+            return p.head && std::fabs(p.offset.z) < 0.01f && p.offset.x > skull.offset.x && p.size.y > 2.2f * p.size.x && p.size.y > 0.8f * skull.size.y && p.offset.y < skull.offset.y && p.size.x >= 0.15f;
+        }
+        bool straightTusk(const Part& p, const Part& skull) {
+            return p.head && std::fabs(p.offset.z) > 0.01f && textured(p, "ivory") && p.offset.y < skull.offset.y && p.size.x >= 4.0f * p.size.y && p.size.x <= 10.0f * p.size.y && p.size.x >= 0.3f;
+        }
+        void curveTrunk(Part& p, const Part& skull) {
+            // (Out of the middle of the face and down, its end curled.)
+            const float top = skull.offset.y + 0.12f * skull.size.y, end = p.offset.y - 0.5f * p.size.y, tall = top - end;
+            p.size = glm::vec3(0.62f * tall, tall, 0.32f * tall);
+            p.offset = glm::vec3(skull.offset.x + 0.26f * skull.size.x + 0.5f * p.size.x, 0.5f * (top + end), 0.0f);
+            p.segment = Tomulo::BeastShapes::segmentOf(Tomulo::BeastShapes::Trunk);
+        }
+        void curveTusk(Part& p, const Part& skull) {
+            // (From the corner of the mouth down and up again.)
+            const float tall = 0.6f * p.size.x, from = p.offset.x - 0.5f * p.size.x;
+            p.size = glm::vec3(1.1f * p.size.x, tall, 0.28f * p.size.x);
+            p.offset = glm::vec3(std::min(from, skull.offset.x + 0.3f * skull.size.x) + 0.5f * p.size.x, std::max(p.offset.y, skull.offset.y - 0.35f * skull.size.y) - 0.3f * tall, p.offset.z);
+            p.segment = Tomulo::BeastShapes::segmentOf(Tomulo::BeastShapes::Tusk);
+        }
+        void trunkAndTusks(std::vector<Part>& parts) {
+            const Tomulo::Gait::Rig fit = Tomulo::Gait::rig(parts.data(), parts.size());
+            if (fit.torso < 0 || !fit.neck.has) {
+                return;
+            }
+            const Part skull = parts[fit.neck.skull];
+            if (std::none_of(parts.begin(), parts.end(), [&](const Part& p) { return straightTrunk(p, skull); })) {
+                return;
+            }
+            for (Part& p : parts) {
+                if (straightTrunk(p, skull)) curveTrunk(p, skull);
+                // (An elephant's are longer than the table's stubs.)
+                else if (straightTusk(p, skull)) { p.size *= glm::vec3(1.5f, 1.2f, 1.2f); curveTusk(p, skull); }
+            }
+        }
+        // Antlers and long horns, drawn as posts with bars across, each made one part that branches or curves: a stag's from a post and
+        // its bars, a moose's from a slab held out, an antelope's or an ibex's swept back.
+        void growHorns(std::vector<Part>& parts) {
+            using namespace Tomulo::BeastShapes;
+            int most = -1;
+            for (size_t i = 0; i < parts.size(); i++) {
+                const auto volume = [](const Part& p) { return p.size.x * p.size.y * p.size.z; };
+                if (parts[i].head && (most < 0 || volume(parts[i]) > volume(parts[static_cast<size_t>(most)]))) most = static_cast<int>(i);
+            }
+            if (most < 0) {
+                return;
+            }
+            const Part skull = parts[static_cast<size_t>(most)];
+            const float crown = skull.offset.y + 0.4f * skull.size.y;
+            std::vector<char> gone(parts.size(), 0);
+            for (size_t i = 0; i < parts.size(); i++) {
+                Part& p = parts[i];
+                const auto onTop = [&](const Part& q) { return q.head && q.segment == 0 && std::fabs(q.offset.z) > 0.01f && q.offset.y > crown; };
+                if (gone[i] || !onTop(p) || !(textured(p, "ivory") || textured(p, "antler") || textured(p, "cream") || textured(p, "black") || textured(p, "bark") || textured(p, "beast_darkbrown"))) continue;
+                const float side = p.offset.z < 0.0f ? -1.0f : 1.0f;
+                // What else of it there is on this side.
+                std::vector<size_t> rest;
+                for (size_t j = 0; j < parts.size(); j++) {
+                    if (j != i && !gone[j] && onTop(parts[j]) && parts[j].texture == p.texture && parts[j].offset.z * side > 0.0f) rest.push_back(j);
+                }
+                const bool post = p.size.y >= 2.5f * p.size.x && p.size.y >= 0.17f;
+                const bool palm = textured(p, "cream") && p.size.x >= 0.25f && p.size.z >= 0.3f && p.size.y <= 0.08f;
+                float tall = 0.0f;
+                glm::vec3 share(1.0f);
+                Shape shape = Box;
+                float inner = 0.25f * skull.size.z;
+                if (palm) {
+                    tall = 1.25f * std::max(p.size.x, p.size.z);
+                    share = glm::vec3(1.05f, 1.0f, 1.15f);
+                    shape = side > 0.0f ? PalmLeft : PalmRight;
+                } else if (post && !rest.empty() && (textured(p, "antler") || (textured(p, "ivory") && p.size.y >= skull.size.y))) {
+                    tall = 1.45f * p.size.y;
+                    share = glm::vec3(0.85f, 1.0f, 0.7f);
+                    shape = side > 0.0f ? AntlerLeft : AntlerRight;
+                } else if (post && !rest.empty() && (textured(p, "bark") || textured(p, "ivory"))) {
+                    tall = 2.1f * p.size.y;
+                    share = glm::vec3(1.15f, 1.0f, 0.4f);
+                    shape = side > 0.0f ? HornLeft : HornRight;
+                } else if (post && p.size.y >= 6.0f * p.size.x && (textured(p, "black") || textured(p, "beast_darkbrown"))) {
+                    tall = p.size.y;
+                    share = glm::vec3(0.45f, 1.0f, 0.3f);
+                    shape = side > 0.0f ? HornLeft : HornRight;
+                } else {
+                    continue;
+                }
+                p.size = tall * share;
+                p.offset = glm::vec3(skull.offset.x - 0.08f * skull.size.x - (shape == HornLeft || shape == HornRight ? 0.26f * p.size.x : 0.0f), crown - 0.04f * tall + 0.5f * p.size.y, side * (inner + 0.46f * p.size.z));
+                if (shape == HornLeft || shape == HornRight) p.offset.z = side * (inner + 0.3f * p.size.z);
+                p.segment = segmentOf(shape);
+                for (const size_t j : rest) gone[j] = 1;
+            }
+            for (size_t i = gone.size(); i-- > 0;) {
+                if (gone[i]) parts.erase(parts.begin() + static_cast<std::ptrdiff_t>(i));
+            }
+        }
         // A monster is dressed last, over its finished shape: a hunter's or a brute's body, a ridge of spikes down the back (where nothing
         // else sits on it), a mane of locks for a ruff, horns that curve, a shell in bands, glaring eyes under a frown, a jaw that hangs
         // open, teeth, and bat's wings half raised. Most of it one part each: every part is an object of the scene.
@@ -1365,7 +1484,7 @@ namespace Tomulo {
             bool discs = false;
             for (size_t i = 0; i < count; i++) {
                 Part& p = parts[i];
-                if (p.saddle || p.leg != 0 || static_cast<int>(i) == fit.torso || static_cast<int>(i) == fit.neck.skull) continue;
+                if (p.saddle || p.leg != 0 || static_cast<int>(i) == fit.torso || static_cast<int>(i) == fit.neck.skull || p.segment >= MonsterSegment) continue;
                 const bool head = fit.role[i] == Tomulo::Gait::Head, body = fit.role[i] == Tomulo::Gait::Body, middle = std::fabs(p.offset.z) < 0.01f;
                 const float side = p.offset.z < 0.0f ? -1.0f : 1.0f;
                 if (head && p.segment == 12 && !has(p, "ivory")) muzzle = static_cast<int>(i);
@@ -1419,12 +1538,8 @@ namespace Tomulo {
                 }
                 if (head && (has(p, "horn") || has(p, "ivory") || (has(p, "quill") && !middle))) {
                     const bool above = p.offset.y > skull.offset.y + 0.2f * skull.size.y;
-                    if (!middle && has(p, "ivory") && p.offset.y < skull.offset.y && p.size.x >= 4.0f * p.size.y && p.size.x <= 10.0f * p.size.y && p.size.x >= 0.3f) {
-                        // A tusk, from the corner of the mouth down and up again.
-                        const float tall = 0.6f * p.size.x, from = p.offset.x - 0.5f * p.size.x;
-                        p.size = glm::vec3(1.1f * p.size.x, tall, 0.28f * p.size.x);
-                        p.offset = glm::vec3(std::min(from, skull.offset.x + 0.3f * skull.size.x) + 0.5f * p.size.x, std::max(p.offset.y, skull.offset.y - 0.35f * skull.size.y) - 0.3f * tall, p.offset.z);
-                        p.segment = segmentOf(Tusk);
+                    if (straightTusk(p, skull)) {
+                        curveTusk(p, skull);
                         continue;
                     }
                     if (middle && above && p.size.y >= 1.3f * p.size.x) {
@@ -1481,14 +1596,9 @@ namespace Tomulo {
             // The mouth. (A beak has neither jaw nor teeth; a trunk hangs in front of its own.)
             if (muzzle >= 0) {
                 const Part m = parts[static_cast<size_t>(muzzle)];
-                const bool trunk = m.size.y > 2.2f * m.size.x && m.size.y > 0.8f * skull.size.y;
+                const bool trunk = straightTrunk(m, skull);
                 if (trunk) {
-                    // (Out of the middle of the face and down, its end curled.)
-                    Part& p = parts[static_cast<size_t>(muzzle)];
-                    const float top = skull.offset.y + 0.12f * skull.size.y, end = m.offset.y - 0.5f * m.size.y, tall = top - end;
-                    p.size = glm::vec3(0.62f * tall, tall, 0.32f * tall);
-                    p.offset = glm::vec3(skull.offset.x + 0.26f * skull.size.x + 0.5f * p.size.x, 0.5f * (top + end), 0.0f);
-                    p.segment = segmentOf(Trunk);
+                    curveTrunk(parts[static_cast<size_t>(muzzle)], skull);
                 }
                 if (!has(m, "beak") && !trunk) {
                     const float from = skull.offset.x + 0.1f * skull.size.x, front = m.offset.x + 0.5f * m.size.x, under = m.offset.y - 0.5f * m.size.y;
@@ -1517,6 +1627,9 @@ namespace Tomulo {
                 // (A bird's parts stay as placeBird has them, only shaped.)
                 std::vector<Part> own(base.parts, base.parts + base.count);
                 legsIntoBody(own);
+                if (!Tomulo::Chickens::bird(species) && !Tomulo::Chickens::seaAnimal(species)) {
+                    growHorns(own);
+                }
                 std::vector<Part> parts = Tomulo::Chickens::bird(species) ? own : Tomulo::BeastShapes::withDetails(own.data(), own.size(), huntingKind(species), monsterKind(species));
                 if (!Tomulo::Chickens::bird(species) && Tomulo::Chickens::rideable(species)) {
                     saddleUp(parts, base.count, species);
@@ -1534,6 +1647,8 @@ namespace Tomulo {
                 }
                 if (monsterKind(species)) {
                     dressMonster(parts, species);
+                } else if (!Tomulo::Chickens::bird(species) && !Tomulo::Chickens::seaAnimal(species)) {
+                    trunkAndTusks(parts);
                 }
                 found = detailed.emplace(species, std::make_pair(std::move(parts), base)).first;
                 found->second.second.parts = found->second.first.data();

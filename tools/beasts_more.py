@@ -84,7 +84,7 @@ def add(beast, quad, T, X, BE, S, N, A, MEAT, FE, CH, LE, BONE, WOOL):
           "tapir + elephant tusks + boar mane")
     beast("oryx", "oryx", False, 233, N, "Hot", (3, 6), 0.8, 6.1, "Bleat", basic(233),
           quad(L=1.2, H=.55, W=.4, leg=.7, legT=.1, coat=T("cream"), legTex=T("white"), head=(.3, .22, .2), neck=.12, neckUp=.3, snout=(.08, .12, .12, T("white")), ears=(.04, .08, .03, T("cream")), hoof=T("hoof"),
-               tail=(.06, .3, .06, T("black"), -.1), extra=[("head", (-.1, .35, .05), (.04, .65, .04), T("black"), True), ("body", (0, -.15, .21), (1.1, .08, .02), T("black"), True)]),
+               tail=(.06, .3, .06, T("black"), -.1), extra=[("head", (-.1, .35, .05), (.04, .65, .04), T("black"), True), ("body", (0, -.1, .185), (.85, .08, .04), T("black"), True)]),
           "pale antelope, black flank line, long straight horns")
     beast("scalegrip", "Scalegrip", True, 245, A, "Forest", (1, 2), 0.55, 5.6, "Growl", basic(245),
           quad(L=.9, H=.85, W=.7, leg=.4, legT=.2, coat=T("bark"), head=(.32, .34, .32), neckUp=.1, snout=(.08, .16, .2, T("darkgrey")), eyes=G,
