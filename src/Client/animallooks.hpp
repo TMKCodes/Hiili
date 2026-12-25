@@ -1035,8 +1035,9 @@ namespace Tomulo {
                             parts.push_back(piece);
                         }
                     }
-                } else if (std::max({tail.size.x, tail.size.y, tail.size.z}) >= 0.14f && std::min({tail.size.x, tail.size.y, tail.size.z}) >= 0.3f * std::max({tail.size.x, tail.size.y, tail.size.z})) {
-                    // (A bushy one, or a plume: soft and egg shaped, no box.)
+                } else if (const float most = std::max({tail.size.x, tail.size.y, tail.size.z}), least = std::min({tail.size.x, tail.size.y, tail.size.z});
+                           (most >= 0.14f && least >= 0.3f * most) || (least >= 0.6f * most && tail.texture != nullptr && std::string(tail.texture).find("chitin") == std::string::npos)) {
+                    // (A bushy one, a plume or a hare's stub: soft and egg shaped, no box.)
                     parts[i].segment = 11;
                 }
             }
@@ -1353,7 +1354,7 @@ namespace Tomulo {
                 for (size_t j = 0; j < parts.size(); j++) {
                     if (j != i && !gone[j] && onTop(parts[j]) && parts[j].texture == p.texture && parts[j].offset.z * side > 0.0f) rest.push_back(j);
                 }
-                const bool post = p.size.y >= 2.5f * p.size.x && p.size.y >= 0.17f;
+                const bool post = p.size.y >= 2.5f * p.size.x && p.size.y >= (textured(p, "antler") ? 0.1f : 0.17f);
                 const bool palm = textured(p, "cream") && p.size.x >= 0.25f && p.size.z >= 0.3f && p.size.y <= 0.08f;
                 float tall = 0.0f;
                 glm::vec3 share(1.0f);

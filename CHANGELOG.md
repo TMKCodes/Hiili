@@ -32,7 +32,7 @@ Nearly all of it is the client's looks: no protocol change. Swimming up small st
 
 ### Animals
 - Deer, elk, reindeer and the monsters made from them have branching antlers, moose broad palms with points, and ibex, oryx and addax long horns swept back, instead of sticks.
-- The elephant's trunk curls and its tusks curve. The moose's beard hangs from its chin instead of below it.
+- The elephant's trunk curls and its tusks curve. The moose's beard hangs from its chin instead of below it. Hares, goats and others with a stub of a tail have a round one, not a cube.
 
 ## 1.10.0 (14.12.2026)
 
